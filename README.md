@@ -1,67 +1,121 @@
 # XIris
 
-A new renderer for Final Fantasy XI. XIris replaces the game's Direct3D 8 with its own renderer on Direct3D 12 and adds
-modern lighting, while the game keeps its artwork, animations, interface and gameplay.
+**A modern graphics engine for Final Fantasy XI.**
 
-**Download:** `XIris-<version>.zip` from [Releases](https://github.com/KraturLabs/XIris/releases). For VR, take
-[XIris VR](https://github.com/KraturLabs/XIris-VR)'s download instead: it includes XIris.
+XIris replaces FFXI's original Direct3D 8 renderer with a custom Direct3D 12 engine. It improves performance, movement, image quality and visibility while preserving the game's original artwork and gameplay.
 
-## What it does
+XIris works directly with Ashita and Windower, with no separate launcher or custom game client. If you've used dgVoodoo, installation is familiar: drop in the files and launch FFXI as usual.
 
-- **Ray-traced sun and moon light**, with soft shadows from scenery, trees and characters, and light bouncing off walls and
-  ground.
-- **Ray-traced lamps and torches** that light what is around them, and light from spells.
-- **Path tracing** (optional), ambient occlusion and light shafts.
-- **DLSS**: DLAA, Quality, Balanced and Performance, Ray Reconstruction with path tracing, and Frame Generation, on NVIDIA
-  cards that support them.
-- **Smooth frame rates**: a frame limit of its own with the game kept at its own speed at any rate, and faster cutscenes.
-- **Full-detail scenery** at any distance, and sharper textures.
-- **A settings panel in the game**: type `/xiris`. Quality presets from Low to Ultra; every feature can be set on its own.
+**By default, XIris keeps FFXI's original lighting.** Modern lighting, ray tracing, path tracing and DLSS are optional, and can be enabled through the in-game settings addon.
 
-Everything can be turned off. Without a card that can trace rays, the game's own lighting is used.
+**[Download XIris](https://github.com/KraturLabs/XIris/releases)** (`XIris-<version>.zip`)
+
+For virtual reality, download [XIris VR](https://github.com/KraturLabs/XIris-VR) instead. It includes XIris.
+
+## What you get right away
+
+These improvements work without enabling enhanced lighting or installing the settings addon.
+
+- **High refresh rate support:** Play above 60 FPS without speeding up the game. XIris also corrects the slowdown that normally occurs between 30 and 60 FPS. By default, the frame rate limit matches your display, with G-Sync-friendly frame pacing. Actual FPS depends on your hardware.
+- **Smoother movement and animations:** Camera movement, characters, mounts, animations, weapon trails and spell effects update more smoothly at higher frame rates. Map transitions and sliding menus also retain their intended speed.
+- **Better performance and fewer stutters:** XIris reduces rendering overhead by removing unnecessary waits for the graphics card during visibility checks, especially in busy towns. It also prevents the periodic stutter caused by FFXI repeatedly searching for a controller when none is connected, while still detecting changes to connected devices.
+- **High-resolution visibility fixes:** FFXI can incorrectly hide characters and NPCs that are standing in plain sight at higher resolutions. Their names disappear, and you may be unable to target or interact with them. XIris fixes the underlying visibility check.
+- **Full-detail scenery:** A tree uses the same detailed model whether you're standing beside it or looking at it from across a field. Buildings, trees and other scenery no longer switch to simpler models as you move away, within the game's existing draw distance.
+- **Sharper image quality:** The world is rendered at your window's full resolution, with 16x anisotropic filtering and adjustable sharpening (30% by default). Ground, roads and walls stay clearer at a distance, and names and menus are drawn separately to keep them crisp.
+- **Improved visual effects:** Heat haze, water shimmer, spell distortion, magic circles and avatar glows are adapted for modern resolutions and widescreen displays, reducing blocky or incorrectly scaled effects.
+
+The game's original circular shadows beneath characters are disabled by default. With XIris's lighting enabled, characters can cast real shadows instead. Title screens, character selection and zoning remain capped at 60 FPS.
+
+## Optional lighting and graphics
+
+Open the settings panel with `/xiris` in Ashita or `//xiris` in Windower. Under **Quality Preset**, choose Low, Medium, High or Ultra to enable enhanced lighting, or Off to keep the original lighting. You can also customize individual features.
+
+- **Ray-traced sun and moon shadows:** Buildings, trees, fences and characters cast shadows that follow the time of day. Light filters through leaves and openings, with shadow edges that soften naturally.
+- **Global illumination (GI):** Light bounces off walls and ground, brightens shaded areas and carries the colors of nearby surfaces. Skylight adds natural ambient lighting.
+- **Ray-traced local lights:** Lamps and torches illuminate their surroundings and cast shadows instead of shining through walls. Missing lamp lights can be restored, and glowing crystals, including Home Points, can give off light. Existing window lights are supported too.
+- **Spell and ability lighting:** Spells, job abilities, weapon skills and monster attacks cast colored light and shadows on nearby surfaces. This feature works, but is still being refined to look more natural.
+- **Ambient occlusion (AO):** Adds subtle shading where surfaces meet, such as corners, underneath objects and around character equipment.
+- **Day and night lighting:** Smooth sunrises and sunsets, moving shadows and adjustable nighttime darkness, while lamps and torches retain their light.
+- **Atmospheric effects:** Volumetric lighting (light shafts), god rays, optional ground mist, weather-based fog and light halos.
+- **Extended light-effect draw distance:** Keeps lantern flames, glows and their fixtures visible farther away, rather than disappearing partway across a room or street.
+- **Material map support:** Normal and roughness maps give surfaces such as stone, sand and wood more detail in how they respond to light and reflections. Material maps work with enhanced lighting, with or without path tracing. XIris doesn't include material maps yet: for now, you provide your own.
+
+Indoor zones can retain their original lighting style.
+
+### Ray tracing and path tracing
+
+XIris's ray-traced lighting checks whether light from the sun, moon and local light sources reaches a surface, producing accurate shadows. Indirect light bouncing between surfaces is estimated.
+
+**Path tracing** goes further by tracing light bounce by bounce, producing more detailed indirect lighting and reflections. It is the most demanding lighting mode and uses NVIDIA Ray Reconstruction to reduce noise. Surface reflections and water reflections (in supported areas) are optional. Path tracing requires compatible NVIDIA hardware and a DLSS mode.
+
+### Why XIris uses its own renderer
+
+A tree behind the camera can still cast a shadow in front of you. A lantern outside your view can still light the street. XIris renders scenery and characters from the game's own scene data and can account for scenery beyond the camera's view, rather than relying only on what's visible on screen. FFXI still controls the world, movement and gameplay.
+
+## NVIDIA DLSS and Frame Generation
+
+On supported NVIDIA graphics cards, XIris offers:
+
+- **DLAA:** Smoother edges at full resolution.
+- **DLSS:** Quality, Balanced and Performance modes render the world at a lower resolution and reconstruct it at full size to improve performance.
+- **Frame Generation:** Creates additional frames between rendered frames. Supports 2x on NVIDIA's 40-series and newer, and 3x and 4x on the 50-series. NVIDIA Reflex is enabled during Frame Generation to reduce latency.
+- **Reduced particle ghosting:** Helps prevent moving spells, glows and particles from leaving trails when using DLSS.
+
+Names and menus remain crisp because they are drawn separately from the reconstructed world. DLSS and Frame Generation are off by default.
+
+## In-game settings
+
+Alongside the graphics and lighting options, the settings addon includes adjustable render scale, sharpening, V-Sync, maximum FPS, a separate background FPS limit, an optional FPS counter and cutscene playback at 2x to 6x speed. Dialogue choices remain at normal speed while open.
+
+Settings are saved between sessions. Hover over a setting for an explanation; unavailable options are greyed out with the reason. **XIris Graphics: Off** lets you compare against the original game's appearance.
+
+See [Settings](docs/SETTINGS.md) for more details.
 
 ## Requirements
 
-- Windows 11 (Windows 10 has not been tested) and a Direct3D 12 graphics card.
-- [Ashita v4](https://www.ashitaxi.com/).
-- Or [Windower 4](https://www.windower.net/), with a panel of its own: `//xiris` (newer, less tested).
-- For ray-traced lighting: a card with DirectX Raytracing tier 1.1.
-- For DLSS: an NVIDIA card that supports it.
+- Windows 11 and a Direct3D 12-compatible graphics card. Windows 10 has not been tested.
+- [Ashita v4](https://www.ashitaxi.com/) or [Windower 4](https://www.windower.net/). Windower support is newer and less extensively tested.
+- DirectX Raytracing Tier 1.1 support for enhanced lighting. Not required for playing with the original lighting.
+- A compatible NVIDIA graphics card for DLSS, Frame Generation and path tracing.
 
-**Tested so far:** an RTX 5090 with Ashita v4. An RTX 5080 laptop ran an earlier version without the ray-traced lighting
-and DLSS. AMD and Intel graphics cards have not been tested.
+**Tested so far:** NVIDIA RTX 5090 with Ashita v4. AMD and Intel graphics cards have not yet been tested.
 
-## Install
+## Installation
 
-1. Close the game.
-2. Copy `d3d8.dll`, `xiris-helper.exe` and the three `nvngx_*.dll` files into the folder of the program that starts the game:
-   the one that holds `pol.exe`, or your loader (such as `xiloader.exe`).
-3. Copy the `addons\xiris` folder into Ashita's `addons` folder.
-4. In the game: `/addon load xiris`, then `/xiris`. To load it every time, add `/addon load xiris` to your Ashita startup
-   script.
-5. Under Windower instead of steps 3 and 4: copy the `windower\xiris` folder into Windower's `addons` folder. In the game:
-   `//lua load xiris`, then `//xiris`. To load it every time, add `lua load xiris` to Windower's `scripts\init.txt`. The
-   panel finds XIris wherever step 2 put it.
+**Renderer compatibility:** XIris replaces dgVoodoo rather than running alongside it. It is not compatible with other graphics wrappers or renderers that replace FFXI's Direct3D 8 renderer. Back up and remove any existing renderer before installing XIris.
 
-To remove it, delete those files. If something goes wrong, `xiris.log` beside `d3d8.dll` says what happened.
+1. Close FFXI and extract the [release archive](https://github.com/KraturLabs/XIris/releases).
+2. Copy `d3d8.dll`, `xiris-helper.exe`, `nvngx_dlss.dll`, `nvngx_dlssd.dll` and `nvngx_dlssg.dll` into the folder containing `pol.exe` or your usual game loader, such as `xiloader.exe`.
+3. Launch the game as usual.
 
-XIris finds the game code it needs in the running client instead of relying on one client version. Where it can't find
-something, that part is left to the game and the log says so.
+### Optional settings addon
 
-## More
+| | Ashita | Windower |
+| --- | --- | --- |
+| Copy from the archive | `addons\xiris` | `windower\xiris` |
+| Copy into | Ashita's `addons` folder | Windower's `addons` folder |
+| Load in-game | `/addon load xiris` | `//lua load xiris` |
+| Open settings | `/xiris` | `//xiris` |
+| Load automatically | Add `/addon load xiris` to your startup script | Add `lua load xiris` to `scripts\init.txt` |
+
+If something goes wrong, check `xiris.log` beside `d3d8.dll`. XIris locates the game code it needs at startup rather than relying on a specific client version. If a required part cannot be found, the affected feature may be unavailable.
+
+To uninstall, close the game, remove XIris's installed files and optional addon, and restore your previous renderer if needed.
+
+## Documentation
 
 - [Settings](docs/SETTINGS.md)
-- [Building](docs/BUILDING.md)
 - [How it works](docs/HOW-IT-WORKS.md)
-- [Changes](CHANGELOG.md)
+- [Building from source](docs/BUILDING.md)
+- [Changelog](CHANGELOG.md)
+- [Report an issue](https://github.com/KraturLabs/XIris/issues)
 
-## Licence and credits
+## License and credits
 
-XIris is by KraturLabs, free software under the [GNU GPL, version 3 or later](LICENSE), with the permissions in
-[LICENSING.md](LICENSING.md) for DLSS and for the game and the programs it runs with. **If you use XIris in your project,
-please credit XIris by KraturLabs and link here.**
+XIris is developed by KraturLabs and is free and open-source software under the [GNU General Public License, version 3 or later](LICENSE), with the additional permissions described in [LICENSING.md](LICENSING.md).
 
-Whose work XIris uses or builds on is in [CREDITS.md](CREDITS.md); their licences and notices, NVIDIA's among them, are in
-[THIRD_PARTY_NOTICES.md](THIRD_PARTY_NOTICES.md).
+**If you use XIris in your own project, please credit XIris by KraturLabs and link back to this repository.**
 
-XIris is not affiliated with Square Enix or NVIDIA and contains no game files. Check your server's rules before you use it.
+See [CREDITS.md](CREDITS.md) for the projects and contributors whose work helped make XIris possible, and [THIRD_PARTY_NOTICES.md](THIRD_PARTY_NOTICES.md) for third-party licenses and notices.
+
+XIris contains no game files and is not affiliated with Square Enix or NVIDIA. Check your server's rules before using it.
