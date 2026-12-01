@@ -1120,6 +1120,18 @@ int main() {
     { const uint32_t at = cached.revision;
       CHECK(send("values") == "ok\n" && cached.revision == at && values_file().find("\nvsync=1\n") != std::string::npos); }
     CHECK(send("vsync sideways") == "rejected\n" && values_file().find("\nvsync=1\n") != std::string::npos);
+    {   // Reset to Defaults: the start values of what changed (default_<key>), nothing for the rest; "defaults" puts all back.
+        static char all[16384];
+        CHECK(xi12_look_values(all, sizeof all) < sizeof all);
+        std::string v = all;
+        CHECK(v.find("\ndefault_vsync=0\n") != std::string::npos && v.find("\ndefault_world=0\n") != std::string::npos &&
+              v.find("\ndefault_look=1\n") != std::string::npos && v.find("default_aniso=") == std::string::npos &&
+              v.find("default_sharpen=") == std::string::npos);
+        CHECK(send("defaults") == "ok\n" && cached.vsync == 0 && cached.world == 0 && cached.look == 1 && cached.names_after == 0 &&
+              cached.jitter_frames == 0 && values_file().find("default_") == std::string::npos);
+        CHECK(xi12_look_command("defaults") && !look_settings_poll(cached));   // already there: no new revision
+        CHECK(xi12_look_command("vsync on") && look_settings_poll(cached) && cached.vsync == 1);
+    }
     DeleteFileW((cmd + L".done").c_str()); DeleteFileW((cmd + L".result").c_str()); DeleteFileW((cmd + L".values").c_str());
     {   // aniso, sharpen, sun_tilt and ao_bodies: their start values, their commands, the values list, and the master off.
         const LookOptions start = look_start();

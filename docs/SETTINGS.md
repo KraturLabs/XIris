@@ -3,10 +3,12 @@
 Use the panel: `/xiris` opens and closes it, `/xiris <tab>` opens it on a tab (`/xiris dlss`, `/xiris vr`). It shows what
 your PC can use; a row that cannot act is greyed with the reason beside it. What you change is remembered in Ashita's
 `config\addons\xiris\settings.txt` and applied at every start. Each row's help (hover over it) says what it does.
+Right-click a setting to put it back to its default. **Reset to Defaults**, at the bottom, puts every setting back at once
+(it asks first); the VR tab's headset placement settings are kept.
 
 Under Windower the panel is `//xiris`, with the same tabs and rows. Click a row to switch it or raise it, right-click it or
-turn the wheel down to lower it, and drag its title to move it. What you change is remembered in Windower's
-`addons\xiris\data\settings.txt`.
+turn the wheel down to lower it, middle-click it for its default, and drag its title to move it. **Reset to Defaults**
+takes a second click to confirm. What you change is remembered in Windower's `addons\xiris\data\settings.txt`.
 
 ## Quality presets
 

@@ -16,7 +16,7 @@ namespace {
 std::mutex mutex;
 std::atomic<uint32_t> revision{0};
 bool ready = false;
-LookOptions current;
+LookOptions current, start;   // start: the values at start (look_start, then xiris.ini's), for "defaults"
 std::string report, state;
 CommandFile commands;
 
@@ -31,10 +31,24 @@ std::string headset_values() {
              o.ui_dist, o.ui_size, o.ui_down, o.labelscale, o.cursorscale, o.level, o.follow, o.scale, o.menu_width, o.menu_height);
     return s;
 }
+// The start values where they differ from the current ones, as default_<key>=<value> lines: the panels put a setting back
+// from them (Reset to Defaults, or one setting at a time). A key not listed is at its start value. (The two lists have the
+// same keys in the same order.)
+std::string changed_defaults() {
+    const std::string now = look_values(current), was = look_values(start);
+    std::string out;
+    for (size_t a = 0, b = 0; a < now.size() && b < was.size();) {
+        const size_t ea = now.find('\n', a), eb = was.find('\n', b);
+        if (ea == std::string::npos || eb == std::string::npos) break;
+        if (now.compare(a, ea - a, was, b, eb - b) != 0) out += "default_" + was.substr(b, eb - b + 1);
+        a = ea + 1, b = eb + 1;
+    }
+    return out;
+}
 // Every value, as xi12_look_values and look-command.txt.values give them; the caller holds the mutex.
 std::string values_text() {
     return "format=1\nready=" + std::string(ready ? "1" : "0") + "\nrevision=" + std::to_string(current.revision) + "\n" +
-        (ready ? look_values(current) + state + headset_values() : std::string());
+        (ready ? look_values(current) + changed_defaults() + state + headset_values() : std::string());
 }
 
 bool is(const char *a, const char *b) { return std::strcmp(a, b) == 0; }
@@ -804,7 +818,7 @@ float look_mip_bias(uint64_t world_pixels, uint64_t window_pixels) {
 
 void look_settings_init(const LookOptions &defaults, const std::wstring &command_path) {
     std::lock_guard<std::mutex> lock(mutex);
-    current = defaults;
+    current = start = defaults;
     current.revision = revision.fetch_add(1, std::memory_order_release) + 1;
     if (commands.open(command_path)) log("native: look: a command left in look-command.txt from before this start was set aside");
     ready = true;
@@ -912,7 +926,10 @@ extern "C" int __cdecl xi12_look_command(const char *line) {
     std::lock_guard<std::mutex> lock(mutex);
     if (!ready) return 0;
     LookOptions next = current;
-    if (!look_apply_command(next, line)) return 0;
+    if (line && !std::strcmp(line, "defaults")) {   // every setting back to its start value (the panels' Reset to Defaults)
+        next = start;
+        next.stats_serial = current.stats_serial, next.helper_serial = current.helper_serial;
+    } else if (!look_apply_command(next, line)) return 0;
     if (!(next == current) || next.stats_serial != current.stats_serial || next.helper_serial != current.helper_serial) {
         current = next;
         current.revision = revision.fetch_add(1, std::memory_order_release) + 1;

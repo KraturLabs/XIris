@@ -8,7 +8,8 @@ _addon.commands = { 'xiris' }
 -- (src/native/command_file.hpp): one line in, "ok" or "rejected" in look-command.txt.result, every value in
 -- look-command.txt.values. Wherever d3d8.dll is (beside pol.exe, a server's loader), the renderer serves that file in
 -- Windower's own folder too while Windower runs in the game, so that is where the panel looks. What a player changes is
--- remembered in data\settings.txt and sent again at the next start.
+-- remembered in data\settings.txt and sent again at the next start. Reset to Defaults puts every setting back to the
+-- renderer's start values ("defaults"), a middle-click one setting (from the start values it lists: default_<key>).
 -- shortcut: two games started from the same folder share that file, so a change can reach the other one; upgrade to a
 -- file per game if players run two clients from one folder.
 local texts = require('texts')
@@ -74,6 +75,27 @@ local function set(key, value)
     if R.REMEMBER[key] then saved[key] = value; write_saved() end
 end
 local function send(line) enqueue(line, line) end
+-- One setting back to its start value (a middle-click), and no longer saved. The renderer lists the start value of each
+-- setting that has moved (default_<key>); the headset's own settings are left as they are.
+local function to_default(key)
+    if R.HEADSET[key] or R.HEADSET_ACTIONS[key] then return end
+    local d = R.LOCAL[key] and '0' or values['default_' .. key]
+    if d and d ~= values[key] then set(key, d) end
+    if saved[key] then saved[key] = nil; write_saved() end
+end
+-- Reset to Defaults: a second click within 5 seconds puts every setting back to its start value; nothing saved after it
+-- but the panel's place. The headset's own settings are kept.
+local reset_armed
+local function reset_click()
+    if reset_armed and now() - reset_armed < 5 then
+        reset_armed = nil
+        send('defaults')
+        saved = { x = saved.x, y = saved.y }
+        write_saved()
+    else
+        reset_armed = now()
+    end
+end
 -- At start, once the renderer is ready: what the player changed before, once.
 local function apply_saved()
     if applied or values.ready ~= '1' then return end
@@ -175,6 +197,7 @@ local function build()
     for _, r in ipairs(R.rows(R.TABS[tab][1], values)) do
         local key, pad = r.key, ('  '):rep(r.indent or 0)   -- (the tab's first line, from M.rows itself, has none)
         local row = { label = pad .. r.label, help = r.help, off = r.off }
+        if r.kind == 'toggle' or r.kind == 'slider' or r.kind == 'choice' or r.kind == 'modes' then row.key = key end   -- (a middle-click: its default)
         if r.kind == 'heading' then add({ text = colour(150, 190, 255, pad .. r.label) })
         elseif r.kind == 'state' then note(r.label, pad)
         elseif r.kind == 'toggle' then
@@ -209,9 +232,10 @@ local function build()
             if r.note then note(r.note, pad .. '  ') end
         end
     end
-    add({ label = 'Clear Saved Settings', show = function() return '' end,
-        help = 'Your changes are no longer applied at the next start: XIris\'s own starting settings instead. The VR tab\'s headset settings are kept.',
-        act = function() saved = { x = saved.x, y = saved.y }; write_saved() end })
+    local armed = reset_armed and now() - reset_armed < 5
+    add({ label = armed and 'Reset to Defaults: click again to reset everything' or 'Reset to Defaults', show = function() return '' end,
+        help = 'Every setting back to XIris\'s starting values, at once and at the next start. The VR tab\'s headset placement settings are kept.',
+        act = reset_click, click_only = true })
     return list
 end
 
@@ -237,7 +261,7 @@ function redraw()
         end
         local help = rows[hovered] and rows[hovered].help and wrap(rows[hovered].help, 58) or {}
         for i = 1, HELP_LINES do lines[#lines + 1] = colour(200, 200, 200, help[i] or ' ') end
-        lines[#lines + 1] = colour(140, 140, 140, 'Click: on, off, more or the next.  Right-click or wheel down: back.')
+        lines[#lines + 1] = colour(140, 140, 140, 'Click: on, off, more or next.  Right-click or wheel down: back.  Middle-click: default.')
     end
     box:text(table.concat(lines, '\n'))
     box:show()
@@ -275,8 +299,11 @@ windower.register_event('mouse', function(type, x, y, delta, blocked)
     if type == 1 and i == 1 then
         local px, py = box:pos()
         drag = { dx = x - px, dy = y - py }
-    elseif row and row.act and not row.off and (type == 1 or type == 4 or type == 10) then
+    elseif row and row.act and not row.off and (type == 1 or ((type == 4 or type == 10) and not row.click_only)) then
         row.act((type == 4 or (type == 10 and delta < 0)) and -1 or 1)
+        redraw()
+    elseif row and row.key and not row.off and type == 7 then   -- the middle button: the setting's default
+        to_default(row.key)
         redraw()
     end
     return true   -- the game never gets a click meant for the panel (nor its release)

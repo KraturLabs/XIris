@@ -1,5 +1,12 @@
 # Changes
 
+## Unreleased
+
+- The settings panel's Clear Saved Settings is now **Reset to Defaults**: every setting goes back to XIris's starting
+  values at once (it asks first). Clear Saved Settings only stopped your changes being applied at the next start, and
+  left the panel as it was.
+- Right-click a setting (Windower: middle-click) to put just that one back to its default.
+
 ## 1.0.1
 
 - On a graphics card that can't run DLSS, none is used, whatever DLSS mode is set: an upscaling mode drew the picture

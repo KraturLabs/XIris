@@ -65,7 +65,9 @@ local WORDS = { dlss = { 'dlss', MODES }, ['dlss vr'] = { 'vr_dlss', MODES }, fr
     ['sun rock'] = { 'sun_rock', { round = 0, flat = 1 } },
     preset = { 'preset', { low = 1, medium = 2, high = 3, ultra = 4, off = 5 } },
     view = { 'view', { off = 0, sunonly = 6, nosun = 7, bounce = 8, meters = 9, rays = 10, closed = 11, truth = 12 } } }
+local STARTS = setmetatable({}, { __mode = 'k' })   -- each stand-in renderer's start values (for "defaults", default_<key>)
 local function model_send(m, line)
+    if line == 'defaults' then for k, v in pairs(STARTS[m] or {}) do m[k] = v end return 1 end
     if line == 'helper on' then m.state_helper = 'starting'; return 1 end
     local headset = line:match('^headset (.+)$')   -- the headset's own settings, passed to XIris VR's (refused without them)
     if headset then
@@ -108,6 +110,7 @@ local function renderer(m, sent)
     local ok = line == 'values' or model_send(m, line) == 1
     local s = 'format=1\n'
     for k, v in pairs(m) do s = s .. k .. '=' .. v .. '\n' end
+    for k, v in pairs(STARTS[m] or {}) do if m[k] ~= v then s = s .. 'default_' .. k .. '=' .. v .. '\n' end end
     local f = io.open(WINDOWER .. 'look-command.txt.values', 'w'); f:write(s); f:close()
     f = io.open(WINDOWER .. 'look-command.txt.result', 'w'); f:write(ok and 'ok\n' or 'rejected\n'); f:close()
 end
@@ -116,6 +119,7 @@ end
 local chat = {}
 local function start(m)
     local h = { m = m, sent = {}, cb = {}, t = 100 }
+    if m and not STARTS[m] then local s = {} for k, v in pairs(m) do s[k] = v end STARTS[m] = s end
     -- The panel's box first, then the frame rate's.
     local function new_box()
         local box = { content = '', shown = false, x = 0, y = 0 }
@@ -436,10 +440,25 @@ do
     hw.cb.unload()
     f = io.open(tmp .. '\\addon\\data\\settings.txt', 'w'); f:write(file); f:close()
 end
--- 15. Forget my settings: nothing is sent at the next start; the panel's place is kept.
-command(h2); frames(h2, 10)
-click(h2, 'Clear Saved Settings')
-check(saved() == ('x=%d\ny=%d\n'):format(x0 + 50, y0 + 30), 'forgotten, but for the panel\'s place: ' .. saved())
+-- 15. A middle-click puts one setting back to its start value (default_<key>) and forgets it. Reset to Defaults takes a
+-- second click (never the right button or the wheel), then puts every setting back ("defaults"); nothing is sent at the
+-- next start; the panel's place is kept.
+command(h2, 'display'); frames(h2, 10)
+check(value(h2, 'V-Sync') == 'On' and saved():find('vsync=1', 1, true), 'V-Sync on, and saved')
+click(h2, 'V-Sync', 7)
+check(h2.sent[#h2.sent] == 'vsync off' and m2.vsync == '0' and value(h2, 'V-Sync') == 'Off' and not saved():find('vsync', 1, true),
+    'a middle-click: back to its start value, no longer saved')
+local n2 = #h2.sent
+click(h2, 'V-Sync', 7)
+check(#h2.sent == n2, 'at its start value: a middle-click sends nothing')
+check(shown(h2, 'Middle-click: default.'), 'the panel says so')
+click(h2, 'Reset to Defaults', 4); click(h2, 'Reset to Defaults', 10, -1); click(h2, 'Reset to Defaults', 10, 1)
+check(#h2.sent == n2 and shown(h2, 'Reset to Defaults') and not shown(h2, 'click again'), 'the right button and the wheel do nothing there')
+click(h2, 'Reset to Defaults')
+check(#h2.sent == n2 and shown(h2, 'Reset to Defaults: click again to reset everything'), 'a first click asks for a second')
+click(h2, 'Reset to Defaults')
+check(h2.sent[#h2.sent] == 'defaults' and m2.sharpen == START.sharpen and m2.preset == START.preset, 'the second: every setting back')
+check(saved() == ('x=%d\ny=%d\n'):format(x0 + 50, y0 + 30), 'nothing saved, but for the panel\'s place: ' .. saved())
 h2.cb.unload()
 local m3 = copy(START)
 local h3 = start(m3)

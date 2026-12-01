@@ -5,7 +5,9 @@ addon.desc    = 'Graphics settings for XIris: /xiris opens the panel';
 -- The settings panel: tabs of every setting the renderer takes while it runs (xiris_rows.lua, shared with the Windower
 -- panel), each greyed where it cannot act now (what it needs is off, or path tracing does it its own way), and never a
 -- word in the chat. What is changed is remembered in Ashita's config\addons\xiris\settings.txt and sent again at the next
--- start; everything else is the renderer's own start values. /xiris opens and closes it; /xiris <tab> opens it on a tab.
+-- start; everything else is the renderer's own start values. Reset to Defaults puts every setting back to those (the
+-- renderer's "defaults"), a right-click one setting (from the start values the renderer lists: default_<key>).
+-- /xiris opens and closes it; /xiris <tab> opens it on a tab.
 require('common');
 local ffi = require('ffi');
 local imgui = require('imgui');
@@ -25,7 +27,7 @@ local kernel = ffi.load('kernel32');
 local send, getvalues;
 local vrsend, vrget;   -- the headset's own settings (the VR tab: R.HEADSET), where the renderer has them
 local vr_settings = ffi.new('XI12_VR_SETTINGS[1]');
-local buffer = ffi.new('char[8192]');
+local buffer = ffi.new('char[16384]');
 local open, select_tab = { false }, nil;
 local values, values_at = {}, -1e9;
 local saved, imported, applied, next_try, save_failed = {}, false, false, 0, false;
@@ -52,7 +54,7 @@ local function connect()
     return send ~= nil;
 end
 local function read_values()
-    getvalues(buffer, 8192);
+    getvalues(buffer, 16384);
     local v = {};
     for k, val in ffi.string(buffer):gmatch('([%w_]+)=([^\n]*)') do v[k] = val; end
     for k in pairs(R.LOCAL) do v[k] = saved[k] or '0'; end   -- (the panel's own, beside the renderer's)
@@ -119,6 +121,22 @@ end
 -- A pick in a list or of a mode: sent when it changes the value; the value in use is only remembered (sending a DLSS
 -- mode again would make DLSS anew).
 local function pick(key, value) if num(key) ~= value then set(key, value) else remember(key) end end
+-- One setting back to its start value (a right-click), and no longer saved. The renderer lists the start value of each
+-- setting that has moved (default_<key>); the headset's own settings are left as they are.
+local function to_default(key)
+    if R.HEADSET[key] or R.HEADSET_ACTIONS[key] then return; end
+    local d = R.LOCAL[key] and '0' or values['default_' .. key];
+    if d and d ~= values[key] then set(key, d); end
+    if saved[key] then saved[key] = nil; write_saved(); end
+end
+-- Every setting back to its start value (Reset to Defaults), and nothing saved; the headset's own settings are kept.
+local function reset_all()
+    send('defaults');
+    saved = {};
+    write_saved();
+    values_at = -1e9;   -- (read again at once)
+end
+local function right_clicked(r) return not r.off and imgui.IsItemClicked(ImGuiMouseButton_Right or 1); end
 -- At start, once the renderer is ready: what was changed before, once.
 local function apply_saved()
     if applied or now_ms() < next_try then return; end
@@ -166,14 +184,18 @@ local function row(r)
     if r.kind == 'toggle' then
         local t = { num(r.key) ~= 0 };
         if imgui.Checkbox(r.label, t) then set(r.key, t[1]); end
+        if right_clicked(r) then to_default(r.key); end
     elseif r.kind == 'slider' then
         local t = { num(r.key) * r.scale };
         if imgui.SliderFloat(r.label, t, r.lo, r.hi, r.fmt, ImGuiSliderFlags_AlwaysClamp or 0) then set(r.key, t[1] / r.scale, false); end
         if imgui.IsItemDeactivatedAfterEdit() then remember(r.key); end
+        if right_clicked(r) then to_default(r.key); end
     elseif r.kind == 'choice' then
         local current, preview = num(r.key), nil;
         for _, it in ipairs(r.items) do if it[1] == current then preview = it[2]; end end
-        if imgui.BeginCombo(r.label, preview or r.none or tostring(current), 0) then
+        local opened = imgui.BeginCombo(r.label, preview or r.none or tostring(current), 0);
+        if right_clicked(r) then to_default(r.key); end
+        if opened then
             for _, it in ipairs(r.items) do if imgui.Selectable(it[2], it[1] == current) then pick(r.key, it[1]); end end
             imgui.EndCombo();
         end
@@ -181,6 +203,7 @@ local function row(r)
         imgui.TextUnformatted(r.label);
         for i, name in ipairs(DLSS_NAMES) do
             if imgui.RadioButton(name .. '##' .. r.key, num(r.key) == i - 1) then pick(r.key, i - 1); end
+            if right_clicked(r) then to_default(r.key); end
             if i < #DLSS_NAMES then imgui.SameLine(); end
         end
     elseif r.kind == 'view' then
@@ -220,10 +243,17 @@ local function panel()
     end
     select_tab = nil;
     imgui.Separator();
-    imgui.TextDisabled(save_failed and 'Changes could not be saved for the next start.' or 'Changes apply at once and are saved for the next start.');
+    imgui.TextDisabled(save_failed and 'Changes could not be saved for the next start.' or 'Changes apply at once and are saved. Right-click a setting to reset it.');
     imgui.SameLine();
-    if imgui.Button('Clear Saved Settings') then saved = {}; write_saved(); end
-    imgui.ShowHelp('Your changes are no longer applied at the next start: XIris\'s own starting settings instead. The VR tab\'s headset settings are kept.');
+    if imgui.Button('Reset to Defaults') then imgui.OpenPopup('##xiris_reset'); end
+    imgui.ShowHelp('Every setting back to XIris\'s starting values, at once and at the next start. The VR tab\'s headset placement settings are kept.');
+    if imgui.BeginPopup('##xiris_reset') then
+        imgui.TextUnformatted('Put every setting back to XIris\'s starting values?');
+        if imgui.Button('Reset Everything##xiris_reset') then reset_all(); imgui.CloseCurrentPopup(); end
+        imgui.SameLine();
+        if imgui.Button('Cancel##xiris_reset') then imgui.CloseCurrentPopup(); end
+        imgui.EndPopup();
+    end
 end
 
 local function draw()

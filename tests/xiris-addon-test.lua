@@ -81,7 +81,9 @@ local WORDS = { dlss = { 'dlss', MODES }, ['dlss vr'] = { 'vr_dlss', MODES }, fr
     ['sun rock'] = { 'sun_rock', { round = 0, flat = 1 } },
     preset = { 'preset', { low = 1, medium = 2, high = 3, ultra = 4, off = 5 } },
     view = { 'view', { off = 0, sunonly = 6, nosun = 7, bounce = 8, meters = 9, rays = 10, truth = 12 } } };
+local STARTS = setmetatable({}, { __mode = 'k' });   -- each stand-in renderer's start values (for "defaults", default_<key>)
 local function model_send(m, line)
+    if line == 'defaults' then for k, v in pairs(STARTS[m] or {}) do m[k] = v; end return 1; end
     if line == 'helper on' then m.state_helper = 'starting'; return 1; end
     if line == 'on' or line == 'off' then m.look = line == 'on' and '1' or '0'; return 1; end
     local head, last = line:match('^(.-) (%S+)$');
@@ -102,7 +104,8 @@ end
 local printed = {};
 local function start(m)
     local h = { m = m, sent = {}, cb = {}, out = {}, calls = {}, click = {}, slide = {}, release = nil, last = nil, disabled = 0,
-        stack = {}, selected = {}, tab_off = {}, vr_sent = {}, headset = nil };
+        stack = {}, selected = {}, tab_off = {}, vr_sent = {}, headset = nil, rclick = nil };
+    if not STARTS[m] then local s = {}; for k, v in pairs(m) do s[k] = v; end STARTS[m] = s; end
     local function item(name) h.last = name; h.calls[#h.calls + 1] = name; return h.disabled == 0; end
     local gui = setmetatable({
         Begin = function(name) h.calls[#h.calls + 1] = 'Begin ' .. name; return true; end,
@@ -120,6 +123,7 @@ local function start(m)
         BeginCombo = function(name) item(name); return true; end,
         Selectable = function(name) return item(name) and h.click[name] == true; end,
         IsItemDeactivatedAfterEdit = function() return h.release ~= nil and h.last == h.release; end,
+        IsItemClicked = function(button) return button == 1 and h.rclick ~= nil and h.last == h.rclick and h.disabled == 0; end,
         TextUnformatted = function(s) h.out[#h.out + 1] = s; end,
         TextWrapped = function(s) h.out[#h.out + 1] = s; end,
         TextDisabled = function(s) h.out[#h.out + 1] = s; end,
@@ -129,6 +133,7 @@ local function start(m)
         values = function(buf)
             local s = 'format=1\n';
             for k, v in pairs(m) do s = s .. k .. '=' .. v .. '\n'; end
+            for k, v in pairs(STARTS[m] or {}) do if m[k] ~= v then s = s .. 'default_' .. k .. '=' .. v .. '\n'; end end
             ffi.copy(buf, s);
             return #s;
         end,
@@ -164,8 +169,8 @@ local function start(m)
     h.cb.load();
     return h;
 end
-local function frame(h, click, slide, release)
-    h.click, h.slide, h.release, h.calls, h.out, h.tab_off = click or {}, slide or {}, release, {}, {}, {};
+local function frame(h, click, slide, release, rclick)
+    h.click, h.slide, h.release, h.rclick, h.calls, h.out, h.tab_off = click or {}, slide or {}, release, rclick, {}, {}, {};
     h.cb.d3d_present();
     check(h.disabled == 0 and #h.stack == 0, 'every disabled block is closed');
 end
@@ -403,9 +408,34 @@ check(has(h3.sent, 'lamps strength 1.250') and has(h3.sent, 'traced on'), 'and a
 write_file(dev_options, 'lamp_strength=2.000\n');
 start(copy(START));
 check(saved_has('lamp_strength=1.250'), 'only once');
--- 17. Forget my settings: the file keeps no setting; the next start sends nothing.
-command(h3, '/xiris'); frame(h3, { ['Clear Saved Settings'] = true });
-check(not saved():find('lamp_strength', 1, true), 'forgotten: no setting saved');
+-- 17. A right-click puts one setting back to its start value (the renderer lists it as default_<key>) and forgets it;
+-- a setting at its start value sends nothing. Reset to Defaults asks first, then puts every setting back ("defaults")
+-- and keeps no setting saved; the next start sends nothing.
+command(h3, '/xiris'); frame(h3);
+frame(h3, nil, { Sharpening = 80 }, 'Sharpening');
+check(h3.m.sharpen == '0.800' and saved_num('sharpen') == 0.8, 'a slider moved, and saved');
+settle(h3);
+local n3 = #h3.sent;
+frame(h3, nil, nil, nil, 'Sharpening');
+check(#h3.sent == n3 + 1 and h3.sent[#h3.sent] == 'sharpen 0.300' and h3.m.sharpen == '0.300' and not saved():find('sharpen', 1, true),
+    'a right-click: back to its start value, no longer saved');
+settle(h3); n3 = #h3.sent;
+frame(h3, nil, nil, nil, 'Sharpening'); frame(h3, nil, nil, nil, 'Anisotropic Filtering (16x)');
+check(#h3.sent == n3, 'a setting at its start value: a right-click sends nothing');
+check(clicked(h3, 'Quality##dlss') == 'dlss quality' and saved_has('dlss=2'), 'a DLSS mode picked, and saved');
+settle(h3);
+frame(h3, nil, nil, nil, 'Quality##dlss');
+check(h3.sent[#h3.sent] == 'dlss dlaa' and h3.m.dlss == '1' and not saved():find('\ndlss=', 1, true) and not saved():find('^dlss='),
+    'a right-click on a DLSS mode: back to the start mode');
+check(h3.m.lamp_strength == '1.250' and h3.m.traced == '1', '(what came over from the developer add-on still in place)');
+frame(h3, { ['Reset to Defaults'] = true });
+check(h3.sent[#h3.sent] ~= 'defaults' and saved_has('lamp_strength=1.250'), 'Reset to Defaults asks first: nothing yet');
+frame(h3, { ['Cancel##xiris_reset'] = true });
+check(h3.sent[#h3.sent] ~= 'defaults' and saved_has('lamp_strength=1.250'), 'Cancel: nothing');
+frame(h3, { ['Reset Everything##xiris_reset'] = true });
+check(h3.sent[#h3.sent] == 'defaults' and h3.m.lamp_strength == STARTS[h3.m].lamp_strength and h3.m.traced == '0',
+    'Reset Everything: every setting back to its start value');
+check(not saved():find('lamp_strength', 1, true) and not saved():find('traced', 1, true), 'and no setting saved');
 local h4 = start(copy(START));
 frame(h4); wait_ms(600); frame(h4);
 check(#h4.sent == 0, 'and the next start sends nothing');
