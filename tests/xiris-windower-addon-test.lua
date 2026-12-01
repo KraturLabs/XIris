@@ -19,7 +19,7 @@ local function saved() return read(tmp .. '\\addon\\data\\settings.txt') end
 local function has(list, item) for _, v in ipairs(list) do if v == item then return true end end return false end
 
 -- The renderer: its start values and what this machine can do.
-local START = { ready = '1', look = '1', preset = '2', preset_keys = 'detail,sun_cutouts,sun_soft,sun_bounce,lamps_own,lamps_all,ao,ao_bodies,shafts,traced_bounces,traced_lamps,lamp_size,lamps_far,vr_edge', world = '100', vsync = '0', fps_limit = '1', fps_background = '0', cutscene_speed = '1', framegen = '0', state_timing = 'on', state_smooth = '44 of 44',
+local START = { ready = '1', look = '1', preset = '2', preset_keys = 'sun,detail,sun_cutouts,sun_soft,sun_bounce,lamps_own,lamps_all,ao,ao_bodies,shafts,traced_bounces,traced_lamps,lamp_size,lamps_far,vr_edge', world = '100', vsync = '0', fps_limit = '1', fps_background = '0', cutscene_speed = '1', framegen = '0', state_timing = 'on', state_smooth = '44 of 44',
     detail = '1', aniso = '1', sharpen = '0.300', dlss = '1',
     vr_dlss = '3', vr_edge = '35.000', sun = '1', sun_own = '1', sun_cutouts = '1', sun_characters = '1', sun_bounce = '1',
     bounce_ours = '1', lamps_own = '1', lamps_marked = '1', ao = '1', ao_strength = '0.600', shafts = '1', shaft_strength = '0.500',
@@ -63,7 +63,7 @@ local WORDS = { dlss = { 'dlss', MODES }, ['dlss vr'] = { 'vr_dlss', MODES }, fr
     ['traced preset'] = { 'traced_preset', { default = 0, d = 1, e = 2, f = 3 } },
     ['traced view'] = { 'traced_view', { off = 0, direct = 1, bounced = 2, least = 3, meters = 4, albedo = 5, normal = 6 } },
     ['sun rock'] = { 'sun_rock', { round = 0, flat = 1 } },
-    preset = { 'preset', { low = 1, medium = 2, high = 3, ultra = 4 } },
+    preset = { 'preset', { low = 1, medium = 2, high = 3, ultra = 4, off = 5 } },
     view = { 'view', { off = 0, sunonly = 6, nosun = 7, bounce = 8, meters = 9, rays = 10, closed = 11, truth = 12 } } }
 local function model_send(m, line)
     if line == 'helper on' then m.state_helper = 'starting'; return 1 end

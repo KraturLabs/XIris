@@ -106,10 +106,17 @@ int main() {
         CHECK(look_apply_command(o, "helper off") && o.helper == HelperOff && look_describe(o).find("no helper") != std::string::npos);
         CHECK(look_apply_command(o, "helper mark") && look_effective(o).helper == HelperMark);
     }
-    // The start values: the world at the screen's size, the
-    // lamp balls off; with the look on, the whole lighting chain is in effect.
+    // The start values: the world at the screen's size, the lamp balls off, and the game's own lighting (preset Off: the
+    // sun's switch off, so none of XIris's light is in effect). The other lighting values are Medium's: with a preset
+    // picked, the whole lighting chain is in effect.
     {
-        const LookOptions s = look_start(), e = look_effective(s);
+        const LookOptions start = look_start(), off = look_effective(start);
+        CHECK(start.sun == 0 && look_preset_of(start) == LookPresetOff &&
+              look_values(start).find("\npreset=5\npreset_keys=sun,detail,") != std::string::npos);
+        CHECK(off.sun == 0 && off.sun_own == 0 && off.sun_bounce == 0 && off.lamps_own == 0 && off.ao == 0 && off.sun_soft == 0);
+        LookOptions lit = start;
+        CHECK(look_apply_command(lit, "preset medium") && lit.sun == 1 && look_preset_of(lit) == 2);
+        const LookOptions s = lit, e = look_effective(s);
         CHECK(s.look == 1 && s.world == 100 && s.dlss == DlssOff && s.dlss_last == DlssDlaa && s.vr_dlss == DlssBalanced && s.detail == 1);
         CHECK(s.sun == 1 && s.sun_own == 1 && s.sun_cutouts == 1 && s.sun_characters == 1 && s.sun_rock == RockRound && s.rock_soft == 0.1f);
         CHECK(s.sun_soft == 1 && s.sun_size == 0.65f && s.sun_horizon == 1 && s.sun_horizon_height == 20.f && s.sun_path == 0.9f &&
@@ -120,9 +127,10 @@ int main() {
               s.lamps_add == 1 && s.lamps_body == 1 && s.lamps_single == 1 && s.lamps_all == 0 && s.lamps_indoors == 1 &&
               s.lamps_indoor_light == 0.5f && s.lamps_marked == 1 && s.lamps_balls == 0 && s.lamps_plants == 0);
         CHECK(s.ao == 1 && s.ao_strength == 1.f && s.ao_radius == 2.5f && s.shafts == 0 && s.glows == 0 && s.glows_still == 1 && s.eyes == 0);
-        // The quality presets: the start is Medium; each preset sets only its own keys (never DLSS, path tracing's switch,
-        // the frame limit or a look dial); a change to one of them is "custom" (0); an unknown name changes nothing.
-        CHECK(look_preset_of(s) == 2 && look_values(s).find("\npreset=2\npreset_keys=detail,") != std::string::npos);
+        // The quality presets: each sets only its own keys (never DLSS, path tracing's switch, the frame limit or a look
+        // dial); a change to one of them is "custom" (0); Off switches the sun off and back on with the next; an unknown
+        // name changes nothing.
+        CHECK(look_preset_of(s) == 2 && look_values(s).find("\npreset=2\npreset_keys=sun,detail,") != std::string::npos);
         LookOptions p = s;
         p.dlss = DlssQuality, p.traced = 1, p.fps_limit = 90, p.bounce_strength = 1.25f;
         for (const char *name : {"low", "medium", "high", "ultra"}) {
@@ -132,6 +140,9 @@ int main() {
         CHECK(look_preset_of(p) == 4 && p.traced_bounces == 3 && p.traced_lamps == 2 && p.lamps_far == 5.f && p.vr_edge == 0.f && p.shafts == 1);
         CHECK(look_apply_command(p, "preset low") && look_preset_of(p) == 1 && p.lamps_own == 0 && p.ao == 0 && p.detail == 0 && p.sun == 1);
         CHECK(look_apply_command(p, "preset high") && look_preset_of(p) == 3 && look_apply_command(p, "lamps far 4") && look_preset_of(p) == 0);
+        CHECK(look_apply_command(p, "preset off") && p.sun == 0 && look_preset_of(p) == LookPresetOff && p.lamps_far == 4.f &&
+              look_effective(p).lamps_own == 0);
+        CHECK(look_apply_command(p, "preset ultra") && p.sun == 1 && look_preset_of(p) == 4);
         const LookOptions before_bad = p;
         CHECK(!look_apply_command(p, "preset extreme") && !look_apply_command(p, "preset") && p == before_bad);
         CHECK(e.helper == HelperOn && e.motion == 1 && e.sun == 1 && e.sun_own == 1 && e.sun_bounce == 1 && e.lamps_own == 1 && e.ao == 1 &&
@@ -139,7 +150,7 @@ int main() {
         // What xi12look's window no longer offers does nothing in the start look: one that is live again
         // belongs back in the window. (Four more do nothing by how the renderer draws: glows_still while the far glows
         // are hidden, lamps_indoor_light and the turned faces' rule; the names after our sharp copy matter while DLSS is off, as at start.)
-        const auto still = [&](auto flip) { LookOptions f = look_start(); flip(f); return look_effective(f) == e; };
+        const auto still = [&](auto flip) { LookOptions f = s; flip(f); return look_effective(f) == e; };
         CHECK(s.names_after == 1 && !still([](LookOptions &f) { f.names_after = 0; }));   // (with DLSS off at start the names after our sharp copy matter: kept on)
         CHECK(still([](LookOptions &f) { f.sun_strength = 0.3f; }));
         CHECK(still([](LookOptions &f) { f.bounce_floor = 1.f; }));
@@ -169,8 +180,9 @@ int main() {
         // Minimum brightness: 0 with the look off (the picture as it was), a live control, in the values and the ini; only with
         // the game's light made ours (the old path keeps bounce_floor).
         CHECK(LookOptions{}.min_light == 0.f);
-        LookOptions ml = look_start();
-        CHECK(look_apply_command(ml, "bounce minimum 0.4") && ml.min_light == 0.4f && look_same_picture(ml, look_start()) && !(ml == look_start()));
+        const auto lit_start = [] { LookOptions o = look_start(); look_preset(o, 2); return o; };   // (the lighting on: Medium)
+        LookOptions ml = lit_start();
+        CHECK(look_apply_command(ml, "bounce minimum 0.4") && ml.min_light == 0.4f && look_same_picture(ml, lit_start()) && !(ml == lit_start()));
         CHECK(look_effective(ml).min_light == 0.4f && look_values(ml).find("\nmin_light=0.400\n") != std::string::npos);
         CHECK(look_describe(ml).find("nowhere below 40 % of the zone's ambient") != std::string::npos);
         CHECK(!look_apply_command(ml, "bounce minimum 3.5") && !look_apply_command(ml, "bounce minimum x") && ml.min_light == 0.4f);
@@ -182,8 +194,8 @@ int main() {
         CHECK(r.min_light == 0.25f && told.empty());
         // Glowing bodies' own light: 0 with the look off, a live control, in the values and the ini.
         CHECK(LookOptions{}.glow_light == 0.f);
-        LookOptions gb = look_start();
-        CHECK(look_apply_command(gb, "bounce glowing 0.25") && gb.glow_light == 0.25f && look_same_picture(gb, look_start()) && !(gb == look_start()));
+        LookOptions gb = lit_start();
+        CHECK(look_apply_command(gb, "bounce glowing 0.25") && gb.glow_light == 0.25f && look_same_picture(gb, lit_start()) && !(gb == lit_start()));
         CHECK(look_effective(gb).glow_light == 0.25f && look_values(gb).find("\nglow_light=0.250\n") != std::string::npos);
         CHECK(look_describe(gb).find("glowing bodies keep 25 % of their own light") != std::string::npos);
         CHECK(!look_apply_command(gb, "glow sharp"));   // (the try-out's choice, gone)
@@ -1113,7 +1125,7 @@ int main() {
         const LookOptions start = look_start();
         CHECK(start.aniso == 1 && start.sharpen == 0.3f && start.sun_tilt == 15.f && start.ao_bodies == 0);   // (Medium)
         CHECK(LookOptions{}.aniso == 0 && LookOptions{}.sharpen == 0.f && LookOptions{}.sun_tilt == 0.f && LookOptions{}.ao_bodies == 0);
-        LookOptions w = start;
+        LookOptions w = start; look_preset(w, 2);   // (the lighting on, Medium: the sun's own settings are described)
         CHECK(look_apply_command(w, "aniso off") && w.aniso == 0 && look_apply_command(w, "aniso on") && w.aniso == 1);
         CHECK(look_apply_command(w, "sharpen 0.5") && w.sharpen == 0.5f && !look_apply_command(w, "sharpen 1.5") && w.sharpen == 0.5f);
         CHECK(look_apply_command(w, "sun tilt -20") && w.sun_tilt == -20.f && !look_apply_command(w, "sun tilt 50") && w.sun_tilt == -20.f);

@@ -10,9 +10,10 @@ turn the wheel down to lower it, and drag its title to move it. What you change 
 
 ## Quality presets
 
-The Display tab's **Quality Preset** sets what costs the graphics card most, in one step. It never changes DLSS, Frame
-Generation, Path Tracing on or off, Max FPS or the look's own sliders (intensities, colors, darkness). XIris starts at Medium.
-Change any of its settings afterwards and the row says Custom; that change is kept at the next start.
+The Display tab's **Quality Preset** sets the lighting XIris adds, in one step. It never changes DLSS, Frame Generation, Path
+Tracing on or off, Max FPS or the look's own sliders (intensities, colors, darkness). XIris starts at **Off**: the game's own
+lighting, with XIris's sharper picture and frame rates; Low to Ultra add XIris's lighting at that level. Change any of their
+settings afterwards and the row says Custom; that change is kept at the next start.
 
 | | Low | Medium | High | Ultra |
 |---|---|---|---|---|

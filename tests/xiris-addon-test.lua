@@ -26,7 +26,7 @@ check(read_file(root .. '/addons/xiris/xiris_rows.lua') == read_file(root .. '/a
     'the rows file is the same in the Ashita and the Windower folder');
 
 -- The renderer: the start values (look_start, roughly) and what this machine can do.
-local START = { ready = '1', look = '1', preset = '2', preset_keys = 'detail,sun_cutouts,sun_soft,sun_bounce,lamps_own,lamps_all,ao,ao_bodies,shafts,traced_bounces,traced_lamps,lamp_size,lamps_far,vr_edge', world = '100', vsync = '0', fps_limit = '1', fps_background = '0', cutscene_speed = '1', framegen = '0', state_timing = 'on', state_smooth = '44 of 44',
+local START = { ready = '1', look = '1', preset = '2', preset_keys = 'sun,detail,sun_cutouts,sun_soft,sun_bounce,lamps_own,lamps_all,ao,ao_bodies,shafts,traced_bounces,traced_lamps,lamp_size,lamps_far,vr_edge', world = '100', vsync = '0', fps_limit = '1', fps_background = '0', cutscene_speed = '1', framegen = '0', state_timing = 'on', state_smooth = '44 of 44',
     detail = '1', aniso = '1', sharpen = '0.300', dlss = '1', vr_dlss = '3', vr_edge = '35.000', dlss_effects = '1', sun = '1', sun_cutouts = '1', plant_self = '1.000', sun_characters = '1',
     bodies_pixel = '1', sun_own = '1', sun_rock = '0', rock_soft = '0.000', sun_layers = '1', sun_all = '1', sun_soft = '1',
     sun_size = '0.530', sun_horizon = '1', sun_horizon_height = '8.000', sun_tilt = '15.000', night = '0.500', sun_bounce = '1',
@@ -79,7 +79,7 @@ local WORDS = { dlss = { 'dlss', MODES }, ['dlss vr'] = { 'vr_dlss', MODES }, fr
     ['traced preset'] = { 'traced_preset', { default = 0, d = 1, e = 2, f = 3 } },
     ['traced view'] = { 'traced_view', { off = 0, direct = 1, bounced = 2, least = 3, meters = 4, albedo = 5, normal = 6 } },
     ['sun rock'] = { 'sun_rock', { round = 0, flat = 1 } },
-    preset = { 'preset', { low = 1, medium = 2, high = 3, ultra = 4 } },
+    preset = { 'preset', { low = 1, medium = 2, high = 3, ultra = 4, off = 5 } },
     view = { 'view', { off = 0, sunonly = 6, nosun = 7, bounce = 8, meters = 9, rays = 10, truth = 12 } } };
 local function model_send(m, line)
     if line == 'helper on' then m.state_helper = 'starting'; return 1; end

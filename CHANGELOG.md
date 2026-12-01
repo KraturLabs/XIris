@@ -26,9 +26,10 @@ The first version under the name XIris.
   greyed: path tracing does their work itself.
 - "Original Lighting in Indoor Zones" (was "in Caves") says it only acts in zones with no sun or moon at all, and the
   panel says when the zone you are in is not one (a cave in an outdoor zone, like Qufim Island's, is not).
-- Quality presets: the Display tab's "Quality Preset" (Low, Medium, High, Ultra; `/look preset high`) sets what costs the
-  graphics card most in one step, and never DLSS, path tracing on or off, the frame limit or the look's dials. XIris starts
-  at Medium. Change one of its settings afterwards and the row says Custom ([docs/SETTINGS.md](docs/SETTINGS.md)).
+- Quality presets: the Display tab's "Quality Preset" (Off, Low, Medium, High, Ultra; `/look preset high`) sets the
+  lighting XIris adds in one step, and never DLSS, path tracing on or off, the frame limit or the look's dials. XIris starts
+  at Off: the game's own lighting, with XIris's picture and frame rates; a preset adds its lighting. Change one of its
+  settings afterwards and the row says Custom ([docs/SETTINGS.md](docs/SETTINGS.md)).
 - DLSS is off at the first start: pick a mode on the DLSS tab (`dlss toggle` turns DLAA on).
 - With frame generation on, NVIDIA Reflex's low latency mode is on too, as NVIDIA asks: it takes back the delay that
   queued real frames add. Off again with frame generation.

@@ -530,8 +530,9 @@ bool look_parse_world(const char *text, uint32_t &world);     // "game", "screen
 // picture before it), which the tests start from.
 LookOptions look_start();
 // Quality presets 1 to 4 (Low, Medium, High, Ultra; `preset low` and so on): what costs the graphics card most, nothing of
-// DLSS, path tracing's switch or the look's dials. look_preset_of: the preset the options match, 0 when none (custom).
-constexpr unsigned LookPresets = 4;
+// DLSS, path tracing's switch or the look's dials; and 5, Off (`preset off`, the start): the game's own lighting.
+// look_preset_of: the preset the options match, Off whenever the sun is off, 0 when none (custom).
+constexpr unsigned LookPresets = 4, LookPresetOff = 5;
 bool look_preset(LookOptions &o, unsigned preset);
 unsigned look_preset_of(const LookOptions &o);
 const char *look_preset_keys();   // the values' keys a preset sets, comma-separated

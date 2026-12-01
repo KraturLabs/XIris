@@ -16,7 +16,7 @@ local number = function(prefix) return cmd(prefix, decimal) end
 -- Each setting: the command that sets it from the value as the renderer reports it.
 M.COMMANDS = {
     look = function(v) return onoff(v) end,
-    preset = cmd('preset', word({ 'low', 'medium', 'high', 'ultra' }, 'medium')),
+    preset = cmd('preset', word({ 'low', 'medium', 'high', 'ultra', 'off' }, 'off')),
     world = function(v) v = tonumber(v) or 100; return 'world ' .. (v == 0 and 'game' or v == 100 and 'screen' or tostring(v)) end,
     vsync = switch('vsync'), detail = switch('detail'), aniso = switch('aniso'), sharpen = number('sharpen'),
     fps_limit = function(v) v = tonumber(v) or 1; return 'fps ' .. (v == 0 and 'off' or v == 1 and 'screen' or tostring(v)) end,
@@ -128,10 +128,10 @@ local function display(c)
     return {
         toggle('look', 'XIris Graphics', 'All of XIris\'s improvements to the picture. Off shows the game\'s original look, '
             .. 'for comparing; everything else waits while it is off, except V-Sync and Maximum LOD.'),
-        choice('preset', 'Quality Preset', { { 1, 'Low' }, { 2, 'Medium' }, { 3, 'High' }, { 4, 'Ultra' } }, 'The settings that '
-            .. 'cost the most, in one step. Low: sun and moon shadows. Medium: soft shadows, GI, local lights, AO. High: all '
-            .. 'lamps, soft lamp shadows, volumetric lighting. Ultra: everything at its highest. DLSS and Path Tracing stay as '
-            .. 'you set them. Custom: changed since.', { none = 'Custom' }),
+        choice('preset', 'Quality Preset', { { 5, 'Off (Game\'s Lighting)' }, { 1, 'Low' }, { 2, 'Medium' }, { 3, 'High' }, { 4, 'Ultra' } },
+            'The lighting XIris adds, in one step. Off: the game\'s own (at start). Low: sun and moon shadows. '
+            .. 'Medium: soft shadows, GI, local lights, AO. High: all lamps, soft lamp shadows, volumetric lighting. Ultra: '
+            .. 'everything at its highest. DLSS and Path Tracing stay as you set them. Custom: changed since.', { none = 'Custom' }),
         toggle('vsync', 'V-Sync', 'Waits for the screen\'s refresh, so the picture never tears. Usually on with G-Sync; '
             .. 'Max FPS still sets the rate.', { vr_why = 'In VR: the headset sets the pace' }),
         choice('fps_limit', 'Max FPS', { { 0, 'Unlimited' }, { 1, 'Match Display' }, { 30, '30' }, { 60, '60' }, { 90, '90' },

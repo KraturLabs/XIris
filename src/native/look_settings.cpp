@@ -91,10 +91,14 @@ constexpr LookPreset kPresets[LookPresets] = {
 };
 }
 const char *look_preset_keys() {
-    return "detail,sun_cutouts,sun_soft,sun_bounce,lamps_own,lamps_all,ao,ao_bodies,shafts,traced_bounces,traced_lamps,lamp_size,lamps_far,vr_edge";
+    return "sun,detail,sun_cutouts,sun_soft,sun_bounce,lamps_own,lamps_all,ao,ao_bodies,shafts,traced_bounces,traced_lamps,lamp_size,lamps_far,vr_edge";
 }
+// Off (LookPresetOff): none of XIris's added light, the game's own lighting (the sun's switch off, which takes everything
+// built on it along); the other presets' values stay for the next one. Low to Ultra switch the sun on again.
 bool look_preset(LookOptions &o, unsigned preset) {
+    if (preset == LookPresetOff) { o.sun = 0; return true; }
     if (preset < 1 || preset > LookPresets) return false;
+    o.sun = 1;
     const LookPreset &p = kPresets[preset - 1];
     o.detail = p.detail, o.sun_cutouts = p.sun_cutouts, o.sun_soft = p.sun_soft, o.sun_bounce = p.sun_bounce;
     o.lamps_own = p.lamps_own, o.lamps_all = p.lamps_all, o.ao = p.ao, o.ao_bodies = p.ao_bodies, o.shafts = p.shafts;
@@ -103,6 +107,7 @@ bool look_preset(LookOptions &o, unsigned preset) {
     return true;
 }
 unsigned look_preset_of(const LookOptions &o) {
+    if (!o.sun) return LookPresetOff;
     for (unsigned i = 0; i < LookPresets; ++i) {
         const LookPreset &p = kPresets[i];
         if (o.detail == p.detail && o.sun_cutouts == p.sun_cutouts && o.sun_soft == p.sun_soft && o.sun_bounce == p.sun_bounce &&
@@ -141,7 +146,8 @@ LookOptions look_start() {
     o.shafts = 1;
     o.glows = 0, o.glows_still = 1;   // the big far glows hidden; held still if shown
     o.lamp_halos = 0;   // the game's glow cards at lamps hidden: the lamps' own light instead
-    look_preset(o, 2);   // Medium: lighter than everything on, for graphics cards of every size
+    look_preset(o, 2);   // Medium's values, for when the lighting is switched on without a preset picked
+    look_preset(o, LookPresetOff);   // starting with the game's own lighting: the player picks a preset to add ours
     return o;
 }
 
@@ -300,7 +306,8 @@ bool look_apply_command(LookOptions &o, const char *line) {
         else if (is(verb, "night")) ok = number(word, 0, 1, next.night);   // darker nights, 0 to 1
         else if (is(verb, "mist")) ok = number(word, 0, 1, next.mist);   // ground mist, 0 to 1
         else if (is(verb, "traced")) ok = flag(word, "off", "on", next.traced);   // path tracing
-        else if (is(verb, "preset")) {   // a quality preset: low, medium, high or ultra (look_preset)
+        else if (is(verb, "preset")) {   // a quality preset: off, low, medium, high or ultra (look_preset)
+            if (is(word, "off")) ok = look_preset(next, LookPresetOff);
             for (unsigned i = 0; i < LookPresets && !ok; ++i)
                 if (is(word, kPresets[i].name)) ok = look_preset(next, i + 1);
         }
