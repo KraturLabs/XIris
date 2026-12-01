@@ -1,6 +1,6 @@
 # Changes
 
-## Unreleased
+## 1.0.2
 
 - The settings panel's Clear Saved Settings is now **Reset to Defaults**: every setting goes back to XIris's starting
   values at once (it asks first). Clear Saved Settings only stopped your changes being applied at the next start, and
