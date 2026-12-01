@@ -41,7 +41,7 @@ as section 7 allows.
 |---|---|
 | Everything not listed below | GPL-3.0-or-later with the permissions above, Copyright (C) 2026 KraturLabs |
 | `src/d3d8/source/` (the DLL's entry points and `IDirect3D8`) | From d3d8to9 by Patrick Mours, BSD 2-Clause; XIris's changes GPL-3.0-or-later |
-| `src/scene/cloth.cpp`, `cloth.hpp`, their cases in `tests/scene-registry-test.cpp`, the bounds test in `src/native/scenery_assets.cpp`, the material pack's reader in `src/native/material_pack.cpp` and `material_maps.cpp` | Ported from Vana Client, MIT, Copyright (c) 2026 Lenon Kitchens; XIris's changes GPL-3.0-or-later |
+| `src/scene/cloth.cpp`, `cloth.hpp`, their cases in `tests/scene-registry-test.cpp`, the bounds test in `src/native/scenery_assets.cpp`, the material pack's reader in `src/native/material_pack.cpp` and `material_maps.cpp` | Ported, MIT, Copyright (c) 2026 Lenon Kitchens (its notice in THIRD_PARTY_NOTICES.md); XIris's changes GPL-3.0-or-later |
 | `src/native/game_smooth.cpp` | Rebuilt from TrueFPS's smooth mode, MIT, Copyright (c) 2026 SQLCommit; XIris's changes GPL-3.0-or-later |
 | `src/native/game_waits.cpp`, and `PacedCountdown` in `game_clock.hpp` | Rebuilt from TrueFPS's waits and caret pacing, MIT, Copyright (c) 2026 SQLCommit; XIris's changes GPL-3.0-or-later |
 | `GameStep` in `src/native/game_clock.hpp`, `src/native/game_time.cpp`, and the cutscene patterns in `client_discovery.cpp` | Rebuilt from TrueFPS's frame step and cutscene speed-up, MIT, Copyright (c) 2026 SQLCommit; XIris's changes GPL-3.0-or-later |

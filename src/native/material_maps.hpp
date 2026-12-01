@@ -1,9 +1,8 @@
 #pragma once
 // Material maps (the path tracing tab's "Material maps"): a normal map and a roughness / metal map for the game's own world
-// and gear textures, from Vana Client's material pack ("Material Maps 2": PBRify Remix's normals and roughness, a guessed
-// metal on gear; https://github.com/lenonk/vana-client, MIT: crates/vana-client/src/material.rs). The game has none. The
-// pack finds a texture by its content (Vana's Texture::content_key over its top level as the game's files store it), so
-// every copy of a texture, in whatever DAT, draws with the maps made for it. The pack is not ours to ship: it is read from
+// and gear textures, from a material pack the player provides (none ships with XIris; the reader is adapted under MIT, see
+// THIRD_PARTY_NOTICES.md). The game has none. The pack finds a texture by its content (a key over its top level as the
+// game's files store it), so every copy of a texture, in whatever DAT, draws with the maps made for it. It is read from
 // `native.material_pack` (default: a `materials` folder beside the renderer).
 #include <cstddef>
 #include <cstdint>
@@ -13,12 +12,12 @@
 #include <d3d12.h>
 
 namespace xi12::native {
-// The pack's key of a texture's top level, as Vana Client keys it (dat/zone.rs Texture::content_key): FNV-1a over the size
-// (width << 32 | height), then the kind (DXT1 1, DXT3 2), then the blocks as little-endian 64-bit words, and splitmix64's
-// finish; DXT3's alpha with each 4-bit value doubled first (the game's PS2 alpha, whose whole is 8; texmip.rs). `fourcc`:
-// the D3D format. False: a texture the pack cannot know (another format, or fewer bytes than its blocks).
-// shortcut: the game's 32-bit textures are left out (Vana keys them by their colours as its own decoder makes them: 30 of
-// the 17 080 retail textures the pack knows); upgrade if those ever matter.
+// The pack's key of a texture's top level: FNV-1a over the size (width << 32 | height), then the kind (DXT1 1, DXT3 2),
+// then the blocks as little-endian 64-bit words, and splitmix64's finish; DXT3's alpha with each 4-bit value doubled first
+// (the game's PS2 alpha, whose whole is 8). `fourcc`: the D3D format. False: a texture the pack cannot know (another
+// format, or fewer bytes than its blocks).
+// shortcut: the game's 32-bit textures are left out (a pack keys them by their decoded colours: a few dozen of about 17 000
+// retail textures); upgrade if those ever matter.
 bool material_key(uint32_t fourcc, const uint8_t *blocks, size_t bytes, uint32_t width, uint32_t height, uint64_t &key);
 // index.bin: "VMIX", a count, then that many (content key, map key) pairs, sorted by content key. Our names file,
 // xiris-names.bin (scripts/material-names.py): "XMNM" and the same pairs by a texture's identity as the game names it

@@ -1,4 +1,4 @@
-// Ported from Vana Client's cloth.rs (MIT, Copyright (c) 2026 Lenon Kitchens);
+// Ported under MIT (Copyright (c) 2026 Lenon Kitchens);
 // see cloth.hpp for the notice and the local-client verification.
 #include "cloth.hpp"
 #include <cmath>

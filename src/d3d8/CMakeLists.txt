@@ -137,7 +137,7 @@ if(XI12_SCENE_DEBUG)
   add_executable(rt-pack-tests ../../tests/rt-pack-test.cpp ../native/rt_pack.cpp)
   target_include_directories(rt-pack-tests PRIVATE source ../front ../native)
   target_compile_definitions(rt-pack-tests PRIVATE _CRT_SECURE_NO_WARNINGS)
-  #: the material pack's keys, index and map files (Vana Client's), offline.
+  #: the material pack's keys, index and map files, offline.
   add_executable(material-maps-tests ../../tests/material-maps-test.cpp ../native/material_pack.cpp)
   target_include_directories(material-maps-tests PRIVATE ../native)
   #: which casters go to the sun's helper (every opaque one, the nearest cut-outs, the fade), offline.

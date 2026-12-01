@@ -282,7 +282,7 @@ struct LookOptions {
     // "water...": Bastok Markets); where the water is the game's effect alone (Windurst Waters) there is no mirror yet.
     // 0 none (the start), to 1.
     float traced_water = 0.f;
-    // Material maps (material_maps.hpp, Vana Client's material pack read from `native.material_pack`): with our own light,
+    // Material maps (material_maps.hpp, a material pack read from `native.material_pack`): with our own light,
     // our scenery's textures take the pack's relief in the sun and moon, and its bent normal goes to path tracing's lamps,
     // bounces, mirrors and grain remover; with surface shine, each texel's roughness makes its mirror sharper or blurrier,
     // stronger or weaker. Their tilt: 0 none (the start), 1 as the pack made it, to 3.

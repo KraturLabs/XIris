@@ -998,7 +998,7 @@ int main(int argc,char **argv) {
     auto &wind_transition=invalid_world.touch(SceneFamily::Wind,uintptr_t(placement));
     CHECK(invalid_world.objects.size()==1 && wind_transition.family==SceneFamily::Wind && wind_transition.generation==dormant_generation);
 #ifdef XI12_TEST_ACTOR_ANIMATION
-    {   // Cloth step, cases ported from Vana Client's cloth.rs tests (MIT).
+    {   // Cloth step, cases ported with the cloth simulation (MIT, THIRD_PARTY_NOTICES.md).
         using namespace xi12::scene;
         const float identity[16]{1,0,0,0, 0,1,0,0, 0,0,1,0, 0,0,0,1};
         ClothSpec spec; spec.one=2; spec.pins_one=1; spec.group1=1; spec.k[0]=spec.k[1]=.5f; spec.damping=.9f; spec.gravity=.1f;

@@ -135,16 +135,16 @@ The first version under the name XIris.
 - Water mirrors (`native.rt_traced_water`, off at start; with path tracing): water shows the sky, the shore and the
   buildings, more the flatter you look across it. The water itself stays as the game draws it. So far only where a
   zone's scenery holds the game's own water planes (Bastok Markets).
-- Material maps (`native.material_maps`, off at start; with our own sun and moon light): relief from Vana Client's
-  material pack on the scenery's textures. Stone, sand, wood and brick catch the sun, the moon and, with path tracing,
-  lamps, bounced light and mirrors in their grain; with surface shine, smooth patches mirror more than rough ones. The
-  pack is not part of XIris: unpack its `index.bin` and `maps` into a `materials` folder beside `d3d8.dll`, or name its
+- Material maps (`native.material_maps`, off at start; with our own sun and moon light): relief from a material pack
+  (normal and roughness maps) on the scenery's textures. Stone, sand, wood and brick catch the sun, the moon and, with
+  path tracing, lamps, bounced light and mirrors in their grain; with surface shine, smooth patches mirror more than rough
+  ones. No pack is part of XIris: put one's `index.bin` and `maps` into a `materials` folder beside `d3d8.dll`, or name its
   folder with `native.material_pack`. A slider in the panel's path tracing tab. A pack finds a texture by its picture, so
-  a pack made from an HD texture pack's own textures lines up with them. With Vana's pack under an HD texture pack
-  (XIPivot), the replaced textures can find the maps of the game's own texture by its name instead: run
-  `python -I scripts\material-names.py <game folder> <pack folder>` once to write the pack's names file (in a test with
-  NextHD, 85 % of its world and gear textures, none wrong), but those maps were made for the game's own pictures and do
-  not line up with the HD ones. The Checks tab shows which textures have maps: green, and red where the pack has none.
+  a pack made from an HD texture pack's own textures lines up with them. With a pack made for the game's own textures
+  under an HD texture pack (XIPivot), the replaced textures can find the maps of the game's own texture by its name
+  instead: run `python -I scripts\material-names.py <game folder> <pack folder>` once to write the pack's names file, but
+  those maps were made for the game's own pictures and do not line up with the HD ones. The Checks tab shows which
+  textures have maps: green, and red where the pack has none.
 - Gear shine as on the PS2 (`native.gear_shine`, off at start; not yet seen working in the game): reflective gear's
   reflection is read from the middle of its picture and added at full strength. The PC game reads the picture's corner
   and adds half, as portfix found.

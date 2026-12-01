@@ -223,7 +223,7 @@ uint oct16(float3 n) {
 }
 // Material maps (material_maps.hpp): `base` tilted by the map (`tilt`: its x and y, DirectX's way, green toward +v) on a
 // frame made from the screen slopes of the point (dp1, dp2) and of its uv (du1, du2): the game's meshes carry no tangents
-// (Vana Client's zone.wgsl surface()). The frame's sign from the slopes' own turn against `base`, so it holds whichever
+// (adapted under MIT, see THIRD_PARTY_NOTICES.md). The frame's sign from the slopes' own turn against `base`, so it holds whichever
 // way a face is wound or turned. No tilt: `base`.
 float3 bend(float3 base,float2 tilt,float3 dp1,float3 dp2,float2 du1,float2 du2) {
  const float3 p2=cross(dp2,base),p1=cross(base,dp1);
@@ -242,7 +242,7 @@ uint fog_marked(uint n) { const uint i=uint(closed.z+.5); return (n&0xFFFEFFFCu)
 struct OwnOut { float4 color:SV_Target0; float4 term:SV_Target1; float depth:SV_Target2; uint2 surface:SV_Target3; uint2 lamps:SV_Target4; float4 paint:SV_Target5; };
 OwnOut ps_sun_own(OwnVertex o) {
  // The material maps' slopes and texels before any branch (they take derivatives): the map's tilt at the draw's
- // strength, less its average tilt (its last level: ground tiles laid at different turns lit each tile apart, Vana's
+ // strength, less its average tilt (its last level: ground tiles laid at different turns lit each tile apart, a
  // checkerboard), and never past 72 degrees. Empty views (no maps) give none.
  const float3 dp1=ddx(o.at.xyz),dp2=ddy(o.at.xyz); const float2 du1=ddx(o.v.uv),du2=ddy(o.v.uv);
  float2 tilt=(mat_normal.Sample(sampler0,o.v.uv).rg-mat_normal.SampleLevel(sampler0,o.v.uv,16).rg)*2*maps.x;
@@ -276,7 +276,7 @@ OwnOut ps_sun_own(OwnVertex o) {
  const float3 fn=mapped ? bend(n,tilt,dp1,dp2,du1,du2) : n,rn=mapped ? bend(sn,tilt,dp1,dp2,du1,du2) : sn;
  const float fndl=dot(fn,own.xyz),relief=mapped && !bump ? min(saturate(dot(rn,own.xyz))/max(dot(sn,own.xyz),.05),2) : 1;
  // A bump piece (the game's kind 3: much of the zones' ground and walls) with our maps takes them in place of the game's
- // own bump map (as Vana Client does), as a normal in the game's tangent frame: on the true face in the flat mode (as the
+ // own bump map, as a normal in the game's tangent frame: on the true face in the flat mode (as the
  // frame below), on the smooth normal in the round one (as its vertex light was made).
  if(bump && mapped) {
   const bool flat=own_view.y>.5; const float3 base=flat ? n : sn,bent=flat ? fn : rn;

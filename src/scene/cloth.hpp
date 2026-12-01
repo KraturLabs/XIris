@@ -1,13 +1,12 @@
 #pragma once
 // Cloth meshes (capes, banners): the original client's particle simulation.
 //
-// The algorithm and its constants follow Vana Client's reverse engineering of
-// FFXiMain (crates/vana-client/src/client/cloth.rs and its MODLOG section
-// "Cloth: wind gusts and the cloth simulation"), checked here against the
-// local client image (solver 0x10023710, collision 0x10023be0, sweep
-// 0x10024030, normals 0x10024910).
+// The algorithm and its constants follow a reverse engineering of FFXiMain
+// published under MIT (THIRD_PARTY_NOTICES.md), checked here against a
+// client image (solver 0x10023710, collision 0x10023be0, sweep 0x10024030,
+// normals 0x10024910).
 //
-// Portions ported from Vana Client, MIT License,
+// Portions ported under the MIT License,
 // Copyright (c) 2026 Lenon Kitchens. Permission is hereby granted, free of
 // charge, to any person obtaining a copy of this software and associated
 // documentation files (the "Software"), to deal in the Software without

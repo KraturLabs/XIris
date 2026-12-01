@@ -265,7 +265,7 @@ local function sun(c)
         slider('sun_horizon_height', 'Sunrise & Sunset Fade Angle', 2, 30, '%.0f degrees', 1, 'How high above the horizon '
             .. 'the fade starts. Higher: a longer, gentler dawn and dusk.', { indent = 2, off = not own or not c.on('sun_horizon'), step = 1 }),
         heading('Surfaces'),
-        slider('material_maps', 'Material Maps', 0, 300, PCT, 100, 'Surface detail from the Vana Client material pack: '
+        slider('material_maps', 'Material Maps', 0, 300, PCT, 100, 'Surface detail from a material pack (none is included): '
             .. 'stone, sand, wood and gear catch the sun, moon and lamps in their grain; with Path Tracing reflections, '
             .. 'smooth spots reflect more than rough ones. Needs the pack in the "materials" folder beside XIris. 0%: off.',
             { indent = 1, off = not own, step = 10 }),
