@@ -520,8 +520,7 @@ local function vr(c)
             .. 'four, and Volumetric Lighting takes half its steps: faster. 0: every pixel in full.', { step = 5 }),
         toggle('vr_spacewarp', 'Spacewarp', 'A new picture at every headset refresh, also between the game\'s frames: the '
             .. 'last one moved to where your head is and the world carried along its own motion, so turning, walking and '
-            .. 'moving characters glide. Needs VR DLSS.',
-            { off = c.num('vr_dlss') == 0 or c.v.state_dlss_available == 'no' }),
+            .. 'moving characters glide.'),
         slider('headset_scale', 'VR Render Scale', 25, 150, PCT, 100, 'The headset\'s image resolution compared with '
             .. 'SteamVR\'s recommended size. Applied when the headset program restarts (the button below).', h({ step = 5 })),
         { kind = 'button', label = 'Restart Headset Program', help = 'Applies VR Render Scale: the headset goes black for a '

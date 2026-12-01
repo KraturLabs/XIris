@@ -348,7 +348,13 @@ void look_frame_end() {
     if (vr && chosen.look) chosen.dlss=chosen.vr_dlss;
     // Path tracing's own DLSS mode (flat), where path tracing will run with it: also with the DLSS tab off.
     else if (const uint32_t traced=look_traced_dlss(chosen)) chosen.dlss=traced;
+    // A card that cannot run DLSS: none, whatever the mode chosen (else an upscaling mode drew the picture smaller and only
+    // stretched it back, and in the headset the eyes' step stayed shut).
+    if (dlss_impossible()) chosen.dlss=DlssOff;
     LookOptions want=look_effective(chosen);
+    // Spacewarp in the headset: the eyes' depth and motion are made in the helper's step (eyes_cut_look), so it keeps the
+    // helper on (a plain copy where nothing else asks for it), with or without DLSS.
+    if (vr && want.look && want.vr_spacewarp) { if (!want.helper) want.helper=HelperOn; want.motion=1; }
     look_off_reason_=nullptr;
     if (want.look && vr) { want.world=0; want.names_after=0; }
     else if (want.look && !look_hooks_tried_) install_look_hooks();

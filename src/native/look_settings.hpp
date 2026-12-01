@@ -39,7 +39,8 @@ struct LookOptions {
     float vr_edge = 35.f;
     // VR: spacewarp. Each eye's depth and motion go to the headset program with the eyes, and it moves every picture it
     // shows to the head pose and the moment it is shown at, the world's motion carried on between the game's frames
-    // (XIris VR's warp). Needs the look in the eyes (DLSS in the headset: its motion). "spacewarp on|off", native.vr_spacewarp.
+    // (XIris VR's warp). Needs the look in the eyes (the helper's step makes the eyes' depth and motion; spacewarp keeps it
+    // on, with or without DLSS). "spacewarp on|off", native.vr_spacewarp.
     uint32_t vr_spacewarp = 1;
     // the sun's and moon's shadows, ray-traced in the helper on our scenery before DLSS
     uint32_t sun = 0;

@@ -2063,6 +2063,17 @@ static const std::wstring &nvidia_dir() {
 // Why DLSS cannot run on this machine, found before the helper tries it (read once; "" when nothing stands in its way):
 // not an NVIDIA card (DXGI's vendor id), or NVIDIA's DLL in neither place NGX looks (native.nvidia_dir, beside the
 // helper). A card NVIDIA's NGX itself turns down (no DLSS on it) shows once the helper has tried (look_values_state).
+// ... and whether DLSS cannot run at all: blocked, or NVIDIA's NGX said the card has none (0xBAD00001), kept for the
+// session (asked no more, the answer would lapse, and the mode would come and go with new pictures each time).
+mutable bool dlss_refused_=false;
+bool dlss_impossible() const {
+    if (!dlss_refused_) {
+        long sr=look::PartOff; unsigned code=0;
+        r_.look_link.sr_status(sr,code);
+        dlss_refused_=sr==look::PartFailed && code==0xBAD00001u;
+    }
+    return dlss_refused_ || *dlss_blocked();
+}
 const char *dlss_blocked() const {
     static const char *why=[this] {
         DXGI_ADAPTER_DESC1 d{};

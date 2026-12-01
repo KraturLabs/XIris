@@ -1,5 +1,11 @@
 # Changes
 
+## Unreleased
+
+- On a graphics card that can't run DLSS, none is used, whatever DLSS mode is set: an upscaling mode drew the picture
+  smaller and only stretched it back.
+- In VR, Spacewarp works without VR DLSS, so on any graphics card (XIris VR).
+
 ## 1.0.0
 
 The first release.
