@@ -644,7 +644,7 @@ template<bool Inspection> void SceneRegistry::begin_impl(const ZoneLight *light,
     }
     if(view_requested && view_layout.collision_owner) {
         const auto owner=renderer+view_layout.collision_owner;
-        const char *refresh_reason=nullptr;
+        const char *refresh_reason=nullptr, *view_failure="unknown";
         if(!view_distance_only && (!view_ready || !scene_view_refresh(owner,view_layout,view_grid,&refresh_reason))) {
             if(view_ready && refresh_reason) log("native: M1 view snapshot refresh epoch=%llu reason=%s",epoch,refresh_reason);
             LARGE_INTEGER view_started; QueryPerformanceCounter(&view_started);
@@ -655,9 +655,11 @@ template<bool Inspection> void SceneRegistry::begin_impl(const ZoneLight *light,
                 view_grid={}; view_ready=true; view_distance_only=true;
                 log("native: M1 view epoch=%llu distance-only selection (moving-zone ride: pool 0 mode 3 %s, pool 1 %u pieces)",epoch,
                     pool_moving[0]?"registered":"left to the game",pools[1].count);
-            } else view_ready=scene_view_snapshot(owner,view_layout,pools[0].placements,pools[0].count,layout.placement_step,view_grid);
+            } else view_ready=scene_view_snapshot(owner,view_layout,pools[0].placements,pools[0].count,layout.placement_step,view_grid,&view_failure);
             if(view_ready) log("native: M1 view snapshot epoch=%llu cells=%zu objects=%zu geometries=%zu collision_pairs=%zu lists=%zu ms=%.2f",epoch,size_t(view_grid.width)*view_grid.height,view_grid.objects.size(),view_grid.geometries.size(),view_grid.collisions.size(),view_grid.lists.size(),qpc_ms_since(view_started));
-            if(!view_ready && !view_error_logged) {log("native: M1 view selection unavailable for epoch=%llu; original path retained",epoch);view_error_logged=true;}
+            // (once per scene: the snapshot is retried every frame, and its success is logged as usual)
+            if(!view_ready && !view_error_logged) {log("native: M1 view selection unavailable for epoch=%llu: %s (zone pools %u and %u pieces); original path retained",
+                epoch,view_failure,pools[0].count,pools[1].count);view_error_logged=true;}
         }
         if(view_ready) {
             view_has_lists=!view_distance_only && rd<uint32_t>(renderer+layout.pool_data-view_layout.pool_data_field+view_layout.pool_list_count_field)!=0;

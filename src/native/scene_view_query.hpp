@@ -56,8 +56,9 @@ struct SceneViewResult { bool hit = false; uint32_t list = 0; };
 bool scene_view_contains(const SceneViewTriangle &triangle, const DirectX::XMFLOAT3 &point);
 SceneViewResult scene_view_query(const SceneViewGrid &grid, const DirectX::XMFLOAT3 &eye);
 // Copies the loaded, relocated grid and lists; returns false without publishing
-// a partial snapshot if the native memory or pool relationship is unresolved.
-bool scene_view_snapshot(uintptr_t owner, const SceneViewLayout &layout, uintptr_t pool, uint32_t count, uint32_t stride, SceneViewGrid &out);
+// a partial snapshot if the native memory or pool relationship is unresolved (`why`: which, for the log).
+bool scene_view_snapshot(uintptr_t owner, const SceneViewLayout &layout, uintptr_t pool, uint32_t count, uint32_t stride, SceneViewGrid &out,
+    const char **why=nullptr);
 bool scene_view_refresh(uintptr_t owner, const SceneViewLayout &layout, SceneViewGrid &grid, const char **reason=nullptr);
 bool scene_view_native_members(uintptr_t list, uintptr_t pool, uint32_t count, uint32_t stride, std::vector<uint8_t> &out);
 bool scene_view_admits(const SceneViewGrid &grid, uint32_t list, uint32_t placement,

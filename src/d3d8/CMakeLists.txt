@@ -21,6 +21,7 @@ set(D3D8TO9_SOURCE
   ../native/renderer.cpp
   ../native/rt_assets.cpp
   ../native/rt_pack.cpp
+  ../native/crash_record.cpp
   ../native/shutdown_diagnostics.cpp
   ../native/resources.cpp
   ../native/pipeline.cpp
@@ -146,6 +147,9 @@ if(XI12_SCENE_DEBUG)
   #: which of a character draw's lights are its copies of the sun (the angle, the share, lamps), offline.
   add_executable(sun-bodies-tests ../../tests/sun-bodies-test.cpp)
   target_include_directories(sun-bodies-tests PRIVATE ../native)
+  #: the crash record's line (the fault, its place, the calls found on the stack), offline.
+  add_executable(crash-record-tests ../../tests/crash-record-test.cpp ../native/crash_record.cpp)
+  target_include_directories(crash-record-tests PRIVATE ../native)
   add_executable(native-frame-times-tests ../../tests/frame-times-test.cpp)
   target_include_directories(native-frame-times-tests PRIVATE ../native)
   target_compile_definitions(native-frame-times-tests PRIVATE _CRT_SECURE_NO_WARNINGS)

@@ -777,7 +777,9 @@ int main(int argc,char **argv) {
         std::ifstream both_pools(audit_file);const std::string all_rows((std::istreambuf_iterator<char>(both_pools)),{});
         CHECK(all_rows.find(",2,2,1,1,\"1\",\"2\",1,1,0,0,\"\",\"\",0,0,0,0,compared")!=std::string::npos);
         list[1]=uint32_t(uintptr_t(placement.data()+1));SceneViewGrid invalid;
-        CHECK(!scene_view_snapshot(uintptr_t(owner.data()),l,uintptr_t(placement.data()),4,32,invalid));
+        const char *why=nullptr;
+        CHECK(!scene_view_snapshot(uintptr_t(owner.data()),l,uintptr_t(placement.data()),4,32,invalid,&why));
+        CHECK(why && std::string(why)=="a camera list outside the placement pool");
     }
     {
         struct Record { uint32_t key, padding; D3DLIGHT8 light; } record{};

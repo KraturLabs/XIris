@@ -186,15 +186,17 @@ bool scene_view_native_members(uintptr_t list,uintptr_t pool,uint32_t count,uint
     }
     out=std::move(members);return true;
 }
-bool scene_view_snapshot(uintptr_t owner,const SceneViewLayout &l,uintptr_t pool,uint32_t count,uint32_t stride,SceneViewGrid &out) {
+bool scene_view_snapshot(uintptr_t owner,const SceneViewLayout &l,uintptr_t pool,uint32_t count,uint32_t stride,SceneViewGrid &out,const char **why) {
+    const auto fail=[why](const char *reason) { if(why) *why=reason; return false; };
     SnapshotRegions memory;
     if (!owner || !stride || !memory.contains(owner+l.grid,4) || !memory.contains(owner+l.radius_mode,1) ||
-        !memory.contains(owner+l.origin_x,8) || !memory.contains(owner+l.width,8)) return false;
+        !memory.contains(owner+l.origin_x,8) || !memory.contains(owner+l.width,8)) return fail("collision owner unreadable");
     SceneViewGrid next;
     next.source=rd<uintptr_t>(owner+l.grid); next.width=rd<int32_t>(owner+l.width); next.height=rd<int32_t>(owner+l.height);
     next.origin_x=rd<float>(owner+l.origin_x);next.origin_z=rd<float>(owner+l.origin_z);
-    if(next.width<=0 || next.height<=0 || uint64_t(next.width)*next.height>1048576 ||
-       !memory.contains(next.source,size_t(next.width)*next.height*4) || (count && !memory.contains(pool,size_t(count)*stride))) return false;
+    if(next.width<=0 || next.height<=0 || uint64_t(next.width)*next.height>1048576) return fail("grid size out of range");
+    if(!memory.contains(next.source,size_t(next.width)*next.height*4)) return fail("grid cells unreadable");
+    if(count && !memory.contains(pool,size_t(count)*stride)) return fail("placement pool unreadable");
     const size_t cells=size_t(next.width)*next.height;
     next.cell_start.resize(cells+1);
     IndexMap lists,pairs,objects,geometries;
@@ -203,19 +205,20 @@ bool scene_view_snapshot(uintptr_t owner,const SceneViewLayout &l,uintptr_t pool
         auto node=rd<uintptr_t>(next.source+cell*4);
         // A chain that does not end (memory the game is rewriting) fails the snapshot instead of hanging it.
         for(unsigned nodes=0;node;++nodes) {
-            if(nodes==1024 || next.entries.size()>(1u<<24) || !memory.contains(node,4)) return false;
+            if(nodes==1024 || next.entries.size()>(1u<<24)) return fail("a cell's chain does not end");
+            if(!memory.contains(node,4)) return fail("a cell's chain unreadable");
             const auto head=rd<uint32_t>(node), n=head&0x7ff;
-            if(!memory.contains(node+4,size_t(n)*8+4)) return false;
+            if(!memory.contains(node+4,size_t(n)*8+4)) return fail("a cell's chain unreadable");
             for(uint32_t j=0;!(head&0x2000) && j<n;++j) {
                 const auto object=rd<uintptr_t>(node+4+j*8), geom=rd<uintptr_t>(node+8+j*8);
                 if(!geom) continue;
-                if(!object) return false;
+                if(!object) return fail("a shape without its object");
                 const uint64_t key=(uint64_t(object)<<32)|uint32_t(geom);
                 const auto pair=pairs.insert(key,uint32_t(next.collisions.size()));
                 if(pair.second) {
                     const auto object_index=objects.insert(object,uint32_t(next.objects.size()));
                     if(object_index.second) {
-                        if(!memory.contains(object,l.object_subarea+4)) return false;
+                        if(!memory.contains(object,l.object_subarea+4)) return fail("a collision object unreadable");
                         SceneViewObject c; c.source=object;
                         c.world=rd<XMFLOAT4X4>(object);c.inverse=rd<XMFLOAT4X4>(object+0x40);
                         c.min_y=rd<float>(object+l.object_min_y);c.max_y=rd<float>(object+l.object_max_y);c.subarea=rd<uint32_t>(object+l.object_subarea);
@@ -224,7 +227,7 @@ bool scene_view_snapshot(uintptr_t owner,const SceneViewLayout &l,uintptr_t pool
                             const auto list_index=lists.insert(native_list,uint32_t(next.lists.size()+1));
                             if(list_index.second) {
                                 SceneViewList list;list.source=native_list;
-                                if(!scene_view_native_members(native_list,pool,count,stride,list.members)) return false;
+                                if(!scene_view_native_members(native_list,pool,count,stride,list.members)) return fail("a camera list outside the placement pool");
                                 next.lists.push_back(std::move(list));
                             }
                             c.list=list_index.first;
@@ -233,17 +236,17 @@ bool scene_view_snapshot(uintptr_t owner,const SceneViewLayout &l,uintptr_t pool
                     }
                     const auto geometry_index=geometries.insert(geom,uint32_t(next.geometries.size()));
                     if(geometry_index.second) {
-                        if(!memory.contains(geom,16)) return false;
+                        if(!memory.contains(geom,16)) return fail("a collision shape unreadable");
                         const auto vertices=rd<uintptr_t>(geom), normals=rd<uintptr_t>(geom+4), triangles=rd<uintptr_t>(geom+8);
                         const auto triangle_count=rd<int16_t>(geom+12);
-                        if(triangle_count<0 || (triangle_count && !memory.contains(triangles,size_t(triangle_count)*8))) return false;
+                        if(triangle_count<0 || (triangle_count && !memory.contains(triangles,size_t(triangle_count)*8))) return fail("a collision shape unreadable");
                         uint32_t max_vertex=0,max_normal=0;
                         for(int k=0;k<triangle_count;++k) {
                             const auto t=triangles+size_t(k)*8;
                             max_vertex=(std::max)({max_vertex,uint32_t(rd<uint16_t>(t)&0x7fff),uint32_t(rd<uint16_t>(t+2)&0x3fff),uint32_t(rd<uint16_t>(t+4)&0x3fff)});
                             max_normal=(std::max)(max_normal,uint32_t(rd<uint16_t>(t+6)&0x7fff));
                         }
-                        if(triangle_count && (!memory.contains(vertices,size_t(max_vertex+1)*12) || !memory.contains(normals,size_t(max_normal+1)*12))) return false;
+                        if(triangle_count && (!memory.contains(vertices,size_t(max_vertex+1)*12) || !memory.contains(normals,size_t(max_normal+1)*12))) return fail("a collision shape unreadable");
                         std::vector<SceneViewTriangle> owned;owned.reserve(triangle_count);
                         for(int k=0;k<triangle_count;++k) {
                             const auto t=triangles+size_t(k)*8;
@@ -264,13 +267,13 @@ bool scene_view_snapshot(uintptr_t owner,const SceneViewLayout &l,uintptr_t pool
     for(const auto &c:next.objects) {
         auto cursor=c.source;const auto end=c.source+l.object_subarea+4;
         while(cursor<end) {
-            uintptr_t base=0,limit=0;if(!memory.region(cursor,base,limit))return false;
+            uintptr_t base=0,limit=0;if(!memory.region(cursor,base,limit))return fail("a collision object unreadable");
             cursor=(std::min)(end,limit);
         }
     }
-    if(!memory.contains(owner+4,4)) return false;
+    if(!memory.contains(owner+4,4)) return fail("collision owner unreadable");
     next.excluded_subarea=rd<uint32_t>(owner+4);
-    if(!scene_view_refresh(owner,l,next)) return false;
+    if(const char *reason=nullptr; !scene_view_refresh(owner,l,next,&reason)) return fail(reason);
     out=std::move(next);return true;
 }
 namespace {

@@ -16,6 +16,7 @@ $tests = @(
     @{ Name = 'VR camera'; Run = "$bin\vr-camera-tests.exe" },
     @{ Name = 'body fade'; Run = "$bin\body-fade-tests.exe" },
     @{ Name = 'frame times'; Run = "$bin\native-frame-times-tests.exe" },
+    @{ Name = 'crash record'; Run = "$bin\crash-record-tests.exe" },
     @{ Name = 'sun and moon clock'; Run = "$bin\celestial-time-tests.exe" },
     @{ Name = 'game clock'; Run = "$bin\game-time-tests.exe" },
     @{ Name = 'sun casters'; Run = "$bin\sun-casters-tests.exe" },

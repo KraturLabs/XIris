@@ -27,11 +27,12 @@ namespace xi12::native
 {
 	class Device;
 
-	// ---- long-frame breakdown (diagnostic; on with native.frame_times) -----------------------------------------
-	// Where one frame's time went inside our renderer: into the recorder's row (FrameTimes::Ours), and logged at Present
-	// for a frame of 8 ms or more that is also well over the typical frame (a hitch, not every frame of a slow run). The
-	// rest of the frame is the game and whatever of ours has no scope here. Scopes nest: uploads inside scenery count in
-	// both. wait: Renderer::wait other than the present throttle (throttle).
+	// ---- long-frame breakdown (always on; finer with native.frame_times) ----------------------------------------
+	// Where one frame's time went inside our renderer, logged at Present for a frame well over the typical one (a hitch,
+	// not every frame of a slow run): a quarter second or more, at most one line a second; with native.frame_times from
+	// 8 ms, every one, and into the recorder's row (FrameTimes::Ours) too. The rest of the frame is the game and whatever
+	// of ours has no scope here. Scopes nest: uploads inside scenery count in both. wait: Renderer::wait other than the
+	// present throttle (throttle). The cost: two clock reads per scope.
 	struct HitchTimes
 	{
 		bool on = false;
@@ -41,6 +42,7 @@ namespace xi12::native
 		unsigned uploads = 0, textures = 0, buffers = 0, queries = 0;   // queries: the lamp registry's questions to Windows
 		long long last = 0;
 		double typical = 0;   // the frames' running mean (ms, 1/64 weight)
+		long long logged = 0; unsigned unlogged = 0;   // the last line's time; long frames since then without a line
 	};
 	extern HitchTimes g_hitch;
 	void hitch_frame_end(unsigned long long frame, FrameTimes *times);   // `frame`: the one just presented

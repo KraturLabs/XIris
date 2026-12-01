@@ -26,9 +26,11 @@ namespace xi12
 	static FILE *g_log = nullptr;
 	static std::mutex g_log_mutex;
 
-	void log(const char *fmt, ...)
+	// (g_log_mutex held) xiris.log starts fresh at each launch. Within a session it is capped: past 10 MB (about three
+	// hours of play) it becomes xiris.old.log and a new one starts, so at most about 20 MB stays on disk and the newest
+	// lines, the ones a crash report needs, are always kept.
+	static void write_line(const char *fmt, va_list ap)
 	{
-		std::lock_guard<std::mutex> lock(g_log_mutex);
 		if (!g_log)
 		{
 			g_log = _wfopen((dll_dir() + L"\\xiris.log").c_str(), L"w");
@@ -38,12 +40,44 @@ namespace xi12
 		SYSTEMTIME t;
 		GetLocalTime(&t);
 		fprintf(g_log, "%02d:%02d:%02d.%03d ", t.wHour, t.wMinute, t.wSecond, t.wMilliseconds);
-		va_list ap;
-		va_start(ap, fmt);
 		vfprintf(g_log, fmt, ap);
-		va_end(ap);
 		fputc('\n', g_log);
 		fflush(g_log);
+		if (ftell(g_log) >= 10L * 1024 * 1024)
+		{
+			fclose(g_log);
+			const std::wstring dir = dll_dir();
+			MoveFileExW((dir + L"\\xiris.log").c_str(), (dir + L"\\xiris.old.log").c_str(), MOVEFILE_REPLACE_EXISTING);
+			if ((g_log = _wfopen((dir + L"\\xiris.log").c_str(), L"w")))
+				fprintf(g_log, "%02d:%02d:%02d.%03d the log continues from xiris.old.log (it passed 10 MB)\n", t.wHour, t.wMinute, t.wSecond, t.wMilliseconds);
+		}
+	}
+
+	void log(const char *fmt, ...)
+	{
+		std::lock_guard<std::mutex> lock(g_log_mutex);
+		va_list ap;
+		va_start(ap, fmt);
+		write_line(fmt, ap);
+		va_end(ap);
+	}
+
+	// For the crash record: the crashing thread may itself be inside log, so this waits at most 0.2 s for the lock and
+	// then gives up (MSVC's mutex answers try_lock "busy", without blocking, even to the thread that holds it).
+	bool log_unless_busy(const char *fmt, ...)
+	{
+		std::unique_lock<std::mutex> lock(g_log_mutex, std::defer_lock);
+		for (int i = 0; !lock.try_lock(); ++i)
+		{
+			if (i == 100)
+				return false;
+			Sleep(2);
+		}
+		va_list ap;
+		va_start(ap, fmt);
+		write_line(fmt, ap);
+		va_end(ap);
+		return true;
 	}
 
 	static std::map<std::string, std::string> g_cfg;

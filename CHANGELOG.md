@@ -6,6 +6,10 @@
   values at once (it asks first). Clear Saved Settings only stopped your changes being applied at the next start, and
   left the panel as it was.
 - Right-click a setting (Windower: middle-click) to put just that one back to its default.
+- `xiris.log` says more when something goes wrong. When the game crashes, the last line names the fault and the program
+  it happened in (XIris, the game or an add-on loader); before, the log just stopped. A frame of a quarter second or more
+  is named, with how much of it was XIris's own work. When a zone's scenery is left to the game at a zone change, the log
+  says why. The log is capped: past 10 MB it becomes `xiris.old.log` and a new one starts.
 
 ## 1.0.1
 

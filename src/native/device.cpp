@@ -36,6 +36,7 @@
 #include "lamps.hpp"
 #include "scene_debug_view.hpp"
 #include "client_discovery.hpp"
+#include "crash_record.hpp"
 #include "shutdown_diagnostics.hpp"
 #include "rt_service.hpp"
 #include "rt_assets.hpp"
@@ -296,6 +297,7 @@ namespace xi12::native
 
 		bool init(D3DPRESENT_PARAMETERS8 *pp)
 		{
+			crash_record::install();
 			if (cfg_int("native.shutdown_diagnostics",0)) {
 				const auto dir=cfg("native.shutdown_diagnostics_dir", ".");
 				wchar_t path[MAX_PATH]{};

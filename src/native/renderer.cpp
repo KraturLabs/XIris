@@ -25,22 +25,31 @@ namespace xi12::native
 	HitchScope::HitchScope(double &s) : slot(s) { if (g_hitch.on) started = hitch_now(); }
 	HitchScope::~HitchScope() { if (g_hitch.on && started) slot += hitch_ms(hitch_now() - started); }
 	// Called once per Present, after the present itself (`frame`: the one presented). The line is for real hitches only:
-	// in VR every frame takes 8 ms or more, and a line (flushed) a frame would disturb the run it measures.
+	// in VR every frame takes 8 ms or more, and a line (flushed) a frame would disturb the run it measures. Without the
+	// recorder only a frame of a quarter second or more, and at most one line a second, so a slow stretch cannot flood
+	// the log (the next line counts the ones left out).
 	void hitch_frame_end(unsigned long long frame, FrameTimes *times)
 	{
 		if (!g_hitch.on) return;
 		const auto now = hitch_now();
 		const double total = g_hitch.last ? hitch_ms(now - g_hitch.last) : 0;
-		if (total >= 8 && total >= 1.75 * g_hitch.typical)
-			log("native: long frame %llu: %.1f ms (typical %.1f); ours: snapshot %.1f (registry %.1f), scenery %.1f, present %.1f, texture uploads %.1f (%u), texture creates %.1f (%u), buffer creates %.1f (%u), lamps %.1f (%u memory queries)",
-				frame, total, g_hitch.typical, g_hitch.snapshot, g_hitch.registry, g_hitch.scenery, g_hitch.present, g_hitch.texture_upload, g_hitch.uploads,
-				g_hitch.texture_create, g_hitch.textures, g_hitch.buffer_create, g_hitch.buffers, g_hitch.lamps, g_hitch.queries);
+		long long logged = g_hitch.logged; unsigned unlogged = g_hitch.unlogged;
+		if (total >= (times ? 8 : 250) && total >= 1.75 * g_hitch.typical) {
+			if (!times && logged && hitch_ms(now - logged) < 1000)
+				++unlogged;
+			else {
+				log("native: long frame %llu: %.1f ms (typical %.1f); ours: snapshot %.1f (registry %.1f), scenery %.1f, present %.1f, texture uploads %.1f (%u), texture creates %.1f (%u), buffer creates %.1f (%u), lamps %.1f (%u memory queries), waits for the GPU %.1f, the frame cap %.1f; %u more long frames since the last line",
+					frame, total, g_hitch.typical, g_hitch.snapshot, g_hitch.registry, g_hitch.scenery, g_hitch.present, g_hitch.texture_upload, g_hitch.uploads,
+					g_hitch.texture_create, g_hitch.textures, g_hitch.buffer_create, g_hitch.buffers, g_hitch.lamps, g_hitch.queries, g_hitch.wait, g_hitch.throttle, unlogged);
+				logged = now; unlogged = 0;
+			}
+		}
 		const auto &h = g_hitch;
 		if (times)
 			times->ours(frame, {float(h.snapshot), float(h.registry), float(h.scenery), float(h.present),
 				float(h.texture_upload + h.texture_create + h.buffer_create), float(h.wait), float(h.throttle), true});
 		HitchTimes next;
-		next.on = true; next.last = now;
+		next.on = true; next.last = now; next.logged = logged; next.unlogged = unlogged;
 		// (fed at most twice itself: one long frame, a zone change say, would hide the hitches after it)
 		next.typical = h.typical ? h.typical + ((total < 2 * h.typical ? total : 2 * h.typical) - h.typical) / 64 : total;
 		g_hitch = next;
@@ -86,9 +95,9 @@ namespace xi12::native
 		width = wd;
 		height = ht;
 		sync_interval = vsync ? 1 : 0;
+		g_hitch.on = true;   // the long-frame line, always (native.hpp)
 		if (cfg_int("native.frame_times", 0)) {
 			frame_times = std::make_unique<FrameTimes>(dll_dir());
-			g_hitch.on = true;
 			look_link.times(true);   // the helper's per-pass timestamps too (look-times.csv)
 		}
 		// Readback waits poll the fence this long before sleeping on the event: FFXI's probe readbacks are short GPU
