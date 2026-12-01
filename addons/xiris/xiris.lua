@@ -1,0 +1,271 @@
+addon.name    = 'xiris';
+addon.author  = 'KraturLabs';
+addon.version = '0.2';
+addon.desc    = 'Graphics settings for XIris: /xiris opens the panel';
+-- The settings panel: tabs of every setting the renderer takes while it runs (xiris_rows.lua, shared with the Windower
+-- panel), each greyed where it cannot act now (what it needs is off, or path tracing does it its own way), and never a
+-- word in the chat. What is changed is remembered in Ashita's config\addons\xiris\settings.txt and sent again at the next
+-- start; everything else is the renderer's own start values. /xiris opens and closes it; /xiris <tab> opens it on a tab.
+require('common');
+local ffi = require('ffi');
+local imgui = require('imgui');
+local R = require('xiris_rows');
+ffi.cdef[[
+void* __stdcall GetModuleHandleA(const char*);
+void* __stdcall GetProcAddress(void*, const char*);
+unsigned long long __stdcall GetTickCount64(void);
+int __stdcall QueryPerformanceCounter(int64_t*);
+int __stdcall QueryPerformanceFrequency(int64_t*);
+typedef struct {
+    float ui_dist, ui_size, ui_down, labelscale, cursorscale, level, follow, scale, menu_width, menu_height;
+    unsigned revision, recenter, restart;
+} XI12_VR_SETTINGS;
+]];
+local kernel = ffi.load('kernel32');
+local send, getvalues;
+local vrsend, vrget;   -- the headset's own settings (the VR tab: R.HEADSET), where the renderer has them
+local vr_settings = ffi.new('XI12_VR_SETTINGS[1]');
+local buffer = ffi.new('char[8192]');
+local open, select_tab = { false }, nil;
+local values, values_at = {}, -1e9;
+local saved, imported, applied, next_try, save_failed = {}, false, false, 0, false;
+local DLSS_NAMES = { 'Off', 'DLAA', 'Quality', 'Balanced', 'Performance' };
+local function now_ms() return tonumber(kernel.GetTickCount64()); end
+
+local function connect()
+    if send then return true; end
+    if xiris_fake then   -- the offline test's stand-in
+        send, getvalues, vrsend, vrget = xiris_fake.send, xiris_fake.values, xiris_fake.vr_send, xiris_fake.vr_get;
+        return true;
+    end
+    local module = kernel.GetModuleHandleA('d3d8.dll');
+    if module == nil then return false; end
+    local function symbol(name, signature)
+        local p = kernel.GetProcAddress(module, name);
+        if p == nil then p = kernel.GetProcAddress(module, '_' .. name); end
+        if p ~= nil then return ffi.cast(signature, p); end
+    end
+    local s, g = symbol('xi12_look_command', 'int (__cdecl *)(const char*)'), symbol('xi12_look_values', 'unsigned (__cdecl *)(char*, unsigned)');
+    if s and g then send, getvalues = s, g; end
+    vrsend = symbol('xi12_vr_command', 'int (__cdecl *)(const char*)');
+    vrget = symbol('xi12_vr_settings', 'int (__cdecl *)(XI12_VR_SETTINGS*, unsigned)');
+    return send ~= nil;
+end
+local function read_values()
+    getvalues(buffer, 8192);
+    local v = {};
+    for k, val in ffi.string(buffer):gmatch('([%w_]+)=([^\n]*)') do v[k] = val; end
+    for k in pairs(R.LOCAL) do v[k] = saved[k] or '0'; end   -- (the panel's own, beside the renderer's)
+    -- (the headset's own settings, from the renderer's VR settings: only while it has them, VR configured)
+    if vrget and vrget(vr_settings, ffi.sizeof('XI12_VR_SETTINGS')) ~= 0 then
+        v.headset_ready = '1';
+        for key, h in pairs(R.HEADSET) do v[key] = tostring(tonumber(vr_settings[0][h[1]])); end
+    end
+    values, values_at = v, now_ms();
+    return v.ready == '1';
+end
+local function num(key) return tonumber(values[key]) or 0; end
+
+local function config(name) return AshitaCore and ('%s\\config\\addons\\%s'):format(AshitaCore:GetInstallPath(), name); end
+local function read_into(path, into)
+    local f = path and io.open(path, 'r');
+    if not f then return false; end
+    for line in f:lines() do
+        local k, v = line:match('^([%w_]+)=(%S+)');
+        if k == 'imported' then imported = true;
+        elseif k and R.REMEMBER[k] and tonumber(v) then into[k] = v; end
+    end
+    f:close();
+    return true;
+end
+local function write_saved()
+    local path = config('xiris\\settings.txt');
+    if not path then return; end
+    local folder = path:match('^(.*)\\');
+    if ashita.fs and not ashita.fs.exists(folder) then ashita.fs.create_dir(folder); end
+    local f = io.open(path, 'w');
+    save_failed = f == nil;   -- said in the panel, not the chat
+    if not f then return; end
+    for _, k in ipairs(R.ORDER) do if saved[k] then f:write(k, '=', saved[k], '\n'); end end
+    if imported then f:write('imported=1\n'); end
+    f:close();
+end
+-- The retired developer add-on's settings come over once: it was loaded after this one, so its values won.
+local function load_saved()
+    read_into(config('xiris\\settings.txt'), saved);
+    if imported then return; end
+    if read_into(config('xirisdev\\options.txt'), saved) then imported = true; write_saved(); end
+end
+-- The headset's own settings: through the renderer's VR channel, which keeps them itself (its vr-settings.ini, 'save').
+local function vr(line) return vrsend ~= nil and vrsend(line) ~= 0; end
+-- A change: sent at once; remembered unless it is a check or a slider still being dragged (remembered when let go).
+local function set(key, value, remember)
+    local text = type(value) == 'boolean' and (value and '1' or '0') or tostring(value);
+    if R.LOCAL[key] then values[key], saved[key] = text, text; write_saved(); return; end
+    if R.HEADSET_ACTIONS[key] then for _, line in ipairs(R.HEADSET_ACTIONS[key]) do vr(line); end return; end
+    if R.HEADSET[key] then
+        if vr(R.headset_line(key, text)) then values[key] = text; end
+        if remember ~= false then vr('save'); end
+        return;
+    end
+    if send(R.COMMANDS[key](text)) ~= 0 then values[key] = text; end
+    if key == 'preset' then R.after_preset(saved, values); end
+    if remember ~= false and R.REMEMBER[key] then saved[key] = text; write_saved(); end
+end
+local function remember(key)
+    if R.HEADSET[key] then vr('save'); return; end   -- (a headset slider let go: the renderer saves it)
+    if R.REMEMBER[key] and values[key] then saved[key] = values[key]; write_saved(); end
+end
+-- A pick in a list or of a mode: sent when it changes the value; the value in use is only remembered (sending a DLSS
+-- mode again would make DLSS anew).
+local function pick(key, value) if num(key) ~= value then set(key, value) else remember(key) end end
+-- At start, once the renderer is ready: what was changed before, once.
+local function apply_saved()
+    if applied or now_ms() < next_try then return; end
+    next_try = now_ms() + 500;
+    if not connect() or not read_values() then return; end
+    for _, k in ipairs(R.ORDER) do if saved[k] and not R.LOCAL[k] then send(R.COMMANDS[k](saved[k])); end end
+    applied = true;
+end
+
+-- The FPS counter (/xiris fps): the game's frames, counted over each half second (FPS), and under it what
+-- reaches the eye beside them, as the renderer counts it: frame generation's frames (FG) or the headset's moved pictures
+-- (SW, spacewarp).
+local qpc, qpf = ffi.new('int64_t[1]'), ffi.new('int64_t[1]');
+kernel.QueryPerformanceFrequency(qpf);
+local fps_open, fps_frames, fps_since, fps_text = { true }, 0, nil, nil;
+local FPS_FLAGS = bit.bor(ImGuiWindowFlags_NoTitleBar or 0, ImGuiWindowFlags_NoResize or 0, ImGuiWindowFlags_NoScrollbar or 0,
+    ImGuiWindowFlags_NoCollapse or 0, ImGuiWindowFlags_AlwaysAutoResize or 0, ImGuiWindowFlags_NoFocusOnAppearing or 0,
+    ImGuiWindowFlags_NoNav or 0);
+local function frame_rate()
+    kernel.QueryPerformanceCounter(qpc);
+    local t = tonumber(qpc[0]) / tonumber(qpf[0]);
+    if not fps_since then fps_since, fps_frames = t, 0; end
+    fps_frames = fps_frames + 1;
+    if t - fps_since >= 0.5 then
+        fps_text = ('FPS %.0f'):format(fps_frames / (t - fps_since));
+        if saved.show_fps == '1' and connect() then
+            read_values();
+            local kind, shown = values.state_shown, tonumber(values.state_shown_fps) or 0;
+            if (kind == 'fg' or kind == 'sw') and shown > 0 then fps_text = fps_text .. ('\n%s %.0f'):format(kind:upper(), shown); end
+        end
+        fps_since, fps_frames = t, 0;
+    end
+    if saved.show_fps ~= '1' or not fps_text then return; end
+    imgui.SetNextWindowPos({ 10, 10 }, ImGuiCond_FirstUseEver or 0);
+    if imgui.SetNextWindowBgAlpha then imgui.SetNextWindowBgAlpha(0.6); end
+    if imgui.Begin('##xiris_fps', fps_open, FPS_FLAGS) then imgui.TextUnformatted(fps_text); end
+    imgui.End();
+end
+
+local function row(r)
+    if r.kind == 'heading' then imgui.Separator(); imgui.TextUnformatted(r.label); return; end
+    if r.kind == 'state' then imgui.TextDisabled(r.label); return; end
+    if r.indent > 0 then imgui.Indent(r.indent * 16); end
+    imgui.BeginDisabled(r.off);
+    if r.kind == 'toggle' then
+        local t = { num(r.key) ~= 0 };
+        if imgui.Checkbox(r.label, t) then set(r.key, t[1]); end
+    elseif r.kind == 'slider' then
+        local t = { num(r.key) * r.scale };
+        if imgui.SliderFloat(r.label, t, r.lo, r.hi, r.fmt, ImGuiSliderFlags_AlwaysClamp or 0) then set(r.key, t[1] / r.scale, false); end
+        if imgui.IsItemDeactivatedAfterEdit() then remember(r.key); end
+    elseif r.kind == 'choice' then
+        local current, preview = num(r.key), nil;
+        for _, it in ipairs(r.items) do if it[1] == current then preview = it[2]; end end
+        if imgui.BeginCombo(r.label, preview or r.none or tostring(current), 0) then
+            for _, it in ipairs(r.items) do if imgui.Selectable(it[2], it[1] == current) then pick(r.key, it[1]); end end
+            imgui.EndCombo();
+        end
+    elseif r.kind == 'modes' then
+        imgui.TextUnformatted(r.label);
+        for i, name in ipairs(DLSS_NAMES) do
+            if imgui.RadioButton(name .. '##' .. r.key, num(r.key) == i - 1) then pick(r.key, i - 1); end
+            if i < #DLSS_NAMES then imgui.SameLine(); end
+        end
+    elseif r.kind == 'view' then
+        imgui.TextUnformatted(r.label .. ':');
+        for i, it in ipairs(r.items) do
+            if i > 1 and (i - 1) % 3 ~= 0 then imgui.SameLine(); end
+            if imgui.RadioButton(it[2] .. '##view', num(r.key) == it[1]) and num(r.key) ~= it[1] then send('view ' .. it[3]); end
+        end
+    elseif r.kind == 'button' then
+        if imgui.Button(r.label) then r.act(set, send); end
+    end
+    imgui.EndDisabled();
+    if r.help then imgui.ShowHelp(r.help); end
+    if r.note then imgui.TextDisabled('    ' .. r.note); end
+    if r.indent > 0 then imgui.Unindent(r.indent * 16); end
+end
+
+local function panel()
+    -- The renderer's second program (lighting and upscaling) stopped: it starts again by itself, three times at most.
+    if values.state_helper == 'stopped' then
+        imgui.TextDisabled('Ray-traced lighting and upscaling have stopped. They restart by themselves within a minute.');
+        if imgui.Button('Restart Lighting & Upscaling') then send('helper on'); end
+    end
+    if imgui.BeginTabBar('##xiris_tabs', 0) then
+        for _, tab in ipairs(R.TABS) do
+            local flags = select_tab == tab[1] and (ImGuiTabItemFlags_SetSelected or 0) or 0;
+            local away = tab.vr and values.state_vr ~= '1';   -- (the VR tab outside the headset: there, greyed)
+            if away then imgui.BeginDisabled(true); end
+            local shown = imgui.BeginTabItem(tab[2], nil, flags);
+            if away then imgui.EndDisabled(); end
+            if shown then
+                for _, r in ipairs(R.rows(tab[1], values)) do row(r); end
+                imgui.EndTabItem();
+            end
+        end
+        imgui.EndTabBar();
+    end
+    select_tab = nil;
+    imgui.Separator();
+    imgui.TextDisabled(save_failed and 'Changes could not be saved for the next start.' or 'Changes apply at once and are saved for the next start.');
+    imgui.SameLine();
+    if imgui.Button('Clear Saved Settings') then saved = {}; write_saved(); end
+    imgui.ShowHelp('Your changes are no longer applied at the next start: XIris\'s own starting settings instead. The VR tab\'s headset settings are kept.');
+end
+
+local function draw()
+    if not open[1] then return; end
+    if now_ms() - values_at >= 250 and connect() then read_values(); end
+    imgui.SetNextWindowSize({ 560, 0 }, ImGuiCond_FirstUseEver);
+    if imgui.Begin('XIris', open, ImGuiWindowFlags_AlwaysAutoResize or 0) then
+        if not connect() then
+            imgui.TextWrapped('This game is not running XIris.');
+        elseif values.ready ~= '1' then
+            imgui.TextUnformatted('XIris is starting.');
+        else
+            panel();
+        end
+    end
+    imgui.End();
+end
+
+ashita.events.register('load', 'xiris_load', load_saved);
+ashita.events.register('command', 'xiris_command', function(e)
+    local text = e.command:lower() .. ' ';
+    -- The retired XIris VR add-on's commands: its settings are the VR tab's now. /xirisvr opens it; /xirisvr <setting>
+    -- <number>, recenter, restart and save go to the renderer as before (a setting saved at once).
+    local vrline = text:match('^/xirisvr%s+(.-)%s*$');
+    if vrline then
+        e.blocked = true;
+        if vrline == '' or vrline == 'settings' or vrline == 'show' then open[1], select_tab, values_at = true, 'vr', -1e9; return; end
+        if vrline == 'hide' then open[1] = false; return; end
+        if connect() and vr(vrline) and vrline ~= 'save' and vrline ~= 'recenter' and vrline ~= 'restart' then vr('save'); end
+        return;
+    end
+    local line = text:match('^/xiris%s+(.-)%s*$');
+    if not line then return; end
+    e.blocked = true;
+    if line == 'fps' then set('show_fps', saved.show_fps ~= '1'); return; end
+    if line == 'recenter' then if connect() then vr('recenter'); end return; end
+    local tab = R.tab_of(line);   -- (a tab's word, old or new)
+    if tab then open[1], select_tab, values_at = true, R.TABS[tab][1], -1e9; return; end
+    open[1] = not open[1];
+end);
+ashita.events.register('d3d_present', 'xiris_present', function()
+    apply_saved();
+    draw();
+    frame_rate();
+end);

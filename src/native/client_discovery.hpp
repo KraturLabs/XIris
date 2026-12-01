@@ -1,0 +1,245 @@
+#pragma once
+
+#include <cstddef>
+#include <cstdint>
+
+namespace xi12::native {
+
+struct ClientText {
+    uintptr_t start;
+    size_t size;
+    uintptr_t data_start, rdata_start;
+    size_t data_size, rdata_size;
+
+    static ClientText loaded(uintptr_t base);
+    uintptr_t find(const char *pattern) const;
+    bool matches(uintptr_t address, const char *pattern) const;
+    bool contains(uintptr_t address, size_t length = 1) const;
+    uintptr_t branch(uintptr_t site, uint8_t opcode = 0xe8) const;
+    uintptr_t data_operand(uintptr_t address, size_t length = sizeof(uint32_t)) const;
+};
+
+// The game's tick function at `at` (`mov ecx,[app]; fld [ecx+28h]`, at least one 60th): as the game has it, or with XIris's
+// timing's two-byte jump at its start (game_time.cpp: the rest unchanged, every call through it answered by XIris). Every
+// search that checks a call into the tick goes through this: XIris's timing writes the jump at the device's start, before
+// most of them run.
+bool tick_function(ClientText text, uintptr_t at);
+
+// Native processor vtable cohort used by eye halo/flare projection. Validates
+// the actual selected methods, including their ABI and shared bounds helper.
+struct EyeProcessor { uintptr_t point = 0, flare = 0, bounds = 0; bool sse = false; };
+bool discover_eye_processor(ClientText text, uintptr_t vtable, EyeProcessor &out);
+
+// Returns the unresolved contract on failure. Discovery never writes game code.
+const char *discover_legacy_shadow_branch(ClientText text, uintptr_t &branch);
+
+// The game's screen-rectangle visibility test (one function, six callers) and the contract a replacement reproduces.
+struct ScreenVisibilityHooks {
+    uintptr_t query, impl, read;
+    uintptr_t character_call, door_call, glow_call;   // named callers for the statistics; 0 when not matched
+    // A character is tested only in its frame of four: the `jz` after the frame-of-four compare leads to the test block
+    // (character_test); in the other frames the code falls through to the `cmp` after it (character_gate). Testing every
+    // frame writes a short jump to the test block over that `cmp`, so the counter call and the compare up to the `jz`
+    // stay as the game has them (TrueFPS checks those bytes and replaces the call). Both 0: not matched.
+    uintptr_t character_gate, character_test;
+    // The game's own character cadence, read with the gate (all 0 when the gate is not matched): a character is tested
+    // when the frame counter ([[counter_object] + counter_offset]) mod 4 equals its frame of four, or every frame while
+    // its forced byte, its entity's event bits or the global mode ([[mode_object] + mode_offset]) say so. Offsets
+    // relative to the character's query object are fixed by the matched code (see screen_visibility.cpp).
+    uintptr_t counter_object, mode_object;
+    uint8_t counter_offset, mode_offset;
+    // The character's screen box, which the character test sends as its rectangle (minimum at actor + 0x8F8, maximum at
+    // + 0x908, x y z w each): the box producer starts it at (1000, 1000, 1000) .. (-1000, -1000, -1000) and widens it
+    // by the eight projected corners. The addresses of the pushed start values minimum x, minimum y, maximum x,
+    // maximum y; all 0 when not matched.
+    uintptr_t box_start[4];
+};
+const char *discover_screen_visibility(ClientText text, ScreenVisibilityHooks &out);
+// Per-eye visibility (VR) borrows fields of the game's own objects for one query: the top of its viewport stack (width
+// at +8, height at +12), the depth recorded in its renderer object (+0x1A4), the result owner's words at +12, and two
+// calls of an actor (its bounds, vtable +0x3C8 with one argument; whether it is a player, +0x304). True when the game's
+// own screen test and character producer read exactly these: `producer` and `mode` are the producer's two matched
+// places, `cdx_slot` the renderer object's slot as the test's entry loads it.
+bool eye_query_fields_match(const ClientText &text, const ScreenVisibilityHooks &hooks, uintptr_t producer, uintptr_t mode,
+                            uintptr_t cdx_slot);
+
+struct EnvironmentHooks {
+    uintptr_t projection_call, set_transform;
+    uint32_t projection_offset, light_slot_offset, ambient_offset;
+};
+
+const char *discover_environment_hooks(ClientText text, EnvironmentHooks &out);
+
+// The game's one ordinary arc call (MOV EAX,[clock]; PUSH EAX; CALL arc) and what its clock is made from: the timer's
+// seconds and milliseconds and the server offset. `zone` and `fixed`: the zone global the arc routine itself reads
+// first and its fixed-time field (the routine uses that instead of its argument when it is 0 or more).
+struct CelestialClockHooks {
+    uintptr_t call, update, timer, server_offset, zone;
+    uint32_t fixed;
+    uint8_t seconds, milliseconds;
+};
+const char *discover_celestial_clock(ClientText text, CelestialClockHooks &out);
+
+struct PlayerPresence {
+    uintptr_t user_handle, control_handle, entries;
+    uint32_t limit;
+    uint8_t handle_index, handle_id, entity_id, actor;
+    uint32_t entity_flags, valid_bit;
+};
+
+const char *discover_player_presence(ClientText text, PlayerPresence &out);
+
+// The input update's call of the game's device search (every 91 frames with its gamepad on and none connected), the search,
+// and the byte that says whether the gamepad is on.
+struct PadSearchCall { uintptr_t call, search, enabled; };
+const char *discover_pad_search(ClientText text, PadSearchCall &out);
+
+// The game's clock (game_time.cpp). The app object (its pointer at `app_slot`) holds the frame's tick at +0x28 (the 60ths
+// of a second the frame stands for), the frame's uncut 60ths at +0x2C and the frame-rate divisor at +0x30, as the game's
+// own frame timing writes and reads them (`timing`). Its code reads the tick through two identical functions, max(+0x28,
+// 1.0), each followed by 15 bytes of padding (`tick`); your character's movement is the one reader of +0x2C (`move`:
+// `mov eax,[app_slot]`, then `mov ecx,[eax+2Ch]`).
+struct GameClockSites { uintptr_t app_slot = 0, tick[2] = {}, move = 0, timing = 0; };
+const char *discover_game_clock(ClientText text, GameClockSites &out);
+// Cutscenes (game_time.cpp's speed-up): the game's local event flag (a byte its action gate reads and its final event
+// cleanup clears; both must name it) and the menu manager's focused window (the cutscene's choice menus pause the speed-up).
+struct CutsceneSites { uintptr_t event_flag = 0, menu_focus = 0; };
+const char *discover_cutscene(ClientText text, CutsceneSites &out);
+
+bool discover_world_position_slot(ClientText text, uint32_t &slot);
+
+// Entity table ranges, from the client's own index predicates: NPCs and monsters below `players`, players up to
+// `players_end`, then pets, trusts and other dynamic entities up to `dynamic_end`.
+struct EntityRanges { uint32_t players = 0, players_end = 0, dynamic_end = 0; };
+const char *discover_entity_ranges(ClientText text, EntityRanges &out);
+
+struct ActorServerHide { uint32_t offset; uint8_t bit; };
+bool discover_actor_server_hide(ClientText text, ActorServerHide &out);
+
+struct CutoutCasterLayout {
+    uint32_t asset_kind, asset_pose_count, placement_phase, placement_bounds;
+    uint32_t mesh_pose_buffers, mesh_attributes, mesh_indices, mesh_texture;
+    uint32_t texture_primary, texture_alternate;
+    uint32_t packed_mode, packed_vertices, packed_triangles, packed_stride;
+};
+
+struct FixedCasterLayout {
+    uint32_t records, count, record_step;
+    uint32_t placements, placement_count, vertex_format;
+    // The game's own call of its fixed-list (door/lever) piece routine: __thiscall(renderer; table, placement), callee pops.
+    uintptr_t call = 0, routine = 0;
+};
+
+struct WorldCasterLayout {
+    uint32_t pool_mode, pool_count, pool_data, pool_step;
+    uint32_t placement_step, placement_active, placement_lod, placement_world, placement_alpha_mode;
+    uint32_t asset_group_count, asset_groups, group_step;
+    uint32_t asset_topology, asset_stride;
+    uint32_t mesh_step, mesh_blend, mesh_buffer, mesh_triangles;
+    uint32_t area_state;
+    CutoutCasterLayout cutout;
+    FixedCasterLayout fixed;
+};
+
+const char *discover_world_caster_layout(ClientText text, const EnvironmentHooks &environment, WorldCasterLayout &out);
+
+struct WindCasterLayout {
+    uintptr_t update, calls[2];
+    uintptr_t seed_call, seed;
+    uint32_t initialized, asset_wind, state;
+};
+bool discover_wind_caster_layout(ClientText text, const CutoutCasterLayout &cutout, WindCasterLayout &out);
+
+struct TransportCasterLayout {
+    uintptr_t draw, position_getter, angles_getter, identity, rotate_z, rotate_y, rotate_x, translate;
+    uintptr_t actor_head;
+    uint32_t resource, asset, position, angles, stock_world;
+    uint32_t actor_next, hidden_flags;
+    uint8_t hidden_bit;
+};
+
+const char *discover_transport_caster(ClientText text, const WorldCasterLayout &world, TransportCasterLayout &out);
+
+#ifdef XI12_ACTOR_HANDOFF
+struct ActorHooks {
+    uintptr_t model, destructor;
+    uintptr_t draw[2], destroy[3];
+};
+
+struct ActorRender {
+    uintptr_t animate, deform, light_tint;
+    uintptr_t cpu_feature[2];
+    uintptr_t resources, textures, device, scene_lights, ambient, environment_matrix;
+    // The sky reflection matrix's inputs (the body draw builds diag(1,-1,-1) x scene rotation x light view): the global
+    // holding the object that carries the rotation, the rotation's offset in it, and the light view matrix (per body,
+    // rebuilt by the draw step just before each body's model draw).
+    uintptr_t sky_camera, sky_camera_offset, sky_light_view;
+    // The body draw's reflection layout, from the body draw and its draw-step helper (discover_reflection_layout):
+    // the actor's flag word, its environment-map handle and loaded bit, the handle's texture field, its sky map and
+    // loaded bit, and the device's reflection switch byte. `reflection_found` false: none of it is used (bodies that
+    // could carry a reflection stay on the game's drawing).
+    struct Reflection {
+        uint32_t flags, env, env_loaded, env_texture, sky, sky_loaded, device_switch;
+    } reflection;
+    bool reflection_found;
+    uintptr_t enable_model, deformation_override;
+    uintptr_t zone, query_ambient, query_fog, area_getter, mode_getter, material, mip_filter;
+    uint32_t v2_default_factor;
+    // The aura outline (discover_actor_aura; 0 when not found: bodies carrying one stay on the game's drawing).
+    // aura_frame_call: where the game's own call of the frame step returns (XIris's copy reads the step as that call does).
+    uintptr_t aura_setting, aura_frame_step, aura_frame_call;
+    float aura_radius_scale, aura_degree;
+};
+
+// The glowing outline some bodies carry (avatars among them), drawn by the game's body draw (`model`, the
+// CXiSkeletonActor_DrawModel hook) after the body has gone into its offscreen picture: the picture is shrunk into a
+// 256 x 256 target, drawn around the body once per colour of the aura's definition at offsets that turn a few degrees
+// per draw, and once more under the body. Fills the setting reader (the aura is drawn only while game setting 200 is
+// on), the frame-step reader (whole degrees per draw) and the radius and degree scales read from those passes.
+const char *discover_actor_aura(ClientText text, uintptr_t model, ActorRender &out);
+
+struct ActorCelestialLayout { uint32_t source, filtered, stride, count; };
+bool discover_actor_celestial_layout(ClientText text, ActorCelestialLayout &out);
+
+// Earlier diagnostic exports share the cohort, but an unresolved diagnostic
+// dependency does not prevent the ordinary actor path from starting.
+struct ActorPose {
+    uintptr_t compose, compose_sites[2], animate, bind, motion_start;
+    uintptr_t binding, mask, count;
+    uintptr_t constrain, constraint_value, blend, position, direction;
+    uintptr_t prepare_lights, primary_light;
+    uint32_t initial_skeleton_blend;
+};
+
+// Cloth simulation inputs: zone wind and the per-actor move/no-wind fields.
+// Offsets are read from the loaded client's own solver and skin routines.
+struct ClothClient {
+    uintptr_t zone = 0;
+    uint32_t wind_direction = 0, wind_strength = 0, no_wind = 0, move = 0;
+    bool ready = false;
+};
+const char *discover_cloth_client(ClientText text, uintptr_t zone, uintptr_t model_call, ClothClient &out);
+
+// Head-look for owned poses: the turn routine (checked, never called), including its easing-step rule.
+struct ActorLook { uintptr_t turn = 0; };
+const char *discover_actor_look(ClientText text, uintptr_t animate_and_pose, ActorLook &out);
+
+// Held weapons for owned poses: what the pose driver reads to decide which weapon follows which hand, and the
+// two compose passes that carry it (checked, never called).
+struct ActorCarry {
+    uintptr_t engaged_getter = 0, hand_getter = 0; // vtable +0x320 and +0x328 defaults
+    uint32_t engaged = 0, hands = 0;               // actor word (engaged) and the two per-hand bytes after it
+    uint8_t info[2]{}, points[2]{};                // per pair: offset in the weapon info block, grip point
+};
+const char *discover_actor_carry(ClientText text, const ActorPose &pose, ActorCarry &out);
+
+// Held, dead and seated bodies for owned poses: where both copies of the per-actor draw step put them (checked,
+// never called).
+const char *discover_actor_placement(ClientText text);
+
+const char *discover_actor_hooks(ClientText text, ActorHooks &out);
+const char *discover_actor_render(ClientText text, ActorRender &out);
+const char *discover_actor_pose(ClientText text, ActorPose &out);
+#endif
+
+} // namespace xi12::native

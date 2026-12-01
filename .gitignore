@@ -1,0 +1,9 @@
+# Builds
+build/
+tests/sm1test/build/
+tests/sm1test/out/
+
+# NVIDIA's DLSS SDK (scripts/Get-Dlss.ps1 fetches it)
+third_party/dlss/
+
+__pycache__/

@@ -1,0 +1,310 @@
+_addon.name = 'XIris'
+_addon.author = 'KraturLabs'
+_addon.version = '0.2'
+_addon.commands = { 'xiris' }
+-- The players' settings panel under Windower 4: //xiris opens and closes it, //xiris <tab> opens it on a tab. The tabs and
+-- rows of the Ashita panel (xiris_rows.lua, the same file as addons/xiris's), and never a word in the chat. Windower's Lua
+-- cannot call into d3d8.dll, so the panel talks to the renderer through look-command.txt beside it
+-- (src/native/command_file.hpp): one line in, "ok" or "rejected" in look-command.txt.result, every value in
+-- look-command.txt.values. Wherever d3d8.dll is (beside pol.exe, a server's loader), the renderer serves that file in
+-- Windower's own folder too while Windower runs in the game, so that is where the panel looks. What a player changes is
+-- remembered in data\settings.txt and sent again at the next start.
+-- shortcut: two games started from the same folder share that file, so a change can reach the other one; upgrade to a
+-- file per game if players run two clients from one folder.
+local texts = require('texts')
+local R = require('xiris_rows')
+
+local DLSS_NAMES = { [0] = 'Off', 'DLAA', 'Quality', 'Balanced', 'Performance' }   -- the renderer's modes 0 to 4
+
+local CMD = windower.windower_path .. 'look-command.txt'
+local RESULT, VALUES = CMD .. '.result', CMD .. '.values'
+local box, open, rows, hovered, drag
+local fps_box, fps_frames, fps_since, fps_ready = nil, 0, nil, false
+local tab = 1
+local waiting, queue, values, saved, applied, next_poll, next_refresh = nil, {}, {}, {}, false, 0, 0
+local function now() return os.clock() end   -- (on Windows the C library's clock is the time since the game started)
+local function num(key) return tonumber(values[key]) or 0 end
+
+local function settings_path() return windower.addon_path .. 'data\\settings.txt' end
+local function load_saved()
+    local f = io.open(settings_path(), 'r')
+    if not f then return end
+    for line in f:lines() do
+        local k, v = line:match('^([%w_]+)=(%S+)')
+        if k and tonumber(v) and (R.REMEMBER[k] or k == 'x' or k == 'y') then saved[k] = v end
+    end
+    f:close()
+end
+local function write_saved()
+    local dir = windower.addon_path .. 'data'
+    if not windower.dir_exists(dir) then windower.create_dir(dir) end
+    local f = io.open(settings_path(), 'w')
+    for _, k in ipairs(R.ORDER) do if saved[k] then f:write(k, '=', saved[k], '\n') end end
+    if saved.x then f:write('x=', saved.x, '\ny=', saved.y, '\n') end
+    f:close()
+end
+
+local function read_values()
+    local v = {}
+    for line in io.lines(VALUES) do
+        local k, val = line:match('^([%w_]+)=(.*)$')
+        if k then v[k] = val end
+    end
+    for k in pairs(R.LOCAL) do v[k] = saved[k] or '0' end   -- (the panel's own, beside the renderer's)
+    values = v
+end
+-- A change: shown at once, sent when the renderer has answered the one before (a newer one for the same setting takes
+-- the older one's place), and remembered unless it is a check.
+local function enqueue(key, line)
+    for _, q in ipairs(queue) do if q.key == key then q.line = line; return end end
+    queue[#queue + 1] = { key = key, line = line }
+end
+local function set(key, value)
+    -- The headset's own settings (the VR tab): through the same command file ("headset <line>"), saved by the renderer.
+    if R.HEADSET_ACTIONS[key] then
+        for i, line in ipairs(R.HEADSET_ACTIONS[key]) do enqueue(key .. i, 'headset ' .. line) end
+        return
+    end
+    value = tostring(value)
+    values[key] = value
+    if R.HEADSET[key] then enqueue(key, 'headset ' .. R.headset_line(key, value)); enqueue('headset_save', 'headset save'); return end
+    if R.LOCAL[key] then saved[key] = value; write_saved(); return end
+    enqueue(key, R.COMMANDS[key](value))
+    if key == 'preset' then R.after_preset(saved, values) end
+    if R.REMEMBER[key] then saved[key] = value; write_saved() end
+end
+local function send(line) enqueue(line, line) end
+-- At start, once the renderer is ready: what the player changed before, once.
+local function apply_saved()
+    if applied or values.ready ~= '1' then return end
+    for _, k in ipairs(R.ORDER) do if saved[k] and not R.LOCAL[k] then enqueue(k, R.COMMANDS[k](saved[k])) end end
+    applied = true
+end
+-- The renderer is asked while the panel is open, or until what was saved has been sent.
+local function wanted()
+    if open or saved.show_fps == '1' then return true end   -- (the frame rate's FG or SW line wants the renderer's count too)
+    if applied then return false end
+    for k in pairs(saved) do if R.REMEMBER[k] and not R.LOCAL[k] then return true end end
+    return false
+end
+
+-- The FPS counter (//xiris fps): the game's frames, counted over each half second (FPS), and under it what
+-- reaches the eye beside them, as the renderer counts it: frame generation's frames (FG) or the headset's moved pictures
+-- (SW, spacewarp).
+local function frame_rate()
+    local t = now()
+    if not fps_since then fps_since, fps_frames = t, 0 end
+    fps_frames = fps_frames + 1
+    if t - fps_since >= 0.5 then
+        local text, kind, shown = ('FPS %.0f'):format(fps_frames / (t - fps_since)), values.state_shown, tonumber(values.state_shown_fps) or 0
+        if (kind == 'fg' or kind == 'sw') and shown > 0 then text = text .. ('\n%s %.0f'):format(kind:upper(), shown) end
+        fps_box:text(text)
+        fps_since, fps_frames, fps_ready = t, 0, true
+    end
+    local want = saved.show_fps == '1' and fps_ready
+    if want ~= fps_box:visible() then if want then fps_box:show() else fps_box:hide() end end
+end
+
+local redraw
+local function poll()
+    local t = now()
+    if t < next_poll then return end   -- (the files are looked at 20 times a second, not every frame)
+    next_poll = t + 0.05
+    if waiting then
+        local f = io.open(RESULT, 'r')
+        if not f then   -- the renderer looks every 250 ms; without XIris nothing ever answers
+            if open and values.ready ~= '1' then redraw() end
+            return
+        end
+        f:close()
+        waiting = nil
+        read_values()   -- the renderer's own answer, rejected or not
+        apply_saved()
+        redraw()
+        return
+    end
+    if #queue == 0 and wanted() and t >= next_refresh then
+        -- what the renderer found out by itself (a stopped helper), or that it is ready for what was saved
+        queue[1] = { key = 'values', line = 'values' }
+        next_refresh = t + 1
+    end
+    local q = table.remove(queue, 1)
+    if q then
+        os.remove(RESULT)
+        local f = io.open(CMD, 'w')
+        f:write(q.line)
+        f:close()
+        waiting = { since = t }
+    end
+end
+
+-- The rows: what is shown, and what a click (dir 1), a right-click or the wheel down (dir -1) does.
+local function wrap(text, width)
+    local lines, line = {}, ''
+    for word in text:gmatch('%S+') do
+        if #line + #word + 1 > width and line ~= '' then lines[#lines + 1], line = line, word
+        else line = line == '' and word or line .. ' ' .. word end
+    end
+    if line ~= '' then lines[#lines + 1] = line end
+    return lines
+end
+local function colour(r, g, b, s) return ('\\cs(%d, %d, %d)%s\\cr'):format(r, g, b, s) end
+-- The item of a list after the current one (dir 1) or before it (dir -1), round the ends; from outside it, the first or last.
+local function cycle(items, current, dir)
+    for i, it in ipairs(items) do if it[1] == current then return items[(i - 1 + dir) % #items + 1] end end
+    return items[dir > 0 and 1 or #items]
+end
+local function named(items, current, none)
+    for _, it in ipairs(items) do if it[1] == current then return it[2] end end
+    return none or tostring(current)
+end
+local function build()
+    local list = {}
+    local function add(row) list[#list + 1] = row; return row end
+    local function note(text, pad)
+        pad = pad or ''
+        for _, l in ipairs(wrap(text, 58 - #pad)) do add({ text = colour(160, 160, 160, '  ' .. pad .. l) }) end
+    end
+    add({ text = 'XIris' .. colour(160, 160, 160, '   drag here to move, //xiris to close'), title = true })
+    if values.state_helper == 'stopped' then
+        note('Ray-traced lighting and upscaling have stopped. They restart by themselves within a minute.')
+        add({ label = 'Restart Lighting & Upscaling', show = function() return '' end, act = function() send('helper on') end })
+    end
+    add({ label = 'Tab', show = function() return ('< %s >  (%d of %d)'):format(R.TABS[tab][2], tab, #R.TABS) end,
+        act = function(dir) tab = (tab - 1 + dir) % #R.TABS + 1 end })
+    for _, r in ipairs(R.rows(R.TABS[tab][1], values)) do
+        local key, pad = r.key, ('  '):rep(r.indent or 0)   -- (the tab's first line, from M.rows itself, has none)
+        local row = { label = pad .. r.label, help = r.help, off = r.off }
+        if r.kind == 'heading' then add({ text = colour(150, 190, 255, pad .. r.label) })
+        elseif r.kind == 'state' then note(r.label, pad)
+        elseif r.kind == 'toggle' then
+            row.show = function() return num(key) ~= 0 and 'On' or 'Off' end
+            row.act = function() set(key, num(key) ~= 0 and 0 or 1) end
+        elseif r.kind == 'slider' then
+            row.show = function() return '< ' .. r.fmt:format(num(key) * r.scale) .. ' >' end
+            row.act = function(dir)   -- steps counted from the low end, so both ends are reached
+                local v = r.lo + math.floor((num(key) * r.scale - r.lo) / r.step + 0.5) * r.step + dir * r.step
+                set(key, ('%.3f'):format(math.max(r.lo, math.min(r.hi, v)) / r.scale))
+            end
+        elseif r.kind == 'choice' then
+            row.show = function() return '< ' .. named(r.items, num(key), r.none) .. ' >' end
+            row.act = function(dir) set(key, cycle(r.items, num(key), dir)[1]) end
+        elseif r.kind == 'modes' then
+            row.show = function() return '< ' .. (DLSS_NAMES[num(key)] or '?') .. ' >' end
+            -- round the ends, so never the mode in use again (DLSS would start anew)
+            row.act = function(dir) set(key, (num(key) + dir) % 5) end
+        elseif r.kind == 'view' then   -- a check: sent, never remembered
+            row.show = function() return '< ' .. named(r.items, num(key)) .. ' >' end
+            row.act = function(dir)
+                local it = cycle(r.items, num(key), dir)
+                values[key] = tostring(it[1])
+                enqueue(key, 'view ' .. it[3])
+            end
+        elseif r.kind == 'button' then
+            row.show = function() return '' end
+            row.act = function() r.act(set, send) end
+        end
+        if row.show then
+            add(row)
+            if r.note then note(r.note, pad .. '  ') end
+        end
+    end
+    add({ label = 'Clear Saved Settings', show = function() return '' end,
+        help = 'Your changes are no longer applied at the next start: XIris\'s own starting settings instead. The VR tab\'s headset settings are kept.',
+        act = function() saved = { x = saved.x, y = saved.y }; write_saved() end })
+    return list
+end
+
+local HELP_LINES = 6
+function redraw()
+    if not open then box:hide(); return end
+    local lines
+    if values.ready ~= '1' then
+        local silent = not values.format and waiting and now() - waiting.since > 1.5   -- (it answers within 250 ms)
+        rows, lines = {}, { 'XIris', colour(160, 160, 160, silent and 'XIris is not running in this game.'
+            or 'XIris is starting.') }
+    else
+        rows, lines = build(), {}
+        for i, row in ipairs(rows) do
+            if row.label then
+                local value = row.show()
+                local text = '  ' .. row.label .. (value ~= '' and ':  ' .. value or '')
+                if row.off then text = colour(110, 110, 110, text)
+                elseif i == hovered then text = colour(255, 230, 120, text) end
+                row.text = text
+            end
+            lines[i] = row.text
+        end
+        local help = rows[hovered] and rows[hovered].help and wrap(rows[hovered].help, 58) or {}
+        for i = 1, HELP_LINES do lines[#lines + 1] = colour(200, 200, 200, help[i] or ' ') end
+        lines[#lines + 1] = colour(140, 140, 140, 'Click: on, off, more or the next.  Right-click or wheel down: back.')
+    end
+    box:text(table.concat(lines, '\n'))
+    box:show()
+end
+
+-- The row under the mouse, from the box's top and its height shared by its lines.
+local function row_at(y)
+    local _, top = box:pos()
+    local _, height = box:extents()
+    local count = select(2, box:text():gsub('\n', '')) + 1
+    return math.floor((y - top) / (height / count)) + 1
+end
+
+windower.register_event('mouse', function(type, x, y, delta, blocked)
+    if blocked or not open then return end
+    if drag then
+        if type == 0 then box:pos(x - drag.dx, y - drag.dy); return true end
+        if type == 2 then
+            drag = nil
+            saved.x, saved.y = box:pos()
+            write_saved()
+            return true
+        end
+    end
+    if not box:hover(x, y) then
+        if hovered then hovered = nil; redraw() end
+        return
+    end
+    local i = row_at(y)
+    if type == 0 then
+        if i ~= hovered then hovered = i; redraw() end
+        return
+    end
+    local row = rows[i]
+    if type == 1 and i == 1 then
+        local px, py = box:pos()
+        drag = { dx = x - px, dy = y - py }
+    elseif row and row.act and not row.off and (type == 1 or type == 4 or type == 10) then
+        row.act((type == 4 or (type == 10 and delta < 0)) and -1 or 1)
+        redraw()
+    end
+    return true   -- the game never gets a click meant for the panel (nor its release)
+end)
+
+windower.register_event('addon command', function(word)
+    word = word and word:lower()
+    if word == 'fps' then set('show_fps', saved.show_fps == '1' and 0 or 1); redraw(); return end
+    local i = word and R.tab_of(word)   -- (a tab's word, old or new)
+    if i then open, tab, next_refresh = true, i, 0; redraw(); return end
+    open = not open
+    redraw()
+end)
+windower.register_event('prerender', function() poll(); frame_rate() end)
+-- The saved place, kept on the screen: one saved in a wider window (flat at 5120 wide, then the headset's 2560) drew the
+-- panel past the window's edge, where nobody could see or drag it.
+local function on_screen(v, size, keep, fallback)   -- (keep: how much of the panel must fit: its width, or its top)
+    v = tonumber(v) or fallback
+    return math.max(0, math.min(v, size - keep))
+end
+windower.register_event('load', function()
+    load_saved()
+    local s = windower.get_windower_settings and windower.get_windower_settings() or {}
+    local w, h = s.ui_x_res or s.x_res or 1920, s.ui_y_res or s.y_res or 1080
+    box = texts.new('', { pos = { x = on_screen(saved.x, w, 480, 200), y = on_screen(saved.y, h, 240, 200) },
+        bg = { alpha = 210, red = 18, green = 20, blue = 28 }, flags = { draggable = false },
+        text = { size = 11, font = 'Arial' }, padding = 0 })
+    fps_box = texts.new('', { pos = { x = 10, y = 10 }, bg = { alpha = 150, red = 18, green = 20, blue = 28 },
+        flags = { draggable = true }, text = { size = 11, font = 'Arial' }, padding = 2 })
+end)
+windower.register_event('unload', function() box:destroy(); fps_box:destroy() end)

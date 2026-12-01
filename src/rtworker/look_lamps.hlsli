@@ -1,0 +1,52 @@
+// Lamps and torches: this job's lamps, and a grid
+// of world columns over them, each listing the lamps whose reach can touch it, so a pixel of the picture (look_sun.hlsl's
+// `lamps`) or a light meter's spot (look_bounce.hlsl) looks at those alone. Lamps whose reach covers much of the grid
+// ("wide" ones) are looked at everywhere. One block a job, the same for both programs, filled by the helper
+// (look_role.cpp's LampBlock: the same layout, checked there).
+#ifndef LOOK_LAMPS_HLSLI
+#define LOOK_LAMPS_HLSLI
+#define LAMPS_MAX 512
+#define LAMP_CELLS 4096      // the grid's columns at most (64 x 64)
+#define LAMP_INDEX 8192      // the columns' lamp numbers at most (two in a word)
+#define LAMP_WIDE 32         // wide lamps at most
+cbuffer lamp_job : register(b1) {
+    uint4 lamp_set;          // x: how many lamps; y: the picture's dial on their light (a float's bits); z: marked pixels
+                             // too; w: soft lamp shadows
+    uint4 lamp_more;         // x: a check, every lamp as a ball of its colour; y: the light meters' dial (a float's bits;
+                             // 0: the meters take no lamps); z: how many wide lamps; w: a lamp's own body (within 1 unit
+                             // of its light) takes its light whichever way it faces
+    uint4 lamp_columns;      // x, y: the grid's columns across world x and z (0: none)
+    float4 lamp_grid;        // x, y: the grid's corner (world x, z); z: one over a column's width
+    float4 lamp_at[LAMPS_MAX];      // each: its point in the world; w: its reach
+    float4 lamp_colour[LAMPS_MAX];  // each: its colour times its power; w: its width in units (soft shadows)
+    uint4 lamp_kinds[LAMPS_MAX / 64];   // two bits a lamp (lamp i: word i / 16): 0 the game's light where the game has it,
+                                        // 1 the game's light lit from the lamp you see, 2 a light of our own
+    uint4 lamp_wide[LAMP_WIDE / 4];     // the wide lamps' numbers
+    uint4 lamp_cells[LAMP_CELLS / 4];   // each column (x + z * columns across x): its first entry in lamp_index (bits 10
+                                        // to 31) and how many (bits 0 to 9)
+    uint4 lamp_index[LAMP_INDEX / 8];   // the columns' lamp numbers, 16 bits each
+};
+uint lamp_kind(uint i) { return (lamp_kinds[i / 64][(i / 16) & 3] >> (2 * (i % 16))) & 3; }
+// The lamps that may reach world point `p`: the wide ones, then its column's. Walk k from 0 below `count` with lamp_of.
+struct LampWalk { uint first, count; };
+LampWalk lamp_walk(float3 p) {
+    LampWalk w;
+    w.first = 0;
+    w.count = lamp_more.z;
+    const float2 c = floor((p.xz - lamp_grid.xy) * lamp_grid.z);
+    if (all(c >= 0) && c.x < float(lamp_columns.x) && c.y < float(lamp_columns.y)) {
+        const uint cell = uint(c.y) * lamp_columns.x + uint(c.x);
+        const uint word = lamp_cells[cell / 4][cell & 3];
+        w.first = word >> 10;
+        w.count += word & 1023;
+    }
+    return w;
+}
+uint lamp_of(LampWalk w, uint k) {
+    if (k < lamp_more.z)
+        return lamp_wide[k / 4][k & 3];
+    const uint e = w.first + k - lamp_more.z;
+    const uint pair = lamp_index[e / 8][(e / 2) & 3];
+    return (e & 1) ? pair >> 16 : pair & 0xFFFF;
+}
+#endif

@@ -1,0 +1,63 @@
+# Settings
+
+Use the panel: `/xiris` opens and closes it, `/xiris <tab>` opens it on a tab (`/xiris dlss`, `/xiris vr`). It shows what
+your PC can use; a row that cannot act is greyed with the reason beside it. What you change is remembered in Ashita's
+`config\addons\xiris\settings.txt` and applied at every start. Each row's help (hover over it) says what it does.
+
+Under Windower the panel is `//xiris`, with the same tabs and rows. Click a row to switch it or raise it, right-click it or
+turn the wheel down to lower it, and drag its title to move it. What you change is remembered in Windower's
+`addons\xiris\data\settings.txt`.
+
+## Quality presets
+
+The Display tab's **Quality Preset** sets what costs the graphics card most, in one step. It never changes DLSS, Frame
+Generation, Path Tracing on or off, Max FPS or the look's own sliders (intensities, colors, darkness). XIris starts at Medium.
+Change any of its settings afterwards and the row says Custom; that change is kept at the next start.
+
+| | Low | Medium | High | Ultra |
+|---|---|---|---|---|
+| Sun & moon shadows | hard edges, no foliage and fence shadows | soft edges, foliage and fence shadows | as Medium | as Medium |
+| Global Illumination (GI) | off | on | on | on |
+| Ray-traced local lights | off | the nearest 32, hard shadows | all lamps in view, soft shadows | farthest draw distance |
+| Ambient Occlusion (AO) | off | on | on, characters too | on, characters too |
+| Volumetric lighting | off | off | on | on |
+| Maximum Level of Detail (LOD) | off | on | on | on |
+| Path tracing (when on) | 1 bounce | 1 bounce | 2 bounces | 3 bounces, 2 lights sampled per pixel |
+| VR lens edge optimization | 25 degrees | 35 degrees | 45 degrees | off (every pixel in full) |
+
+## The tabs
+
+| Tab | What is there |
+|---|---|
+| Display | XIris Graphics (off: the game's original look, to compare), Quality Preset, V-Sync, Max FPS (Match Display at start; the game keeps its normal speed at any rate), Background FPS, FPS Counter (`/xiris fps`), Cutscene Speed, Render Scale, Maximum Level of Detail (LOD), Anisotropic Filtering, Sharpening |
+| DLSS | NVIDIA DLSS / DLAA: Off (at first start), DLAA, Quality, Balanced, Performance; Reduce Particle Ghosting; Frame Generation (2x on RTX 40 and newer, 3x and 4x on RTX 50), with NVIDIA Reflex on while it runs |
+| Sun & Moon | Ray-Traced Sun & Moon Shadows, foliage and character shadows, Enhanced Sun & Moon Lighting, terrain shading, sunlight in covered areas, path tilt, night darkness, soft shadows, sunrise and sunset, Material Maps |
+| GI | Global Illumination: its intensity, skylight, secondary bounces, color bleeding, lamps in GI; Ambient Light Through GI and Minimum Brightness; character self-glow |
+| Shadows & AO | Shadow darkness, character shadow darkness, baked shading; Ambient Occlusion (AO): intensity, radius, characters |
+| Local Lights | Ray-Traced Local Lights: which lamps give light, intensity, range, source size, draw distance; spell and ability lighting; light halos |
+| Path Tracing | Path Tracing (NVIDIA Ray Reconstruction removes its grain) and its own DLSS mode, light bounces, character brightness, local light sampling, the sky; reflections and water reflections |
+| Effects | Volumetric lighting, ground mist, weather-based fog, god rays, the game's distant glows and lamp glow cards, PS2-style gear shine |
+| Diagnostics | Views of one part of the light alone, light sources, material map coverage, and switches for comparing; they reset at every start |
+| VR | XIris VR's headset: VR DLSS, lens edge optimization, Spacewarp, VR render scale, the menu panel, names and the camera. Greyed when you play flat |
+
+The old tab words still open their tabs (`/xiris sun`, `bounce`, `shade`, `lamps`, `traced`, `checks`), and so do the new
+ones: `/xiris gi`, `shadows`, `ao`, `lights`, `pt`, `diagnostics`.
+
+Path Tracing needs a DLSS mode: the DLSS tab's, or one picked in Path Tracing DLSS Mode (which works with the DLSS tab Off).
+If it is switched on but cannot run, the row under it names what is missing.
+
+If ray-traced lighting and upscaling stop, the panel says so. They start again by themselves within a minute, or at once with
+the button.
+
+## The settings file
+
+XIris needs no settings file. For problem solving, a text file `xiris.ini` beside `d3d8.dll` can change how it starts, one
+`key = value` per line:
+
+| Key | Values | |
+|---|---|---|
+| `backend` | `d3d12` (default), `native` | `native` hands the game Windows' own Direct3D 8, to compare. |
+| `native.vsync` | `0` (default), `1` | Vertical sync from the first frame. |
+| `native.fps_limit` | `screen` (default), `off`, or 20 to 1000 | The frame limit from the first frame. |
+| `native.nvidia_dir` | a folder | Where `nvngx_dlss.dll` (and `nvngx_dlssd.dll`, `nvngx_dlssg.dll`) is, when it is not beside `d3d8.dll`. |
+| `d3d12_debug` | `0` (default), `1` | Direct3D's own checks, written to `xiris.log`. Slow. |

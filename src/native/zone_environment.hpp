@@ -1,0 +1,90 @@
+#pragma once
+
+#include "native.hpp"
+#include "client_discovery.hpp"
+#include <array>
+
+namespace xi12::native {
+
+// The game publishes this sample before its first scenery draw. The D3D light
+// includes the game's tint (its gamma emulation for dim lights), and its direction is in world space.
+struct ZoneLight {
+    D3DLIGHT8 light{};
+    DWORD ambient = 0;
+    uintptr_t renderer = 0;
+    uintptr_t player = 0;
+    std::array<float, 3> position{};
+    bool position_ready = false;
+};
+
+// The game's arc calls this frame (the sun and moon's clock): the last call's clock as the game pushed it (`in`)
+// and as the arc routine got it (`used`); how many calls, how many smoothed, how many passed through while smoothing
+// was on (the guard failed: not the ordinary clock, or the zone's fixed time).
+struct CelestialFrame {
+    int in = 0, used = 0;
+    uint32_t calls = 0, smoothed = 0, passed = 0;
+};
+
+class ZoneEnvironment {
+public:
+    using PublishLight = void (*)(IDirect3DDevice8 &, const ZoneLight &);
+    bool init(IDirect3DDevice8 &device, PublishLight publish, WorldCasterLayout &casters, TransportCasterLayout *transport,
+        bool remote_players, const bool *inspection_active = nullptr);
+    void shutdown();
+    void end_frame();
+    void log_stats() const;
+
+    // Smooth sun and moon, switched at Present once per change: the first wish patches the game's arc call (only
+    // while it still points at the stock routine); afterwards only the wish changes, and the hook applies it on a call in
+    // a game minute's first 60 ms (celestial_switch_allowed). A session that never wants it never patches (the first
+    // frames use the start key, native.rt_sun_smooth; the options window's remembered off comes later).
+    void set_continuous_time(bool want);
+    bool continuous_wanted() const { return celestial_want_; }
+    bool continuous_pending() const { return celestial_want_ != celestial_on_; }
+    // Why smoothing cannot run (not found, the call changed, the patch failed), or nullptr.
+    const char *continuous_unavailable() const;
+    // 1 smoothing applied (the hook substitutes where the guard passes), 0 off, -1 unavailable.
+    int continuous_state() const;
+    // True once after the hook applied a change; `on` is the state it switched to.
+    bool take_continuous_switch(bool &on);
+    const CelestialFrame &celestial_frame() const { return celestial_frame_; }
+    // The calls made while smoothing was on (smoothed + passed) and those passed through, over the last 64 frames.
+    void continuous_recent(uint32_t &calls, uint32_t &passed) const { calls = recent_.smoothed + recent_.passed; passed = recent_.passed; }
+
+    const ZoneLight *light() const { return fresh_ ? &light_ : nullptr; }
+    const PlayerPresence &players() const { return player_; }
+    ActorServerHide server_hide() const { return server_hide_; }
+    uint32_t position_slot() const { return position_slot_; }
+    bool enable_position();
+    void restore_position_slot(uint32_t slot) { position_slot_ = slot; }
+
+private:
+    using SetTransform = HRESULT (__thiscall *)(uintptr_t, DWORD, const D3DMATRIX *);
+    static HRESULT __fastcall projection_hook(uintptr_t wrapper, void *, DWORD state, const D3DMATRIX *matrix);
+    static HRESULT __fastcall inspection_projection_hook(uintptr_t wrapper, void *, DWORD state, const D3DMATRIX *matrix);
+    static void __fastcall celestial_hook(uintptr_t self, void *, int clock);
+
+    uint32_t celestial_relative() const;   // our hook as the arc call's rel32
+
+    static ZoneEnvironment *active_;
+    static uintptr_t celestial_stock_;     // the stock arc routine, for a call that reaches the hook while no environment holds it
+    IDirect3DDevice8 *device_ = nullptr;
+    PublishLight publish_ = nullptr;
+    EnvironmentHooks hooks_{};
+    CelestialClockHooks celestial_{};
+    const char *celestial_reason_ = "the zone environment did not start";
+    bool celestial_installed_ = false, celestial_want_ = false, celestial_on_ = false, celestial_switched_ = false;
+    CelestialFrame celestial_frame_{}, window_{}, recent_{};
+    unsigned window_frames_ = 0;
+    uint64_t celestial_calls_ = 0, celestial_smoothed_ = 0, celestial_passed_ = 0;
+    PlayerPresence player_{};
+    uint32_t position_slot_ = 0;
+    uintptr_t position_getter_ = 0;
+    ActorServerHide server_hide_{};
+    ZoneLight light_{};
+    uint64_t samples_ = 0, frames_without_light_ = 0;
+    bool fresh_ = false;
+    const bool *inspection_active_ = nullptr;
+};
+
+} // namespace xi12::native

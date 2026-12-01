@@ -1,0 +1,83 @@
+cmake_minimum_required(VERSION 3.15)
+project(xiris-helper LANGUAGES CXX)
+if(NOT CMAKE_SIZEOF_VOID_P EQUAL 8)
+  message(FATAL_ERROR "Build xiris-helper for x64")
+endif()
+# The renderer's 64-bit helper: the look role.
+add_executable(xiris-helper main.cpp look_protocol.hpp look_role.cpp look_role.hpp protocol.hpp)
+target_compile_features(xiris-helper PRIVATE cxx_std_17)
+target_compile_definitions(xiris-helper PRIVATE WIN32_LEAN_AND_MEAN NOMINMAX UNICODE _UNICODE _CRT_SECURE_NO_WARNINGS)
+target_link_libraries(xiris-helper PRIVATE d3d12 dxgi dxguid d3dcompiler)
+target_link_options(xiris-helper PRIVATE "/PDBALTPATH:%_PDB%")   # (the PDB's name only, not the build folder)
+set_property(TARGET xiris-helper PROPERTY MSVC_RUNTIME_LIBRARY "MultiThreaded$<$<CONFIG:Debug>:Debug>")
+if(MSVC)
+  target_compile_options(xiris-helper PRIVATE /W3)
+endif()
+
+# the sun pass (look_sun.hlsl, look_scene.cpp; the bodies that cast, look_bodies.cpp): inline ray queries
+# need shader model 6.5, compiled here with the Windows SDK's dxc (its dxil.dll signs the code) and embedded, so the
+# helper needs no compiler at run time. Without dxc the helper builds without the sun (it then reports it unavailable).
+file(GLOB XI12_SDK_BINS LIST_DIRECTORIES true "C:/Program Files (x86)/Windows Kits/10/bin/10.*")
+list(SORT XI12_SDK_BINS ORDER DESCENDING)
+list(TRANSFORM XI12_SDK_BINS APPEND "/x64")
+find_program(XI12_DXC dxc HINTS ${XI12_SDK_BINS} NO_DEFAULT_PATH)
+if(XI12_DXC)
+  set(XI12_SUN_HEADER "${CMAKE_CURRENT_BINARY_DIR}/look_sun_cs.h")
+  add_custom_command(OUTPUT "${XI12_SUN_HEADER}"
+    COMMAND "${XI12_DXC}" -T cs_6_5 -E main -O3 -Fh "${XI12_SUN_HEADER}" -Vn kLookSunCs "${CMAKE_CURRENT_SOURCE_DIR}/look_sun.hlsl"
+    DEPENDS look_sun.hlsl look_lamps.hlsli VERBATIM)
+  # Lamps and torches as our own lights: the same file's second program.
+  set(XI12_SUN_LAMPS_HEADER "${CMAKE_CURRENT_BINARY_DIR}/look_sun_lamps_cs.h")
+  add_custom_command(OUTPUT "${XI12_SUN_LAMPS_HEADER}"
+    COMMAND "${XI12_DXC}" -T cs_6_5 -E lamps -O3 -Fh "${XI12_SUN_LAMPS_HEADER}" -Vn kLookSunLampsCs "${CMAKE_CURRENT_SOURCE_DIR}/look_sun.hlsl"
+    DEPENDS look_sun.hlsl look_lamps.hlsli VERBATIM)
+  # Contact shading's ray pass (look_sun.hlsl's `occlusion`), the same way.
+  set(XI12_SUN_AO_HEADER "${CMAKE_CURRENT_BINARY_DIR}/look_sun_occlusion_cs.h")
+  add_custom_command(OUTPUT "${XI12_SUN_AO_HEADER}"
+    COMMAND "${XI12_DXC}" -T cs_6_5 -E occlusion -O3 -Fh "${XI12_SUN_AO_HEADER}" -Vn kLookSunOcclusionCs "${CMAKE_CURRENT_SOURCE_DIR}/look_sun.hlsl"
+    DEPENDS look_sun.hlsl look_lamps.hlsli VERBATIM)
+  # Light shafts' walk through the air (look_sun.hlsl's `shafts`), the same way.
+  set(XI12_SUN_SHAFTS_HEADER "${CMAKE_CURRENT_BINARY_DIR}/look_sun_shafts_cs.h")
+  add_custom_command(OUTPUT "${XI12_SUN_SHAFTS_HEADER}"
+    COMMAND "${XI12_DXC}" -T cs_6_5 -E shafts -O3 -Fh "${XI12_SUN_SHAFTS_HEADER}" -Vn kLookSunShaftsCs "${CMAKE_CURRENT_SOURCE_DIR}/look_sun.hlsl"
+    DEPENDS look_sun.hlsl look_lamps.hlsli VERBATIM)
+  # Soft shadow edges' programs (look_soft.hlsl), the same way.
+  set(XI12_SOFT_HEADERS)
+  foreach(entry tidy spread across occlude_across compose air)
+    set(header "${CMAKE_CURRENT_BINARY_DIR}/look_soft_${entry}_cs.h")
+    add_custom_command(OUTPUT "${header}"
+      COMMAND "${XI12_DXC}" -T cs_6_5 -E ${entry} -O3 -Fh "${header}" -Vn kLookSoft_${entry} "${CMAKE_CURRENT_SOURCE_DIR}/look_soft.hlsl"
+      DEPENDS look_soft.hlsl VERBATIM)
+    list(APPEND XI12_SOFT_HEADERS "${header}")
+  endforeach()
+  # Bounce light's programs (look_bounce.hlsl: the meters' pass, the wipe, the check views), the same way.
+  set(XI12_BOUNCE_HEADERS)
+  foreach(entry meters wipe view truth traced)
+    set(header "${CMAKE_CURRENT_BINARY_DIR}/look_bounce_${entry}_cs.h")
+    add_custom_command(OUTPUT "${header}"
+      COMMAND "${XI12_DXC}" -T cs_6_5 -E ${entry} -O3 -Fh "${header}" -Vn kLookBounce_${entry} "${CMAKE_CURRENT_SOURCE_DIR}/look_bounce.hlsl"
+      DEPENDS look_bounce.hlsl look_bounce_read.hlsli look_lamps.hlsli VERBATIM)
+    list(APPEND XI12_BOUNCE_HEADERS "${header}")
+  endforeach()
+  target_sources(xiris-helper PRIVATE look_scene.cpp look_scene.hpp look_bodies.cpp look_bodies.hpp "${XI12_SUN_HEADER}" "${XI12_SUN_LAMPS_HEADER}" "${XI12_SUN_AO_HEADER}" "${XI12_SUN_SHAFTS_HEADER}" ${XI12_BOUNCE_HEADERS} ${XI12_SOFT_HEADERS})
+  target_include_directories(xiris-helper PRIVATE "${CMAKE_CURRENT_BINARY_DIR}")
+  target_compile_definitions(xiris-helper PRIVATE XI12_SUN=1)
+  message(STATUS "xiris-helper: the sun pass on (dxc ${XI12_DXC})")
+else()
+  message(STATUS "xiris-helper: the sun pass off (no dxc in the Windows SDK)")
+endif()
+
+# NVIDIA's NGX (look_ngx.cpp), DLSS Super Resolution (look_sr.cpp), Ray Reconstruction (look_rr.cpp) and Frame Generation
+# (look_fg.cpp): the public DLSS SDK, outside the
+# repository. Without it the helper builds without DLSS (it then reports DLSS unavailable and copies).
+set(XIRIS_DLSS_SDK "${CMAKE_CURRENT_SOURCE_DIR}/../../third_party/dlss" CACHE PATH "NVIDIA DLSS SDK (NGX headers and static library)")
+if(EXISTS "${XIRIS_DLSS_SDK}/include/nvsdk_ngx.h")
+  target_sources(xiris-helper PRIVATE look_ngx.cpp look_ngx.hpp look_sr.cpp look_sr.hpp look_rr.cpp look_rr.hpp look_fg.cpp look_fg.hpp)
+  target_include_directories(xiris-helper PRIVATE "${XIRIS_DLSS_SDK}/include")
+  target_compile_definitions(xiris-helper PRIVATE XI12_NGX=1)
+  target_link_libraries(xiris-helper PRIVATE
+    "$<IF:$<CONFIG:Debug>,${XIRIS_DLSS_SDK}/lib/Windows_x86_64/x64/nvsdk_ngx_s_dbg.lib,${XIRIS_DLSS_SDK}/lib/Windows_x86_64/x64/nvsdk_ngx_s.lib>")
+  message(STATUS "xiris-helper: DLSS on (NGX SDK ${XIRIS_DLSS_SDK})")
+else()
+  message(STATUS "xiris-helper: DLSS off (no NGX SDK)")
+endif()

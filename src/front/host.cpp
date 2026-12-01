@@ -1,0 +1,221 @@
+// XIris front end host: config, log, back-end creation.
+
+#include "d3d8to9.hpp"
+#include <cstdarg>
+#include <cstdio>
+#include <cstring>
+#include <map>
+#include <mutex>
+#include <vector>
+
+namespace xi12
+{
+	// ---- paths, log, config ----------------------------------------------------------------------------------
+	std::wstring dll_dir()
+	{
+		HMODULE self = nullptr;
+		GetModuleHandleExW(GET_MODULE_HANDLE_EX_FLAG_FROM_ADDRESS | GET_MODULE_HANDLE_EX_FLAG_UNCHANGED_REFCOUNT,
+			reinterpret_cast<LPCWSTR>(&dll_dir), &self);
+		wchar_t path[MAX_PATH] = {};
+		GetModuleFileNameW(self, path, MAX_PATH);
+		std::wstring s(path);
+		const size_t slash = s.find_last_of(L"\\/");
+		return slash == std::wstring::npos ? L"." : s.substr(0, slash);
+	}
+
+	static FILE *g_log = nullptr;
+	static std::mutex g_log_mutex;
+
+	void log(const char *fmt, ...)
+	{
+		std::lock_guard<std::mutex> lock(g_log_mutex);
+		if (!g_log)
+		{
+			g_log = _wfopen((dll_dir() + L"\\xiris.log").c_str(), L"w");
+			if (!g_log)
+				return;
+		}
+		SYSTEMTIME t;
+		GetLocalTime(&t);
+		fprintf(g_log, "%02d:%02d:%02d.%03d ", t.wHour, t.wMinute, t.wSecond, t.wMilliseconds);
+		va_list ap;
+		va_start(ap, fmt);
+		vfprintf(g_log, fmt, ap);
+		va_end(ap);
+		fputc('\n', g_log);
+		fflush(g_log);
+	}
+
+	static std::map<std::string, std::string> g_cfg;
+	static bool g_cfg_loaded = false;
+	static Backend g_backend = Backend::D3D12;
+
+	static std::string trim(const std::string &s)
+	{
+		const size_t a = s.find_first_not_of(" \t\r\n");
+		if (a == std::string::npos)
+			return {};
+		return s.substr(a, s.find_last_not_of(" \t\r\n") - a + 1);
+	}
+
+
+	// Keys that are no longer settings of the build you play. A package or document may still set them: each such line
+	// is named in the log, so none changes meaning silently. Switch gone: its fix is always on. Removed: the feature
+	// left the renderer (step 4). Inspection: a development switch only the inspection build reads. Moved: the feature
+	// is now switched by another key (`instead`), so the old line is never read.
+	struct SettingClass { const char *key; const char *what; int value; const char *instead = nullptr; };
+	static const SettingClass kNotSettings[] = {
+		{"native.scene_texture_completion", "gone", 1}, {"native.vr_actor_subarea_continuity", "gone", 1},
+		{"native.vr_eye_fog", "gone", 1}, {"native.vr_query_state_restore", "gone", 1}, {"native.scene_wind_group", "gone", 1},
+		{"native.actor_handoff", "removed", 0}, {"native.object_visibility", "removed", 0}, {"native.visibility_async", "removed", 0},
+		{"native.visibility_async_audit", "removed", 0}, {"native.effect_probe_reuse", "removed", 0}, {"native.vr_head_camera", "removed", 0},
+		{"native.effect_billboards", "inspection", 1}, {"native.effect_crossfade", "inspection", 1}, {"native.effect_depth", "inspection", 1},
+		{"native.effect_distortion", "inspection", 1}, {"native.effect_eye_batches", "inspection", 1},
+		{"native.effect_eye_texcoords", "inspection", 1}, {"native.effect_full_distortion", "inspection", 1},
+		{"native.effect_history", "inspection", 1}, {"native.effect_mesh_own", "inspection", 2}, {"native.effect_mesh_view", "inspection", 1},
+		{"native.effect_screen", "inspection", 1}, {"native.effect_view_elements", "inspection", 1},
+		{"native.effect_view_generators", "inspection", 1}, {"native.effect_viewspace", "inspection", 1},
+		{"native.m1_actor_body", "inspection", 1}, {"native.m1_actor_consumers", "inspection", 1}, {"native.m1_actor_schedule", "inspection", 1},
+		{"native.m1_actor_shared_pose", "inspection", 1}, {"native.m1_moving_zones", "inspection", 1}, {"native.m1_view_select", "inspection", 1},
+		{"native.visibility_every_frame", "inspection", 1}, {"native.vr_door_visibility", "inspection", 1},
+		{"native.vr_glow_visibility", "inspection", 1}, {"native.vr_invisible_body", "inspection", 1}, {"native.vr_model_visibility", "inspection", 1},
+		// The parked continuous celestial clock (and its first name) is the live smooth sun and moon now.
+		{"native.zone_continuous_time", "moved", 0, "native.rt_sun_smooth = on | off (default on, inside the look), live: /look sun smooth"},
+		{"native.sun_moon_continuous_time", "moved", 0, "native.rt_sun_smooth = on | off (default on, inside the look), live: /look sun smooth"},
+	};
+	static void name_settings_that_changed_class()
+	{
+		for (const auto &k : kNotSettings) {
+			const auto it = g_cfg.find(k.key);
+			if (it == g_cfg.end()) continue;
+			const int v = atoi(it->second.c_str());
+			const bool same = v == k.value;
+			if (!strcmp(k.what, "inspection")) {
+#ifdef XI12_SCENE_DEBUG
+				continue; // read by this build
+#else
+				log(same ? "native: setting %s = %d is the built-in value; an inspection-build switch (line unnecessary)"
+					: "native: setting %s = %d IGNORED: an inspection-build switch; this build keeps %d", k.key, v, k.value);
+#endif
+			} else if (!strcmp(k.what, "moved"))
+				log("native: setting %s = %s IGNORED: moved; use %s", k.key, it->second.c_str(), k.instead);
+			else if (!strcmp(k.what, "gone"))
+				log(same ? "native: setting %s = %d: switch retired, its fix is always on (line unnecessary)"
+					: "native: setting %s = %d IGNORED: switch retired, its fix is always on (%d)", k.key, v, k.value);
+			else
+				log(same ? "native: setting %s = %d: the feature left the renderer (line unnecessary)"
+					: "native: setting %s = %d IGNORED: the feature left the renderer (as %d)", k.key, v, k.value);
+		}
+	}
+
+	static void load_config()
+	{
+		if (g_cfg_loaded)
+			return;
+		g_cfg_loaded = true;
+		if (FILE *f = _wfopen((dll_dir() + L"\\xiris.ini").c_str(), L"r"))
+		{
+			char line[1024];
+			while (fgets(line, sizeof(line), f))
+			{
+				std::string s = trim(line);
+				if (s.empty() || s[0] == ';' || s[0] == '#' || s[0] == '[')
+					continue;
+				const size_t eq = s.find('=');
+				if (eq == std::string::npos)
+					continue;
+				std::string v = trim(s.substr(eq + 1));
+				const size_t c = v.find_first_of(";#");
+				if (c != std::string::npos)
+					v = trim(v.substr(0, c));
+				g_cfg[trim(s.substr(0, eq))] = v;
+			}
+			fclose(f);
+		}
+		char env[64] = {};
+		if (GetEnvironmentVariableA("XI12_BACKEND", env, sizeof(env)))
+			g_cfg["backend"] = env;
+		// Our own renderer unless Windows' own D3D8 is asked for. (The d3d9, d3d9ex, 9on12 and remix back ends are gone.)
+		const std::string asked = cfg("backend", "d3d12");
+		g_backend = asked == "native" ? Backend::Native : Backend::D3D12;
+		if (g_backend == Backend::D3D12)
+		{
+			if (asked != "d3d12")
+				log("back end %s is gone: our own renderer (d3d12) instead", asked.c_str());
+			// Each default lives where its key is read. The lighting choice sets two keys and nothing else; an explicit
+			// line for either still wins.
+			const bool enhanced = cfg("native.lighting", "original") == "enhanced";
+			g_cfg.emplace("native.sun_moon", enhanced ? "1" : "0");
+			g_cfg.emplace("native.legacy_shadows", enhanced ? "0" : "1");
+			log("native: lighting %s (explicit small switches override defaults)", enhanced ? "enhanced" : "original");
+			name_settings_that_changed_class();
+		}
+	}
+
+	std::string cfg(const char *key, const char *def)
+	{
+		load_config();
+		const auto it = g_cfg.find(key);
+		return it == g_cfg.end() ? std::string(def) : it->second;
+	}
+	int cfg_int(const char *key, int def) { const std::string v = cfg(key, ""); return v.empty() ? def : atoi(v.c_str()); }
+	int cfg_inspection_int(const char *key, int def)
+	{
+#ifdef XI12_SCENE_DEBUG
+		return cfg_int(key, def);
+#else
+		(void)key;
+		return def;
+#endif
+	}
+	float cfg_float(const char *key, float def) { const std::string v = cfg(key, ""); return v.empty() ? def : static_cast<float>(atof(v.c_str())); }
+	Backend backend() { load_config(); return g_backend; }
+
+	const char *backend_name()
+	{
+		return backend() == Backend::Native ? "native" : "d3d12";
+	}
+
+	static HMODULE load_d3d9(const std::wstring &path)
+	{
+		HMODULE m = LoadLibraryW(path.c_str());
+		log("d3d9 module %ls -> %p", path.c_str(), m);
+		return m;
+	}
+
+	static std::wstring system_dll(const wchar_t *name)
+	{
+		wchar_t sys[MAX_PATH] = {};
+		GetSystemDirectoryW(sys, MAX_PATH);
+		return std::wstring(sys) + L"\\" + name;
+	}
+
+	IDirect3D8 *create(UINT sdk_version, IDirect3D9 **out9)
+	{
+		load_config();
+		*out9 = nullptr;
+		char exe[MAX_PATH] = {};
+		GetModuleFileNameA(nullptr, exe, MAX_PATH);
+		log("XIris d3d8.dll front end (d3d8to9 6cdb8a8 + src/front), built %s %s", __DATE__, __TIME__);
+		const char *name = strrchr(exe, '\\');   // (the program's name only: its folder can hold the Windows user's name)
+		log("process %s, Direct3DCreate8(%u), backend=%s", name ? name + 1 : exe, sdk_version, backend_name());
+		if (backend() == Backend::Native)
+		{
+			HMODULE m = LoadLibraryW(system_dll(L"d3d8.dll").c_str());
+			using PFN = IDirect3D8 *(WINAPI *)(UINT);
+			PFN fn = m ? reinterpret_cast<PFN>(GetProcAddress(m, "Direct3DCreate8")) : nullptr;
+			log("native: Windows d3d8.dll %p, Direct3DCreate8 %p (front end steps aside)", m, fn);
+			return fn ? fn(sdk_version) : nullptr;
+		}
+
+		// Our own D3D12 device (docs/HOW-IT-WORKS.md). Adapter, format and caps queries go through a D3D9 object (d3d8to9's
+		// Direct3D8); its CreateDevice hands over to src/native.
+		using PFN9 = IDirect3D9 *(WINAPI *)(UINT);
+		HMODULE m = load_d3d9(system_dll(L"d3d9.dll"));
+		auto fn = m ? reinterpret_cast<PFN9>(GetProcAddress(m, "Direct3DCreate9")) : nullptr;
+		IDirect3D9 *d3d = fn ? fn(D3D_SDK_VERSION) : nullptr;
+		log("d3d12: our own device on D3D12; adapter, format and caps queries through a D3D9 object %p", d3d);
+		*out9 = d3d;
+		return nullptr;
+	}
+}

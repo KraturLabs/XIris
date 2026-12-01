@@ -1,0 +1,222 @@
+// Light from the game's effects: a spell, a job ability, a weapon skill, a monster's or a pet's move lights what is
+// around it, in the frame it shows. The game lights nothing from its effects; this is our own.
+//
+// Which effects: by what the effect is in the game, never by how it looks. Every element the game draws names its
+// generator (a handle at +0xfc); a running copy of a generator (CMoGeneratorClone) keeps its owner at +0x64; for
+// everything an action starts the owner is the action's script (CMoSchedularTask), whose status (+0x90) names the
+// action's record (+0x0c), whose kind is at +0x0c: 1 melee, 2 ranged, 3 weapon skill, 4 magic, 5 item, 6 job ability,
+// 11 monster move, 13 pet ability. Footsteps, weather, scenery, glows and mounts have no such owner. (Worked out on the
+// local client: effect light by FFXI's own effect categories. The
+// classes are found by their names in the client, each step unique; without them no effect gives light.)
+// Kinds that give light: weapon skills, magic, job abilities, monsters' moves and pets' abilities; melee swings, ranged
+// shots and items do not (an earlier RTX Remix setup's defaults).
+//
+// Where and how bright: each glowing draw of such an element (added to the picture: destination blend ONE, with a
+// texture) counts at the place its draw puts it in the world, in its texture's mean colour times the game's colour
+// factor and its corners' own colours (where the game's effects carry their hue). Draws within 1.5 units become one light
+// and the light stands 1.5 units above where they were drawn (an earlier RTX Remix setup's merge distance and height, kept); a
+// light's strength grows with what was drawn there and stops at 1. It is handed over with the frame's lamps and torches,
+// so it shadows as they do.
+struct EffectLightTables { uintptr_t clone=0, task=0; };
+static inline EffectLightTables effect_light_tables{};
+// A class's table in the client, by its name: the name, the one descriptor that points to it, that descriptor's accessor
+// (mov eax, descriptor; ret), and the one table whose first entry is that accessor. 0: a step is missing or not unique.
+static uintptr_t effect_class_table(const ClientText &t,const char *name) {
+    const struct { uintptr_t start; size_t size; } parts[3]{{t.start,t.size},{t.rdata_start,t.rdata_size},{t.data_start,t.data_size}};
+    const size_t length=strlen(name)+1;
+    const auto each_dword=[&](uint32_t value,bool aligned,auto &&found) {
+        for(const auto &p:parts) {
+            if(!p.start || p.size<4) continue;
+            const auto *bytes=reinterpret_cast<const uint8_t *>(p.start);
+            for(size_t off=aligned ? (4-(p.start&3))&3 : 0; off+4<=p.size; off+=aligned?4:1) {
+                uint32_t v; memcpy(&v,bytes+off,4);
+                if(v==value) found(p.start+off);
+            }
+        }
+    };
+    std::vector<uintptr_t> accessors;
+    for(const auto &p:parts) {
+        if(!p.start || p.size<=length) continue;
+        const auto *bytes=reinterpret_cast<const uint8_t *>(p.start);
+        for(size_t off=1; off+length<=p.size; ++off) {
+            if(bytes[off-1]!=0 || bytes[off]!=uint8_t(name[0]) || memcmp(bytes+off,name,length)) continue;
+            each_dword(uint32_t(p.start+off),true,[&](uintptr_t descriptor) {
+                each_dword(uint32_t(descriptor),false,[&](uintptr_t at) {
+                    if(t.contains(at-1,6) && *reinterpret_cast<const uint8_t *>(at-1)==0xb8 && *reinterpret_cast<const uint8_t *>(at+4)==0xc3)
+                        accessors.push_back(at-1);
+                });
+            });
+        }
+    }
+    if(accessors.size()!=1) return 0;
+    std::vector<uintptr_t> tables;
+    each_dword(uint32_t(accessors[0]),true,[&](uintptr_t at) { tables.push_back(at); });
+    return tables.size()==1 ? tables[0] : 0;
+}
+static void discover_effect_lights(const ClientText &t) {
+    effect_light_tables={effect_class_table(t,"CMoGeneratorClone"),effect_class_table(t,"CMoSchedularTask")};
+    if(effect_light_tables.clone && effect_light_tables.task)
+        log("native: effect light: the game's generator copies and action scripts found (tables +0x%x, +0x%x)",
+            unsigned(effect_light_tables.clone-t.start),unsigned(effect_light_tables.task-t.start));
+    else { effect_light_tables={}; log("native: effect light unavailable: the game's effect classes were not found by name"); }
+}
+// The action kind behind an element (above), 0: none, or anything unreadable (effect objects can end while their pieces
+// fade: every read is guarded).
+static uint32_t effect_action_kind(uintptr_t element) {
+    if(!effect_light_tables.clone) return 0;
+    __try {
+        const auto handle=*reinterpret_cast<const uintptr_t *>(element+0xfc);
+        const auto generator=handle ? *reinterpret_cast<const uintptr_t *>(handle) : 0;
+        if(!generator || *reinterpret_cast<const uintptr_t *>(generator)!=effect_light_tables.clone) return 0;
+        const auto owner=*reinterpret_cast<const uintptr_t *>(generator+0x64);
+        if(!owner || *reinterpret_cast<const uintptr_t *>(owner)!=effect_light_tables.task) return 0;
+        const auto status=*reinterpret_cast<const uintptr_t *>(owner+0x90);
+        const auto record=status ? *reinterpret_cast<const uintptr_t *>(status+0x0c) : 0;
+        return record ? *reinterpret_cast<const uint32_t *>(record+0x0c) : 0;
+    } __except(EXCEPTION_EXECUTE_HANDLER) { return 0; }
+}
+// The generator behind an element drawn as a card kept turned to the screen (its flags: bit 0, none of 0x1c0, as
+// effect_element_matrix notes a glow card), 0: none or unreadable (guarded as above).
+static uintptr_t effect_card_generator(uintptr_t element) {
+    if(!effect_element.flags) return 0;
+    __try {
+        const uint32_t flags=*reinterpret_cast<const uint32_t *>(element+effect_element.flags);
+        if(!(flags&1) || (flags&0x1c0)) return 0;
+        const auto handle=*reinterpret_cast<const uintptr_t *>(element+0xfc);
+        return handle ? *reinterpret_cast<const uintptr_t *>(handle) : 0;
+    } __except(EXCEPTION_EXECUTE_HANDLER) { return 0; }
+}
+static bool effect_kind_lights(uint32_t kind) { return kind==3 || kind==4 || kind==6 || kind==11 || kind==13; }
+
+struct EffectLight { float at[3]{},colour[3]{},weight=0; uint32_t kind=0; };
+std::vector<EffectLight> effect_lights_;          // this frame's, merged
+uint64_t effect_lights_frame_=UINT64_MAX;
+uint32_t effect_light_kind_=0;                    // the action kind of the element being drawn, where it gives light
+std::unordered_map<const void *,uint32_t> effect_light_colours_;   // each effect texture's mean colour (0xRRGGBB), by its picture
+uint32_t effect_light_said_=0,effect_light_draws_=0,effect_light_most_=0;
+// The draw's own corners, where the caller has them in memory (a draw from memory, or from a buffer we keep a copy of):
+// set around prepare() by the draw calls while such an element draws.
+const uint8_t *effect_light_vertices_=nullptr; UINT effect_light_stride_=0,effect_light_vertex_count_=0;
+void effect_light_corners(const void *data,UINT stride,UINT count) {
+    effect_light_vertices_=effect_light_kind_ ? static_cast<const uint8_t *>(data) : nullptr; effect_light_stride_=stride; effect_light_vertex_count_=count;
+}
+// ... from stream 0's buffer, `first` corners in.
+void effect_light_corners_stream(UINT first,UINT count) {
+    effect_light_vertices_=nullptr;
+    if(!effect_light_kind_ || !streams_[0].vb || !streams_[0].stride) return;
+    const auto &b=streams_[0].vb->buf;
+    const uint8_t *bytes=b.dynamic ? b.slice.cpu : (b.shadow.empty() ? nullptr : b.shadow.data());
+    const UINT64 from=UINT64(first)*streams_[0].stride;
+    if(!bytes || from>=b.size) return;
+    effect_light_corners(bytes+from,streams_[0].stride,UINT((std::min)(UINT64(count),(b.size-from)/streams_[0].stride)));
+}
+bool effect_lights_wanted() const { return look_used_.spell_light>0.f && look_used_.lamps_own && effect_light_tables.clone; }
+// From the game's element dispatch: the element about to draw (its kind kept while it draws), and after it.
+uint32_t effect_light_enter(uintptr_t element) {
+    const uint32_t prior=effect_light_kind_;
+    const uint32_t kind=effect_lights_wanted() ? effect_action_kind(element) : 0;
+    effect_light_kind_=effect_kind_lights(kind) ? kind : 0;
+    return prior;
+}
+// One draw of such an element into the world picture (Device::prepare).
+void effect_light_note(UINT primitives) {
+    if(!effect_light_kind_ || !rs_[D3DRS_ALPHABLENDENABLE] || rs_[D3DRS_DESTBLEND]!=D3DBLEND_ONE || !tex_[0] || glow_view_frame_!=r_.frame) return;
+    if(effect_lights_frame_!=r_.frame) { effect_lights_frame_=r_.frame; effect_lights_.clear(); }
+    using namespace DirectX;
+    // Where the draw's own origin lands: through its world and view matrices into the camera's space, then by this
+    // frame's main camera back into the world (the game places some effects in the camera's space with a plain view).
+    const XMMATRIX world=XMLoadFloat4x4(reinterpret_cast<const XMFLOAT4X4 *>(&xf_[10])),view=XMLoadFloat4x4(reinterpret_cast<const XMFLOAT4X4 *>(&xf_[0]));
+    const XMVECTOR seen=XMVector3TransformCoord(XMVectorZero(),world*view);
+    if(!(XMVectorGetX(XMVector3LengthSq(seen))>0.25f)) return;   // (at the eye itself: a draw whose corners carry their own places)
+    XMVECTOR det;
+    const XMMATRIX back=XMMatrixInverse(&det,XMLoadFloat4x4(reinterpret_cast<const XMFLOAT4X4 *>(&glow_view_)));
+    XMFLOAT3 at; XMStoreFloat3(&at,XMVector3TransformCoord(seen,back));
+    if(!std::isfinite(at.x+at.y+at.z)) return;
+    // Its colour: the texture's mean (weighed by its alpha) times the game's colour factor where a stage reads it.
+    if(tex_[0]->GetType()!=D3DRTYPE_TEXTURE) return;
+    auto &image=static_cast<Texture8 *>(tex_[0])->img;
+    uint32_t mean=0x808080;
+    if(const auto known=effect_light_colours_.find(image.res); known!=effect_light_colours_.end()) mean=known->second;
+    else {
+        UINT level=0;
+        while(level+1<image.levels && (std::min)(image.level_width(level+1),image.level_height(level+1))>=16) ++level;
+        const UINT sub=image.sub(0,level);
+        if(sub<image.shadow.size())
+            mean=rt_texture_colour(uint32_t(image.format),image.shadow[sub].data(),image.shadow[sub].size(),image.level_width(level),image.level_height(level),true);
+        if(effect_light_colours_.size()>4096) effect_light_colours_.clear();
+        effect_light_colours_.emplace(image.res,mean);
+    }
+    float colour[3]{float((mean>>16)&255)/255,float((mean>>8)&255)/255,float(mean&255)/255};
+    float amount=1;
+    bool factor=false;
+    for(unsigned s=0;s<2;++s) for(const auto arg:{D3DTSS_COLORARG1,D3DTSS_COLORARG2}) factor=factor || (tss_[s][arg]&D3DTA_SELECTMASK)==D3DTA_TFACTOR;
+    if(factor) {
+        const DWORD f=rs_[D3DRS_TEXTUREFACTOR];
+        colour[0]*=float((f>>16)&255)/255; colour[1]*=float((f>>8)&255)/255; colour[2]*=float(f&255)/255; amount=float(f>>24)/255;
+    }
+    // The corners' own colours (a fixed-function draw with a diffuse colour: after the position, the normal and the
+    // point size), up to 32 of them, evenly spread.
+    if(effect_light_vertices_ && effect_light_vertex_count_ && !(vs_&0x80000000) && (vs_&D3DFVF_DIFFUSE)) {
+        UINT at_colour=0;
+        switch(vs_&D3DFVF_POSITION_MASK) {
+        case D3DFVF_XYZ: at_colour=12; break;
+        case D3DFVF_XYZRHW: case D3DFVF_XYZB1: at_colour=16; break;
+        case D3DFVF_XYZB2: at_colour=20; break;
+        case D3DFVF_XYZB3: at_colour=24; break;
+        case D3DFVF_XYZB4: at_colour=28; break;
+        case D3DFVF_XYZB5: at_colour=32; break;
+        }
+        if(vs_&D3DFVF_NORMAL) at_colour+=12;
+        if(vs_&D3DFVF_PSIZE) at_colour+=4;
+        if(at_colour && at_colour+4<=effect_light_stride_) {
+            const UINT step=(std::max)(1u,effect_light_vertex_count_/32);
+            float sum[4]{}; UINT n=0;
+            for(UINT v=0;v<effect_light_vertex_count_;v+=step,++n) {
+                DWORD c; memcpy(&c,effect_light_vertices_+size_t(v)*effect_light_stride_+at_colour,4);
+                sum[0]+=float((c>>16)&255); sum[1]+=float((c>>8)&255); sum[2]+=float(c&255); sum[3]+=float(c>>24);
+            }
+            if(n) { for(int i=0;i<3;++i) colour[i]*=sum[i]/(255*n); amount*=sum[3]/(255*n); }
+        }
+    }
+    amount*=(std::min)(float(primitives),64.f)/8;   // (a burst of many sprites counts for more than one card)
+    if(!(colour[0]+colour[1]+colour[2]>0.02f) || !(amount>0)) return;
+    ++effect_light_draws_;
+    for(auto &l:effect_lights_) {   // within 1.5 units of one already there: the same light
+        const float dx=l.at[0]-at.x,dy=l.at[1]-at.y,dz=l.at[2]-at.z;
+        if(dx*dx+dy*dy+dz*dz>1.5f*1.5f) continue;
+        const float w=l.weight+amount;
+        l.at[0]=(l.at[0]*l.weight+at.x*amount)/w; l.at[1]=(l.at[1]*l.weight+at.y*amount)/w; l.at[2]=(l.at[2]*l.weight+at.z*amount)/w;
+        for(int i=0;i<3;++i) l.colour[i]+=colour[i]*amount;
+        l.weight=w;
+        return;
+    }
+    if(effect_lights_.size()>=64) return;
+    EffectLight l; l.at[0]=at.x; l.at[1]=at.y; l.at[2]=at.z; l.weight=amount; l.kind=effect_light_kind_;
+    for(int i=0;i<3;++i) l.colour[i]=colour[i]*amount;
+    effect_lights_.push_back(l);
+}
+// Into the hand-off's lamps, after the lamps and torches: each as a light of our own (kind 2), its colour kept and its
+// strength by what was drawn there (1 at the most), times the dial; its light reaches `spell_reach` units.
+void effect_lights_slot(look::Slot &slot) {
+    if(effect_lights_frame_!=r_.frame || effect_lights_.empty() || !(slot.lamp_gain>0 || slot.lamp_direct>0) || !effect_lights_wanted()) return;
+    uint32_t added=0;
+    for(const auto &l:effect_lights_) {
+        if(slot.lamp_count>=look::max_lamps) break;
+        const float most=(std::max)(l.colour[0],(std::max)(l.colour[1],l.colour[2]));
+        if(!(most>0)) continue;
+        // (3: at its full strength the light is whole within about 1.7 units and fades to its reach; 1.5 units up: +y is down)
+        const float power=3.f*look_used_.spell_light*(std::min)(1.f,l.weight*0.5f)/most;
+        const uint32_t i=slot.lamp_count++;
+        slot.lamp[i]={{l.at[0],l.at[1]-1.5f,l.at[2]},look_used_.spell_reach,{l.colour[0]*power,l.colour[1]*power,l.colour[2]*power},0.3f};
+        slot.lamp_kinds[i/16]|=2u<<(2*(i%16));
+        ++added;
+    }
+    effect_light_most_=(std::max)(effect_light_most_,added);
+    if(added && effect_light_said_<24) {   // the first few, for a look at what it found
+        const auto &l=effect_lights_.front();
+        ++effect_light_said_;
+        log("native: effect light: frame %llu: %u lights from %u draws; the first: action kind %u at (%.2f %.2f %.2f), colour (%.2f %.2f %.2f), weight %.2f",
+            static_cast<unsigned long long>(r_.frame),added,effect_light_draws_,l.kind,l.at[0],l.at[1],l.at[2],l.colour[0],l.colour[1],l.colour[2],l.weight);
+    }
+    effect_light_draws_=0;
+}

@@ -1,0 +1,173 @@
+cmake_minimum_required(VERSION 3.15)
+project(d3d8to9 CXX)
+
+# XIris: static CRT so the DLL needs nothing beside it
+set(CMAKE_MSVC_RUNTIME_LIBRARY "MultiThreaded$<$<CONFIG:Debug>:Debug>")
+
+set(D3D8TO9_SOURCE
+  source/d3d8.hpp
+  source/d3d8to9.cpp
+  source/d3d8to9.hpp
+  source/d3d8to9_base.cpp
+  source/d3d8types.cpp
+  source/d3d8types.hpp
+  ../front/xi.hpp
+  ../front/host.cpp
+  ../front/game.hpp
+  ../front/game.cpp
+  ../native/native.hpp
+  ../native/pipeline.hpp
+  ../native/formats.cpp
+  ../native/renderer.cpp
+  ../native/rt_assets.cpp
+  ../native/rt_pack.cpp
+  ../native/shutdown_diagnostics.cpp
+  ../native/resources.cpp
+  ../native/pipeline.cpp
+  ../native/vr/stereo.cpp
+  ../native/vr/vr_producer.cpp
+  ../native/vr/vr_camera.cpp
+  ../native/vr/vr_labels.cpp
+  ../native/vr/ui_windows.cpp
+  ../native/vr/vr_pad.cpp
+  ../native/pad_search.cpp
+  ../native/game_time.cpp
+  ../native/game_smooth.cpp
+  ../native/game_waits.cpp
+  ../native/vr/vr_names.cpp
+  ../native/vr/vr_cursor.cpp
+  ../native/vr/vr_settings.cpp
+  ../native/look_settings.cpp
+  ../native/look_passes.cpp
+  ../native/frame_presenter.cpp
+  ../native/screen_vrr.cpp
+  ../native/glow_pass.cpp
+  ../native/look_motion.cpp
+  ../native/look_link.cpp
+  ../native/look_sun.cpp
+  ../native/zone_environment.cpp
+  ../native/scene_wind.cpp
+  ../native/world_casters.cpp
+  ../native/scene_registry.cpp
+  ../native/actor_scheduler.cpp
+  ../native/scene_view_query.cpp
+  ../native/scene_debug_view.cpp
+  ../native/scenery_assets.cpp
+  ../native/lamps.cpp
+  ../native/scenery_renderer.cpp
+  ../native/material_pack.cpp
+  ../native/material_maps.cpp
+  ../native/directional_shadows.cpp
+  ../native/device.cpp
+  ../native/client_discovery.cpp
+  ../native/screen_visibility.cpp
+  ../native/sm1.hpp
+  ../native/sm1.cpp
+  res/d3d8.def
+  res/d3d8to9.rc
+)
+
+set(CMAKE_CXX_STANDARD 17)
+
+option(D3D8TO9_STATIC "Build as a static library" OFF)
+
+if(D3D8TO9_STATIC)
+  add_library(d3d8to9 STATIC ${D3D8TO9_SOURCE})
+else()
+  add_library(d3d8to9 SHARED ${D3D8TO9_SOURCE})
+  set_target_properties(d3d8to9 PROPERTIES PREFIX "")
+  set_target_properties(d3d8to9 PROPERTIES OUTPUT_NAME "d3d8")
+endif()
+
+target_compile_definitions(
+  d3d8to9
+  PRIVATE
+    $<$<CONFIG:Debug>:D3D_DEBUG_INFO;_DEBUG>
+    $<$<CONFIG:Release>:D3D8TO9NOLOG>
+    $<$<CONFIG:RelWithDebInfo>:D3D8TO9NOLOG>
+    $<$<CONFIG:MinSizeRel>:D3D8TO9NOLOG>
+)
+
+if(MSVC)
+  # At most 4 files at once, not one per CPU thread: each compile grows to 3-5 GB or more, and 16 at once took 62 GB
+  # of RAM within 10 s.
+  target_compile_options(d3d8to9 PRIVATE /W3 /MP4)
+  target_link_options(d3d8to9 PRIVATE /DEF:${CMAKE_CURRENT_SOURCE_DIR}/res/d3d8.def "/PDBALTPATH:%_PDB%")   # (the PDB's name only, not the build folder)
+else()
+  target_compile_options(d3d8to9 PRIVATE -Wall -Wno-delete-non-virtual-dtor -Wno-unknown-pragmas)
+  target_link_options(d3d8to9 PRIVATE -Wl,--enable-stdcall-fixup)
+endif()
+
+# XIris: no static d3d9 import; the host loads the system's d3d9.dll by path
+target_include_directories(d3d8to9 PRIVATE source ../front ../native ../native/vr)
+# Bounce light's reading of the light meters is one text for both programs (src/rtworker/look_bounce_read.hlsli): the
+# helper's dxc includes the file; our scenery's shader, compiled at run time, takes it as a string literal written here.
+file(READ "${CMAKE_CURRENT_SOURCE_DIR}/../rtworker/look_bounce_read.hlsli" XI12_BOUNCE_READ)
+set_property(DIRECTORY APPEND PROPERTY CMAKE_CONFIGURE_DEPENDS "${CMAKE_CURRENT_SOURCE_DIR}/../rtworker/look_bounce_read.hlsli")
+file(CONFIGURE OUTPUT "${CMAKE_CURRENT_BINARY_DIR}/generated/look_bounce_read.inc" CONTENT "R\"xi12hlsl(${XI12_BOUNCE_READ})xi12hlsl\"\n" @ONLY)
+target_include_directories(d3d8to9 PRIVATE "${CMAKE_CURRENT_BINARY_DIR}/generated")
+target_compile_definitions(d3d8to9 PRIVATE _CRT_SECURE_NO_WARNINGS XI12_SCENE_INSPECTOR)
+target_link_libraries(d3d8to9 d3d12 dxgi d3dcompiler psapi dxguid)
+
+option(XI12_SCENE_DEBUG "Build M1 registry inspection and detached flat camera" OFF)
+if(XI12_SCENE_DEBUG)
+  target_compile_definitions(d3d8to9 PRIVATE XI12_SCENE_DEBUG)
+  add_executable(m1-scene-registry-tests ../../tests/scene-registry-test.cpp
+    ../native/scene_registry.cpp ../native/scene_view_query.cpp ../native/scenery_assets.cpp ../native/lamps.cpp ../native/world_casters.cpp ../native/client_discovery.cpp ../front/game.cpp)
+  target_include_directories(m1-scene-registry-tests PRIVATE source ../front ../native ../native/vr)
+  target_compile_definitions(m1-scene-registry-tests PRIVATE _CRT_SECURE_NO_WARNINGS XI12_SCENE_DEBUG)
+  add_executable(native-processor-tests ../../tests/native-processor-test.cpp ../native/client_discovery.cpp ../native/game_smooth.cpp ../native/game_waits.cpp ../front/game.cpp)
+  target_include_directories(native-processor-tests PRIVATE ../front ../native source)
+  target_compile_definitions(native-processor-tests PRIVATE _CRT_SECURE_NO_WARNINGS)
+  add_executable(body-fade-tests ../../tests/body-fade-test.cpp)
+  add_executable(vr-camera-tests ../../tests/vr-camera-test.cpp)
+  target_include_directories(vr-camera-tests PRIVATE ../native ../native/vr)
+  add_executable(look-settings-tests ../../tests/look-settings-test.cpp ../native/look_settings.cpp ../native/vr/vr_settings.cpp)
+  target_include_directories(look-settings-tests PRIVATE ../native)
+  target_compile_definitions(look-settings-tests PRIVATE _CRT_SECURE_NO_WARNINGS)
+  add_executable(vr-settings-tests ../../tests/vr-settings-test.cpp ../native/vr/vr_settings.cpp)
+  target_include_directories(vr-settings-tests PRIVATE ../native ../native/vr)
+  target_compile_definitions(vr-settings-tests PRIVATE _CRT_SECURE_NO_WARNINGS)
+  #: the real look helper driven by the renderer's own link code (run with the helper's path).
+  add_executable(look-helper-tests ../../tests/look-helper-test.cpp ../native/look_link.cpp)
+  target_include_directories(look-helper-tests PRIVATE ../native)
+  target_compile_definitions(look-helper-tests PRIVATE _CRT_SECURE_NO_WARNINGS)
+  target_link_libraries(look-helper-tests d3d12 dxgi dxguid)
+  #: a model packed for the sun's helper (offsets, poses, records, textures, refusals), offline.
+  add_executable(rt-pack-tests ../../tests/rt-pack-test.cpp ../native/rt_pack.cpp)
+  target_include_directories(rt-pack-tests PRIVATE source ../front ../native)
+  target_compile_definitions(rt-pack-tests PRIVATE _CRT_SECURE_NO_WARNINGS)
+  #: the material pack's keys, index and map files (Vana Client's), offline.
+  add_executable(material-maps-tests ../../tests/material-maps-test.cpp ../native/material_pack.cpp)
+  target_include_directories(material-maps-tests PRIVATE ../native)
+  #: which casters go to the sun's helper (every opaque one, the nearest cut-outs, the fade), offline.
+  add_executable(sun-casters-tests ../../tests/sun-casters-test.cpp)
+  target_include_directories(sun-casters-tests PRIVATE ../native)
+  #: which of a character draw's lights are its copies of the sun (the angle, the share, lamps), offline.
+  add_executable(sun-bodies-tests ../../tests/sun-bodies-test.cpp)
+  target_include_directories(sun-bodies-tests PRIVATE ../native)
+  add_executable(native-frame-times-tests ../../tests/frame-times-test.cpp)
+  target_include_directories(native-frame-times-tests PRIVATE ../native)
+  target_compile_definitions(native-frame-times-tests PRIVATE _CRT_SECURE_NO_WARNINGS)
+  #: the sun and moon's clock (every millisecond of a day) and the live switch's minute rule, offline.
+  add_executable(celestial-time-tests ../../tests/celestial-time-test.cpp)
+  target_include_directories(celestial-time-tests PRIVATE ../native)
+  #: the game's clock as XIris keeps it (the tick at steady and uneven rates, a stall) and the frame limit's rate, offline.
+  add_executable(game-time-tests ../../tests/game-time-test.cpp)
+  target_include_directories(game-time-tests PRIVATE ../native)
+endif()
+
+# Our characters (pose, GPU skinning, cloth), per-eye visibility, names, halos, flares and the close-body fade.
+# ON is the renderer players get; OFF only for diagnosis of the plain path. (The name is historical.)
+option(XI12_ACTOR_HANDOFF "Build our characters and per-eye visibility (the played renderer)" ON)
+if(XI12_ACTOR_HANDOFF)
+  target_sources(d3d8to9 PRIVATE ../native/actor_handoff.cpp ../native/vr/character_eye_visibility.cpp ../native/actor_view_fade.cpp ../native/actor_client.cpp
+    ../native/cpu_deform.cpp ../native/owned_actor_animation.cpp ../native/owned_actor_assets.cpp ../native/owned_actor_deformation.cpp ../native/owned_actor_gpu_skin.cpp ../native/owned_actor_renderer.cpp ../native/sun_body_pool.cpp ../scene/recipes.cpp ../scene/animation.cpp ../scene/cloth.cpp)
+  set_source_files_properties(../native/cpu_deform.cpp PROPERTIES COMPILE_OPTIONS "/arch:AVX;/fp:strict")
+  set_source_files_properties(../scene/animation.cpp PROPERTIES COMPILE_OPTIONS "/fp:strict")
+  target_compile_definitions(d3d8to9 PRIVATE XI12_ACTOR_HANDOFF)
+  if(XI12_SCENE_DEBUG)
+    target_sources(m1-scene-registry-tests PRIVATE ../native/actor_view_fade.cpp ../native/owned_actor_animation.cpp ../native/owned_actor_assets.cpp ../native/owned_actor_deformation.cpp ../native/cpu_deform.cpp ../scene/recipes.cpp ../scene/animation.cpp ../scene/cloth.cpp)
+    target_compile_definitions(m1-scene-registry-tests PRIVATE XI12_TEST_ACTOR_ANIMATION XI12_ACTOR_HANDOFF)
+  endif()
+endif()
