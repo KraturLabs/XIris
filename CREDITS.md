@@ -1,6 +1,7 @@
 # Credits
 
-XIris is by KraturLabs. It builds on the work of the people and projects below. "Ported" means XIris contains their code,
+XIris is by KraturLabs, developed together with Claude, Anthropic's AI model, in Claude Code. It builds on the work of the
+people and projects below. "Ported" means XIris contains their code,
 or code rebuilt from it: their licences and full notices are in [THIRD_PARTY_NOTICES.md](THIRD_PARTY_NOTICES.md), and the
 files are listed in [LICENSING.md](LICENSING.md). "Referenced" means XIris took ideas, findings or values from them and
 wrote its own code.
