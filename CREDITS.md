@@ -11,6 +11,7 @@ wrote its own code.
 | Project | By | What XIris takes | Licence |
 |---|---|---|---|
 | [d3d8to9](https://github.com/crosire/d3d8to9) | Patrick Mours (crosire) | The DLL's entry points and the `IDirect3D8` object | BSD 2-Clause |
+| [Vana Client](https://github.com/lenonk/vana-client) | Lenon Kitchens | Portions of the cloth simulation and its tests, scenery visibility testing, material pack loading and texture matching | MIT |
 | [TrueFPS](https://github.com/SQLCommit/TrueFPS) | SQLCommit | Smooth motion at any frame rate, the frame's step, the game's waits and the chat caret kept to the clock, and the cutscene speed-up's detection | MIT |
 | [FidelityFX CAS](https://github.com/GPUOpen-Effects/FidelityFX-CAS) | AMD | The sharpening's arithmetic | MIT |
 | [NVAPI](https://github.com/NVIDIA/nvapi) | NVIDIA | The function IDs and structure layouts for the screen's variable refresh and frame pacing checks | MIT |

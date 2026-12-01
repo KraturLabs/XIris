@@ -18,12 +18,14 @@ Redistribution and use in source and binary forms, with or without modification,
 
 THIS SOFTWARE IS PROVIDED BY THE COPYRIGHT HOLDERS AND CONTRIBUTORS "AS IS" AND ANY EXPRESS OR IMPLIED WARRANTIES, INCLUDING, BUT NOT LIMITED TO, THE IMPLIED WARRANTIES OF MERCHANTABILITY AND FITNESS FOR A PARTICULAR PURPOSE ARE DISCLAIMED. IN NO EVENT SHALL THE COPYRIGHT HOLDER OR CONTRIBUTORS BE LIABLE FOR ANY DIRECT, INDIRECT, INCIDENTAL, SPECIAL, EXEMPLARY, OR CONSEQUENTIAL DAMAGES (INCLUDING, BUT NOT LIMITED TO, PROCUREMENT OF SUBSTITUTE GOODS OR SERVICES; LOSS OF USE, DATA, OR PROFITS; OR BUSINESS INTERRUPTION) HOWEVER CAUSED AND ON ANY THEORY OF LIABILITY, WHETHER IN CONTRACT, STRICT LIABILITY, OR TORT (INCLUDING NEGLIGENCE OR OTHERWISE) ARISING IN ANY WAY OUT OF THE USE OF THIS SOFTWARE, EVEN IF ADVISED OF THE POSSIBILITY OF SUCH DAMAGE.
 
-## Cloth simulation, scenery bounds test and material pack reader
+## Vana Client
 
-The cloth simulation (`src/scene/cloth.cpp`) and its test cases (`tests/scene-registry-test.cpp`) are ported from code by
-Lenon Kitchens under the MIT License; the scenery bounds test (`src/native/scenery_assets.cpp`) and the material pack's
-reader and key (`src/native/material_pack.cpp`, `material_maps.cpp`, and `bend` in `scenery_renderer.cpp`) follow the same
-author's code. No material pack is part of XIris.
+https://github.com/lenonk/vana-client, commit `685eb120ad093be1136c36c04806c074d946c431`. The cloth simulation
+(`src/scene/cloth.cpp`) and its test cases (`tests/scene-registry-test.cpp`) are ported from its `client/cloth.rs`. The scenery bounds test
+(`src/native/scenery_assets.cpp`) follows its `render/cull.rs` and `render/zone.wgsl`. The material maps
+(`src/native/material_pack.cpp`, `material_maps.cpp`, and `bend` in `scenery_renderer.cpp`) follow its `material.rs`, `dat/zone.rs`
+(`Texture::content_key`), `dat/texmip.rs` and `render/zone.wgsl` (commit `2c7fd37c`), so XIris can read Vana Client's material pack;
+the pack itself is not part of XIris.
 
 MIT License
 

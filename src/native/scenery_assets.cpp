@@ -33,7 +33,7 @@ unsigned scenery_lod(const float (&distance)[2], const DirectX::XMFLOAT3 &eye, c
     return d2 > distance[1] ? 0 : d2 > distance[0] ? 1 : 2;
 }
 bool scenery_visible(const CasterBounds &b, const DirectX::XMFLOAT4X4 &m) {
-    // Adapted under MIT (see THIRD_PARTY_NOTICES.md).
+    // Adapted from Vana render/cull.rs + zone.wgsl (MIT; see THIRD_PARTY_NOTICES.md).
     // Test this view's six D3D clip planes, never the game's camera mask/PVS.
     const auto ok = finite_bits;
     if (!ok(b.min.x) || !ok(b.min.y) || !ok(b.min.z) || !ok(b.max.x) || !ok(b.max.y) || !ok(b.max.z) ||

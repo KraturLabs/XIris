@@ -2,7 +2,8 @@
 
     python -I scripts\\material-names.py GAME_FOLDER PACK_FOLDER [--check OVERLAY_FOLDER]
 
-A material pack finds a texture's maps by its picture's bytes, so a texture an HD pack (XIPivot) replaced finds none. This reads the game's own DAT files and writes PACK_FOLDER\\xiris-names.bin: for each texture the pack has maps for,
+Vana Client's material pack finds a texture's maps by its picture's bytes, so a texture an HD pack (XIPivot) replaced finds
+none. This reads the game's own DAT files and writes PACK_FOLDER\\xiris-names.bin: for each texture the pack has maps for,
 its identity as the renderer reads it from the game's memory (src/native/scenery_assets.cpp's texture identity: its 16
 character name, then its own 4 character tag and its folders' tags, innermost first, up to the file's top), hashed, and
 the map it gets. An identity two different maps share is left out. --check OVERLAY_FOLDER: how many of an HD pack's world
@@ -26,7 +27,7 @@ def fnv(data, h=0xCBF29CE484222325):
 
 
 def content_key(w, h, tag, data):
-    """The pack's content key (src/native/material_pack.cpp's material_key)."""
+    """Vana Client's Texture::content_key (src/native/material_pack.cpp's material_key)."""
     x = ((0xCBF29CE484222325 ^ ((w << 32) | h)) * P) & M64
     x = ((x ^ tag) * P) & M64
     n = len(data) // 8

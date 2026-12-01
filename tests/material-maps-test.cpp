@@ -1,5 +1,5 @@
-// The material pack's keys, index and map files (src/native/material_pack.cpp), offline. The keys were checked against a
-// pack's own index (a Python copy of the key found 17 080 retail textures in it).
+// The material pack's keys, index and map files (src/native/material_pack.cpp), offline. The keys were checked against
+// Vana Client's own (a Python copy of dat/zone.rs content_key found 17 080 retail textures in the pack's index).
 #include "material_maps.hpp"
 #include <cstdio>
 #include <cstdlib>
@@ -15,7 +15,7 @@ void put64(std::vector<uint8_t> &b, uint64_t v) { for (int i = 0; i < 8; ++i) b.
 } // namespace
 
 int main() {
-    // Keys, as a pack makes them.
+    // Keys, as Vana Client makes them.
     uint8_t blocks[16];
     for (int i = 0; i < 16; ++i)
         blocks[i] = uint8_t(i);

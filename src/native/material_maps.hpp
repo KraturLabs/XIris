@@ -1,7 +1,8 @@
 #pragma once
 // Material maps (the path tracing tab's "Material maps"): a normal map and a roughness / metal map for the game's own world
-// and gear textures, from a material pack the player provides (none ships with XIris; the reader is adapted under MIT, see
-// THIRD_PARTY_NOTICES.md). The game has none. The pack finds a texture by its content (a key over its top level as the
+// and gear textures, from a material pack the player provides (none ships with XIris). The reader is adapted from
+// Vana Client (https://github.com/lenonk/vana-client, MIT; see THIRD_PARTY_NOTICES.md for source references).
+// The game has none. The pack finds a texture by its content (a key over its top level as the
 // game's files store it), so every copy of a texture, in whatever DAT, draws with the maps made for it. It is read from
 // `native.material_pack` (default: a `materials` folder beside the renderer).
 #include <cstddef>
@@ -12,7 +13,7 @@
 #include <d3d12.h>
 
 namespace xi12::native {
-// The pack's key of a texture's top level: FNV-1a over the size (width << 32 | height), then the kind (DXT1 1, DXT3 2),
+// The pack's key of a texture's top level follows Vana Client's Texture::content_key (dat/zone.rs): FNV-1a over the size (width << 32 | height), then the kind (DXT1 1, DXT3 2),
 // then the blocks as little-endian 64-bit words, and splitmix64's finish; DXT3's alpha with each 4-bit value doubled first
 // (the game's PS2 alpha, whose whole is 8). `fourcc`: the D3D format. False: a texture the pack cannot know (another
 // format, or fewer bytes than its blocks).
