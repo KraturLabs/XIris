@@ -1,6 +1,6 @@
 # Changes
 
-## Unreleased
+## 1.0.1
 
 - On a graphics card that can't run DLSS, none is used, whatever DLSS mode is set: an upscaling mode drew the picture
   smaller and only stretched it back.
