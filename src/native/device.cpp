@@ -5152,6 +5152,15 @@ namespace xi12::native
 						dst[1] = u1 ? static_cast<uint8_t>(a1) : 0;
 						dst[2] = u2 ? static_cast<uint8_t>(a2) : 0;
 						dst[3] = u0 ? static_cast<uint8_t>(a0) : 0;
+						// An op that reads the texture of a stage with none bound passes the current colour on, as D3D
+						// does (Wine's rule from its tests on Windows): Windower's plain boxes (Bars' meters) are
+						// MODULATE of TEXTURE and DIFFUSE with no texture, black when the texture read as (0,0,0,1).
+						if (!k.stage_type[s] && ((dst[1] & 0xF) == D3DTA_TEXTURE || (dst[2] & 0xF) == D3DTA_TEXTURE || (dst[3] & 0xF) == D3DTA_TEXTURE))
+						{
+							dst[0] = D3DTOP_SELECTARG1;
+							dst[1] = D3DTA_CURRENT;
+							dst[2] = dst[3] = 0;
+						}
 						for (int a = 1; a <= 3; ++a)
 							if (dst[a] && (dst[a] & 0xF) == D3DTA_TEXTURE)
 								uses_tex = true;

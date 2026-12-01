@@ -10,6 +10,8 @@
   it happened in (XIris, the game or an add-on loader); before, the log just stopped. A frame of a quarter second or more
   is named, with how much of it was XIris's own work. When a zone's scenery is left to the game at a zone change, the log
   says why. The log is capped: past 10 MB it becomes `xiris.old.log` and a new one starts.
+- Plain coloured boxes that add-ons draw (Windower's Bars: its health, target and experience bars) show their colours
+  instead of black.
 
 ## 1.0.1
 
