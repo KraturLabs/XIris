@@ -25,10 +25,12 @@ public:
     // cel, cel_bands: the flat tones' strength (0: none) and how many; it reads the same depth.
     struct Outline { D3D12_CPU_DESCRIPTOR_HANDLE depth; UINT depth_width, depth_height; float strength, width, detail, fade;
                      float depth_map[3]; float cel, cel_bands;
-                     float shift[2];   // the camera shift the depth was drawn with (its pixels, x right, y down)
                      // The motion pass's kind picture (the depth's size), when this frame has one: a character's outline
                      // keeps its full width whatever is behind it.
-                     D3D12_CPU_DESCRIPTOR_HANDLE kind; bool has_kind; };
+                     D3D12_CPU_DESCRIPTOR_HANDLE kind; bool has_kind;
+                     // A made frame of frame generation: its share of the way back to the frame before, and the motion
+                     // picture (the depth's size) that moves the real frame's depth back with it. 0: a real frame.
+                     D3D12_CPU_DESCRIPTOR_HANDLE motion; float share; };
     // layers: frame generation's two interface layers (the window's size; the window image black and white under the
     // game's interface), laid over the result as black + (white - black) x result. moved: a made frame's names, each taken
     // from its rectangle to where it is moved (and none left where it was).
@@ -52,7 +54,8 @@ private:
               const D3D12_CPU_DESCRIPTOR_HANDLE *more = nullptr,   // more: t2 and t3 (else nothing bound there)
               const MovedNames *moved = nullptr,                   // b1 (else zeros)
               const D3D12_CPU_DESCRIPTOR_HANDLE *depth = nullptr,  // t4: Cel Shading's depth (else nothing bound there)
-              const D3D12_CPU_DESCRIPTOR_HANDLE *kind = nullptr);  // t5: the kind picture (else nothing bound there)
+              const D3D12_CPU_DESCRIPTOR_HANDLE *kind = nullptr,   // t5: the kind picture (else nothing bound there)
+              const D3D12_CPU_DESCRIPTOR_HANDLE *motion = nullptr); // t6: the motion picture (else nothing bound there)
     Renderer *r_ = nullptr;
     Microsoft::WRL::ComPtr<ID3D12RootSignature> root_;
     Microsoft::WRL::ComPtr<ID3D12PipelineState> window_pso_, depth_pso_, mask_pso_, interface_pso_;
