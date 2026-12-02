@@ -21,7 +21,7 @@ the PC's RAM is free (at most 16 GB). `-MinFreeGB` sets another amount, 0 none.
 ## Packaging
 
 ```powershell
-scripts\Package.ps1 -Version 1.0.5
+scripts\Package.ps1 -Version 1.0.6
 ```
 
 This makes the download in `build\package` from the last build and a clean checkout. It needs the DLSS SDK and AMD's SDK.

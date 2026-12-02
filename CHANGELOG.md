@@ -1,6 +1,6 @@
 # Changes
 
-## Unreleased
+## 1.0.6
 
 - A crash on zone change is fixed (in `FFXiMain.dll`, seen zoning into San d'Oria with Windower): the game can set up a
   character's model before the new zone has loaded, and a check missing from the game's own code then read a bad address.
