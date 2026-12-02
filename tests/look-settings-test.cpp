@@ -1270,19 +1270,18 @@ int main() {
             const bool with = look_effective(t).traced == 1;
             t.lamps_own = 0;
             const bool without_lamps = look_effective(t).traced == 0;
-            t.lamps_own = 1, t.upscaler = UpscalerFsr;   // (Ray Reconstruction is NVIDIA's: none with FSR, and the reason says so)
-            const bool without_dlss = look_effective(t).traced == 0 &&
-                                      look_traced_needs(t, false) == "needs DLSS as the Upscaler (Ray Reconstruction is NVIDIA's)";
+            t.lamps_own = 1, t.upscaler = UpscalerFsr;   // (FSR too: our own grain remover in Ray Reconstruction's place)
+            const bool with_fsr = look_effective(t).traced == 1 && look_traced_needs(t, false).empty();
             t.upscaler = UpscalerAuto, t.dlss = DlssOff;
-            CHECK(with && without_lamps && without_dlss && look_effective(t).traced == 0);
-            // DLSS off: path tracing's own mode lets it run, and the panel's reason names only what is missing.
-            CHECK(look_traced_dlss(t) == 0 && look_traced_needs(t, false) == "needs a DLSS mode (the Upscaling tab, or Path Tracing DLSS Mode)");
+            CHECK(with && without_lamps && with_fsr && look_effective(t).traced == 0);
+            // No upscaling mode: path tracing's own mode lets it run, and the panel's reason names only what is missing.
+            CHECK(look_traced_dlss(t) == 0 && look_traced_needs(t, false) == "needs an upscaling mode (the Upscaling tab, or Path Tracing Upscaling Mode)");
             t.traced_dlss = DlssQuality;
             CHECK(look_traced_dlss(t) == DlssQuality && look_traced_needs(t, false).empty());
             t.lamps_own = 0;
             CHECK(look_traced_dlss(t) == 0 && look_traced_needs(t, false) == "needs Ray-Traced Local Lights");
             t.lamps_own = 1, t.sun_bounce = 0, t.vr_dlss = DlssOff;
-            CHECK(look_traced_needs(t, true) == "needs Global Illumination, VR DLSS (the VR tab)");
+            CHECK(look_traced_needs(t, true) == "needs Global Illumination, a VR upscaling mode (the VR tab)");
             t.sun_bounce = 1, t.traced = 0;
             CHECK(look_traced_dlss(t) == 0);
         }

@@ -46,7 +46,7 @@ Indoor zones can retain their original lighting style.
 
 XIris's ray-traced lighting checks whether light from the sun, moon and local light sources reaches a surface, producing accurate shadows. Indirect light bouncing between surfaces is estimated.
 
-**Path tracing** goes further by tracing light bounce by bounce, producing more detailed indirect lighting and reflections. It is the most demanding lighting mode and uses NVIDIA Ray Reconstruction to reduce noise. Surface reflections and water reflections (in supported areas) are optional. Path tracing requires compatible NVIDIA hardware and a DLSS mode.
+**Path tracing** goes further by tracing light bounce by bounce, producing more detailed indirect lighting and reflections. It is the most demanding lighting mode. With DLSS, NVIDIA Ray Reconstruction removes its grain; with FSR, XIris's own grain filter does, so path tracing is not limited to NVIDIA. Surface reflections and water reflections (in supported areas) are optional. Path tracing needs an upscaling mode.
 
 ### Why XIris uses its own renderer
 
@@ -76,9 +76,9 @@ See [Settings](docs/SETTINGS.md) for more details.
 - Windows 11 and a Direct3D 12-compatible graphics card. Windows 10 has not been tested.
 - [Ashita v4](https://www.ashitaxi.com/) or [Windower 4](https://www.windower.net/). Windower support is newer and less extensively tested.
 - DirectX Raytracing Tier 1.1 support for enhanced lighting. Not required for playing with the original lighting.
-- A compatible NVIDIA graphics card for DLSS, NVIDIA Frame Generation and path tracing. AMD FSR and FSR Frame Generation run on any Direct3D 12 graphics card.
+- A compatible NVIDIA graphics card for DLSS and NVIDIA Frame Generation. AMD FSR and FSR Frame Generation run on any Direct3D 12 graphics card, and path tracing runs with either.
 
-**Tested so far:** NVIDIA RTX 5090 with Ashita v4, including FSR and FSR Frame Generation. AMD and Intel graphics cards have not yet been tested.
+**Tested so far:** NVIDIA RTX 5090 with Ashita v4, including FSR, FSR Frame Generation and path tracing with FSR. AMD and Intel graphics cards have not yet been tested.
 
 ## Installation
 

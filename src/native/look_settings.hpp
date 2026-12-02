@@ -456,9 +456,9 @@ inline LookOptions look_effective(const LookOptions &o) {
     if (!e.sun_cutouts) e.plant_self = 1.f;          // no plant casts: nothing of its own to pass
     if (!e.sun_bounce && ((e.view >= ViewBounce && e.view <= ViewBounceRays) || e.view == ViewTruth)) e.view = ViewPicture;   // nothing to show
     if (!e.sun || !e.sun_own || !e.sun_bounce) e.lamps_enclosed = e.bounce_ours = 0;   // (the meters tell where no sky is seen)
-    // Path tracing starts from our own light's surfaces, the lamps' and the meters (the game's light made ours), with DLSS on
-    // (Ray Reconstruction takes DLSS's place: not with FSR).
-    if (!e.sun || !e.sun_own || !e.sun_bounce || !e.bounce_ours || !e.lamps_own || !e.dlss || e.upscaler == UpscalerFsr) e.traced = 0;
+    // Path tracing starts from our own light's surfaces, the lamps' and the meters (the game's light made ours), with an
+    // upscaling mode on (Ray Reconstruction takes DLSS's place; before FSR, our own grain remover and then FSR).
+    if (!e.sun || !e.sun_own || !e.sun_bounce || !e.bounce_ours || !e.lamps_own || !e.dlss) e.traced = 0;
     if (!e.traced) e.traced_view = 0;
     if (!e.bounce_ours) e.min_light = 0.f;   // (the old path keeps its own least light, bounce_floor)
     if (e.bounce_ours) {   // the game's own light read, not drawn: the meters carry it (bounce_fill)
@@ -503,9 +503,8 @@ inline std::string look_traced_needs(const LookOptions &o, bool headset) {
     need(!o.sun_bounce, "Global Illumination");
     need(!o.bounce_ours, "Ambient Light Through GI");
     need(!o.lamps_own, "Ray-Traced Local Lights");
-    need(o.upscaler == UpscalerFsr, "DLSS as the Upscaler (Ray Reconstruction is NVIDIA's)");
-    if (headset) need(!o.vr_dlss, "VR DLSS (the VR tab)");
-    else need(!o.dlss && !(o.traced_dlss && o.traced_dlss < DlssModes), "a DLSS mode (the Upscaling tab, or Path Tracing DLSS Mode)");
+    if (headset) need(!o.vr_dlss, "a VR upscaling mode (the VR tab)");
+    else need(!o.dlss && !(o.traced_dlss && o.traced_dlss < DlssModes), "an upscaling mode (the Upscaling tab, or Path Tracing Upscaling Mode)");
     return s;
 }
 

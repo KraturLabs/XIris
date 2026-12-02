@@ -9,6 +9,11 @@
   (one of them not replaced in an update) the log says so, instead of only "exit code 4", and the helper is no longer started
   again every minute and at every setting that needs it: each try would be refused the same way until the game restarts.
   Reported in KraturLabs/XIris#9.
+- **Path tracing with FSR**, so on AMD and Intel graphics cards too: with FSR as the upscaler, XIris's own grain filter
+  removes path tracing's grain (each pixel's light added up over the frames it stays in view, then smoothed among its
+  neighbours on the same surface, never across a texture's detail), and FSR upscales the picture as it does the game's.
+  With DLSS, NVIDIA Ray Reconstruction does it as before. The Path Tracing tab's mode row is now **Path Tracing Upscaling
+  Mode**.
 
 ## 1.0.4
 

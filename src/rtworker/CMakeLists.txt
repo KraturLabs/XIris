@@ -59,7 +59,16 @@ if(XI12_DXC)
       DEPENDS look_bounce.hlsl look_bounce_read.hlsli look_lamps.hlsli VERBATIM)
     list(APPEND XI12_BOUNCE_HEADERS "${header}")
   endforeach()
-  target_sources(xiris-helper PRIVATE look_scene.cpp look_scene.hpp look_bodies.cpp look_bodies.hpp "${XI12_SUN_HEADER}" "${XI12_SUN_LAMPS_HEADER}" "${XI12_SUN_AO_HEADER}" "${XI12_SUN_SHAFTS_HEADER}" ${XI12_BOUNCE_HEADERS} ${XI12_SOFT_HEADERS})
+  # Path tracing's own grain remover (look_clean.hlsl), the same way.
+  set(XI12_CLEAN_HEADERS)
+  foreach(entry gather spread smooth finish)
+    set(header "${CMAKE_CURRENT_BINARY_DIR}/look_clean_${entry}_cs.h")
+    add_custom_command(OUTPUT "${header}"
+      COMMAND "${XI12_DXC}" -T cs_6_5 -E ${entry} -O3 -Fh "${header}" -Vn kLookClean_${entry} "${CMAKE_CURRENT_SOURCE_DIR}/look_clean.hlsl"
+      DEPENDS look_clean.hlsl VERBATIM)
+    list(APPEND XI12_CLEAN_HEADERS "${header}")
+  endforeach()
+  target_sources(xiris-helper PRIVATE look_scene.cpp look_scene.hpp look_bodies.cpp look_bodies.hpp "${XI12_SUN_HEADER}" "${XI12_SUN_LAMPS_HEADER}" "${XI12_SUN_AO_HEADER}" "${XI12_SUN_SHAFTS_HEADER}" ${XI12_BOUNCE_HEADERS} ${XI12_SOFT_HEADERS} ${XI12_CLEAN_HEADERS})
   target_include_directories(xiris-helper PRIVATE "${CMAKE_CURRENT_BINARY_DIR}")
   target_compile_definitions(xiris-helper PRIVATE XI12_SUN=1)
   message(STATUS "xiris-helper: the sun pass on (dxc ${XI12_DXC})")

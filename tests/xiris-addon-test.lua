@@ -247,7 +247,7 @@ m.state_vr = '1'; settle(h);
 check(not h.tab_off['VR'], 'in VR: the VR tab works');
 check(clicked(h, 'Quality##dlss') == nil and shown(h, 'In VR: VR DLSS, on the VR tab'), 'in VR: flat\'s DLSS greyed, and why');
 check(clicked(h, 'V-Sync') == nil and shown(h, 'In VR: the headset sets the pace'), 'in VR: vertical sync greyed, and why');
-check(shown(h, 'Not in VR: use Spacewarp (the VR tab)') and shown(h, 'In VR: VR DLSS (the VR tab)'),
+check(shown(h, 'Not in VR: use Spacewarp (the VR tab)') and shown(h, 'In VR: the VR tab\'s upscaling mode'),
     'in VR: frame generation and path tracing\'s own upscaling say why');
 check(has(h.calls, 'Path Tracing') and has(h.calls, 'God Rays') and has(h.calls, 'Sharpening') and has(h.calls, 'Reduce Particle Ghosting'),
     'in VR: path tracing, sun streaks, sharpening and the effects mask are there');
@@ -360,6 +360,10 @@ check(clicked(h, 'Character AO') == 'ao bodies on', 'and on again');
 m.state_traced = 'on'; settle(h);
 check(clicked(h, 'Character AO') == nil and shown(h, 'Path Tracing shades them itself'), 'running: on characters too is greyed, with why');
 check(clicked(h, 'Reduce Particle Ghosting') == nil and shown(h, 'Not used by Ray Reconstruction'), 'and DLSS\'s effects mask');
+m.state_upscaler = 'fsr'; settle(h);   -- with FSR, path tracing's picture goes through FSR, which takes the effects mask
+check(clicked(h, 'Reduce Particle Ghosting') ~= nil and not shown(h, 'Not used by Ray Reconstruction'), 'with FSR the effects mask works');
+check(clicked(h, 'Reduce Particle Ghosting') ~= nil, 'and back');
+m.state_upscaler = nil; settle(h);
 check(clicked(h, 'Ambient Occlusion (AO)') == nil and shown(h, 'Path Tracing shades corners itself'), 'running: AO greyed, with why');
 check(shown(h, 'Partly: the light probes\' share only'), 'a row that acts in part says so (GI\'s color bleeding)');
 m.state_traced = 'not in caves and indoor zones that keep the game\'s light'; settle(h);
