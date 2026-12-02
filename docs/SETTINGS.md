@@ -43,7 +43,7 @@ settings afterwards and the row says Custom; that change is kept at the next sta
 | Sun & Moon | Ray-Traced Sun & Moon Shadows, foliage and character shadows, Enhanced Sun & Moon Lighting, terrain shading, sunlight in covered areas, path tilt, night darkness, soft shadows, sunrise and sunset, Material Maps |
 | GI | Global Illumination: its intensity, skylight, secondary bounces, color bleeding, lamps in GI; Ambient Light Through GI and Minimum Brightness; character self-glow |
 | Shadows & AO | Shadow darkness, character shadow darkness, baked shading; Ambient Occlusion (AO): intensity, radius, characters |
-| Local Lights | Ray-Traced Local Lights: which lamps give light, intensity, range, source size, draw distance; spell and ability lighting; light halos |
+| Local Lights | Ray-Traced Local Lights: which lamps give light, intensity, range, source size, draw distance; spell and ability lighting (strength, range, by size); light halos |
 | Path Tracing | Path Tracing (NVIDIA Ray Reconstruction removes its grain with DLSS, XIris's own grain filter with FSR) and its own upscaling mode, light bounces, character brightness, local light sampling, the sky; reflections and water reflections |
 | Effects | Volumetric lighting, ground mist, weather-based fog, god rays, the game's distant glows and lamp glow cards, PS2-style gear shine |
 | Diagnostics | Views of one part of the light alone, light sources, material map coverage, and switches for comparing; they reset at every start |

@@ -16,7 +16,10 @@
 // factor and its corners' own colours (where the game's effects carry their hue). Draws within 1.5 units become one light
 // and the light stands 1.5 units above where they were drawn (an earlier RTX Remix setup's merge distance and height, kept); a
 // light's strength grows with what was drawn there and stops at 1. It is handed over with the frame's lamps and torches,
-// so it shadows as they do.
+// so it shadows as they do. What a draw adds to that strength: by default its opacity times its triangles (a burst of
+// many sprites more than one card); with `spell_size` on, that or how much it covers (effect_light_cover), whichever is
+// more, so an effect of a few large pieces (Aero, Water: a twentieth of Fire's light the old way) lights too, and one of
+// many small sparks (Fire, Bio) keeps its light.
 struct EffectLightTables { uintptr_t clone=0, task=0; };
 static inline EffectLightTables effect_light_tables{};
 // A class's table in the client, by its name: the name, the one descriptor that points to it, that descriptor's accessor
@@ -118,6 +121,38 @@ uint32_t effect_light_enter(uintptr_t element) {
     effect_light_kind_=effect_kind_lights(kind) ? kind : 0;
     return prior;
 }
+// spell_size: how much one draw covers, the opacity its alpha stages give it (the colour factor's alpha and its corners'
+// alpha, where a stage reads them) times its size in the world (the two longest sides of the box round its corners, at
+// most 100 square units); -1 without its corners in memory. `to` takes its corners into the world. Times 1.1, so Fire's
+// pieces add up to what they did (measured in game over 36 spells, 11 job abilities and 7 weapon skills: the mean over
+// Fire's own part).
+float effect_light_cover(const DirectX::XMMATRIX &to,float corner_alpha) const {
+    if(!effect_light_vertices_ || effect_light_vertex_count_<3 || (vs_&0x80000000) || (vs_&D3DFVF_POSITION_MASK)==D3DFVF_XYZRHW || effect_light_stride_<12)
+        return -1;
+    bool factor=false,corners=false;
+    for(unsigned s=0;s<2;++s) {
+        const DWORD op=tss_[s][D3DTSS_ALPHAOP];
+        if(op==D3DTOP_DISABLE) break;
+        for(const auto arg:{D3DTSS_ALPHAARG1,D3DTSS_ALPHAARG2}) {
+            if((arg==D3DTSS_ALPHAARG1 && op==D3DTOP_SELECTARG2) || (arg==D3DTSS_ALPHAARG2 && op==D3DTOP_SELECTARG1)) continue;
+            const DWORD from=tss_[s][arg]&D3DTA_SELECTMASK;
+            factor=factor || from==D3DTA_TFACTOR; corners=corners || from==D3DTA_DIFFUSE;
+        }
+    }
+    using namespace DirectX;
+    float lo[3]{FLT_MAX,FLT_MAX,FLT_MAX},hi[3]{-FLT_MAX,-FLT_MAX,-FLT_MAX};
+    for(UINT v=0,step=(std::max)(1u,effect_light_vertex_count_/256);v<effect_light_vertex_count_;v+=step) {
+        XMFLOAT3 p; memcpy(&p,effect_light_vertices_+size_t(v)*effect_light_stride_,12);
+        XMFLOAT3 w; XMStoreFloat3(&w,XMVector3TransformCoord(XMLoadFloat3(&p),to));
+        const float c[3]{w.x,w.y,w.z};
+        for(int i=0;i<3;++i) { lo[i]=(std::min)(lo[i],c[i]); hi[i]=(std::max)(hi[i],c[i]); }
+    }
+    float side[3]{hi[0]-lo[0],hi[1]-lo[1],hi[2]-lo[2]};
+    std::sort(side,side+3,std::greater<float>());
+    const float area=side[0]*side[1];
+    if(!std::isfinite(area)) return -1;
+    return 1.1f*(factor ? float(rs_[D3DRS_TEXTUREFACTOR]>>24)/255 : 1.f)*(corners ? corner_alpha : 1.f)*(std::min)(area,100.f);
+}
 // One draw of such an element into the world picture (Device::prepare).
 void effect_light_note(UINT primitives) {
     if(!effect_light_kind_ || !rs_[D3DRS_ALPHABLENDENABLE] || rs_[D3DRS_DESTBLEND]!=D3DBLEND_ONE || !tex_[0] || glow_view_frame_!=r_.frame) return;
@@ -147,7 +182,7 @@ void effect_light_note(UINT primitives) {
         effect_light_colours_.emplace(image.res,mean);
     }
     float colour[3]{float((mean>>16)&255)/255,float((mean>>8)&255)/255,float(mean&255)/255};
-    float amount=1;
+    float amount=1,corner_alpha=1;
     bool factor=false;
     for(unsigned s=0;s<2;++s) for(const auto arg:{D3DTSS_COLORARG1,D3DTSS_COLORARG2}) factor=factor || (tss_[s][arg]&D3DTA_SELECTMASK)==D3DTA_TFACTOR;
     if(factor) {
@@ -175,10 +210,12 @@ void effect_light_note(UINT primitives) {
                 DWORD c; memcpy(&c,effect_light_vertices_+size_t(v)*effect_light_stride_+at_colour,4);
                 sum[0]+=float((c>>16)&255); sum[1]+=float((c>>8)&255); sum[2]+=float(c&255); sum[3]+=float(c>>24);
             }
-            if(n) { for(int i=0;i<3;++i) colour[i]*=sum[i]/(255*n); amount*=sum[3]/(255*n); }
+            if(n) { for(int i=0;i<3;++i) colour[i]*=sum[i]/(255*n); corner_alpha=sum[3]/(255*n); amount*=corner_alpha; }
         }
     }
     amount*=(std::min)(float(primitives),64.f)/8;   // (a burst of many sprites counts for more than one card)
+    if(look_used_.spell_size)   // (whichever is more: many small sparks keep what they gave)
+        amount=(std::max)(amount,effect_light_cover(world*view*back,corner_alpha));
     if(!(colour[0]+colour[1]+colour[2]>0.02f) || !(amount>0)) return;
     ++effect_light_draws_;
     for(auto &l:effect_lights_) {   // within 1.5 units of one already there: the same light

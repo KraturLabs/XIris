@@ -26,7 +26,7 @@ local START = { ready = '1', look = '1', preset = '2', preset_keys = 'sun,detail
     vr_dlss = '3', vr_edge = '35.000', sun = '1', sun_own = '1', sun_cutouts = '1', sun_characters = '1', sun_bounce = '1',
     bounce_ours = '1', lamps_own = '1', lamps_marked = '1', ao = '1', ao_strength = '0.600', shafts = '1', shaft_strength = '0.500',
     sun_darkness = '0.300', sun_characters_shade = '0.200', min_light = '0.750', sun_tilt = '15.000', night = '0.500',
-    mist = '0.000', traced = '0', traced_bounces = '1', traced_shine = '0.000', traced_rough = '0.350', spell_light = '1.000',
+    mist = '0.000', traced = '0', traced_bounces = '1', traced_shine = '0.000', traced_rough = '0.350', spell_light = '1.000', spell_size = '0',
     sun_tuning = '1', scenery_paint = '1', characters_ambient = '1', view = '0', eyes = '0', state_vr = '0', state_rt = 'yes',
     state_dlss_available = 'yes', state_dlss = 'on' }
 -- look_apply_command's grammar for what the panel sends; anything else is refused (0).
@@ -37,7 +37,7 @@ local FLAGS = { vsync = 'vsync', spacewarp = 'vr_spacewarp', detail = 'detail', 
     ['sun tuning'] = 'sun_tuning', ['sun paint'] = 'scenery_paint', ['sun charambient'] = 'characters_ambient',
     ['sun gearshine'] = 'gear_shine', ['bounce lamps'] = 'bounce_lamps', ['bounce ours'] = 'bounce_ours', ['ao bodies'] = 'ao_bodies',
     ['ao view'] = 'ao_view', ['lamps place'] = 'lamps_place', ['lamps add'] = 'lamps_add', ['lamps balls'] = 'lamps_balls',
-    ['traced mapscheck'] = 'material_check', ['bounce caves'] = 'bounce_caves', glows = 'glows', ['glows still'] = 'glows_still', ['glows lamps'] = 'lamp_halos',
+    ['traced mapscheck'] = 'material_check', ['bounce caves'] = 'bounce_caves', glows = 'glows', ['glows still'] = 'glows_still', ['glows lamps'] = 'lamp_halos', ['lamps spellsize'] = 'spell_size',
     ['lamps body'] = 'lamps_body', ['lamps single'] = 'lamps_single', ['lamps plants'] = 'lamps_plants',
     ['lamps crystals'] = 'lamps_crystals', ['lamps windows'] = 'lamps_windows', ['lamps all'] = 'lamps_all',
     ['lamps indoors'] = 'lamps_indoors', ['lamps characters'] = 'lamps_marked', ['traced dome'] = 'traced_dome', ['traced regen'] = 'traced_regen',

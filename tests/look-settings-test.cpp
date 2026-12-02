@@ -171,12 +171,12 @@ int main() {
         ini = {{"native.look", "off"}, {"native.rt_sun", "off"}, {"native.rt_lamps_strength", "2"}, {"native.dlss", "quality"},
                {"native.vr_dlss", "dlaa"}, {"native.world_size", "game"}, {"native.vsync", "1"}, {"native.legacy_shadows", "1"},
                {"native.look_helper", "mark"}, {"native.rt_sun_rock", "flat"}, {"native.rt_sun_darkness", "-0.5"}, {"native.upscaler", "fsr"},
-               {"native.rt_traced_regen", "on"}};
+               {"native.rt_traced_regen", "on"}, {"native.rt_spell_size", "on"}};
         r = look_start();
         look_read_ini(r, get, complain);
         CHECK(r.look == 0 && r.sun == 0 && r.lamp_strength == 2.f && r.dlss == DlssQuality && r.dlss_last == DlssQuality &&
               r.vr_dlss == DlssDlaa && r.world == 0 && r.vsync == 1 && r.game_shadows == 1 && r.helper == HelperMark &&
-              r.sun_rock == RockFlat && r.sun_darkness == -0.5f && r.upscaler == UpscalerFsr && r.traced_regen == 1 && told.empty());
+              r.sun_rock == RockFlat && r.sun_darkness == -0.5f && r.upscaler == UpscalerFsr && r.traced_regen == 1 && r.spell_size == 1 && told.empty());
         CHECK(r.sun_own == 1 && r.ao == 1 && r.lamp_reach == 3.f);   // what the file leaves out stays the start's
         // Minimum brightness: 0 with the look off (the picture as it was), a live control, in the values and the ini; only with
         // the game's light made ours (the old path keeps bounce_floor).
@@ -1304,6 +1304,11 @@ int main() {
               look_apply_command(w, "traced preset e") && w.traced_preset == 2 && look_apply_command(w, "traced view bounced") && w.traced_view == 2 &&
               look_apply_command(w, "traced characters 1.5") && look_apply_command(w, "lamps spells 0.5") && w.spell_light == 0.5f &&
               look_apply_command(w, "lamps spellreach 12") && w.spell_reach == 12.f);
+        // Spell light by size: off at start (each piece as before), one switch, in the values and the description.
+        CHECK(start.spell_size == 0 && look_values(w).find("\nspell_size=0\n") != std::string::npos &&
+              look_apply_command(w, "lamps spellsize on") && w.spell_size == 1 && look_values(w).find("\nspell_size=1\n") != std::string::npos &&
+              look_describe(w).find("spells' light by how much their glow covers") != std::string::npos && !look_apply_command(w, "lamps spellsize maybe") &&
+              w.spell_size == 1 && look_apply_command(w, "lamps spellsize off") && w.spell_size == 0);
         CHECK(look_apply_command(w, "traced shine 0") && look_apply_command(w, "traced rough 0.35") && look_apply_command(w, "traced lamps 1") &&
               look_apply_command(w, "traced preset default") && look_apply_command(w, "traced view off") && look_apply_command(w, "traced characters 1.3") &&
               look_apply_command(w, "lamps spells 1") && look_apply_command(w, "lamps spellreach 7"));

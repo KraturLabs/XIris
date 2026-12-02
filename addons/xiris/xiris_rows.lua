@@ -47,7 +47,7 @@ M.COMMANDS = {
     lamps_indoors = switch('lamps indoors'), lamps_indoor_light = number('lamps indoorlight'), lamps_marked = switch('lamps characters'),
     lamp_strength = number('lamps strength'), lamp_reach = number('lamps reach'), lamp_size = number('lamps size'),
     lamps_far = number('lamps far'),
-    spell_light = number('lamps spells'), spell_reach = number('lamps spellreach'), halos = number('lamps halos'),
+    spell_light = number('lamps spells'), spell_reach = number('lamps spellreach'), spell_size = switch('lamps spellsize'), halos = number('lamps halos'),
     traced = switch('traced'),
     traced_dlss = cmd('dlss traced', word({ [0] = 'same', 'dlaa', 'quality', 'balanced', 'performance' }, 'same')),
     traced_bounces = number('traced bounces'), traced_characters = number('traced characters'),
@@ -92,7 +92,7 @@ M.ORDER = { 'look', 'preset', 'world', 'vsync', 'fps_limit', 'fps_background', '
     'lamps_place', 'lamps_add', 'lamps_body', 'lamps_single', 'lamps_plants', 'lamps_crystals', 'lamps_windows', 'lamps_all',
     'lamps_indoor_light', 'lamps_indoors', 'lamps_marked', 'lamps_own', 'ao_strength', 'ao_radius', 'ao_bodies', 'bodies_pixel', 'dlss_effects',
     'traced_bounces', 'traced_characters', 'traced_lamps', 'traced_preset', 'traced_shine', 'traced_rough', 'traced_sky',
-    'traced_dlss', 'traced', 'spell_light', 'spell_reach', 'paint_shade', 'air_fog', 'streaks', 'halos', 'mist', 'gear_shine',
+    'traced_dlss', 'traced', 'spell_light', 'spell_reach', 'spell_size', 'paint_shade', 'air_fog', 'streaks', 'halos', 'mist', 'gear_shine',
     'traced_dome', 'traced_surfaces', 'traced_screen', 'traced_water', 'traced_regen', 'material_maps', 'ao', 'shaft_strength', 'shafts', 'glows_still', 'glows', 'lamp_halos', 'sun_own',
     'sun_strength', 'sun_darkness', 'sun_characters_shade', 'sun', 'upscaler', 'dlss', 'vr_dlss', 'vr_edge', 'vr_spacewarp', 'framegen_by', 'framegen', 'show_fps' }
 
@@ -420,6 +420,10 @@ local function lamps(c)
             .. 'monster moves light what is around them, with shadows, while they show. 0%: none.', { indent = 1, off = off, step = 25 }),
         slider('spell_reach', 'Spell Light Range', 3, 15, '%.1f units', 1, 'How far a spell\'s light carries.',
             { indent = 2, off = off or c.num('spell_light') == 0, step = 1 }),
+        toggle('spell_size', 'Spell Light by Size', 'Each glowing piece of a spell also counts by how much it covers, so spells '
+            .. 'of a few large pieces (Aero, Water, Silence) light too; spells of many small sparks (Fire) keep their light. '
+            .. 'Off: each piece counts the same whatever its size.',
+            { indent = 2, off = off or c.num('spell_light') == 0 }),
         slider('halos', 'Light Halos', 0, 100, PCT, 100, 'A soft glow in the air around each lamp and torch, stronger in '
             .. 'ground mist.', { indent = 1, off = off }),
     }

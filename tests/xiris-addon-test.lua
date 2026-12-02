@@ -38,7 +38,7 @@ local START = { ready = '1', look = '1', preset = '2', preset_keys = 'sun,detail
     ao_strength = '0.600', ao_radius = '1.500', ao_bodies = '1', lamps_own = '1', lamps_place = '1', lamps_add = '1',
     lamps_body = '1', lamps_single = '1', lamps_crystals = '1', lamps_windows = '1', lamps_plants = '0', lamps_all = '1',
     lamps_indoors = '1', lamps_indoor_light = '0.500', lamps_enclosed = '1', lamps_marked = '1', lamp_strength = '1.000', lamp_reach = '1.000', lamp_size = '0.300', lamps_far = '3.000',
-    spell_light = '1.000', spell_reach = '7.000', halos = '0.000', traced = '0', traced_dlss = '0', traced_bounces = '1',
+    spell_light = '1.000', spell_size = '0', spell_reach = '7.000', halos = '0.000', traced = '0', traced_dlss = '0', traced_bounces = '1',
     traced_characters = '1.300', traced_lamps = '1', traced_preset = '0', traced_sky = '1.000', traced_dome = '1',
     traced_shine = '0.000', traced_rough = '0.350', traced_surfaces = '1', traced_water = '0.000', traced_screen = '1',
     material_maps = '0.000', shafts = '1', shaft_strength = '0.500', glows = '0', glows_still = '1', lamp_halos = '0', air_fog = '0.000', streaks = '0.000', mist = '0.000', gear_shine = '0',
@@ -55,7 +55,7 @@ local SWITCH = { vsync = 'vsync', detail = 'detail', aniso = 'aniso', ['dlss eff
     ['lamps add'] = 'lamps_add', ['lamps body'] = 'lamps_body', ['lamps single'] = 'lamps_single', ['lamps crystals'] = 'lamps_crystals',
     ['lamps windows'] = 'lamps_windows', ['lamps plants'] = 'lamps_plants', ['lamps all'] = 'lamps_all',
     ['lamps indoors'] = 'lamps_indoors', ['lamps characters'] = 'lamps_marked', ['lamps balls'] = 'lamps_balls', traced = 'traced',
-    ['traced mapscheck'] = 'material_check', ['bounce caves'] = 'bounce_caves', glows = 'glows', ['glows still'] = 'glows_still', ['glows lamps'] = 'lamp_halos',
+    ['traced mapscheck'] = 'material_check', ['bounce caves'] = 'bounce_caves', glows = 'glows', ['glows still'] = 'glows_still', ['glows lamps'] = 'lamp_halos', ['lamps spellsize'] = 'spell_size',
     ['traced dome'] = 'traced_dome', ['traced regen'] = 'traced_regen', ['traced surfaces'] = 'traced_surfaces', ['traced screen'] = 'traced_screen', shafts = 'shafts',
     ['sun gearshine'] = 'gear_shine', ['sun tuning'] = 'sun_tuning', ['sun paint'] = 'scenery_paint', ['sun charambient'] = 'characters_ambient' };
 local NUMBER = { sharpen = { 'sharpen', 0, 1 }, ['vr edge'] = { 'vr_edge', 0, 60 }, ['sun plantself'] = { 'plant_self', 0, 1 },
