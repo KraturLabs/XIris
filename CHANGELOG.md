@@ -20,6 +20,11 @@
 - A crash on zone change is fixed (in `FFXiMain.dll`, seen zoning into San d'Oria with Windower): the game can set up a
   character's model before the new zone has loaded, and a check missing from the game's own code then read a bad address.
   XIris adds that check, as the game's twin of that code already has it. Reported in KraturLabs/XIris#1.
+- Walls and statues no longer stay in shadow, grey, or black with Ambient Occlusion (seen in Eastern Adoulin: the walls
+  under its roofs and the winged statue). Some zones keep plainer stand-ins of buildings and statues that the game draws
+  only from far away; XIris's ray-traced light met them where the detailed ones stand, so the sun, the moon and the
+  ambient light did not reach those walls. The stand-ins are now left out of the light where you stand. Reported in
+  KraturLabs/XIris#1.
 
 ## 1.0.4
 
