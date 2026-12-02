@@ -52,26 +52,16 @@ XIris's ray-traced lighting checks whether light from the sun, moon and local li
 
 A tree behind the camera can still cast a shadow in front of you. A lantern outside your view can still light the street. XIris renders scenery and characters from the game's own scene data and can account for scenery beyond the camera's view, rather than relying only on what's visible on screen. FFXI still controls the world, movement and gameplay.
 
-## NVIDIA DLSS and Frame Generation
+## Upscaling and Frame Generation: NVIDIA DLSS and AMD FSR
 
-On supported NVIDIA graphics cards, XIris offers:
+XIris supports both NVIDIA DLSS and AMD FSR. By default it uses DLSS where your graphics card supports it and FSR otherwise, and you can choose either one in the settings.
 
-- **DLAA:** Smoother edges at full resolution.
-- **DLSS:** Quality, Balanced and Performance modes render the world at a lower resolution and reconstruct it at full size to improve performance.
-- **Frame Generation:** Creates additional frames between rendered frames. Supports 2x on NVIDIA's 40-series and newer, and 3x and 4x on the 50-series. NVIDIA Reflex is enabled during Frame Generation to reduce latency.
-- **Reduced particle ghosting:** Helps prevent moving spells, glows and particles from leaving trails when using DLSS.
+- **Anti-aliasing at full resolution:** DLAA (DLSS) or Native AA (FSR) smooths edges without lowering the resolution.
+- **Upscaling:** Quality, Balanced and Performance modes render the world at a lower resolution and reconstruct it at full size to improve performance. FSR works on any Direct3D 12 graphics card, including NVIDIA, AMD and Intel.
+- **Frame Generation:** Creates additional frames between rendered frames. NVIDIA's supports 2x on the 40-series and newer, and 3x and 4x on the 50-series, with NVIDIA Reflex enabled to reduce latency. AMD's FSR Frame Generation supports 2x on any graphics card, so older NVIDIA cards and AMD and Intel cards can use frame generation too. The upscaler and the frame generator are chosen separately.
+- **Reduced particle ghosting:** Helps prevent moving spells, glows and particles from leaving trails.
 
-Names and menus remain crisp because they are drawn separately from the reconstructed world. DLSS and Frame Generation are off by default.
-
-## AMD FSR
-
-On every other graphics card, AMD's FSR takes DLSS's place with the same modes: **Native AA** (smoother edges at full
-resolution, in DLAA's place), Quality, Balanced and Performance. The **Upscaler** setting picks Automatic (DLSS where it
-runs, else FSR), DLSS or FSR; FSR also runs on NVIDIA cards, for comparing. Path tracing needs DLSS.
-
-AMD's **FSR Frame Generation** makes one frame between each two (2x) on any graphics card, where NVIDIA's frame generation
-cannot run (before RTX 40, or another make of card). The **Frame Generator** setting picks Automatic (NVIDIA's where it
-runs, else AMD's), NVIDIA's or AMD's. XIris shows the made frames itself, the same way for both.
+Names and menus remain crisp because they are drawn separately from the reconstructed world. Upscaling and Frame Generation are off by default. Path tracing requires DLSS.
 
 ## In-game settings
 
@@ -86,9 +76,9 @@ See [Settings](docs/SETTINGS.md) for more details.
 - Windows 11 and a Direct3D 12-compatible graphics card. Windows 10 has not been tested.
 - [Ashita v4](https://www.ashitaxi.com/) or [Windower 4](https://www.windower.net/). Windower support is newer and less extensively tested.
 - DirectX Raytracing Tier 1.1 support for enhanced lighting. Not required for playing with the original lighting.
-- A compatible NVIDIA graphics card for DLSS, Frame Generation and path tracing. FSR runs on any.
+- A compatible NVIDIA graphics card for DLSS, NVIDIA Frame Generation and path tracing. AMD FSR and FSR Frame Generation run on any Direct3D 12 graphics card.
 
-**Tested so far:** NVIDIA RTX 5090 with Ashita v4. AMD and Intel graphics cards have not yet been tested.
+**Tested so far:** NVIDIA RTX 5090 with Ashita v4, including FSR and FSR Frame Generation. AMD and Intel graphics cards have not yet been tested.
 
 ## Installation
 

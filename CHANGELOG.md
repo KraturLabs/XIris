@@ -1,15 +1,17 @@
 # Changes
 
-## Unreleased
+## 1.0.3
 
-- AMD's FSR beside DLSS, for every other graphics card: its Native AA smooths the edges at full size in DLAA's place, and
-  Quality, Balanced and Performance draw the world smaller and rebuild it. The panel's **Upscaler** setting picks
-  Automatic (DLSS where it runs, else FSR), DLSS or FSR (`native.upscaler`). FSR needs AMD's
-  `amd_fidelityfx_loader_dx12.dll` and `amd_fidelityfx_upscaler_dx12.dll` beside `d3d8.dll`. Path tracing still needs
-  DLSS.
-- AMD's FSR Frame Generation beside NVIDIA's: one frame between each two (2x) on any graphics card, shown by XIris as
-  NVIDIA's are (the interface and names laid over each). The **Frame Generator** setting picks Automatic (NVIDIA's where it
-  runs, else AMD's), NVIDIA's or AMD's (`native.framegen_by`). It needs `amd_fidelityfx_framegeneration_dx12.dll` too.
+- **AMD FSR** beside NVIDIA DLSS, on any graphics card: FSR's **Native AA** smooths edges at full resolution in DLAA's place,
+  and its Quality, Balanced and Performance modes upscale as DLSS's do. The settings panel's DLSS tab is now **Upscaling**,
+  with an **Upscaler** setting: Automatic (DLSS where it runs, else FSR), NVIDIA DLSS or AMD FSR (`native.upscaler`). Path
+  tracing still needs DLSS.
+- **AMD FSR Frame Generation** beside NVIDIA's: 2x on any graphics card, shown by XIris with the interface and names laid
+  over each frame, as NVIDIA's are. A **Frame Generator** setting picks Automatic (NVIDIA's where it runs, else AMD's),
+  NVIDIA's or AMD's (`native.framegen_by`).
+- The download has three more files, AMD's signed `amd_fidelityfx_loader_dx12.dll`, `amd_fidelityfx_upscaler_dx12.dll` and
+  `amd_fidelityfx_framegeneration_dx12.dll`: they go beside `d3d8.dll` with the others. [LICENSING.md](LICENSING.md) adds a
+  permission for AMD's FidelityFX, worded as the one for DLSS.
 
 ## 1.0.2
 
