@@ -15,7 +15,9 @@ local ROWS = root .. '/addons/windower/xiris/xiris_rows.lua'
 local R = dofile(ROWS)
 local function exists(path) local f = io.open(path, 'r'); if f then f:close(); return true end return false end
 local function read(path) local f = io.open(path, 'r'); if not f then return '' end local s = f:read('*a'); f:close(); return s end
-local function saved() return read(tmp .. '\\addon\\data\\settings.txt') end
+-- Saved per character: Zulu's file, unless another is named.
+local function char_file(name) return tmp .. '\\addon\\data\\characters\\' .. (name or 'Zulu') .. '.txt' end
+local function saved(name) return read(char_file(name)) end
 local function has(list, item) for _, v in ipairs(list) do if v == item then return true end end return false end
 
 -- The renderer: its start values and what this machine can do.
@@ -100,9 +102,10 @@ local function model_send(m, line)
     end
     return 0
 end
--- One look at look-command.txt, as the renderer's 250 ms poll: claim, apply, the values, then the answer.
-local function renderer(m, sent)
-    local cmd = WINDOWER .. 'look-command.txt'
+-- One look at the game's own look-command-<game>.txt (look-command.txt for a renderer that gives no id), as the renderer's
+-- 250 ms poll: claim, apply, the values, then the answer.
+local function renderer(m, sent, game)
+    local cmd = WINDOWER .. (game and 'look-command-' .. game .. '.txt' or 'look-command.txt')
     if not m or not exists(cmd) then return end
     local line = read(cmd):gsub('[\r\n]+$', '')
     os.remove(cmd)
@@ -111,14 +114,17 @@ local function renderer(m, sent)
     local s = 'format=1\n'
     for k, v in pairs(m) do s = s .. k .. '=' .. v .. '\n' end
     for k, v in pairs(STARTS[m] or {}) do if m[k] ~= v then s = s .. 'default_' .. k .. '=' .. v .. '\n' end end
-    local f = io.open(WINDOWER .. 'look-command.txt.values', 'w'); f:write(s); f:close()
-    f = io.open(WINDOWER .. 'look-command.txt.result', 'w'); f:write(ok and 'ok\n' or 'rejected\n'); f:close()
+    local f = io.open(cmd .. '.values', 'w'); f:write(s); f:close()
+    f = io.open(cmd .. '.result', 'w'); f:write(ok and 'ok\n' or 'rejected\n'); f:close()
 end
 
--- A fresh copy of the add-on on the stand-in renderer `m` (nil: a game without XIris).
+-- A fresh copy of the add-on on the stand-in renderer `m` (nil: a game without XIris), in the game `game` (the renderer's
+-- XIRIS_GAME; false: none) with `name` logged in (false: nobody yet; h.name can change later).
 local chat = {}
-local function start(m)
+local function start(m, name, game)
     local h = { m = m, sent = {}, cb = {}, t = 100 }
+    if name == nil then h.name = 'Zulu' elseif name then h.name = name end
+    if game == nil then h.game = '1111' elseif game then h.game = game end
     if m and not STARTS[m] then local s = {} for k, v in pairs(m) do s[k] = v end STARTS[m] = s end
     -- The panel's box first, then the frame rate's.
     local function new_box()
@@ -148,6 +154,13 @@ local function start(m)
             create_dir = function(d) os.execute('mkdir "' .. d .. '" >nul 2>nul') end,
             add_to_chat = function(_, s) chat[#chat + 1] = s end,
             get_windower_settings = function() return { x_res = 2560, y_res = 1440, ui_x_res = 2560, ui_y_res = 1440 } end,
+            ffxi = { get_player = function() return h.name and { name = h.name } or nil end },
+            get_dir = function(d)
+                local list, p = {}, io.popen('dir /b "' .. d .. '" 2>nul')
+                for l in p:lines() do list[#list + 1] = l end
+                p:close()
+                return list
+            end,
         },
         -- (Windower finds a file in the add-on's own folder by its name)
         require = function(name)
@@ -155,7 +168,8 @@ local function start(m)
             if name == 'xiris_rows' then return dofile(ROWS) end
             return require(name)
         end,
-        os = setmetatable({ clock = function() return h.t end }, { __index = os }),
+        os = setmetatable({ clock = function() return h.t end,
+            getenv = function(k) if k == 'XIRIS_GAME' then return h.game end return os.getenv(k) end }, { __index = os }),
     }, { __index = _G })
     local chunk = assert(loadfile(root .. '/addons/windower/xiris/xiris.lua'))
     setfenv(chunk, env)
@@ -164,7 +178,7 @@ local function start(m)
     return h
 end
 -- Frames of 60 ms; the renderer looks at its file every frame here.
-local function frames(h, n) for _ = 1, n or 1 do h.t = h.t + 0.06; h.cb.prerender(); renderer(h.m, h.sent) end end
+local function frames(h, n) for _ = 1, n or 1 do h.t = h.t + 0.06; h.cb.prerender(); renderer(h.m, h.sent, h.game) end end
 local function lines(h) local l = {} for s in (h.box.content .. '\n'):gmatch('(.-)\n') do l[#l + 1] = s end return l end
 local function plain(s) return (s:gsub('\\cs%([%d, ]+%)', ''):gsub('\\cr', '')) end
 local function shown(h, text) return h.box.shown and plain(h.box.content):find(text, 1, true) ~= nil end
@@ -191,7 +205,7 @@ local function copy(t) local c = {}; for k, v in pairs(t) do c[k] = v end return
 local m = copy(START)
 local h = start(m)
 frames(h, 30)
-check(#h.sent == 0 and not exists(WINDOWER .. 'look-command.txt'), 'nothing saved: nothing at start')
+check(#h.sent == 0 and not exists(WINDOWER .. 'look-command-1111.txt') and not exists(WINDOWER .. 'look-command.txt'), 'nothing saved: nothing at start')
 check(not h.box.shown, 'the panel starts closed')
 command(h)
 frames(h, 10)
@@ -424,7 +438,7 @@ check(not h.fps.shown and saved():find('show_fps=0', 1, true) and #h.sent == bef
 -- a check or eye adaptation in the file is not.
 h.cb['addon command'](); frames(h); h.cb.unload()
 check(not h.box.shown and h.box.destroyed and h.fps.destroyed, 'closed and gone at unload')
-local f = io.open(tmp .. '\\addon\\data\\settings.txt', 'a'); f:write('eyes=1\nlamps_balls=1\n'); f:close()
+local f = io.open(char_file(), 'a'); f:write('eyes=1\nlamps_balls=1\n'); f:close()
 local m2 = copy(START)
 m2.ready = '0'
 local h2 = start(m2)
@@ -444,11 +458,11 @@ check(h2.box.x == x0 + 50 and h2.box.y == y0 + 30, 'the panel opens where it was
 -- 14b. A place saved in a wider window (flat at 5120 wide, then the headset's 2560 x 1440) stays on the screen.
 do
     local file = saved()
-    local f = io.open(tmp .. '\\addon\\data\\settings.txt', 'w'); f:write('x=3530\ny=1834\n'); f:close()
+    local f = io.open(char_file(), 'w'); f:write('x=3530\ny=1834\n'); f:close()
     local hw = start(copy(START))
     check(hw.box.x == 2560 - 480 and hw.box.y == 1440 - 240, 'a place off the screen is brought onto it: ' .. hw.box.x .. ',' .. hw.box.y)
     hw.cb.unload()
-    f = io.open(tmp .. '\\addon\\data\\settings.txt', 'w'); f:write(file); f:close()
+    f = io.open(char_file(), 'w'); f:write(file); f:close()
 end
 -- 15. A middle-click puts one setting back to its start value (default_<key>) and forgets it. Reset to Defaults takes a
 -- second click (never the right button or the wheel), then puts every setting back ("defaults"); nothing is sent at the
@@ -475,11 +489,99 @@ local h3 = start(m3)
 frames(h3, 40)
 check(#h3.sent == 0 and h3.box.x == x0 + 50, 'nothing sent at the next start, the panel where it was')
 -- 16. A game without XIris: said in the panel.
-os.remove(tmp .. '\\addon\\data\\settings.txt')
+h3.cb.unload()
+os.remove(char_file())
 local h4 = start(nil)
 h4.cb['addon command']()
 frames(h4, 40)
 check(shown(h4, 'XIris is not running in this game.'), 'without XIris: said in the panel')
+-- 17. Several games started from one folder (multiboxing), four here: each panel talks to its own game
+-- (look-command-<game>.txt) and saves for its own character; a change in one reaches no other. A character with no file of
+-- their own starts from the old shared settings.txt (its place for the panel too).
+local names = { 'Alpha', 'Bravo', 'Charlie', 'Delta' }
+do
+    local f = io.open(tmp .. '\\addon\\data\\settings.txt', 'w'); f:write('sharpen=0.500\nx=300\ny=310\n'); f:close()
+    local games = {}
+    for i, name in ipairs(names) do local g = copy(START); games[i] = { m = g, h = start(g, name, tostring(2000 + i)) } end
+    local function all(n) for _ = 1, n do for _, g in ipairs(games) do frames(g.h) end end end
+    all(60)
+    for _, g in ipairs(games) do
+        check(g.m.sharpen == '0.500' and saved(g.h.name):find('sharpen=0.500', 1, true) and g.h.box.x == 300 and g.h.box.y == 310,
+            g.h.name .. ': the old shared settings at the first login')
+    end
+    local b = games[2].h
+    command(b, 'display'); frames(b, 10)
+    click(b, 'V-Sync'); all(20)
+    check(games[2].m.vsync == '1' and saved('Bravo'):find('vsync=1', 1, true), 'Bravo\'s change: Bravo\'s game and file')
+    for _, i in ipairs({ 1, 3, 4 }) do
+        check(games[i].m.vsync == '0' and not saved(names[i]):find('vsync', 1, true), names[i] .. ': untouched by Bravo\'s change')
+    end
+    command(games[1].h, 'display'); all(30)
+    check(value(games[1].h, 'V-Sync') == 'Off' and value(b, 'V-Sync') == 'On', 'each panel shows its own game\'s values')
+    for _, g in ipairs(games) do g.h.cb.unload() end
+    -- The next start of all four: each game gets its own character's settings.
+    for i, name in ipairs(names) do
+        f = io.open(char_file(name), 'w'); f:write(('sharpen=%.3f\n'):format(i / 10)); f:close()
+    end
+    for i, name in ipairs(names) do local g = copy(START); games[i] = { m = g, h = start(g, name, tostring(3000 + i)) } end
+    all(200)
+    for i, g in ipairs(games) do
+        check(g.m.sharpen == ('%.3f'):format(i / 10) and #g.h.sent == 1, names[i] .. ': their own settings at the next start')
+        g.h.cb.unload()
+    end
+end
+-- 18. Nobody logged in yet: changes apply, are not saved, and the panel says so; at login the character's settings are
+-- sent; at a switch to another character every setting goes back to its start value first, then theirs.
+do
+    local f = io.open(char_file('Echo'), 'w'); f:write('sharpen=0.700\n'); f:close()
+    f = io.open(char_file('Foxtrot'), 'w'); f:write('dlss=3\n'); f:close()
+    local mm = copy(START)
+    local hh = start(mm, false, '4001')
+    command(hh, 'display'); frames(hh, 20)
+    check(shown(hh, 'Changes apply at once; log in to save them.') and not shown(hh, 'Copy From'), 'before login: said, nothing to copy')
+    click(hh, 'V-Sync')
+    check(mm.vsync == '1' and not saved('Echo'):find('vsync', 1, true), 'before login: applied, not saved')
+    hh.name = 'Echo'; frames(hh, 60)
+    check(mm.sharpen == '0.700' and shown(hh, 'Settings for Echo.') and not has(hh.sent, 'defaults'), 'at login: Echo\'s settings')
+    hh.name = nil; frames(hh, 30)
+    check(mm.sharpen == '0.700', 'logged out: the settings stay')
+    hh.name = 'Foxtrot'; frames(hh, 80)
+    local at_defaults, at_dlss
+    for i, line in ipairs(hh.sent) do
+        if line == 'defaults' then at_defaults = i end
+        if line == 'dlss balanced' then at_dlss = i end
+    end
+    check(at_defaults and at_dlss and at_defaults < at_dlss and mm.sharpen == START.sharpen and mm.vsync == '0' and mm.dlss == '3',
+        'a switch: the start values, then Foxtrot\'s')
+    hh.cb.unload()
+end
+-- 19. Copy From: the other characters with saved settings, in name order; a second click takes the chosen one's settings,
+-- at once and in the file; the panel stays where it is.
+do
+    local f = io.open(char_file('Golf'), 'w'); f:write('x=111\ny=222\nvsync=1\n'); f:close()
+    local mc = copy(START)
+    local hc = start(mc, 'Golf', '5001')
+    command(hc, 'display'); frames(hc, 60)
+    check(mc.vsync == '1' and value(hc, 'Copy From') == '< Alpha >' and shown(hc, 'Settings for Golf.'), 'Copy From: the first other character')
+    click(hc, 'Copy From'); click(hc, 'Copy From', 4); click(hc, 'Copy From')
+    check(value(hc, 'Copy From') == '< Bravo >', 'a click the next, a right-click the one before')
+    click(hc, 'Copy Bravo\'s Settings')
+    check(mc.sharpen == START.sharpen and shown(hc, 'Copy: click again to replace Golf\'s settings'), 'a first click asks for a second')
+    click(hc, 'Copy: click again to replace Golf\'s settings'); frames(hc, 60)
+    check(mc.sharpen == '0.200' and mc.vsync == '0' and has(hc.sent, 'defaults'), 'the second: Bravo\'s settings, from the start values')
+    check(saved('Golf') == 'sharpen=0.200\nx=111\ny=222\n', 'and in Golf\'s file, the panel\'s place kept: ' .. saved('Golf'))
+    check(saved('Bravo') == 'sharpen=0.200\n', 'Bravo\'s own file as it was')
+    hc.cb.unload()
+end
+-- 20. A renderer that gives no game id (or a Windower whose Lua cannot see it): the shared look-command.txt, as before.
+do
+    local ms = copy(START)
+    local hs = start(ms, 'Hotel', false)
+    command(hs, 'display'); frames(hs, 20)
+    click(hs, 'V-Sync')
+    check(ms.vsync == '1' and hs.sent[#hs.sent] == 'vsync on' and saved('Hotel'):find('vsync=1', 1, true), 'without a game id: look-command.txt')
+    hs.cb.unload()
+end
 check(#chat == 0, 'nothing is ever written to the chat')
 os.execute('rmdir /s /q "' .. tmp .. '" >nul 2>nul')
 print(('Windower settings panel: %d checks passed'):format(tests))

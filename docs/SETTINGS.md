@@ -1,14 +1,20 @@
 # Settings
 
 Use the panel: `/xiris` opens and closes it, `/xiris <tab>` opens it on a tab (`/xiris dlss`, `/xiris vr`). It shows what
-your PC can use; a row that cannot act is greyed with the reason beside it. What you change is remembered in Ashita's
-`config\addons\xiris\settings.txt` and applied at every start. Each row's help (hover over it) says what it does.
-Right-click a setting to put it back to its default. **Reset to Defaults**, at the bottom, puts every setting back at once
-(it asks first); the VR tab's headset placement settings are kept.
+your PC can use; a row that cannot act is greyed with the reason beside it. What you change is remembered **for each
+character**, in Ashita's `config\addons\xiris\characters\<name>.txt`, and applied whenever that character logs in (before
+you log in, changes apply but are not saved). Each row's help (hover over it) says what it does. Right-click a setting to
+put it back to its default. **Reset to Defaults**, at the bottom, puts every setting back at once (it asks first); the VR
+tab's headset placement settings are kept. **Copy From**, beside it, gives this character another character's settings.
+
+Several games at once (multiboxing) each keep their own settings: a change in one game never reaches another, even when
+they all start from the same folder. A character who has no saved settings yet starts from the ones saved before XIris
+saved per character (`settings.txt`).
 
 Under Windower the panel is `//xiris`, with the same tabs and rows. Click a row to switch it or raise it, right-click it or
 turn the wheel down to lower it, middle-click it for its default, and drag its title to move it. **Reset to Defaults**
-takes a second click to confirm. What you change is remembered in Windower's `addons\xiris\data\settings.txt`.
+takes a second click to confirm. What you change is remembered for each character, in Windower's
+`addons\xiris\data\characters\<name>.txt`; **Copy From** and the row under it give this character another's settings.
 
 ## Quality presets
 

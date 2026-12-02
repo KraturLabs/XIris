@@ -98,7 +98,8 @@ See [Settings](docs/SETTINGS.md) for more details.
 | Open settings | `/xiris` | `//xiris` |
 | Load automatically | Add `/addon load xiris` to your startup script | Add `lua load xiris` to `scripts\init.txt` |
 
-If something goes wrong, check `xiris.log` beside `d3d8.dll`. XIris locates the game code it needs at startup rather than relying on a specific client version. If a required part cannot be found, the affected feature may be unavailable.
+If something goes wrong, check `xiris.log` beside `d3d8.dll` (with several games open from one folder, the second writes
+`xiris-2.log`, the third `xiris-3.log`, and so on). XIris locates the game code it needs at startup rather than relying on a specific client version. If a required part cannot be found, the affected feature may be unavailable.
 
 To uninstall, close the game, remove XIris's installed files and optional addon, and restore your previous renderer if needed.
 

@@ -131,7 +131,7 @@ namespace xi12::native
 		Microsoft::WRL::ComPtr<IDxcCompiler3> dxc_;
 		Microsoft::WRL::ComPtr<ID3D12Device2> stream_device_;
 		std::unordered_map<uint64_t, std::vector<uint8_t>> disk_;
-		FILE *pack_ = nullptr;
+		HANDLE pack_ = INVALID_HANDLE_VALUE;   // appended only: games started from one folder share the cache
 	};
 
 	uint64_t fnv1a(const void *data, size_t n, uint64_t h = 1469598103934665603ull);

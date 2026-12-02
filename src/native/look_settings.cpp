@@ -842,18 +842,49 @@ float look_mip_bias(uint64_t world_pixels, uint64_t window_pixels) {
     return world_pixels && window_pixels ? float(0.5 * std::log2(double(world_pixels) / double(window_pixels)) - 1.0) : -1.f;
 }
 
+// Each game also serves a file of its own beside the shared one, <name>-<process id>.txt, so several games started from one
+// folder (multiboxing) never take each other's commands. The Windower panel learns the id from XIRIS_GAME (host.cpp). The
+// files of games no longer running are removed when one is opened.
+CommandFile game_commands;
+std::wstring own_file(const std::wstring &shared) {
+    return shared.substr(0, shared.size() - 4) + L"-" + std::to_wstring(GetCurrentProcessId()) + L".txt";   // (shared ends in .txt)
+}
+bool game_running(DWORD pid) {
+    HANDLE process = OpenProcess(PROCESS_QUERY_LIMITED_INFORMATION, FALSE, pid);
+    if (!process) return GetLastError() != ERROR_INVALID_PARAMETER;   // (no such process; refused: one running elevated)
+    DWORD code = 0;
+    const bool running = GetExitCodeProcess(process, &code) && code == STILL_ACTIVE;
+    CloseHandle(process);
+    return running;
+}
+void open_own(CommandFile &channel, const std::wstring &shared) {
+    const std::wstring stem = shared.substr(0, shared.size() - 4) + L"-", folder = shared.substr(0, shared.find_last_of(L"\\/") + 1);
+    WIN32_FIND_DATAW found;
+    HANDLE find = FindFirstFileW((stem + L"*").c_str(), &found);
+    if (find != INVALID_HANDLE_VALUE) {
+        const size_t skip = stem.size() - folder.size();   // (the found name holds no folder)
+        do {
+            const DWORD pid = wcstoul(found.cFileName + skip, nullptr, 10);
+            if (pid && pid != GetCurrentProcessId() && !game_running(pid)) DeleteFileW((folder + found.cFileName).c_str());
+        } while (FindNextFileW(find, &found));
+        FindClose(find);
+    }
+    channel.open(own_file(shared));
+}
+
 void look_settings_init(const LookOptions &defaults, const std::wstring &command_path) {
     std::lock_guard<std::mutex> lock(mutex);
     current = start = defaults;
     current.revision = revision.fetch_add(1, std::memory_order_release) + 1;
     if (commands.open(command_path)) log("native: look: a command left in look-command.txt from before this start was set aside");
+    open_own(game_commands, command_path);
     ready = true;
 }
 
 // Windower's panel can only look in Windower's own folder (its Lua cannot learn where the game loaded d3d8.dll from: beside
 // pol.exe, a server's loader, anywhere). Where Windower runs in this game (its Hook.dll beside Windower.exe), the command
 // file is served there too. Looked for every 2 s until Windower is found or known not to be there.
-CommandFile windower_commands;
+CommandFile windower_commands, windower_game_commands;
 ULONGLONG windower_next_look = 0;
 bool windower_looked = false;
 ULONGLONG windower_first_look = 0;
@@ -882,12 +913,13 @@ void find_windower() {
     const std::wstring file = dir + L"\\look-command.txt";
     if (_wcsicmp(file.c_str(), commands.file.c_str()) == 0) return;   // (XIris sits in Windower's folder already)
     windower_commands.open(file);
-    log("native: look: Windower runs in this game: its panel's command file is served in Windower's folder too");
+    open_own(windower_game_commands, file);
+    log("native: look: Windower runs in this game: its panel's command files are served in Windower's folder too");
 }
 
 bool look_settings_poll(LookOptions &cached) {
     find_windower();
-    for (CommandFile *channel : {&commands, &windower_commands}) {
+    for (CommandFile *channel : {&commands, &game_commands, &windower_commands, &windower_game_commands}) {
         if (char line[256]; channel->claim(line)) {
             // "values" only asks for them (the Windower panel, which cannot call xi12_look_values).
             const bool ok = !std::strcmp(line, "values") || (line[0] && xi12_look_command(line) != 0);

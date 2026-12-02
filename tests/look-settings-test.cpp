@@ -1112,8 +1112,26 @@ int main() {
     const std::wstring cmd = std::wstring(temp) + L"xi12-look-command-" + std::to_wstring(GetCurrentProcessId()) + L".txt";
     DeleteFileW(cmd.c_str()); DeleteFileW((cmd + L".done").c_str()); DeleteFileW((cmd + L".result").c_str());
     if (FILE *f = _wfopen(cmd.c_str(), L"wb")) { std::fputs("world 50", f); std::fclose(f); }   // left by an earlier run
+    // Each game's own file beside the shared one (<name>-<id>.txt); a game no longer running leaves its files, removed at the
+    // next start, while those of a game that may still run (one this test may not look into: the System process) stay.
+    const std::wstring stem = cmd.substr(0, cmd.size() - 4) + L"-", own = stem + std::to_wstring(GetCurrentProcessId()) + L".txt";
+    DWORD gone_pid = 0;
+    {
+        STARTUPINFOW si{sizeof si};
+        PROCESS_INFORMATION pi{};
+        wchar_t line[] = L"cmd.exe /c exit";
+        CHECK(CreateProcessW(nullptr, line, nullptr, nullptr, FALSE, CREATE_NO_WINDOW, nullptr, nullptr, &si, &pi));
+        WaitForSingleObject(pi.hProcess, 10000);
+        CloseHandle(pi.hThread); CloseHandle(pi.hProcess);
+        gone_pid = pi.dwProcessId;
+    }
+    const std::wstring gone = stem + std::to_wstring(gone_pid) + L".txt.values", system = stem + L"4.txt.values";
+    for (const std::wstring &p : {gone, system})
+        if (FILE *f = _wfopen(p.c_str(), L"wb")) { std::fputs("ready=1\n", f); std::fclose(f); }
     look_settings_init(LookOptions{1, 0, 0, 0, 0}, cmd);
     CHECK(GetFileAttributesW(cmd.c_str()) == INVALID_FILE_ATTRIBUTES);   // set aside at start, not applied
+    CHECK(GetFileAttributesW(gone.c_str()) == INVALID_FILE_ATTRIBUTES && GetFileAttributesW(system.c_str()) != INVALID_FILE_ATTRIBUTES);
+    DeleteFileW(system.c_str());
     LookOptions cached;
     Sleep(300);
     CHECK(look_settings_poll(cached) && !look_settings_poll(cached) && cached.world == 0);
@@ -1162,6 +1180,16 @@ int main() {
     { const uint32_t at = cached.revision;
       CHECK(send("values") == "ok\n" && cached.revision == at && values_file().find("\nvsync=1\n") != std::string::npos); }
     CHECK(send("vsync sideways") == "rejected\n" && values_file().find("\nvsync=1\n") != std::string::npos);
+    {   // The game's own file answers the same way, in its own .result and .values.
+        if (FILE *f = _wfopen(own.c_str(), L"wb")) { std::fputs("vsync off", f); std::fclose(f); }
+        Sleep(300);
+        look_settings_poll(cached);
+        char b[16]{};
+        if (FILE *f = _wfopen((own + L".result").c_str(), L"rb")) { std::fread(b, 1, 15, f); std::fclose(f); }
+        CHECK(std::string(b) == "ok\n" && cached.vsync == 0 && GetFileAttributesW((own + L".values").c_str()) != INVALID_FILE_ATTRIBUTES);
+        for (const wchar_t *end : {L".done", L".result", L".values"}) DeleteFileW((own + end).c_str());
+        CHECK(xi12_look_command("vsync on") && look_settings_poll(cached) && cached.vsync == 1);
+    }
     {   // Reset to Defaults: the start values of what changed (default_<key>), nothing for the rest; "defaults" puts all back.
         static char all[16384];
         CHECK(xi12_look_values(all, sizeof all) < sizeof all);

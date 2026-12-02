@@ -364,6 +364,15 @@ float sun_visibility(float3 p) {
 	}
 
 	// ---- shader compilation ---------------------------------------------------------------------------------------
+	// One entry of the shader cache pack: key, size, bytes.
+	static void append_entry(std::vector<uint8_t> &out, uint64_t key, const void *bytes, uint32_t size)
+	{
+		const auto *k = reinterpret_cast<const uint8_t *>(&key), *n = reinterpret_cast<const uint8_t *>(&size);
+		out.insert(out.end(), k, k + 8);
+		out.insert(out.end(), n, n + 4);
+		out.insert(out.end(), static_cast<const uint8_t *>(bytes), static_cast<const uint8_t *>(bytes) + size);
+	}
+
 	bool Pipeline::init(Renderer *r)
 	{
 		r_ = r;
@@ -403,20 +412,23 @@ float sun_visibility(float3 p) {
 			}
 			fclose(f);
 		}
-		const bool rewrite = disk_.empty() || !clean;
-		pack_ = _wfopen(path.c_str(), rewrite ? L"wb" : L"ab");
-		if (pack_ && rewrite)
+		// Several games started from one folder (multiboxing) add to the same file: it is opened for appending only and each
+		// shader goes in with one write, which Windows puts whole at the end, so two games' shaders never interleave.
+		const DWORD share = FILE_SHARE_READ | FILE_SHARE_WRITE;
+		if (disk_.empty() || !clean)
 		{
-			fwrite(kMagic, 1, 8, pack_);
+			std::vector<uint8_t> all(kMagic, kMagic + 8);
 			for (const auto &e : disk_)
+				append_entry(all, e.first, e.second.data(), static_cast<uint32_t>(e.second.size()));
+			HANDLE f = CreateFileW(path.c_str(), GENERIC_WRITE, share, nullptr, CREATE_ALWAYS, FILE_ATTRIBUTE_NORMAL, nullptr);
+			DWORD written = 0;
+			if (f != INVALID_HANDLE_VALUE)
 			{
-				const uint32_t size = static_cast<uint32_t>(e.second.size());
-				fwrite(&e.first, 8, 1, pack_);
-				fwrite(&size, 4, 1, pack_);
-				fwrite(e.second.data(), 1, size, pack_);
+				WriteFile(f, all.data(), static_cast<DWORD>(all.size()), &written, nullptr);
+				CloseHandle(f);
 			}
-			fflush(pack_);
 		}
+		pack_ = CreateFileW(path.c_str(), FILE_APPEND_DATA, share, nullptr, OPEN_ALWAYS, FILE_ATTRIBUTE_NORMAL, nullptr);
 		log("native: shader cache %ls: %zu shaders loaded%s", path.substr(path.find_last_of(L"\\/") + 1).c_str(), disk_.size(), clean ? "" : " (damaged tail dropped, file rewritten)");
 		return d3dcompile_ != nullptr;
 	}
@@ -508,13 +520,12 @@ float sun_visibility(float3 p) {
 		QueryPerformanceFrequency(&qf);
 		compile_ms += 1000.0 * static_cast<double>(t1.QuadPart - t0.QuadPart) / static_cast<double>(qf.QuadPart);
 		++compiled;
-		if (SUCCEEDED(hr) && code && pack_)
+		if (SUCCEEDED(hr) && code && pack_ != INVALID_HANDLE_VALUE)
 		{
-			const uint32_t size = static_cast<uint32_t>(code->GetBufferSize());
-			fwrite(&h, 8, 1, pack_);
-			fwrite(&size, 4, 1, pack_);
-			fwrite(code->GetBufferPointer(), 1, size, pack_);
-			fflush(pack_);
+			std::vector<uint8_t> entry;
+			append_entry(entry, h, code->GetBufferPointer(), static_cast<uint32_t>(code->GetBufferSize()));
+			DWORD written = 0;
+			WriteFile(pack_, entry.data(), static_cast<DWORD>(entry.size()), &written, nullptr);
 		}
 		if (FAILED(hr))
 		{

@@ -1,5 +1,16 @@
 # Changes
 
+## Next
+
+- **Multiboxing**: several games started from one folder (under Ashita or Windower) no longer mix their settings up. Each
+  game keeps its own, and the settings panel saves them **per character**, applied whenever that character logs in. **Copy
+  From** gives a character another character's settings (Ashita: a drop-down beside Reset to Defaults; Windower: a row to
+  click through and a Copy row). A character without saved settings yet starts from the ones saved before.
+- Each game writes its own log: the first `xiris.log`, a second one open at the same time `xiris-2.log` (and
+  `xiris-helper-2.log`), and so on; before, they wrote over each other. The shader cache is shared safely.
+- Under Windower the panel talks to its own game through `look-command-<game>.txt` (the game's process id), so two
+  Windower games no longer take each other's changes. Reported in KraturLabs/XIris#5.
+
 ## 1.0.3
 
 - **AMD FSR** beside NVIDIA DLSS, on any graphics card: FSR's **Native AA** smooths edges at full resolution in DLAA's place,

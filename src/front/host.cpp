@@ -6,6 +6,7 @@
 #include <cstring>
 #include <map>
 #include <mutex>
+#include <share.h>
 #include <vector>
 
 namespace xi12
@@ -23,8 +24,31 @@ namespace xi12
 		return slash == std::wstring::npos ? L"." : s.substr(0, slash);
 	}
 
+	// The Windower panel's way to its own game's command file (look-command-<id>.txt, look_settings.cpp): Windower's Lua has
+	// no call for the process id, but its os.getenv reads the environment, copied when Windower's Lua loads, after this.
+	static const BOOL g_game_id = SetEnvironmentVariableW(L"XIRIS_GAME", std::to_wstring(GetCurrentProcessId()).c_str());
+
 	static FILE *g_log = nullptr;
+	static wchar_t g_log_name[16];   // xiris, or xiris-2 ... (a plain array: ready before any constructor runs)
 	static std::mutex g_log_mutex;
+
+	// (g_log_mutex held) The first of xiris.log, xiris-2.log ... xiris-9.log that no other game is writing, opened so none can
+	// write into it (several games from one folder: multiboxing). Its number is passed on to the helper through XIRIS_LOG
+	// (inherited when the helper starts), so xiris-2.log goes with xiris-helper-2.log.
+	static FILE *open_log(const std::wstring &dir)
+	{
+		for (int n = 1; n <= 9; ++n)
+		{
+			const std::wstring name = n == 1 ? L"xiris" : L"xiris-" + std::to_wstring(n);
+			if (FILE *f = _wfsopen((dir + name + L".log").c_str(), L"w", _SH_DENYWR))
+			{
+				wcscpy_s(g_log_name, name.c_str());
+				SetEnvironmentVariableW(L"XIRIS_LOG", n == 1 ? nullptr : (L"-" + std::to_wstring(n)).c_str());
+				return f;
+			}
+		}
+		return nullptr;
+	}
 
 	// (g_log_mutex held) xiris.log starts fresh at each launch. Within a session it is capped: past 10 MB (about three
 	// hours of play) it becomes xiris.old.log and a new one starts, so at most about 20 MB stays on disk and the newest
@@ -33,7 +57,7 @@ namespace xi12
 	{
 		if (!g_log)
 		{
-			g_log = _wfopen((dll_dir() + L"\\xiris.log").c_str(), L"w");
+			g_log = open_log(dll_dir() + L"\\");
 			if (!g_log)
 				return;
 		}
@@ -46,10 +70,12 @@ namespace xi12
 		if (ftell(g_log) >= 10L * 1024 * 1024)
 		{
 			fclose(g_log);
-			const std::wstring dir = dll_dir();
-			MoveFileExW((dir + L"\\xiris.log").c_str(), (dir + L"\\xiris.old.log").c_str(), MOVEFILE_REPLACE_EXISTING);
-			if ((g_log = _wfopen((dir + L"\\xiris.log").c_str(), L"w")))
-				fprintf(g_log, "%02d:%02d:%02d.%03d the log continues from xiris.old.log (it passed 10 MB)\n", t.wHour, t.wMinute, t.wSecond, t.wMilliseconds);
+			const std::wstring dir = dll_dir() + L"\\", name = g_log_name;
+			MoveFileExW((dir + name + L".log").c_str(), (dir + name + L".old.log").c_str(), MOVEFILE_REPLACE_EXISTING);
+			if (!(g_log = _wfsopen((dir + name + L".log").c_str(), L"w", _SH_DENYWR)))
+				g_log = open_log(dir);   // (another game took the name in that moment)
+			if (g_log)
+				fprintf(g_log, "%02d:%02d:%02d.%03d the log continues from %ls.old.log (it passed 10 MB)\n", t.wHour, t.wMinute, t.wSecond, t.wMilliseconds, name.c_str());
 		}
 	}
 
@@ -232,7 +258,7 @@ namespace xi12
 		GetModuleFileNameA(nullptr, exe, MAX_PATH);
 		log("XIris d3d8.dll front end (d3d8to9 6cdb8a8 + src/front), built %s %s", __DATE__, __TIME__);
 		const char *name = strrchr(exe, '\\');   // (the program's name only: its folder can hold the Windows user's name)
-		log("process %s, Direct3DCreate8(%u), backend=%s", name ? name + 1 : exe, sdk_version, backend_name());
+		log("process %s (id %lu), Direct3DCreate8(%u), backend=%s", name ? name + 1 : exe, GetCurrentProcessId(), sdk_version, backend_name());
 		if (backend() == Backend::Native)
 		{
 			HMODULE m = LoadLibraryW(system_dll(L"d3d8.dll").c_str());
