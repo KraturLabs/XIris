@@ -9,6 +9,10 @@
   (one of them not replaced in an update) the log says so, instead of only "exit code 4", and the helper is no longer started
   again every minute and at every setting that needs it: each try would be refused the same way until the game restarts.
   Reported in KraturLabs/XIris#9.
+- A crash's line in `xiris.log` says which thread crashed (the game's, or where another one started, such as a graphics
+  driver's) and lists twice as many return addresses, so it reaches past another program's own calls.
+- `xiris-helper.log` no longer grows by a line almost every frame while the camera moves among lamps (one long session wrote
+  200 000 lines, 25 MB): a change in the lamps' count is written at most once every 600 frames.
 - **Path tracing with FSR**, so on AMD and Intel graphics cards too: with FSR as the upscaler, XIris's own grain filter
   removes path tracing's grain (each pixel's light added up over the frames it stays in view, then smoothed among its
   neighbours on the same surface, never across a texture's detail), and FSR upscales the picture as it does the game's.

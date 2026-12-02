@@ -446,7 +446,7 @@ class Helper {
     // (soft lamp shadows); and for the log: the fills, and the grid's size at the last line.
     LampBlock lamp_block_{};
     bool lamp_block_soft_ = false;
-    uint64_t lamp_fills_ = 0;
+    uint64_t lamp_fills_ = 0, lamp_logged_fill_ = 0;
     uint32_t lamp_logged_[3]{UINT32_MAX, 0, 0};
     uint32_t fill_lamps(const Slot &slot);
     // Soft shadow edges, contact shading's filter and the picture's last steps (look_soft.hlsl). Without them (a
@@ -2117,10 +2117,13 @@ uint32_t Helper::fill_lamps(const Slot &slot) {
         b.grid[0] = x0, b.grid[1] = z0, b.grid[2] = 1.f / width, b.grid[3] = width;
     }   // (else, which the room makes impossible: no columns, only the wide lamps)
     ++lamp_fills_;
-    // One line when the lamps' count moves by an eighth or more, or every 1 800 jobs.
+    // One line when the lamps' count moves by an eighth or more, at most one such line every 600 jobs (a camera moving
+    // among lamps changes it nearly every job: a long session wrote 200 000 lines), or every 1 800 jobs.
     const uint32_t was = lamp_logged_[0];
-    if ((was == UINT32_MAX || n * 8 >= was * 9 || n * 9 <= was * 8 || lamp_fills_ % 1800 == 0) && log()) {
+    const bool moved = was == UINT32_MAX || ((n * 8 >= was * 9 || n * 9 <= was * 8) && lamp_fills_ >= lamp_logged_fill_ + 600);
+    if ((moved || lamp_fills_ % 1800 == 0) && log()) {
         lamp_logged_[0] = n;
+        lamp_logged_fill_ = lamp_fills_;
         fprintf(log_, "lamps: %u lamps and torches into %u x %u columns %.1f units wide (%u entries, %u wide lamps, at most %u in a "
                 "column%s)\n", n, b.columns[0], b.columns[1], width, entries, b.more[2], most,
                 entries > kLampIndex ? "; MORE THAN FIT: only the wide lamps are lit" : "");
