@@ -9,6 +9,7 @@
 - **AMD FSR Frame Generation** beside NVIDIA's: 2x on any graphics card, shown by XIris with the interface and names laid
   over each frame, as NVIDIA's are. A **Frame Generator** setting picks Automatic (NVIDIA's where it runs, else AMD's),
   NVIDIA's or AMD's (`native.framegen_by`).
+- `xiris.log` and `/look status` name the upscaling mode as the panel does: Native AA with FSR, DLAA with DLSS.
 - The download has three more files, AMD's signed `amd_fidelityfx_loader_dx12.dll`, `amd_fidelityfx_upscaler_dx12.dll` and
   `amd_fidelityfx_framegeneration_dx12.dll`: they go beside `d3d8.dll` with the others. [LICENSING.md](LICENSING.md) adds a
   permission for AMD's FidelityFX, worded as the one for DLSS.

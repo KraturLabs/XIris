@@ -623,9 +623,11 @@ std::string look_describe(const LookOptions &o) {
         s += sharp;
     }
     static const char *dlss[DlssModes] = {"off", "DLAA", "Quality", "Balanced", "Performance"};
-    static const char *upscaler[Upscalers] = {"automatic", "DLSS", "FSR"};
-    s += std::string(", upscaling ") + dlss[o.dlss < DlssModes ? o.dlss : 0] + " (in the headset " + dlss[o.vr_dlss < DlssModes ? o.vr_dlss : 0] +
-         ") by " + upscaler[o.upscaler < Upscalers ? o.upscaler : 0];
+    static const char *upscaler[Upscalers] = {"DLSS or FSR (automatic)", "DLSS", "FSR"};
+    static const char *native[Upscalers] = {"DLAA or Native AA", "DLAA", "Native AA"};   // (mode 1 as each upscaler names it)
+    const uint32_t up = o.upscaler < Upscalers ? o.upscaler : 0;
+    auto mode = [&](uint32_t m) { return m == DlssDlaa ? native[up] : dlss[m < DlssModes ? m : 0]; };
+    s += std::string(", upscaling ") + mode(o.dlss) + " (in the headset " + mode(o.vr_dlss) + ") by " + upscaler[up];
     if (o.vr_edge > 0) {
         char text[96];
         snprintf(text, sizeof text, ", in the headset a quarter of the light's rays beyond %.0f degrees from the lens centre", o.vr_edge);

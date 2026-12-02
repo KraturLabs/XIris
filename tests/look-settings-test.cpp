@@ -330,8 +330,14 @@ int main() {
         CHECK(u.upscaler == UpscalerAuto && look_apply_command(u, "upscaler fsr") && u.upscaler == UpscalerFsr && u.helper_serial == serial + 1);
         CHECK(!look_same_picture(u, look_start()) && look_values(u).find("\nupscaler=2\n") != std::string::npos &&
               look_describe(u).find("by FSR") != std::string::npos);
-        CHECK(look_apply_command(u, "upscaler dlss") && u.upscaler == UpscalerDlss && look_apply_command(u, "upscaler auto") &&
-              u.upscaler == UpscalerAuto && look_describe(u).find("by automatic") != std::string::npos);
+        // Mode 1 by the upscaler's own name: Native AA with FSR, DLAA with DLSS, both while automatic.
+        u.dlss = DlssDlaa, u.vr_dlss = DlssQuality;
+        CHECK(look_describe(u).find("upscaling Native AA (in the headset Quality) by FSR") != std::string::npos &&
+              look_describe(u).find("DLAA") == std::string::npos);
+        CHECK(look_apply_command(u, "upscaler dlss") && u.upscaler == UpscalerDlss &&
+              look_describe(u).find("upscaling DLAA (in the headset Quality) by DLSS") != std::string::npos);
+        CHECK(look_apply_command(u, "upscaler auto") && u.upscaler == UpscalerAuto &&
+              look_describe(u).find("upscaling DLAA or Native AA (in the headset Quality) by DLSS or FSR (automatic)") != std::string::npos);
         for (auto bad : {"upscaler", "upscaler xess"}) {
             LookOptions before = u; CHECK(!look_apply_command(u, bad) && u == before);
         }
