@@ -202,6 +202,7 @@ local function row(r)
     elseif r.kind == 'modes' then
         imgui.TextUnformatted(r.label);
         for i, name in ipairs(DLSS_NAMES) do
+            if i == 2 and r.dlaa then name = r.dlaa; end   -- (FSR's Native AA in DLAA's place)
             if imgui.RadioButton(name .. '##' .. r.key, num(r.key) == i - 1) then pick(r.key, i - 1); end
             if right_clicked(r) then to_default(r.key); end
             if i < #DLSS_NAMES then imgui.SameLine(); end

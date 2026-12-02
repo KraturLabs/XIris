@@ -4,11 +4,14 @@ You need Visual Studio 2022 (or its Build Tools) with C++ and CMake, the Windows
 
 ```powershell
 scripts\Get-Dlss.ps1   # once: NVIDIA's DLSS SDK into third_party\dlss (about 200 MB)
+scripts\Get-Fsr.ps1    # once: AMD's FidelityFX SDK (FSR) into third_party\fidelityfx (about 90 MB)
 scripts\Build.ps1
 ```
 
 The result is in `build\renderer\RelWithDebInfo`: `d3d8.dll` (32-bit) and `xiris-helper.exe` (64-bit). Without the DLSS SDK
-XIris builds without DLSS. NVIDIA's `nvngx_dlss.dll` is in `third_party\dlss\lib\Windows_x86_64\rel`.
+XIris builds without DLSS, and without AMD's SDK without FSR. NVIDIA's `nvngx_dlss.dll` is in
+`third_party\dlss\lib\Windows_x86_64\rel`, AMD's `amd_fidelityfx_loader_dx12.dll` and `amd_fidelityfx_upscaler_dx12.dll` in
+`third_party\fidelityfx\Kits\FidelityFX\signedbin`.
 
 Each compile takes 2 to 6 GB of RAM, so builds run at most 4 at once, one build at a time, and first wait until a quarter of
 the PC's RAM is free (at most 16 GB). `-MinFreeGB` sets another amount, 0 none.
@@ -19,7 +22,7 @@ the PC's RAM is free (at most 16 GB). `-MinFreeGB` sets another amount, 0 none.
 scripts\Package.ps1 -Version 1.0.2
 ```
 
-This makes the download in `build\package` from the last build and a clean checkout. It needs the DLSS SDK.
+This makes the download in `build\package` from the last build and a clean checkout. It needs the DLSS SDK and AMD's SDK.
 
 ## Tests
 
@@ -39,7 +42,7 @@ pass yours with `-ClientImages`. The shader translator has its own test project 
 | `src/front` | Settings file, log, and patching the game's code |
 | `src/native` | The renderer: Direct3D 8 on Direct3D 12 |
 | `src/native/vr` | Drawing for a headset, used by XIris VR. Off unless XIris VR turns it on |
-| `src/rtworker` | The 64-bit helper: ray-traced lighting and DLSS |
+| `src/rtworker` | The 64-bit helper: ray-traced lighting, DLSS and FSR |
 | `src/scene` | Model and animation formats |
 | `src/vr` | What the renderer and a headset program share |
 | `addons/xiris` | The settings panel (Ashita). Its tabs and rows are in `xiris_rows.lua`, the same file as the Windower panel's |

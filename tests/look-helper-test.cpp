@@ -199,7 +199,7 @@ struct Trips {
         g.render_height = h, g.result_height = rh;
         g.result_format = DXGI_FORMAT_R8G8B8A8_UNORM;
         g.dlss = dlss;
-        g.before = before;
+        g.before = before | (upscaler == look::UpscalerFsr ? look::GenerationFsr : 0u);
         LookLink::Textures t;
         if (!link.publish(g, t))
             return false;
@@ -360,6 +360,7 @@ struct Trips {
         }
         return ok;
     }
+    uint32_t upscaler = look::UpscalerDlss;   // the next generation's upscaler (DLSS or FSR)
     size_t ngx_changed = 0;   // pixels DLSS changed, over the compared frames
     double ngx_mean_max = 0;  // the largest mean change of a DLSS frame
     bool ngx_expected = true;
@@ -433,6 +434,15 @@ bool wait_ready(LookLink &link, double limit_ms) {
 std::wstring g_exe;
 unsigned g_debug = 0;
 std::wstring g_nvidia_dir;
+// AMD's DLLs beside the helper under test (scripts\Build.ps1 copies them there from AMD's SDK): the FSR test runs.
+bool fsr_beside_helper() {
+    const size_t slash = g_exe.find_last_of(L"\\/");
+    const std::wstring dir = slash == std::wstring::npos ? L"." : g_exe.substr(0, slash);
+    for (const wchar_t *file : {L"\\amd_fidelityfx_loader_dx12.dll", L"\\amd_fidelityfx_upscaler_dx12.dll"})
+        if (GetFileAttributesW((dir + file).c_str()) == INVALID_FILE_ATTRIBUTES)
+            return false;
+    return true;
+}
 // --golden-write <folder> / --golden <folder>: each picture of the reference set (tests 12 to 16's sun frames drawn as
 // the picture, test 27's whole look) written there by name, or compared byte for byte with what an earlier build wrote
 // there (a change that must leave the picture alone). The pictures written or compared, those that differ and their
@@ -4152,6 +4162,48 @@ int wmain(int argc, wchar_t **argv) {
         link.stop();
         check(link.state() == LookLink::Off, "fg: stopped");
     }
+    // FSR (where AMD's DLLs are beside the helper): its Native AA made before its pictures are acknowledged, then 20 frames
+    // through it with a frame without it in between (the exact copy); then Performance, rebuilt at twice the size.
+    if (fsr_beside_helper()) {
+        check(link.start(gpu.dev.Get(), gpu.fence.Get(), g_exe, g_debug, {}) && wait_ready(link, 15000), "fsr: helper Ready");
+        Trips trips(gpu, link);
+        trips.upscaler = look::UpscalerFsr;
+        const double t0 = now_ms();
+        check(trips.generation(640, 360, look::SrDlaa), "fsr: pictures acknowledged, FSR made first");
+        long state = 0;
+        unsigned result = 0;
+        link.sr_status(state, result);
+        printf("fsr: made in %.0f ms, state %ld, result %u\n", now_ms() - t0, state, result);
+        check(state == look::PartReady, "fsr: the helper made FSR (Native AA)");
+        bool all = true;
+        for (uint32_t f = 1; f <= 20 && all; ++f) {
+            trips.sr = f == 8 ? 0 : 1;   // one frame without it in between
+            all = trips.frame(f, look::ModeCopy);
+        }
+        check(trips.drain() && all, "fsr: 20 frames through Native AA (the frame without it exact)");
+        link.sr_status(state, result);
+        check(state == look::PartReady, "fsr: still in use");
+        printf("fsr: %zu pixel changes, the largest mean change %.1f of 765 a pixel\n", trips.ngx_changed, trips.ngx_mean_max);
+        check(trips.ngx_changed > 0, "fsr: it wrote every frame, and the picture is still the input");
+        check(trips.generation(320, 180, look::SrPerformance, 640, 360), "fsr performance: pictures acknowledged");
+        link.sr_status(state, result);
+        check(state == look::PartReady, "fsr performance: made");
+        trips.ngx_mean_max = 0;
+        all = true;
+        for (uint32_t f = 31; f <= 42 && all; ++f) {
+            trips.sr = f == 36 ? 0 : 1;   // one frame without it: the helper's copy is the whole picture enlarged, exactly
+            all = trips.frame(f, look::ModeCopy);
+        }
+        check(trips.drain() && all, "fsr performance: 12 frames rebuilt at twice the size (the frame without it exact)");
+        link.sr_status(state, result);
+        check(state == look::PartReady, "fsr performance: still in use");
+        printf("fsr performance: the largest mean change from the picture enlarged %.1f of 765 a pixel\n", trips.ngx_mean_max);
+        gpu.wait(gpu.value);
+        link.poll();
+        link.stop();
+        check(link.state() == LookLink::Off, "fsr: stopped");
+    } else
+        printf("fsr: not tested (AMD's DLLs are not beside the helper)\n");
 
     // A folder without NVIDIA's DLL (only with --nvidia, the run that has DLSS): DLSS fails, the frames get the exact copy,
     // and a second try (a new generation, as the renderer publishes when it is asked for again) fails the same way

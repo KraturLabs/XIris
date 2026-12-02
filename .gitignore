@@ -6,4 +6,7 @@ tests/sm1test/out/
 # NVIDIA's DLSS SDK (scripts/Get-Dlss.ps1 fetches it)
 third_party/dlss/
 
+# AMD's FidelityFX SDK (scripts/Get-Fsr.ps1 fetches it)
+third_party/fidelityfx/
+
 __pycache__/

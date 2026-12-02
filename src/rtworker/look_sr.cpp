@@ -97,21 +97,19 @@ bool Sr::create(ID3D12GraphicsCommandList *list, unsigned render_w, unsigned ren
     return true;
 }
 
-bool Sr::evaluate(ID3D12GraphicsCommandList *list, ID3D12Resource *colour, ID3D12Resource *motion, ID3D12Resource *depth,
-                  ID3D12Resource *output, unsigned render_w, unsigned render_h, float jitter_x, float jitter_y, bool reset,
-                  ID3D12Resource *bias) {
+bool Sr::evaluate(ID3D12GraphicsCommandList *list, const Inputs &in) {
     if (!handle_)
         return false;
     NVSDK_NGX_D3D12_DLSS_Eval_Params e{};
-    e.Feature.pInColor = colour;
-    e.Feature.pInOutput = output;
-    e.pInDepth = depth;
-    e.pInMotionVectors = motion;
-    e.pInBiasCurrentColorMask = bias;   // (null: none)
-    e.InJitterOffsetX = jitter_x;
-    e.InJitterOffsetY = jitter_y;
-    e.InRenderSubrectDimensions = {render_w, render_h};
-    e.InReset = reset ? 1 : 0;
+    e.Feature.pInColor = in.colour;
+    e.Feature.pInOutput = in.output;
+    e.pInDepth = in.depth;
+    e.pInMotionVectors = in.motion;
+    e.pInBiasCurrentColorMask = in.bias;   // (null: none)
+    e.InJitterOffsetX = in.jitter_x;
+    e.InJitterOffsetY = in.jitter_y;
+    e.InRenderSubrectDimensions = {in.render_w, in.render_h};
+    e.InReset = in.reset ? 1 : 0;
     e.InMVScaleX = e.InMVScaleY = 1.f;   // our vectors are already in render pixels
     e.InPreExposure = 1.f;
     e.InExposureScale = 1.f;

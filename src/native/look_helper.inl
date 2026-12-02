@@ -216,6 +216,7 @@ template<class Draw> void framegen_layers_draw(Draw &draw) {
 UINT helper_size_[2]{};                         // the generation's render size and colour format
 UINT helper_result_[2]{};                       // its result size (the window's when DLSS upscales)
 uint32_t helper_sr_mode_=0;                     // its DLSS mode (0 none)
+uint32_t helper_upscaler_=UpscalerDlss;         // ... and the upscaler it names (LookUpscaler: DLSS or FSR)
 DXGI_FORMAT helper_format_=DXGI_FORMAT_UNKNOWN;
 uint32_t helper_serial_=0;                      // the last "helper on|mark" acted on
 bool helper_rearm_=false;                       // a new try asked for after a failure
@@ -1415,7 +1416,7 @@ void helper_frame_end(const LookOptions &want) {
             helper_rearm_=false;
             long state=look::PartOff; unsigned result=0;
             link.sr_status(state,result);
-            if ((state==look::PartFailed || state==look::PartStalled) && !helper_sr_retry_) { helper_sr_retry_=true; log("native: look helper: DLSS asked for again"); }
+            if ((state==look::PartFailed || state==look::PartStalled) && !helper_sr_retry_) { helper_sr_retry_=true; log("native: look helper: the upscaler asked for again"); }
         } else if (link.rearm()) {   // a new helper: DLSS is made again only once it is asked for
             helper_rearm_=false; helper_drop(); helper_gate_="starting";
             helper_sr_armed_=helper_sr_published_=helper_sr_retry_=false; helper_sr_logged_=look::PartOff;
@@ -1433,8 +1434,8 @@ void helper_frame_end(const LookOptions &want) {
         link.sr_status(state,result);
         if (state!=helper_sr_logged_) {
             helper_sr_logged_=state;
-            log("native: look helper: DLSS %s (0x%08X)",state==look::PartReady ? "in use" : state==look::PartFailed ? "failed; the plain picture instead" :
-                state==look::PartStalled ? "made, but NVIDIA refused an evaluate; the plain picture until one works" : "off",result);
+            log("native: look helper: %s %s (0x%08X)",upscaler_name(helper_upscaler_),state==look::PartReady ? "in use" : state==look::PartFailed ? "failed; the plain picture instead" :
+                state==look::PartStalled ? "made, but its last evaluate was refused; the plain picture until one works" : "off",result);
         }
         unsigned casters,assets;
         link.sun_status(state,result,casters,assets);
@@ -1478,16 +1479,16 @@ void helper_frame_end(const LookOptions &want) {
         look::GenerationBetween | (made-1)<<look::GenerationBetweenShift : 0u);
     if (helper_tex_.generation && helper_size_[0]==w && helper_size_[1]==h && helper_result_[0]==rw && helper_result_[1]==rh &&
         helper_sr_mode_==mode && helper_format_==d.Format && !helper_sr_retry_ && helper_sr_published_==helper_sr_armed_ &&
-        helper_traced_key_==key) return;
+        helper_traced_key_==key && helper_upscaler_==want.upscaler) return;
     helper_drop();   // the old textures go once our GPU is past every frame that used them
     look::Generation g{};
     g.colour_format=d.Format; g.render_width=w; g.render_height=h; g.result_width=rw; g.result_height=rh;
     g.result_format=DXGI_FORMAT_R8G8B8A8_UNORM;
     g.dlss=mode;
     g.sun=1;
-    g.before=key;
+    g.before=key | (want.upscaler==UpscalerFsr ? look::GenerationFsr : 0u);
     if (!link.publish(g,helper_tex_)) return;
-    helper_traced_key_=key;
+    helper_traced_key_=key; helper_upscaler_=want.upscaler;
     helper_size_[0]=w; helper_size_[1]=h; helper_result_[0]=rw; helper_result_[1]=rh; helper_format_=d.Format; helper_sr_mode_=mode;
     helper_sr_published_=helper_sr_armed_; helper_sr_retry_=false;
     D3D12_SHADER_RESOURCE_VIEW_DESC s{};
@@ -1504,7 +1505,7 @@ void helper_frame_end(const LookOptions &want) {
             helper_between_more_srv_[i]=r_.srv_cpu.alloc();
             r_.dev->CreateShaderResourceView(helper_tex_.between_more[i].Get(),&s,r_.srv_cpu.at(helper_between_more_srv_[i]));
         }
-    log("native: look helper: shared pictures %ux%u, result %ux%u, DLSS mode %u%s (generation %llu)",w,h,rw,rh,mode,
+    log("native: look helper: shared pictures %ux%u, result %ux%u, %s mode %u%s (generation %llu)",w,h,rw,rh,upscaler_name(want.upscaler),mode,
         helper_tex_.between ? ", frame generation's check" : "",static_cast<unsigned long long>(helper_tex_.generation));
 }
 
@@ -2017,7 +2018,7 @@ void framegen_present(Image *bb, VrProducer *producer) {
     }
 }
 
-static constexpr const char *dlss_not_running_="DLSS is not running (the plain resize meanwhile)";
+static constexpr const char *dlss_not_running_="the upscaler is not running (the plain resize meanwhile)";
 // DLSS made in `mode` for the current pictures (opened by the helper; its last evaluate may have been refused).
 bool helper_dlss_made(uint32_t mode) const {
     const LookLink &link=r_.look_link;
@@ -2070,7 +2071,7 @@ bool dlss_impossible() const {
     if (!dlss_refused_) {
         long sr=look::PartOff; unsigned code=0;
         r_.look_link.sr_status(sr,code);
-        dlss_refused_=sr==look::PartFailed && code==0xBAD00001u;
+        dlss_refused_=sr==look::PartFailed && code==0xBAD00001u && helper_upscaler_==UpscalerDlss;
     }
     return dlss_refused_ || *dlss_blocked();
 }
@@ -2087,6 +2088,27 @@ const char *dlss_blocked() const {
     return why;
 }
 
+// Why FSR cannot run on this machine, found before the helper tries it (read once; "" when nothing stands in its way):
+// AMD's loader or upscaler DLL not beside the renderer (the helper, beside it too, loads them from its own folder).
+const char *fsr_blocked() const {
+    static const char *why=[] {
+        for (const wchar_t *file:{L"\\amd_fidelityfx_loader_dx12.dll",L"\\amd_fidelityfx_upscaler_dx12.dll"})
+            if (GetFileAttributesW((dll_dir()+file).c_str())==INVALID_FILE_ATTRIBUTES)
+                return "AMD's FSR files (amd_fidelityfx_loader_dx12.dll, amd_fidelityfx_upscaler_dx12.dll) are not beside the renderer";
+        return "";
+    }();
+    return why;
+}
+// The upscaler that runs the modes, from the choice (LookUpscaler): DLSS or FSR as chosen; automatically DLSS where it can
+// run (dlss_impossible: an NVIDIA card with NVIDIA's file, whose NGX has not said it has none), else FSR.
+uint32_t upscaler_for(uint32_t choice) const {
+    if (choice==UpscalerDlss || choice==UpscalerFsr) return choice;
+    return dlss_impossible() ? uint32_t(UpscalerFsr) : uint32_t(UpscalerDlss);
+}
+// The upscaler in use cannot run here: DLSS's dlss_impossible, or AMD's files missing for FSR (the modes then do nothing).
+bool upscaler_impossible(uint32_t upscaler) const { return upscaler==UpscalerFsr ? *fsr_blocked()!=0 : dlss_impossible(); }
+static const char *upscaler_name(uint32_t upscaler) { return upscaler==UpscalerFsr ? "FSR" : "DLSS"; }
+
 // For /look status.
 std::string helper_report() const {
     const LookLink &link=r_.look_link;
@@ -2094,7 +2116,7 @@ std::string helper_report() const {
     if (link.state()==LookLink::Dead) return std::string(" Helper: stopped after a failure (")+link.why()+"); /look helper on tries again.";
     if (link.state()==LookLink::Starting) return " Helper: starting.";
     if (look_used_.dlss && helper_sr_published_ && !strcmp(helper_gate_,"the helper is opening new pictures"))
-        return " DLSS: being made (a few seconds; the plain picture meanwhile).";
+        return std::string(" ")+upscaler_name(look_used_.upscaler)+": being made (a few seconds; the plain picture meanwhile).";
     // Not in use, unless only because DLSS is not running in an upscale mode: then DLSS's own state says why.
     if (strcmp(helper_gate_,"in use") && !(look_used_.dlss && !strcmp(helper_gate_,dlss_not_running_)))
         return std::string(" Helper: not in use: ")+helper_gate_+".";
@@ -2103,18 +2125,20 @@ std::string helper_report() const {
     char text[200];
     if (look_used_.dlss) {
         link.sr_status(state,result);
+        const bool fsr=look_used_.upscaler==UpscalerFsr;
         static const char *modes[DlssModes]={"off","DLAA","Quality","Balanced","Performance"};
         static const char *words[DlssModes]={"off","dlaa","quality","balanced","performance"};
         const uint32_t m=look_used_.dlss<DlssModes ? look_used_.dlss : 0;
+        const char *mode=fsr && m==DlssDlaa ? "Native AA" : modes[m], *name=upscaler_name(look_used_.upscaler);
         if (state==look::PartReady && helper_sr_mode_==look_used_.dlss)
-            snprintf(text,sizeof text," DLSS: %s, %ux%u to %ux%u (preset %s).",modes[m],
-                     helper_size_[0],helper_size_[1],helper_result_[0],helper_result_[1],helper_sr_mode_==DlssPerformance ? "M" : "K");
+            snprintf(text,sizeof text," %s: %s, %ux%u to %ux%u%s.",name,mode,helper_size_[0],helper_size_[1],helper_result_[0],
+                     helper_result_[1],fsr ? "" : helper_sr_mode_==DlssPerformance ? " (preset M)" : " (preset K)");
         else if (state==look::PartStalled)
-            snprintf(text,sizeof text," DLSS: %s made, but NVIDIA refused its last evaluate (code 0x%08X); the plain picture until one "
-                     "works. /look dlss %s makes it again.",modes[m],result,words[m]);
+            snprintf(text,sizeof text," %s: %s made, but its last evaluate was refused (code 0x%08X); the plain picture until one "
+                     "works. /look dlss %s makes it again.",name,mode,result,words[m]);
         else if (state==look::PartFailed)
-            snprintf(text,sizeof text," DLSS: failed (code 0x%08X); the plain picture instead. /look dlss %s tries again.",result,words[m]);
-        else snprintf(text,sizeof text," DLSS: being made.");
+            snprintf(text,sizeof text," %s: failed (code 0x%08X); the plain picture instead. /look dlss %s tries again.",name,result,words[m]);
+        else snprintf(text,sizeof text," %s: being made.",name);
         s+=text;
     }
     if (look_used_.view==ViewBetween) {   // frame generation's check
@@ -2208,14 +2232,18 @@ std::string look_values_state(const LookOptions &want) const {
     const char *rt=sun==look::PartReady ? "yes" : sun==look::PartFailed ? "no" : "unknown";
     const char *rt_why=sun!=look::PartFailed ? "" : sun_code==0x80004001u ? "this graphics card or its driver cannot ray trace" :
         "the helper's ray tracing did not start";
-    const char *dlss_why=*dlss_blocked() ? dlss_blocked() : sr==look::PartFailed && sr_code==0xBAD00001u ?
+    const char *dlss_why=*dlss_blocked() ? dlss_blocked() : dlss_refused_ || (sr==look::PartFailed && sr_code==0xBAD00001u && want.upscaler==UpscalerDlss) ?
         "NVIDIA says this graphics card has no DLSS" : "";
-    const char *dlss_available=*dlss_why ? "no" : sr==look::PartReady || sr==look::PartStalled ? "yes" : "unknown";
+    const char *dlss_available=*dlss_why ? "no" : want.upscaler==UpscalerDlss && (sr==look::PartReady || sr==look::PartStalled) ? "yes" : "unknown";
+    // FSR the same way (any DirectX 12 card: only AMD's files can stand in its way before the helper tries).
+    const char *fsr_why=*fsr_blocked() ? fsr_blocked() : "";
+    const char *fsr_available=*fsr_why ? "no" : want.upscaler==UpscalerFsr && (sr==look::PartReady || sr==look::PartStalled) ? "yes" : "unknown";
     // Path tracing: look_.traced is the request (`want` is past look_effective's gate); the last frame's hand-off (Present
     // counted the frame on), else why not. In the headset the gate is on the headset's own DLSS. The bounce view is our
     // scenery's (the helper still traces); every other view stops it (the motion pass's skip the hand-off).
     const bool headset=stereo_.mode || stereo_.producer.configured();
-    const std::string needs=look_traced_needs(look_,headset);   // (gated off: only what it still lacks)
+    LookOptions asked=look_; asked.upscaler=want.upscaler;   // (the choice, with the upscaler in use)
+    const std::string needs=look_traced_needs(asked,headset);   // (gated off: only what it still lacks)
     const char *traced=!want.look || !look_.traced ? "off" : traced_frame_+1==r_.frame ? "on" :
         !want.traced ? (needs.empty() ? "starting" : needs.c_str()) :
         sun_fixed_kept_ ? "not in caves and indoor zones that keep the game's light" :
@@ -2225,14 +2253,15 @@ std::string look_values_state(const LookOptions &want) const {
         "state_sun=%s\nstate_sun_code=0x%08X\nstate_sun_why=%s\nstate_sun_casters=%u\n"
         "state_sun_shapes=%u\nstate_sun_cutouts=%u\nstate_sun_overflow=%u\nstate_sun_smooth=%s\nstate_world=%ux%u\nstate_window=%ux%u\nstate_gameshadows=%s\n"
         "state_detail=%s\nstate_dlss_mode=%u\nstate_fallback=%s\nstate_sun_own=%s\nstate_bounce=%s\nstate_bounce_lamps=%u\n"
-        "state_vr=%u\nstate_rt=%s\nstate_rt_why=%s\nstate_dlss_available=%s\nstate_dlss_why=%s\nstate_traced=%s\n",
+        "state_vr=%u\nstate_rt=%s\nstate_rt_why=%s\nstate_dlss_available=%s\nstate_dlss_why=%s\nstate_traced=%s\n"
+        "state_upscaler=%s\nstate_fsr_available=%s\nstate_fsr_why=%s\n",
         want.look ? "on" : "off",look_off_reason_ ? look_off_reason_ : "",helper,dlss,sr_code,sun_state,sun_code,
         sun_why_,casters,shapes,sun_stats_.sent_cutouts,sun_stats_.overflow,sun_smooth_state(want).c_str(),
         world_picture_ ? world_picture_->real_width() : 0u,world_picture_ ? world_picture_->real_height() : 0u,
         backbuffer_ ? backbuffer_->width() : 0u,backbuffer_ ? backbuffer_->height() : 0u,
         legacy_shadows_state(),scenery_detail_state(),want.dlss,look_fallback_ ? look_fallback_ : "",sun_own,bounce,
         (want.sun_bounce && want.bounce_lamps) || want.lamps_own ? bounce_lamps_sent_ : 0u,
-        headset ? 1u : 0u,rt,rt_why,dlss_available,dlss_why,traced);
+        headset ? 1u : 0u,rt,rt_why,dlss_available,dlss_why,traced,want.upscaler==UpscalerFsr ? "fsr" : "dlss",fsr_available,fsr_why);
     // The material maps: the pack's state and the textures drawn with maps (off: the dial at 0, or no light of ours yet).
     // XIris's own timing (game_time.cpp): on, or off and why (the game's own timing holds).
     const char *timing_why=game_time_.why();

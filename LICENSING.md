@@ -27,7 +27,14 @@ as section 7 allows.
    permission to convey the resulting work. NVIDIA's software stays under NVIDIA's licence: this permission does not put it
    under the GPL, and its source code is not part of the Corresponding Source of such a combination.
 
-2. **The game, and the programs it runs with.** If you modify this Program, or any covered work, by linking or combining it
+2. **AMD FidelityFX (FSR).** If you modify this Program, or any covered work, by linking or combining it with AMD's
+   FidelityFX SDK (or a modified version of it), including AMD's signed runtime libraries such as
+   `amd_fidelityfx_loader_dx12.dll` and `amd_fidelityfx_upscaler_dx12.dll`, containing parts covered by the terms of AMD's
+   licence for them, the licensors of this Program grant you additional permission to convey the resulting work. AMD's
+   software stays under AMD's licence: this permission does not put it under the GPL, and its source code is not part of
+   the Corresponding Source of such a combination.
+
+3. **The game, and the programs it runs with.** If you modify this Program, or any covered work, by linking or combining it
    with (a) the FINAL FANTASY XI or PlayOnline client software, (b) a program that starts the game or loads into it, such as
    a bootloader, Ashita or Windower, together with the plugins and addons they load, (c) Microsoft's Direct3D shader
    compiler libraries (`d3dcompiler_47.dll`, `dxcompiler.dll`, `dxil.dll`), or (d) a graphics card's driver and the
@@ -48,6 +55,7 @@ as section 7 allows.
 | `sharpened` in `src/native/look_passes.cpp` | Follows AMD's FidelityFX CAS, MIT, Copyright (c) 2017-2019 Advanced Micro Devices, Inc.; XIris's changes GPL-3.0-or-later |
 | `src/native/screen_vrr.cpp` (NVAPI's function IDs and structure layouts) | From NVAPI's headers, MIT, Copyright (c) 2019-2026 NVIDIA CORPORATION & AFFILIATES; the rest GPL-3.0-or-later |
 | `third_party/dlss/` | NVIDIA's licence. Not in the repository: `scripts/Get-Dlss.ps1` downloads it |
+| `third_party/fidelityfx/` | AMD's licence. Not in the repository: `scripts/Get-Fsr.ps1` downloads it |
 
 The texts of those licences are in [THIRD_PARTY_NOTICES.md](THIRD_PARTY_NOTICES.md) and `licenses/`; whose work XIris builds on
 is in [CREDITS.md](CREDITS.md).

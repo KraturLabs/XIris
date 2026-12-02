@@ -9,7 +9,7 @@ param(
 )
 # Builds, with Visual Studio 2022 (C++ tools) and the Windows SDK 10.0.26100 (or, without it, the newest installed):
 #   build\renderer\<Config>\d3d8.dll          the renderer, 32-bit
-#   build\renderer\<Config>\xiris-helper.exe  ray-traced lighting and DLSS, 64-bit, beside it
+#   build\renderer\<Config>\xiris-helper.exe  ray-traced lighting, DLSS and FSR, 64-bit, beside it
 #   build\renderer-tests\<Config>\...         -Tests: the test programs (and a renderer with inspection commands)
 $ErrorActionPreference = 'Stop'
 [System.Diagnostics.Process]::GetCurrentProcess().PriorityClass = 'BelowNormal'
@@ -34,6 +34,9 @@ try {
         Write-Warning 'Building without DLSS: run scripts\Get-Dlss.ps1 first to build with it.'
     }
     $sdk = @(if (Test-Path "${env:ProgramFiles(x86)}\Windows Kits\10\Include\10.0.26100.0") { '-DCMAKE_SYSTEM_VERSION=10.0.26100.0' })
+    if (-not (Test-Path (Join-Path $repo 'third_party\fidelityfx\Kits\FidelityFX\upscalers\include\ffx_upscale.h'))) {
+        Write-Warning 'Building without FSR: run scripts\Get-Fsr.ps1 first to build with it.'
+    }
     function Build-Project([string]$Source, [string]$Name, [string]$Platform, [string[]]$Options, [string[]]$Targets) {
         $build = Join-Path $repo "build\$Name"
         if ($Reconfigure -and (Test-Path $build)) { Remove-Item -Recurse -Force $build }
@@ -56,6 +59,14 @@ try {
         foreach ($f in 'xiris-helper.exe', 'xiris-helper.pdb') {   # Release links no pdb
             $from = Join-Path $repo "build\helper\$Config\$f"
             if (Test-Path -LiteralPath $from) { Copy-Item -LiteralPath $from -Destination (Join-Path $repo $folder) -Force }
+        }
+        # AMD's DLLs (FSR), which the helper loads from its own folder; copied when missing or changed.
+        foreach ($f in 'amd_fidelityfx_loader_dx12.dll', 'amd_fidelityfx_upscaler_dx12.dll') {
+            $from = Join-Path $repo "third_party\fidelityfx\Kits\FidelityFX\signedbin\$f"
+            $to = Join-Path $repo "$folder\$f"
+            if ((Test-Path -LiteralPath $from) -and -not ((Test-Path -LiteralPath $to) -and (Get-Item -LiteralPath $to).Length -eq (Get-Item -LiteralPath $from).Length)) {
+                Copy-Item -LiteralPath $from -Destination $to -Force
+            }
         }
     }
     Write-Host "Built $(Join-Path $repo "build\renderer\$Config")"

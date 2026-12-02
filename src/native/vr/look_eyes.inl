@@ -699,14 +699,14 @@ void eyes_publish(const LookOptions &want) {
     const uint32_t traced_key=want.traced && mode ? 2u | (want.traced_preset&3u)<<4 : 0u;
     if (helper_tex_.generation && helper_tex_.right && helper_size_[0]==w && helper_size_[1]==h && helper_result_[0]==ow &&
         helper_result_[1]==oh && helper_format_==format && helper_sr_mode_==mode && !helper_sr_retry_ && helper_sr_published_==helper_sr_armed_ &&
-        helper_traced_key_==traced_key) return;
+        helper_traced_key_==traced_key && helper_upscaler_==want.upscaler) return;
     helper_drop();
     look::Generation g{};
     g.colour_format=format; g.render_width=w; g.render_height=h; g.result_width=ow; g.result_height=oh;
     g.result_format=DXGI_FORMAT_R8G8B8A8_UNORM;
-    g.dlss=mode; g.sun=1; g.views=2; g.before=traced_key;
+    g.dlss=mode; g.sun=1; g.views=2; g.before=traced_key | (want.upscaler==UpscalerFsr ? look::GenerationFsr : 0u);
     if (!link.publish(g,helper_tex_) || !helper_tex_.right) return;
-    helper_traced_key_=traced_key;
+    helper_traced_key_=traced_key; helper_upscaler_=want.upscaler;
     helper_size_[0]=w; helper_size_[1]=h; helper_result_[0]=ow; helper_result_[1]=oh; helper_format_=format; helper_sr_mode_=mode;
     helper_sr_published_=helper_sr_armed_; helper_sr_retry_=false;
     D3D12_SHADER_RESOURCE_VIEW_DESC s{};
@@ -722,6 +722,6 @@ void eyes_publish(const LookOptions &want) {
         r_.dev->CreateShaderResourceView((i ? helper_tex_.right->colour : helper_tex_.colour).Get(),&s,r_.srv_cpu.at(eye_colour_srv_[i]));
     }
     if (!eyes_said_) { eyes_said_=true; log("native: look in the eyes: the look is drawn in the headset's eyes (the flat window shows the game's picture)"); }
-    log("native: look in the eyes: shared pictures %ux%u for each eye, result %ux%u, DLSS mode %u (generation %llu)",w,h,ow,oh,mode,
+    log("native: look in the eyes: shared pictures %ux%u for each eye, result %ux%u, %s mode %u (generation %llu)",w,h,ow,oh,upscaler_name(want.upscaler),mode,
         static_cast<unsigned long long>(helper_tex_.generation));
 }

@@ -27,6 +27,9 @@ struct LookOptions {
     // DLSS in the helper (LookDlss: 0 off, 1 DLAA); `dlss_last` is what "dlss toggle" switches on;
     // `dlss_flip` (a test aid) negates the shift handed to DLSS (bit 0 x, bit 1 y).
     uint32_t dlss = 0, dlss_last = 1, dlss_flip = 0;
+    // Which upscaler runs those modes (LookUpscaler): automatic (DLSS where it runs, else AMD's FSR), DLSS or FSR. At DLAA
+    // FSR is its native anti-aliasing. The frame's choice (look_frame.inl) is never automatic: it names the one in use.
+    uint32_t upscaler = 0;
     // DLSS told where the game's effects changed the picture this frame (its bias-current-colour mask), so spells, glows
     // and particles follow the frame instead of smearing; flat only. Off: no mask (as before).
     uint32_t dlss_effects = 0;
@@ -349,7 +352,7 @@ struct LookOptions {
 // same way), vsync, the game's own character shadows and full detail.
 inline bool look_same_picture(const LookOptions &a, const LookOptions &b) {
     return a.look == b.look && a.world == b.world && a.resize == b.resize && a.names_after == b.names_after && a.motion == b.motion
-        && a.jitter == b.jitter && a.mip_bias == b.mip_bias && a.helper == b.helper && a.dlss == b.dlss;
+        && a.jitter == b.jitter && a.mip_bias == b.mip_bias && a.helper == b.helper && a.dlss == b.dlss && a.upscaler == b.upscaler;
 }
 inline bool LookOptions::operator==(const LookOptions &o) const {
     // (vr_dlss: the headset's DLSS, a picture change only in VR, where the frame's DLSS carries it: look_frame.inl.)
@@ -410,6 +413,8 @@ enum LookHelper : uint32_t { HelperOff = 0, HelperOn, HelperMark };
 // DLSS: off, DLAA (full size), or Quality, Balanced and Performance (Stage 6: the world drawn smaller and
 // rebuilt at the window's size). The same numbers as the helper's modes (look_protocol.hpp).
 enum LookDlss : uint32_t { DlssOff = 0, DlssDlaa, DlssQuality, DlssBalanced, DlssPerformance, DlssModes };
+// The upscaler for those modes: chosen automatically, NVIDIA's DLSS or AMD's FSR.
+enum LookUpscaler : uint32_t { UpscalerAuto = 0, UpscalerDlss, UpscalerFsr, Upscalers };
 inline bool look_dlss_upscales(uint32_t mode) { return mode >= DlssQuality && mode < DlssModes; }
 // What the frame uses: the choices when the master switch is on, today's path when it is off.
 inline LookOptions look_effective(const LookOptions &o) {
@@ -449,8 +454,9 @@ inline LookOptions look_effective(const LookOptions &o) {
     if (!e.sun_cutouts) e.plant_self = 1.f;          // no plant casts: nothing of its own to pass
     if (!e.sun_bounce && ((e.view >= ViewBounce && e.view <= ViewBounceRays) || e.view == ViewTruth)) e.view = ViewPicture;   // nothing to show
     if (!e.sun || !e.sun_own || !e.sun_bounce) e.lamps_enclosed = e.bounce_ours = 0;   // (the meters tell where no sky is seen)
-    // Path tracing starts from our own light's surfaces, the lamps' and the meters (the game's light made ours), with DLSS on.
-    if (!e.sun || !e.sun_own || !e.sun_bounce || !e.bounce_ours || !e.lamps_own || !e.dlss) e.traced = 0;   // (Ray Reconstruction takes DLSS's place)
+    // Path tracing starts from our own light's surfaces, the lamps' and the meters (the game's light made ours), with DLSS on
+    // (Ray Reconstruction takes DLSS's place: not with FSR).
+    if (!e.sun || !e.sun_own || !e.sun_bounce || !e.bounce_ours || !e.lamps_own || !e.dlss || e.upscaler == UpscalerFsr) e.traced = 0;
     if (!e.traced) e.traced_view = 0;
     if (!e.bounce_ours) e.min_light = 0.f;   // (the old path keeps its own least light, bounce_floor)
     if (e.bounce_ours) {   // the game's own light read, not drawn: the meters carry it (bounce_fill)
@@ -479,7 +485,7 @@ inline LookOptions look_effective(const LookOptions &o) {
 // The lamps' strength as the helper is told it: 0 there means "no lamps of ours" (the game's lamp light comes back on
 // characters), so Local Light Intensity at 0 % goes as a hair above it: our lamps stay, dark.
 inline float look_lamp_direct(float strength) { return strength > 0.f ? strength : 1e-4f; }
-// Path tracing's own DLSS mode (flat) where path tracing will run with it, also with the DLSS tab off; else 0.
+// Path tracing's own DLSS mode (flat) where path tracing will run with it, also with the Upscaling tab off; else 0.
 inline uint32_t look_traced_dlss(const LookOptions &o) {
     if (!o.look || !o.traced || !o.traced_dlss || o.traced_dlss >= DlssModes) return 0;
     LookOptions t = o;
@@ -495,8 +501,9 @@ inline std::string look_traced_needs(const LookOptions &o, bool headset) {
     need(!o.sun_bounce, "Global Illumination");
     need(!o.bounce_ours, "Ambient Light Through GI");
     need(!o.lamps_own, "Ray-Traced Local Lights");
+    need(o.upscaler == UpscalerFsr, "DLSS as the Upscaler (Ray Reconstruction is NVIDIA's)");
     if (headset) need(!o.vr_dlss, "VR DLSS (the VR tab)");
-    else need(!o.dlss && !(o.traced_dlss && o.traced_dlss < DlssModes), "a DLSS mode (the DLSS tab, or Path Tracing DLSS Mode)");
+    else need(!o.dlss && !(o.traced_dlss && o.traced_dlss < DlssModes), "a DLSS mode (the Upscaling tab, or Path Tracing DLSS Mode)");
     return s;
 }
 
@@ -547,8 +554,8 @@ std::string look_describe(const LookOptions &o);
 // picture, x right and y down. `phases`: the length of the Halton cycle, look_jitter_phases.
 void look_jitter_offset(uint32_t mode, uint64_t counter, uint32_t phases, float &x, float &y);
 float look_halton(uint32_t index, uint32_t base);
-// NVIDIA's rule: at least 8 x (window / world picture) phases by area, and at least 32.
-uint32_t look_jitter_phases(uint64_t window_pixels, uint64_t world_pixels);
+// 8 x (window / world picture) phases by area, and at least `least`: NVIDIA's rule with 32, AMD's (FSR) with 8.
+uint32_t look_jitter_phases(uint64_t window_pixels, uint64_t world_pixels, uint32_t least = 32);
 // NVIDIA's mip bias, log2(world / window) - 1 per axis, from the same area measure as the phase count, so a world
 // picture of another shape than the window (the game's own 4096 x 4096) is not over-sharpened: DLAA -1, 50 % -2.
 float look_mip_bias(uint64_t world_pixels, uint64_t window_pixels);

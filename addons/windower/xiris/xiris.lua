@@ -213,7 +213,7 @@ local function build()
             row.show = function() return '< ' .. named(r.items, num(key), r.none) .. ' >' end
             row.act = function(dir) set(key, cycle(r.items, num(key), dir)[1]) end
         elseif r.kind == 'modes' then
-            row.show = function() return '< ' .. (DLSS_NAMES[num(key)] or '?') .. ' >' end
+            row.show = function() return '< ' .. (num(key) == 1 and r.dlaa or DLSS_NAMES[num(key)] or '?') .. ' >' end   -- (FSR: Native AA)
             -- round the ends, so never the mode in use again (DLSS would start anew)
             row.act = function(dir) set(key, (num(key) + dir) % 5) end
         elseif r.kind == 'view' then   -- a check: sent, never remembered

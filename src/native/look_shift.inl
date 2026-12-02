@@ -52,7 +52,7 @@ void look_shift_frame(const LookOptions &want, uint64_t output) {
         const uint64_t world=uint64_t(world_picture_->real_width())*world_picture_->real_height(),
             window=output ? output : uint64_t(backbuffer_->width())*backbuffer_->height();
         if (want.jitter) {
-            jitter_phases_=look_jitter_phases(window,world);
+            jitter_phases_=look_jitter_phases(window,world,want.upscaler==UpscalerFsr ? 8u : 32u);   // (AMD's rule, NVIDIA's)
             look_jitter_offset(want.jitter,jitter_counter_++,jitter_phases_,jitter_now_[0],jitter_now_[1]);
         }
         if (want.mip_bias) mip_bias_now_=look_mip_bias(world,window);

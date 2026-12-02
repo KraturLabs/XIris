@@ -5,10 +5,14 @@
 // acknowledged, so the renderer's stall clock never counts it.
 #include "look_role.hpp"
 #include "look_protocol.hpp"
+#include "look_upscale.hpp"
 #ifdef XI12_NGX
 #include "look_sr.hpp"
 #include "look_rr.hpp"
 #include "look_fg.hpp"
+#endif
+#ifdef XI12_FFX
+#include "look_fsr.hpp"
 #endif
 #ifdef XI12_SUN
 #include "look_bodies.hpp"
@@ -405,6 +409,10 @@ class Helper {
 #endif
     ComPtr<ID3D12Fence> between_done_;   // Signal(fgdone, n) after each job's evaluates (or at once after done without)
     ComPtr<ID3D12Resource> fg_skip_;     // NVIDIA's "do not show the made frames" (look::fg_skip_bytes; null: none)
+#ifdef XI12_FFX
+    Fsr fsr_[2];   // AMD's FSR, the same way (DLSS's or FSR's runs in a view, never both)
+#endif
+    Upscaler *up_[2]{};   // each view's upscaler, DLSS's or FSR's (the last one opened; null: none yet)
 #ifdef XI12_SUN
     LookScene scene_;
     LookBodies bodies_;          // each hand-off's bodies, built in its job (no bodies without it: the sun works on)
@@ -565,6 +573,17 @@ class Helper {
     std::vector<Opened> open_;   // the newest acknowledged generation last
 };
 
+// The helper's own folder, without its last backslash (AMD's DLLs are found there).
+static std::wstring own_folder() {
+    wchar_t path[MAX_PATH];
+    const DWORD length = GetModuleFileNameW(nullptr, path, MAX_PATH);
+    wchar_t *slash = length && length < MAX_PATH ? wcsrchr(path, L'\\') : nullptr;
+    if (!slash)
+        return L".";
+    *slash = 0;
+    return path;
+}
+
 // The helper's own log beside it, opened at its first use (the debug layer's messages, DLSS's lines). Appended to, and
 // shared for reading, so a helper started after a failure keeps the lines that explain it.
 FILE *Helper::log() {
@@ -614,44 +633,64 @@ void Helper::ngx_idle_down() {
 #endif
 }
 
-// DLSS for a generation that asks for it: the feature made (or made again for another size or mode) on its own list,
-// finished before any evaluate. A failure leaves the copy until the next generation that asks for it.
+// The upscaler for a generation that asks for one (DLSS's or FSR's, Generation::upscaler): the feature made (or made
+// again for another size, mode or upscaler) on its own list, finished before any evaluate. A failure leaves the copy
+// until the next generation that asks for it.
 void Helper::open_sr(const Generation &g, unsigned view) {
-#ifdef XI12_NGX
     const auto failed = [&](unsigned result) {
         InterlockedExchange(&c_->sr_result, LONG(result));
         InterlockedExchange(&c_->sr_state, PartFailed);
     };
-    Sr &sr = sr_[view & 1];
-    if (!ngx_up())
-        return failed(ngx_.result());
-    if (!sr.started() && !sr.start(ngx_)) {
-        const unsigned result = sr.result();
-        sr.shutdown();
-        ngx_idle_down();
-        return failed(result);
+    Upscaler *up = nullptr;
+    if (generation_upscaler(g) == UpscalerFsr) {
+#ifdef XI12_FFX
+        Fsr &fsr = fsr_[view & 1];
+        if (!fsr.started() && !fsr.start(dev_.Get(), own_folder().c_str(), log())) {
+            const unsigned result = fsr.result();
+            fsr.shutdown();
+            return failed(result);
+        }
+        up = &fsr;
+#endif
+    } else {
+#ifdef XI12_NGX
+        Sr &sr = sr_[view & 1];
+        if (!ngx_up())
+            return failed(ngx_.result());
+        if (!sr.started() && !sr.start(ngx_)) {
+            const unsigned result = sr.result();
+            sr.shutdown();
+            ngx_idle_down();
+            return failed(result);
+        }
+        up = &sr;
+#endif
     }
+    if (!up)
+        return failed(0xBAD00001);   // FeatureNotSupported: built without that upscaler's SDK
+    Upscaler *&in_use = up_[view & 1];
     // (The right eye's is made after the left's: the shared state is the left's then, so it is not taken as made.)
-    if (sr.ready() && sr.mode() == g.dlss && sr.render_width() == g.render_width && sr.render_height() == g.render_height &&
-        sr.output_width() == g.result_width && sr.output_height() == g.result_height &&
-        (view || InterlockedCompareExchange(&c_->sr_state, 0, 0) == PartReady))
+    if (in_use == up && up->fits(g) && (view || InterlockedCompareExchange(&c_->sr_state, 0, 0) == PartReady))
         return;
-    if (sr.ready()) {   // made again (after a failure): the old feature goes once our queue is past it
-        if (!wait_own(fence_value_))
-            return;
-        sr.release();
-    }
+    // The other upscaler's feature, or this one's made before (after a failure), goes once our queue is past it.
+    for (Upscaler *old : {in_use, up})
+        if (old && old->ready()) {
+            if (!wait_own(fence_value_))
+                return;
+            old->release();
+        }
+    in_use = up;
     const unsigned r = ring_++ % kRing;
     if (!wait_own(ring_value_[r]))
         return;
     collect(r);
     alloc_[r]->Reset();
     list_[r]->Reset(alloc_[r].Get(), nullptr);
-    const bool made = sr.create(list_[r].Get(), g.render_width, g.render_height, g.result_width, g.result_height, g.dlss);
+    const bool made = up->create(list_[r].Get(), g.render_width, g.render_height, g.result_width, g.result_height, g.dlss);
     const HRESULT closed = list_[r]->Close();
     if (!made || FAILED(closed)) {   // nothing of the creation runs: a failed or unclosable list is never executed
-        const unsigned result = made ? unsigned(closed) : sr.result();
-        sr.release();
+        const unsigned result = made ? unsigned(closed) : up->result();
+        up->release();
         return failed(result);
     }
     ID3D12CommandList *lists[] = {list_[r].Get()};
@@ -660,18 +699,23 @@ void Helper::open_sr(const Generation &g, unsigned view) {
     queue_->Signal(fence_.Get(), fence_value_);
     timed_[r] = false;
     wait_own(fence_value_);
-    InterlockedExchange(&c_->sr_result, LONG(sr.result()));
+    InterlockedExchange(&c_->sr_result, LONG(up->result()));
     InterlockedExchange(&c_->sr_state, PartReady);
-    if (log())
-        fprintf(log_, "sr: DLSS made%s, mode %u, %ux%u to %ux%u, preset %u, %.0f MB of video memory\n",
-                g.views == 2 ? (view ? " for the right eye" : " for the left eye") : "", g.dlss, g.render_width,
-                g.render_height, g.result_width, g.result_height, sr.preset(), double(sr.memory()) / 1048576.0),
-            fflush(log_);
-#else
-    (void)g, (void)view;
-    InterlockedExchange(&c_->sr_result, LONG(0xBAD00001));   // FeatureNotSupported: built without the NGX SDK
-    InterlockedExchange(&c_->sr_state, PartFailed);
+    if (log()) {
+        char which[96] = "";
+#ifdef XI12_NGX
+        if (up->kind() == UpscalerDlss)
+            snprintf(which, sizeof which, "preset %u", sr_[view & 1].preset());
 #endif
+#ifdef XI12_FFX
+        if (up->kind() == UpscalerFsr)
+            snprintf(which, sizeof which, "AMD's %s", fsr_[view & 1].version());
+#endif
+        fprintf(log_, "sr: %s made%s, mode %u, %ux%u to %ux%u, %s, %.0f MB of video memory\n", up->name(),
+                g.views == 2 ? (view ? " for the right eye" : " for the left eye") : "", g.dlss, g.render_width,
+                g.render_height, g.result_width, g.result_height, which, double(up->memory()) / 1048576.0);
+        fflush(log_);
+    }
 }
 
 // Ray Reconstruction for a generation whose job asks for traced light: made (or made again for another size or mode) on
@@ -912,9 +956,8 @@ void Helper::between_job() {
 }
 #endif
 
-// Each frame's DLSS evaluate: the shared state follows it, with one line in the helper's log at each change.
+// Each frame's upscaler evaluate: the shared state follows it, with one line in the helper's log at each change.
 void Helper::sr_frame(bool evaluated, unsigned result) {
-#ifdef XI12_NGX
     const LONG state = evaluated ? PartReady : PartStalled;   // still made: the next frame that asks tries again
     if (InterlockedCompareExchange(&c_->sr_state, 0, 0) == state)
         return;
@@ -923,9 +966,6 @@ void Helper::sr_frame(bool evaluated, unsigned result) {
     if (log())
         fprintf(log_, evaluated ? "sr: evaluates work again (0x%08X)\n" : "sr: an evaluate failed (0x%08X); the copy until one works\n",
                 result), fflush(log_);
-#else
-    (void)evaluated, (void)result;
-#endif
 }
 
 HRESULT Helper::open_shared(const wchar_t *kind, uint64_t generation, REFIID iid, void **out) {
@@ -2577,18 +2617,13 @@ HRESULT Helper::open_generation(const Generation &g, Opened &out, unsigned view)
           fits(out.depth.Get(), DXGI_FORMAT_R32_FLOAT, g.render_width, g.render_height, false) &&
           fits(out.result.Get(), g.result_format, g.result_width, g.result_height, true)))
         hr = E_INVALIDARG;
-#ifdef XI12_NGX
-    // DLSS's feature made for another size or mode goes before this generation's output is allocated (a lower peak, and
-    // nothing else frees it if that allocation fails); older slots then get the copy.
-    if (SUCCEEDED(hr) && g.dlss && sr_[view & 1].ready() &&
-        !(sr_[view & 1].mode() == g.dlss && sr_[view & 1].render_width() == g.render_width &&
-          sr_[view & 1].render_height() == g.render_height && sr_[view & 1].output_width() == g.result_width &&
-          sr_[view & 1].output_height() == g.result_height)) {
+    // The upscaler's feature made for another size, mode or upscaler goes before this generation's output is allocated
+    // (a lower peak, and nothing else frees it if that allocation fails); older slots then get the copy.
+    if (Upscaler *up = up_[view & 1]; SUCCEEDED(hr) && g.dlss && up && up->ready() && !up->fits(g)) {
         if (!wait_own(fence_value_))
             return E_ABORT;
-        sr_[view & 1].release();
+        up->release();
     }
-#endif
     // DLSS's output, when the generation asks for it (without the memory for it, no DLSS here: the copy).
     HRESULT sr_hr = S_OK;
     if (SUCCEEDED(hr) && g.dlss) {
@@ -3187,7 +3222,6 @@ void Helper::view_job(ID3D12GraphicsCommandList2 *list, Opened &g, const Slot *s
     const bool direct = mode == ModeCopy && !(slot && slot->eye && eye_pso_) && !traced;
     bool direct_done = false;
 #ifdef XI12_NGX
-    Sr &sr = sr_[v];
     if (traced) {   // Ray Reconstruction on the traced picture, into DLSS's own output
         D3D12_RESOURCE_BARRIER t{};
         t.Type = D3D12_RESOURCE_BARRIER_TYPE_TRANSITION;
@@ -3222,9 +3256,9 @@ void Helper::view_job(ID3D12GraphicsCommandList2 *list, Opened &g, const Slot *s
         sr_wanted = false;      // (record's own account of DLSS)
     } else
         rr_missed_[v] = true;
-    if (!traced && sr_wanted && g.sr_out && sr.ready() && sr.mode() == g.desc.dlss && sr.render_width() == g.desc.render_width &&
-        sr.render_height() == g.desc.render_height && sr.output_width() == g.desc.result_width &&
-        sr.output_height() == g.desc.result_height) {
+#endif
+    // DLSS or FSR, whichever these pictures were made for.
+    if (Upscaler *up = up_[v]; !traced && sr_wanted && g.sr_out && up && up->fits(g.desc)) {
         D3D12_RESOURCE_BARRIER t{};
         t.Type = D3D12_RESOURCE_BARRIER_TYPE_TRANSITION;
         t.Transition.pResource = g.sr_out.Get();
@@ -3234,15 +3268,16 @@ void Helper::view_job(ID3D12GraphicsCommandList2 *list, Opened &g, const Slot *s
         if (!direct)
             list->ResourceBarrier(1, &t);
         mark(list, r, eye + EyeDlssBegin);
-        D3D12_RESOURCE_BARRIER m{};   // the effects mask, read by DLSS
+        D3D12_RESOURCE_BARRIER m{};   // the effects mask, read by the upscaler
         m.Type = D3D12_RESOURCE_BARRIER_TYPE_TRANSITION;
         m.Transition = {g.effects.Get(), D3D12_RESOURCE_BARRIER_ALL_SUBRESOURCES, D3D12_RESOURCE_STATE_COMMON,
                         D3D12_RESOURCE_STATE_NON_PIXEL_SHADER_RESOURCE};
         if (g.effects)
             list->ResourceBarrier(1, &m);
-        sr_done = sr.evaluate(list, picture, g.motion.Get(), g.depth.Get(), direct ? g.result.Get() : g.sr_out.Get(), g.desc.render_width,
-                              g.desc.render_height, slot->jitter[0], slot->jitter[1], slot->reset != 0 || sr_missed_[v] || fresh,
-                              g.effects.Get());
+        Upscaler::Inputs in{picture, g.motion.Get(), g.depth.Get(), direct ? g.result.Get() : g.sr_out.Get(), g.effects.Get(),
+                            g.desc.render_width, g.desc.render_height, slot->jitter[0], slot->jitter[1],
+                            slot->reset != 0 || sr_missed_[v] || fresh, slot->projection};
+        sr_done = up->evaluate(list, in);
         std::swap(m.Transition.StateBefore, m.Transition.StateAfter);
         if (g.effects)
             list->ResourceBarrier(1, &m);
@@ -3253,10 +3288,9 @@ void Helper::view_job(ID3D12GraphicsCommandList2 *list, Opened &g, const Slot *s
             list->ResourceBarrier(1, &t);
             mark(list, r, eye + EyeDlssEnd);
         }
-        sr_frame(sr_done, sr.result());   // a refused evaluate gives this frame the copy; the next frame tries again
+        sr_frame(sr_done, up->result());   // a refused evaluate gives this frame the copy; the next frame tries again
         direct_done = direct && sr_done;
     }
-#endif
     if (direct_done) {   // (no final pass: the eye neither measured nor scaled)
         if (measure) {
             eye_now_ = eye_state_ = -1;   // switched on again, the eye starts where the picture is
@@ -3644,6 +3678,10 @@ int Helper::run() {
 #ifdef XI12_SUN
     scene_.close();
     bodies_.close();
+#endif
+#ifdef XI12_FFX
+    fsr_[0].shutdown();
+    fsr_[1].shutdown();
 #endif
 #ifdef XI12_NGX
     sr_[0].shutdown();

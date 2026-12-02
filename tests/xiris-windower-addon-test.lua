@@ -58,7 +58,7 @@ local NUMBERS = { ['bounce floor'] = { 'bounce_floor', 0, 1 }, ['sun strength'] 
     ['shafts strength'] = { 'shaft_strength', 0, 2 }, ['shafts fog'] = { 'air_fog', 0, 1 },
     ['shafts streaks'] = { 'streaks', 0, 1 } }
 local MODES = { off = 0, dlaa = 1, quality = 2, balanced = 3, performance = 4 }
-local WORDS = { dlss = { 'dlss', MODES }, ['dlss vr'] = { 'vr_dlss', MODES }, framegen = { 'framegen', { off = 0, ['2x'] = 1, ['3x'] = 2, ['4x'] = 3 } },
+local WORDS = { dlss = { 'dlss', MODES }, ['dlss vr'] = { 'vr_dlss', MODES }, upscaler = { 'upscaler', { auto = 0, dlss = 1, fsr = 2 } }, framegen = { 'framegen', { off = 0, ['2x'] = 1, ['3x'] = 2, ['4x'] = 3 } },
     ['dlss traced'] = { 'traced_dlss', { same = 0, dlaa = 1, quality = 2, balanced = 3, performance = 4 } },
     ['traced preset'] = { 'traced_preset', { default = 0, d = 1, e = 2, f = 3 } },
     ['traced view'] = { 'traced_view', { off = 0, direct = 1, bounced = 2, least = 3, meters = 4, albedo = 5, normal = 6 } },
@@ -201,7 +201,7 @@ check(value(h, 'V-Sync') == 'Off' and value(h, 'Sharpening') == '< 30% >'
 check(not shown(h, 'Lens Edge Optimization') and not shown(h, 'headset'), 'in flat: nothing of the headset')
 -- 2. The tab row: a click the next tab, a right-click or the wheel down the one before, round the ends; //xiris <tab>.
 click(h, 'Tab')
-check(value(h, 'Tab') == '< DLSS >  (2 of 10)' and shown(h, 'NVIDIA DLSS / DLAA'), 'the tab row: a click, the next tab')
+check(value(h, 'Tab') == '< Upscaling >  (2 of 10)' and shown(h, 'NVIDIA DLSS / DLAA'), 'the tab row: a click, the next tab')
 click(h, 'Tab', 4)
 check(value(h, 'Tab') == '< Display >  (1 of 10)', 'a right-click, the tab before')
 click(h, 'Tab', 10, -120)
@@ -362,6 +362,11 @@ click(h, 'Ray-Traced Sun & Moon Shadows')
 check(#h.sent == before and m.sun == '1', 'and it sends nothing')
 command(h, 'dlss'); frames(h)
 check(shown(h, 'DLSS is unavailable: not an NVIDIA graphics card.'), 'no DLSS: said')
+m.state_upscaler, m.dlss = 'fsr', '1'
+frames(h, 30)
+check(value(h, 'AMD FSR / Native AA') == '< Native AA >' and not shown(h, 'NVIDIA DLSS / DLAA'), 'FSR in use: its name and Native AA')
+m.state_upscaler, m.dlss = 'dlss', '0'
+frames(h, 30)
 m.state_dlss_available, m.state_rt, m.state_vr = 'yes', 'yes', '1'
 frames(h, 30)
 check(grey(h, 'NVIDIA DLSS / DLAA') and shown(h, 'In VR: VR DLSS, on the VR tab'), 'in VR: flat\'s DLSS greyed, and why')

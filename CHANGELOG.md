@@ -1,5 +1,13 @@
 # Changes
 
+## Unreleased
+
+- AMD's FSR beside DLSS, for every other graphics card: its Native AA smooths the edges at full size in DLAA's place, and
+  Quality, Balanced and Performance draw the world smaller and rebuild it. The panel's **Upscaler** setting picks
+  Automatic (DLSS where it runs, else FSR), DLSS or FSR (`native.upscaler`). FSR needs AMD's
+  `amd_fidelityfx_loader_dx12.dll` and `amd_fidelityfx_upscaler_dx12.dll` beside `d3d8.dll`. Path tracing still needs
+  DLSS.
+
 ## 1.0.2
 
 - The settings panel's Clear Saved Settings is now **Reset to Defaults**: every setting goes back to XIris's starting

@@ -6,7 +6,7 @@ XIris replaces FFXI's original Direct3D 8 renderer with a custom Direct3D 12 eng
 
 XIris works directly with Ashita and Windower, with no separate launcher or custom game client. If you've used dgVoodoo, installation is familiar: drop in the files and launch FFXI as usual.
 
-**By default, XIris keeps FFXI's original lighting.** Modern lighting, ray tracing, path tracing and DLSS are optional, and can be enabled through the in-game settings addon.
+**By default, XIris keeps FFXI's original lighting.** Modern lighting, ray tracing, path tracing, DLSS and FSR are optional, and can be enabled through the in-game settings addon.
 
 **[Download XIris](https://github.com/KraturLabs/XIris/releases)** (`XIris-<version>.zip`)
 
@@ -63,6 +63,13 @@ On supported NVIDIA graphics cards, XIris offers:
 
 Names and menus remain crisp because they are drawn separately from the reconstructed world. DLSS and Frame Generation are off by default.
 
+## AMD FSR
+
+On every other graphics card, AMD's FSR takes DLSS's place with the same modes: **Native AA** (smoother edges at full
+resolution, in DLAA's place), Quality, Balanced and Performance. The **Upscaler** setting picks Automatic (DLSS where it
+runs, else FSR), DLSS or FSR; FSR also runs on NVIDIA cards, for comparing. Path tracing needs DLSS, and Frame Generation
+is NVIDIA's.
+
 ## In-game settings
 
 Alongside the graphics and lighting options, the settings addon includes adjustable render scale, sharpening, V-Sync, maximum FPS, a separate background FPS limit, an optional FPS counter and cutscene playback at 2x to 6x speed. Dialogue choices remain at normal speed while open.
@@ -76,7 +83,7 @@ See [Settings](docs/SETTINGS.md) for more details.
 - Windows 11 and a Direct3D 12-compatible graphics card. Windows 10 has not been tested.
 - [Ashita v4](https://www.ashitaxi.com/) or [Windower 4](https://www.windower.net/). Windower support is newer and less extensively tested.
 - DirectX Raytracing Tier 1.1 support for enhanced lighting. Not required for playing with the original lighting.
-- A compatible NVIDIA graphics card for DLSS, Frame Generation and path tracing.
+- A compatible NVIDIA graphics card for DLSS, Frame Generation and path tracing. FSR runs on any.
 
 **Tested so far:** NVIDIA RTX 5090 with Ashita v4. AMD and Intel graphics cards have not yet been tested.
 
@@ -85,7 +92,7 @@ See [Settings](docs/SETTINGS.md) for more details.
 **Renderer compatibility:** XIris replaces dgVoodoo rather than running alongside it. It is not compatible with other graphics wrappers or renderers that replace FFXI's Direct3D 8 renderer. Back up and remove any existing renderer before installing XIris.
 
 1. Close FFXI and extract the [release archive](https://github.com/KraturLabs/XIris/releases).
-2. Copy `d3d8.dll`, `xiris-helper.exe`, `nvngx_dlss.dll`, `nvngx_dlssd.dll` and `nvngx_dlssg.dll` into the folder containing `pol.exe` or your usual game loader, such as `xiloader.exe`.
+2. Copy `d3d8.dll`, `xiris-helper.exe`, `nvngx_dlss.dll`, `nvngx_dlssd.dll`, `nvngx_dlssg.dll`, `amd_fidelityfx_loader_dx12.dll` and `amd_fidelityfx_upscaler_dx12.dll` into the folder containing `pol.exe` or your usual game loader, such as `xiloader.exe`.
 3. Launch the game as usual.
 
 ### Optional settings addon
@@ -118,4 +125,4 @@ XIris is developed by KraturLabs, together with Claude (Anthropic's AI model) in
 
 See [CREDITS.md](CREDITS.md) for the projects and contributors whose work helped make XIris possible, and [THIRD_PARTY_NOTICES.md](THIRD_PARTY_NOTICES.md) for third-party licenses and notices.
 
-XIris contains no game files and is not affiliated with Square Enix or NVIDIA. Check your server's rules before using it.
+XIris contains no game files and is not affiliated with Square Enix, NVIDIA or AMD. Check your server's rules before using it.

@@ -27,7 +27,7 @@ check(read_file(root .. '/addons/xiris/xiris_rows.lua') == read_file(root .. '/a
 
 -- The renderer: the start values (look_start, roughly) and what this machine can do.
 local START = { ready = '1', look = '1', preset = '2', preset_keys = 'sun,detail,sun_cutouts,sun_soft,sun_bounce,lamps_own,lamps_all,ao,ao_bodies,shafts,traced_bounces,traced_lamps,lamp_size,lamps_far,vr_edge', world = '100', vsync = '0', fps_limit = '1', fps_background = '0', cutscene_speed = '1', framegen = '0', state_timing = 'on', state_smooth = '44 of 44',
-    detail = '1', aniso = '1', sharpen = '0.300', dlss = '1', vr_dlss = '3', vr_edge = '35.000', dlss_effects = '1', sun = '1', sun_cutouts = '1', plant_self = '1.000', sun_characters = '1',
+    detail = '1', aniso = '1', sharpen = '0.300', dlss = '1', upscaler = '0', vr_dlss = '3', vr_edge = '35.000', dlss_effects = '1', sun = '1', sun_cutouts = '1', plant_self = '1.000', sun_characters = '1',
     bodies_pixel = '1', sun_own = '1', sun_rock = '0', rock_soft = '0.000', sun_layers = '1', sun_all = '1', sun_soft = '1',
     sun_size = '0.530', sun_horizon = '1', sun_horizon_height = '8.000', sun_tilt = '15.000', night = '0.500', sun_bounce = '1',
     bounce_strength = '1.000', bounce_sky = '1.000', bounce_back = '1.000', bounce_colour = '1.000', bounce_speed = '0.500',
@@ -74,7 +74,7 @@ local NUMBER = { sharpen = { 'sharpen', 0, 1 }, ['vr edge'] = { 'vr_edge', 0, 60
     ['shafts strength'] = { 'shaft_strength', 0, 2 }, ['shafts fog'] = { 'air_fog', 0, 1 }, ['shafts streaks'] = { 'streaks', 0, 1 },
     mist = { 'mist', 0, 1 } };
 local MODES = { off = 0, dlaa = 1, quality = 2, balanced = 3, performance = 4 };
-local WORDS = { dlss = { 'dlss', MODES }, ['dlss vr'] = { 'vr_dlss', MODES }, framegen = { 'framegen', { off = 0, ['2x'] = 1, ['3x'] = 2, ['4x'] = 3 } },
+local WORDS = { dlss = { 'dlss', MODES }, ['dlss vr'] = { 'vr_dlss', MODES }, upscaler = { 'upscaler', { auto = 0, dlss = 1, fsr = 2 } }, framegen = { 'framegen', { off = 0, ['2x'] = 1, ['3x'] = 2, ['4x'] = 3 } },
     ['dlss traced'] = { 'traced_dlss', { same = 0, dlaa = 1, quality = 2, balanced = 3, performance = 4 } },
     ['traced preset'] = { 'traced_preset', { default = 0, d = 1, e = 2, f = 3 } },
     ['traced view'] = { 'traced_view', { off = 0, direct = 1, bounced = 2, least = 3, meters = 4, albedo = 5, normal = 6 } },
@@ -189,7 +189,7 @@ check(not command(h, '/look ui') and not command(h, '/xirisx'), 'other commands 
 check(command(h, '/xiris'), '/xiris is taken');
 frame(h);
 check(has(h.calls, 'Begin XIris'), '/xiris opens the panel');
-for _, name in ipairs({ 'Display', 'DLSS', 'Sun & Moon', 'GI', 'Shadows & AO', 'Local Lights', 'Path Tracing', 'Effects', 'Diagnostics', 'VR' }) do
+for _, name in ipairs({ 'Display', 'Upscaling', 'Sun & Moon', 'GI', 'Shadows & AO', 'Local Lights', 'Path Tracing', 'Effects', 'Diagnostics', 'VR' }) do
     check(has(h.calls, 'Tab ' .. name), 'the ' .. name .. ' tab is there');
 end
 check(h.tab_off['VR'] and not h.tab_off['Display'], 'in flat: the VR tab is there, greyed');
@@ -210,6 +210,13 @@ local n_vr = #h.vr_sent;
 check(clicked(h, 'Quality##vr_dlss') == nil and clicked(h, 'Spacewarp') == nil and clicked(h, 'Recenter View') == nil and #h.vr_sent == n_vr,
     'in flat: they are greyed and send nothing');
 check(not shown(h, 'In VR: the headset sets the pace'), 'in flat: no headset notes on flat\'s rows');
+-- 2b. The upscaler: a choice, sent and saved; with FSR in use the modes are FSR's (Native AA in DLAA's place).
+check(clicked(h, 'AMD FSR') == 'upscaler fsr' and saved_has('upscaler=2'), 'the upscaler: FSR sent and saved');
+m.state_upscaler = 'fsr'; settle(h);
+check(has(h.calls, 'Native AA##dlss') and not has(h.calls, 'DLAA##dlss') and has(h.calls, 'Quality##dlss'), 'FSR in use: its modes');
+check(clicked(h, 'Automatic') == 'upscaler auto' and saved_has('upscaler=0'), 'automatic again');
+m.state_upscaler = 'dlss'; settle(h);
+check(has(h.calls, 'DLAA##dlss') and not has(h.calls, 'Native AA##dlss'), 'DLSS in use: its modes');
 -- 3. VR: the VR tab works; what the headset does its own way is greyed with why on its line (flat's DLSS, vertical sync,
 -- frame generation, path tracing's own upscaling); path tracing, sharpening and the effects mask work there too.
 m.state_vr = '1'; settle(h);
@@ -347,6 +354,9 @@ check(has(h.sent, 'sun darkness 0.000') and has(h.sent, 'sun characters shade 0.
 m.state_dlss_available, m.state_dlss_why = 'no', 'not an NVIDIA graphics card';
 m.state_rt, m.state_rt_why = 'no', 'this graphics card or its driver cannot ray trace'; settle(h);
 check(shown(h, 'DLSS is unavailable: not an NVIDIA graphics card.'), 'no DLSS here: says why');
+m.state_fsr_available, m.state_fsr_why = 'no', 'AMD\'s FSR files are not beside the renderer'; settle(h);
+check(shown(h, 'FSR is unavailable: AMD\'s FSR files are not beside the renderer.'), 'no FSR here: says why');
+m.state_fsr_available = 'unknown';
 check(shown(h, 'Ray tracing is unavailable: this graphics card or its driver cannot ray trace.') and clicked(h, 'Ray-Traced Sun & Moon Shadows') == nil,
     'no ray tracing here: says why, and the lighting is greyed');
 m.state_dlss_available, m.state_rt = 'yes', 'yes';

@@ -170,12 +170,12 @@ int main() {
         CHECK(r == look_start() && told.empty());
         ini = {{"native.look", "off"}, {"native.rt_sun", "off"}, {"native.rt_lamps_strength", "2"}, {"native.dlss", "quality"},
                {"native.vr_dlss", "dlaa"}, {"native.world_size", "game"}, {"native.vsync", "1"}, {"native.legacy_shadows", "1"},
-               {"native.look_helper", "mark"}, {"native.rt_sun_rock", "flat"}, {"native.rt_sun_darkness", "-0.5"}};
+               {"native.look_helper", "mark"}, {"native.rt_sun_rock", "flat"}, {"native.rt_sun_darkness", "-0.5"}, {"native.upscaler", "fsr"}};
         r = look_start();
         look_read_ini(r, get, complain);
         CHECK(r.look == 0 && r.sun == 0 && r.lamp_strength == 2.f && r.dlss == DlssQuality && r.dlss_last == DlssQuality &&
               r.vr_dlss == DlssDlaa && r.world == 0 && r.vsync == 1 && r.game_shadows == 1 && r.helper == HelperMark &&
-              r.sun_rock == RockFlat && r.sun_darkness == -0.5f && told.empty());
+              r.sun_rock == RockFlat && r.sun_darkness == -0.5f && r.upscaler == UpscalerFsr && told.empty());
         CHECK(r.sun_own == 1 && r.ao == 1 && r.lamp_reach == 3.f);   // what the file leaves out stays the start's
         // Minimum brightness: 0 with the look off (the picture as it was), a live control, in the values and the ini; only with
         // the game's light made ours (the old path keeps bounce_floor).
@@ -286,10 +286,10 @@ int main() {
         // The values fit their buffer with room to spare (look_values' own; the add-on reads them with the state after).
         CHECK(look_values(look_start()).size() < 3000);
         ini = {{"native.rt_sun", "maybe"}, {"native.rt_lamps_strength", "9"}, {"native.dlss", "sideways"}, {"native.world_size", "500"},
-               {"native.vsync", "yes"}, {"native.look_helper", "toggle"}, {"native.rt_sun_rock", "on"}};
+               {"native.vsync", "yes"}, {"native.look_helper", "toggle"}, {"native.rt_sun_rock", "on"}, {"native.upscaler", "xess"}};
         r = look_start();
         look_read_ini(r, get, complain);
-        CHECK(r == look_start() && told.size() == 7);
+        CHECK(r == look_start() && told.size() == 8);
         CHECK(told[0].find("native.rt_sun = maybe not understood (off or on)") == 0);
     }
     {   // DLSS (DLAA) brings the helper, the motion, the shift and the texture sharpness; toggle remembers DLAA.
@@ -299,11 +299,11 @@ int main() {
         CHECK(look_apply_command(d, "dlss dlaa") && d.dlss == DlssDlaa && d.helper_serial == serial + 1);
         const LookOptions e = look_effective(d);
         CHECK(e.helper == HelperOn && e.motion == 1 && e.jitter == JitterOn && e.mip_bias == 1 && e.dlss == DlssDlaa);
-        CHECK(look_describe(d).find("DLSS DLAA") != std::string::npos && look_describe(d).find("no helper") == std::string::npos);
+        CHECK(look_describe(d).find("upscaling DLAA") != std::string::npos && look_describe(d).find("no helper") == std::string::npos);
         LookOptions t = d;
         CHECK(look_apply_command(t, "dlss toggle") && t.dlss == DlssOff && !look_same_picture(t, d));
         CHECK(look_apply_command(t, "dlss toggle") && t.dlss == DlssDlaa);
-        CHECK(look_apply_command(t, "dlss off") && t.dlss == DlssOff && look_describe(t).find("DLSS off") != std::string::npos);
+        CHECK(look_apply_command(t, "dlss off") && t.dlss == DlssOff && look_describe(t).find("upscaling off") != std::string::npos);
         LookOptions f = d;
         CHECK(look_apply_command(f, "dlss flip 3") && f.dlss_flip == 3 && look_same_picture(f, d) && !(f == d));
         for (auto bad : {"dlss", "dlss quality2", "dlss flip 4", "dlss flip 1.5", "dlss flip", "dlss on"}) {
@@ -314,10 +314,22 @@ int main() {
         CHECK(look_effective(big).jitter == JitterBig && look_effective(big).dlss == DlssOff && look_effective(big).helper == HelperOn);
         LookOptions names = d; names.names_after = 0; CHECK(look_effective(names).names_after == 1);   // names after DLSS
     }
+    {   // The upscaler for those modes: automatic at start; a choice (a new try too), in the values and the description.
+        LookOptions u = look_start();
+        const uint32_t serial = u.helper_serial;
+        CHECK(u.upscaler == UpscalerAuto && look_apply_command(u, "upscaler fsr") && u.upscaler == UpscalerFsr && u.helper_serial == serial + 1);
+        CHECK(!look_same_picture(u, look_start()) && look_values(u).find("\nupscaler=2\n") != std::string::npos &&
+              look_describe(u).find("by FSR") != std::string::npos);
+        CHECK(look_apply_command(u, "upscaler dlss") && u.upscaler == UpscalerDlss && look_apply_command(u, "upscaler auto") &&
+              u.upscaler == UpscalerAuto && look_describe(u).find("by automatic") != std::string::npos);
+        for (auto bad : {"upscaler", "upscaler xess"}) {
+            LookOptions before = u; CHECK(!look_apply_command(u, bad) && u == before);
+        }
+    }
     {   // the modes, next, the toggle remembering the last mode, and the render sizes.
         LookOptions m = o;
         CHECK(look_apply_command(m, "dlss quality") && m.dlss == DlssQuality && m.dlss_last == DlssQuality && look_dlss_upscales(m.dlss));
-        CHECK(look_describe(m).find("DLSS Quality") != std::string::npos);
+        CHECK(look_describe(m).find("upscaling Quality") != std::string::npos);
         CHECK(look_apply_command(m, "dlss next") && m.dlss == DlssBalanced && look_apply_command(m, "dlss next") && m.dlss == DlssPerformance);
         CHECK(look_apply_command(m, "dlss next") && m.dlss == DlssDlaa && !look_dlss_upscales(m.dlss));
         CHECK(look_apply_command(m, "dlss performance") && look_apply_command(m, "dlss toggle") && m.dlss == DlssOff);
@@ -1045,6 +1057,8 @@ int main() {
     CHECK(std::fabs(look_halton(1, 3) - 1.f / 3) < 1e-6f && std::fabs(look_halton(2, 3) - 2.f / 3) < 1e-6f && std::fabs(look_halton(3, 3) - 1.f / 9) < 1e-6f);
     CHECK(look_jitter_phases(100, 100) == 32 && look_jitter_phases(400, 100) == 32 && look_jitter_phases(900, 100) == 72);
     CHECK(look_jitter_phases(1000, 0) == 32 && look_jitter_phases(uint64_t(1) << 40, 1) == 1024);
+    // AMD's (FSR): 8 x the ratio by area, at least 8: native 8, Quality (1.5 a side) 18, Performance (2) 32.
+    CHECK(look_jitter_phases(100, 100, 8) == 8 && look_jitter_phases(225, 100, 8) == 18 && look_jitter_phases(400, 100, 8) == 32);
     {
         float sx = 0, sy = 0, x, y;
         for (uint64_t c = 0; c < 32; ++c) {
@@ -1200,10 +1214,13 @@ int main() {
             const bool with = look_effective(t).traced == 1;
             t.lamps_own = 0;
             const bool without_lamps = look_effective(t).traced == 0;
-            t.lamps_own = 1, t.dlss = DlssOff;
-            CHECK(with && without_lamps && look_effective(t).traced == 0);
+            t.lamps_own = 1, t.upscaler = UpscalerFsr;   // (Ray Reconstruction is NVIDIA's: none with FSR, and the reason says so)
+            const bool without_dlss = look_effective(t).traced == 0 &&
+                                      look_traced_needs(t, false) == "needs DLSS as the Upscaler (Ray Reconstruction is NVIDIA's)";
+            t.upscaler = UpscalerAuto, t.dlss = DlssOff;
+            CHECK(with && without_lamps && without_dlss && look_effective(t).traced == 0);
             // DLSS off: path tracing's own mode lets it run, and the panel's reason names only what is missing.
-            CHECK(look_traced_dlss(t) == 0 && look_traced_needs(t, false) == "needs a DLSS mode (the DLSS tab, or Path Tracing DLSS Mode)");
+            CHECK(look_traced_dlss(t) == 0 && look_traced_needs(t, false) == "needs a DLSS mode (the Upscaling tab, or Path Tracing DLSS Mode)");
             t.traced_dlss = DlssQuality;
             CHECK(look_traced_dlss(t) == DlssQuality && look_traced_needs(t, false).empty());
             t.lamps_own = 0;

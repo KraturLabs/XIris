@@ -13,7 +13,7 @@
 #include <windows.h>
 
 namespace xi12::look {
-constexpr uint32_t magic = 0x4B4F4F4C, version = 41;   // 32: the effects mask; 33: the true picture; 34: path tracing; 35: each area's fog; 36: the air, the painted colours' dial; 37: the sky's rings; 38: which surfaces mirror, lamp halos, still water; 39: path tracing and streaks in the eyes; 40: frame generation; 41: its answer on a fence of its own ("<mapping>-between")   // 'LOOK'; the parked ray role's block has its own magic
+constexpr uint32_t magic = 0x4B4F4F4C, version = 42;   // 32: the effects mask; 33: the true picture; 34: path tracing; 35: each area's fog; 36: the air, the painted colours' dial; 37: the sky's rings; 38: which surfaces mirror, lamp halos, still water; 39: path tracing and streaks in the eyes; 40: frame generation; 41: its answer on a fence of its own ("<mapping>-between"); 42: FSR   // 'LOOK'; the parked ray role's block has its own magic
 enum : LONG { Starting = 0, Ready = 1, Failed = 2, Stopped = 3 };
 enum : uint32_t { ModeOff = 0, ModeCopy = 1, ModeMark = 2 };
 // The state of each of the helper's parts (Control::sr_state for DLSS, sun_state, bounce_state, lamp_state).
@@ -22,6 +22,9 @@ enum : uint32_t { ModeOff = 0, ModeCopy = 1, ModeMark = 2 };
 enum : LONG { PartOff = 0, PartReady = 1, PartFailed = 2, PartStalled = 3 };
 // DLSS modes (Generation::dlss): 0 none, 1 DLAA; Stage 6 adds Quality, Balanced and Performance.
 enum : uint32_t { SrOff = 0, SrDlaa = 1, SrQuality = 2, SrBalanced = 3, SrPerformance = 4 };
+// Which upscaler makes them (Generation::before's GenerationFsr, version 42): NVIDIA's DLSS or AMD's FSR (SrDlaa is then its native
+// anti-aliasing). Control::sr_state and sr_result are that one's.
+enum : uint32_t { UpscalerDlss = 0, UpscalerFsr = 1 };
 // The renderer's allocator ring (4) bounds the hand-offs in flight to three, so slot n + slot_count is never written
 // before the helper has read slot n.
 constexpr uint32_t slot_count = 4, max_in_flight = 3;
@@ -59,6 +62,10 @@ struct alignas(8) Generation {
 };
 constexpr uint32_t GenerationBetween = 1u << 8;
 constexpr uint32_t GenerationBetweenShift = 9, GenerationBetweenMore = 3u << GenerationBetweenShift;
+// Bit 12 (version 42): `dlss`'s modes are made by AMD's FSR, not NVIDIA's DLSS (a change publishes new pictures, as a mode's
+// does).
+constexpr uint32_t GenerationFsr = 1u << 12;
+inline uint32_t generation_upscaler(const Generation &g) { return g.before & GenerationFsr ? UpscalerFsr : UpscalerDlss; }
 constexpr unsigned max_between = 3;   // made frames between two at most (4x)
 // Frame generation's "do not show the made frames" ("<mapping>-fgskip", version 41, a shared buffer made with the link):
 // the helper clears its first byte before each job's evaluates and NVIDIA sets it (OutputDisableInterpolation); then

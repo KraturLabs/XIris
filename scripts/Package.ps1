@@ -1,11 +1,12 @@
 [CmdletBinding()]
 param([Parameter(Mandatory)][string]$Version, [string]$Config = 'RelWithDebInfo')
-# Makes the download, build\package\XIris-<Version>.zip, from scripts\Build.ps1's result. DLSS is part of every release:
-# without NVIDIA's library there is no package.
+# Makes the download, build\package\XIris-<Version>.zip, from scripts\Build.ps1's result. DLSS and FSR are part of every
+# release: without NVIDIA's and AMD's libraries there is no package.
 $ErrorActionPreference = 'Stop'
 $repo = Split-Path $PSScriptRoot -Parent
 $built = Join-Path $repo "build\renderer\$Config"
 $dlss = Join-Path $repo 'third_party\dlss'
+$fsr = Join-Path $repo 'third_party\fidelityfx\Kits\FidelityFX'
 $out = Join-Path $repo "build\package\XIris-$Version"
 $zip = "$out.zip"
 if (Test-Path $out) { throw "$out is already there" }
@@ -15,6 +16,16 @@ if (-not (Select-String -Quiet -LiteralPath (Join-Path $repo 'build\helper\CMake
     -not (Test-Path (Join-Path $repo 'build\helper\xiris-helper.vcxproj')) -or
     -not (Select-String -Quiet -LiteralPath (Join-Path $repo 'build\helper\xiris-helper.vcxproj') -Pattern 'look_sr\.cpp')) {
     throw 'The helper was built without DLSS: run scripts\Get-Dlss.ps1, then scripts\Build.ps1 -Reconfigure'
+}
+if (-not (Select-String -Quiet -LiteralPath (Join-Path $repo 'build\helper\xiris-helper.vcxproj') -Pattern 'look_fsr\.cpp')) {
+    throw 'The helper was built without FSR: run scripts\Get-Fsr.ps1, then scripts\Build.ps1 -Reconfigure'
+}
+# AMD's signed loader and upscaler (FSR), under the same kind of signature check.
+$amd = foreach ($name in 'amd_fidelityfx_loader_dx12.dll', 'amd_fidelityfx_upscaler_dx12.dll') {
+    $file = Join-Path $fsr "signedbin\$name"
+    $signature = Get-AuthenticodeSignature -LiteralPath $file
+    if ($signature.Status -ne 'Valid' -or $signature.SignerCertificate.Subject -notmatch 'O=Advanced Micro Devices') { throw "AMD's signature on $file is not valid" }
+    $file
 }
 $library = Join-Path $dlss 'lib\Windows_x86_64\rel\nvngx_dlss.dll'
 $signature = Get-AuthenticodeSignature -LiteralPath $library
@@ -28,7 +39,7 @@ if ($signature.Status -ne 'Valid' -or $signature.SignerCertificate.Subject -notm
 $framegen = Join-Path $dlss 'lib\Windows_x86_64\rel\nvngx_dlssg.dll'
 $signature = Get-AuthenticodeSignature -LiteralPath $framegen
 if ($signature.Status -ne 'Valid' -or $signature.SignerCertificate.Subject -notmatch 'O=NVIDIA Corporation') { throw "NVIDIA's signature on $framegen is not valid" }
-Copy-Item -LiteralPath "$built\d3d8.dll", "$built\xiris-helper.exe", $library, $denoiser, $framegen -Destination $out
+Copy-Item -LiteralPath "$built\d3d8.dll", "$built\xiris-helper.exe", $library, $denoiser, $framegen, $amd[0], $amd[1] -Destination $out
 Copy-Item -LiteralPath (Join-Path $repo 'addons\xiris\xiris.lua'), (Join-Path $repo 'addons\xiris\xiris_rows.lua') -Destination "$out\addons\xiris"
 Copy-Item -LiteralPath (Join-Path $repo 'addons\windower\xiris\xiris.lua'), (Join-Path $repo 'addons\windower\xiris\xiris_rows.lua') -Destination "$out\windower\xiris"
 Copy-Item -LiteralPath (Join-Path $repo 'README.md'), (Join-Path $repo 'CHANGELOG.md'), (Join-Path $repo 'CREDITS.md') -Destination $out
@@ -37,6 +48,7 @@ Copy-Item -LiteralPath (Join-Path $repo 'LICENSING.md') -Destination "$out\licen
 Copy-Item -LiteralPath (Join-Path $repo 'THIRD_PARTY_NOTICES.md') -Destination "$out\licenses"
 Copy-Item -LiteralPath (Join-Path $repo 'licenses\DLSS-third-party.txt') -Destination "$out\licenses"
 Copy-Item -LiteralPath (Join-Path $dlss 'LICENSE.txt') -Destination "$out\licenses\NVIDIA-RTX-SDKs-License.txt"
+Copy-Item -LiteralPath (Join-Path $fsr 'docs\license.md') -Destination "$out\licenses\AMD-FidelityFX-License.md"
 Compress-Archive -Path "$out\*" -DestinationPath $zip
 Write-Host ('{0} ({1:N1} MB), commit {2}' -f $zip, ((Get-Item $zip).Length / 1MB), (git -C $repo rev-parse --short HEAD))
 Get-ChildItem -Recurse -File $out | ForEach-Object { '{0}  {1}' -f (Get-FileHash -LiteralPath $_.FullName).Hash, $_.FullName.Substring($out.Length + 1) }

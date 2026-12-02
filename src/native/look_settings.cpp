@@ -300,6 +300,12 @@ void look_read_ini(LookOptions &o, const std::function<std::string(const char *k
         o.*field = uint32_t(m - std::begin(modes));
     }
     if (o.dlss) o.dlss_last = o.dlss;
+    if (const std::string text = get("native.upscaler"); !text.empty()) {   // which upscaler runs those modes
+        static const char *names[Upscalers] = {"auto", "dlss", "fsr"};
+        const auto m = std::find_if(std::begin(names), std::end(names), [&](const char *w) { return text == w; });
+        if (m == std::end(names)) bad("native.upscaler", text, "auto, dlss or fsr");
+        else o.upscaler = uint32_t(m - std::begin(names));
+    }
 }
 
 bool look_apply_command(LookOptions &o, const char *line) {
@@ -373,6 +379,10 @@ bool look_apply_command(LookOptions &o, const char *line) {
             if (is(word, "next")) { next.dlss = next.dlss_last = next.dlss ? next.dlss % DlssPerformance + 1 : next.dlss_last; ok = true; }
             if (is(word, "toggle")) { next.dlss = next.dlss ? DlssOff : next.dlss_last; ok = true; }
             if (ok && next.dlss) ++next.helper_serial;   // a new try after a failure too
+        } else if (is(verb, "upscaler")) {   // which upscaler runs the modes: auto, dlss or fsr (a new try too)
+            static const char *names[Upscalers] = {"auto", "dlss", "fsr"};
+            for (uint32_t u = 0; u < Upscalers; ++u)
+                if (is(word, names[u])) { next.upscaler = u; ++next.helper_serial; ok = true; }
         }
         else if (is(verb, "view")) {   // the check views; "next" cycles them on the add-on's key
             static const char *names[ViewCount] = {"off", "motion", "error", "depth", "kind", "sun", "sunonly", "nosun", "bounce", "meters", "rays", "closed", "truth", "between"};
@@ -605,7 +615,9 @@ std::string look_describe(const LookOptions &o) {
         s += sharp;
     }
     static const char *dlss[DlssModes] = {"off", "DLAA", "Quality", "Balanced", "Performance"};
-    s += std::string(", DLSS ") + dlss[o.dlss < DlssModes ? o.dlss : 0] + " (in the headset " + dlss[o.vr_dlss < DlssModes ? o.vr_dlss : 0] + ")";
+    static const char *upscaler[Upscalers] = {"automatic", "DLSS", "FSR"};
+    s += std::string(", upscaling ") + dlss[o.dlss < DlssModes ? o.dlss : 0] + " (in the headset " + dlss[o.vr_dlss < DlssModes ? o.vr_dlss : 0] +
+         ") by " + upscaler[o.upscaler < Upscalers ? o.upscaler : 0];
     if (o.vr_edge > 0) {
         char text[96];
         snprintf(text, sizeof text, ", in the headset a quarter of the light's rays beyond %.0f degrees from the lens centre", o.vr_edge);
@@ -796,10 +808,10 @@ float look_halton(uint32_t index, uint32_t base) {
     return r;
 }
 
-uint32_t look_jitter_phases(uint64_t window_pixels, uint64_t world_pixels) {
-    if (!world_pixels) return 32;
+uint32_t look_jitter_phases(uint64_t window_pixels, uint64_t world_pixels, uint32_t least) {
+    if (!world_pixels) return least;
     const uint64_t phases = (8 * window_pixels + world_pixels - 1) / world_pixels;
-    return uint32_t((std::max)(uint64_t(32), (std::min)(phases, uint64_t(1024))));
+    return uint32_t((std::max)(uint64_t(least), (std::min)(phases, uint64_t(1024))));
 }
 
 void look_jitter_offset(uint32_t mode, uint64_t counter, uint32_t phases, float &x, float &y) {
@@ -911,9 +923,9 @@ std::string look_values(const LookOptions &o) {
              o.traced_surfaces, o.streaks, o.traced_screen, o.halos, o.traced_water, o.lamps_far);
     char maps[512];
     snprintf(maps, sizeof maps, "material_maps=%.3f\nmaterial_check=%u\nfps_limit=%u\nfps_background=%u\ncutscene_speed=%u\nframegen=%u\nvr_spacewarp=%u\n"
-             "preset=%u\npreset_keys=%s\n",
+             "preset=%u\npreset_keys=%s\nupscaler=%u\n",
              o.material_maps, o.material_check, o.fps_limit, o.fps_background, o.cutscene_speed, o.framegen, o.vr_spacewarp,
-             look_preset_of(o), look_preset_keys());
+             look_preset_of(o), look_preset_keys(), o.upscaler);
     return std::string(s) + more + maps;
 }
 }

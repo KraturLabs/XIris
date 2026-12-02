@@ -9,7 +9,7 @@ drawing only where the look or the speed needs it: scenery and characters are dr
 lights can see what the game's camera doesn't.
 
 **Two programs.** The game is 32-bit, and ray tracing at this scale and DLSS need 64-bit. So `d3d8.dll` sends each finished world
-picture to `xiris-helper.exe`, with its motion, its depth and the scene's models. The helper adds the light, runs DLSS
+picture to `xiris-helper.exe`, with its motion, its depth and the scene's models. The helper adds the light, runs DLSS or FSR
 and sends the result back in the same frame. Names and the interface are drawn afterwards, at full size. If the helper stops,
 the game goes on with the plain picture and the helper is started again.
 

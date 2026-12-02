@@ -345,12 +345,13 @@ void look_frame_end() {
     // The headset's own DLSS goes in before the rules that follow from DLSS (the helper and motion with it).
     const bool vr=stereo_.mode || stereo_.producer.configured();
     LookOptions chosen=look_;
+    chosen.upscaler=upscaler_for(look_.upscaler);   // never automatic from here on: the one in use (look_helper.inl)
     if (vr && chosen.look) chosen.dlss=chosen.vr_dlss;
     // Path tracing's own DLSS mode (flat), where path tracing will run with it: also with the DLSS tab off.
     else if (const uint32_t traced=look_traced_dlss(chosen)) chosen.dlss=traced;
-    // A card that cannot run DLSS: none, whatever the mode chosen (else an upscaling mode drew the picture smaller and only
-    // stretched it back, and in the headset the eyes' step stayed shut).
-    if (dlss_impossible()) chosen.dlss=DlssOff;
+    // A card that cannot run the upscaler in use (DLSS there, or FSR without AMD's files): none, whatever the mode chosen
+    // (else an upscaling mode drew the picture smaller and only stretched it back, and in the headset the eyes' step stayed shut).
+    if (upscaler_impossible(chosen.upscaler)) chosen.dlss=DlssOff;
     LookOptions want=look_effective(chosen);
     // Spacewarp in the headset: the eyes' depth and motion are made in the helper's step (eyes_cut_look), so it keeps the
     // helper on (a plain copy where nothing else asks for it), with or without DLSS.
@@ -457,7 +458,7 @@ void look_frame_end() {
             const size_t at=strlen(report);
             if (shift.jitter==JitterBig) snprintf(report+at,sizeof report-at," Camera shift: the big test shift.");
             else snprintf(report+at,sizeof report-at," Camera shift: on, %u steps.",jitter_phases_);
-        } else if (want.jitter) { const size_t at=strlen(report); snprintf(report+at,sizeof report-at," Camera shift: off until DLSS runs."); }
+        } else if (want.jitter) { const size_t at=strlen(report); snprintf(report+at,sizeof report-at," Camera shift: off until the upscaler runs."); }
         if (shift.mip_bias) { const size_t at=strlen(report); snprintf(report+at,sizeof report-at," Texture sharpness: mip bias %.2f.",mip_bias_now_); }
         if (want.helper) { const size_t at=strlen(report); snprintf(report+at,sizeof report-at,"%s",helper_report().c_str()); }
     }

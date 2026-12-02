@@ -4,7 +4,7 @@ if(NOT CMAKE_SIZEOF_VOID_P EQUAL 8)
   message(FATAL_ERROR "Build xiris-helper for x64")
 endif()
 # The renderer's 64-bit helper: the look role.
-add_executable(xiris-helper main.cpp look_protocol.hpp look_role.cpp look_role.hpp protocol.hpp)
+add_executable(xiris-helper main.cpp look_protocol.hpp look_role.cpp look_role.hpp look_upscale.hpp protocol.hpp)
 target_compile_features(xiris-helper PRIVATE cxx_std_17)
 target_compile_definitions(xiris-helper PRIVATE WIN32_LEAN_AND_MEAN NOMINMAX UNICODE _UNICODE _CRT_SECURE_NO_WARNINGS)
 target_link_libraries(xiris-helper PRIVATE d3d12 dxgi dxguid d3dcompiler)
@@ -80,4 +80,17 @@ if(EXISTS "${XIRIS_DLSS_SDK}/include/nvsdk_ngx.h")
   message(STATUS "xiris-helper: DLSS on (NGX SDK ${XIRIS_DLSS_SDK})")
 else()
   message(STATUS "xiris-helper: DLSS off (no NGX SDK)")
+endif()
+
+# AMD's FSR (look_fsr.cpp): the FidelityFX API's headers from AMD's SDK, outside the repository (scripts\Get-Fsr.ps1).
+# Nothing is linked: AMD's signed loader DLL is loaded beside the helper at run time. Without the headers the helper
+# builds without FSR (it then reports FSR unavailable and copies).
+set(XIRIS_FFX_SDK "${CMAKE_CURRENT_SOURCE_DIR}/../../third_party/fidelityfx/Kits/FidelityFX" CACHE PATH "AMD FidelityFX SDK (its Kits/FidelityFX folder)")
+if(EXISTS "${XIRIS_FFX_SDK}/upscalers/include/ffx_upscale.h")
+  target_sources(xiris-helper PRIVATE look_fsr.cpp look_fsr.hpp)
+  target_include_directories(xiris-helper PRIVATE "${XIRIS_FFX_SDK}/api/include" "${XIRIS_FFX_SDK}/upscalers/include")
+  target_compile_definitions(xiris-helper PRIVATE XI12_FFX=1)
+  message(STATUS "xiris-helper: FSR on (FidelityFX SDK ${XIRIS_FFX_SDK})")
+else()
+  message(STATUS "xiris-helper: FSR off (no FidelityFX SDK)")
 endif()

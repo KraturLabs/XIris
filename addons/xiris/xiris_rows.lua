@@ -23,7 +23,7 @@ M.COMMANDS = {
     fps_background = function(v) v = tonumber(v) or 0; return 'fps background ' .. (v == 0 and 'off' or tostring(v)) end,
     cutscene_speed = function(v) v = tonumber(v) or 1; return 'cutscene ' .. (v <= 1 and 'off' or tostring(v)) end,
     dlss = cmd('dlss', word(DLSS, 'off')), vr_dlss = cmd('dlss vr', word(DLSS, 'quality')), vr_edge = number('vr edge'), vr_spacewarp = switch('spacewarp'),
-    dlss_effects = switch('dlss effects'),
+    dlss_effects = switch('dlss effects'), upscaler = cmd('upscaler', word({ [0] = 'auto', 'dlss', 'fsr' }, 'auto')),
     framegen = function(v) local n = tonumber(v) or 0; return 'framegen ' .. (n >= 1 and n <= 3 and (n + 1) .. 'x' or 'off') end,
     sun = switch('sun'), sun_cutouts = switch('sun cutouts'), plant_self = number('sun plantself'),
     sun_characters = switch('sun characters'), bodies_pixel = switch('sun pixel'), sun_own = switch('sun own'),
@@ -93,14 +93,14 @@ M.ORDER = { 'look', 'preset', 'world', 'vsync', 'fps_limit', 'fps_background', '
     'traced_bounces', 'traced_characters', 'traced_lamps', 'traced_preset', 'traced_shine', 'traced_rough', 'traced_sky',
     'traced_dlss', 'traced', 'spell_light', 'spell_reach', 'paint_shade', 'air_fog', 'streaks', 'halos', 'mist', 'gear_shine',
     'traced_dome', 'traced_surfaces', 'traced_screen', 'traced_water', 'material_maps', 'ao', 'shaft_strength', 'shafts', 'glows_still', 'glows', 'lamp_halos', 'sun_own',
-    'sun_strength', 'sun_darkness', 'sun_characters_shade', 'sun', 'dlss', 'vr_dlss', 'vr_edge', 'vr_spacewarp', 'framegen', 'show_fps' }
+    'sun_strength', 'sun_darkness', 'sun_characters_shade', 'sun', 'upscaler', 'dlss', 'vr_dlss', 'vr_edge', 'vr_spacewarp', 'framegen', 'show_fps' }
 
 -- The tabs: the word that opens each (/xiris <word>) and its title. The words stay as they were, so old shortcuts work;
 -- TAB_WORDS adds the new names' words.
-M.TABS = { { 'display', 'Display' }, { 'dlss', 'DLSS' }, { 'sun', 'Sun & Moon' }, { 'bounce', 'GI' },
+M.TABS = { { 'display', 'Display' }, { 'dlss', 'Upscaling' }, { 'sun', 'Sun & Moon' }, { 'bounce', 'GI' },
     { 'shade', 'Shadows & AO' }, { 'lamps', 'Local Lights' }, { 'traced', 'Path Tracing' }, { 'effects', 'Effects' },
     { 'checks', 'Diagnostics' }, { 'vr', 'VR', vr = true } }
-M.TAB_WORDS = { gi = 'bounce', shadows = 'shade', ao = 'shade', lights = 'lamps', pathtracing = 'traced', pt = 'traced',
+M.TAB_WORDS = { upscaling = 'dlss', fsr = 'dlss', gi = 'bounce', shadows = 'shade', ao = 'shade', lights = 'lamps', pathtracing = 'traced', pt = 'traced',
     diagnostics = 'checks' }
 -- The tab a word opens (its place in M.TABS), or nil.
 function M.tab_of(w)
@@ -168,24 +168,36 @@ local function display(c)
     }
 end
 
+-- The upscaler (the renderer's state_upscaler: the one in use) and its modes; mode 1 is DLSS's DLAA or FSR's Native AA
+-- (a modes row's `dlaa`: that mode's name).
+local function upscaler_of(c)
+    local fsr = c.v.state_upscaler == 'fsr'
+    return fsr, fsr and 'Native AA' or 'DLAA', (fsr and c.v.state_fsr_available or c.v.state_dlss_available) == 'no'
+end
 local function dlss(c)
     local s, rows = c.v.state_dlss or 'off', {}
     local function add(r) if r then rows[#rows + 1] = r end end
-    if c.v.state_dlss_available == 'no' then add(state('DLSS is unavailable: ' .. (c.v.state_dlss_why or '?') .. '.')) end
-    add({ kind = 'modes', key = 'dlss', label = 'NVIDIA DLSS / DLAA', off = c.v.state_dlss_available == 'no',
-        help = 'DLAA smooths edges at full resolution. Quality, Balanced and Performance draw the world smaller and '
-            .. 'upscale it for more FPS. Menus and names stay sharp. Needs an NVIDIA RTX card.',
+    local fsr, dlaa, blocked = upscaler_of(c)
+    local chosen = c.num('upscaler')
+    add(choice('upscaler', 'Upscaler', { { 0, 'Automatic' }, { 1, 'NVIDIA DLSS' }, { 2, 'AMD FSR' } }, 'Which upscaler runs the '
+        .. 'modes below. Automatic: DLSS where it runs, else FSR. DLSS needs an NVIDIA RTX card; FSR runs on any card. Path '
+        .. 'Tracing needs DLSS.'))
+    if c.v.state_dlss_available == 'no' and chosen ~= 2 then add(state('DLSS is unavailable: ' .. (c.v.state_dlss_why or '?') .. '.')) end
+    if c.v.state_fsr_available == 'no' and chosen ~= 1 then add(state('FSR is unavailable: ' .. (c.v.state_fsr_why or '?') .. '.')) end
+    add({ kind = 'modes', key = 'dlss', label = fsr and 'AMD FSR / Native AA' or 'NVIDIA DLSS / DLAA', off = blocked, dlaa = dlaa,
+        help = dlaa .. ' smooths edges at full resolution. Quality, Balanced and Performance draw the world smaller and '
+            .. 'upscale it for more FPS. Menus and names stay sharp.',
         vr_why = 'In VR: VR DLSS, on the VR tab' })
     if not c.vr and (c.v.state_fallback or '') ~= '' and c.num('dlss') >= 2 and tonumber(c.v.state_dlss_mode) ~= c.num('dlss') then
-        add(state('Using DLAA instead: the world could not be drawn at this mode\'s size (' .. c.v.state_fallback .. ').'))
+        add(state('Using ' .. dlaa .. ' instead: the world could not be drawn at this mode\'s size (' .. c.v.state_fallback .. ').'))
     end
     add(state(s == 'on' and (c.num('dlss') == 0 and 'Active for Path Tracing (its own DLSS mode).' or 'Active.')
         or s == 'making' and 'Starting (a few seconds the first time).' or s == 'stalled'
         and 'Paused: its last frame was refused; the plain picture until it recovers.' or s == 'failed'
         and 'Failed (code ' .. (c.v.state_dlss_code or '?') .. ').' or nil))
-    if s == 'failed' then add({ kind = 'button', label = 'Retry DLSS', act = function(set) set(c.vr and 'vr_dlss' or 'dlss', c.num(c.vr and 'vr_dlss' or 'dlss')) end }) end
-    add(toggle('dlss_effects', 'Reduce Particle Ghosting', 'DLSS is told where spells, glows and particles changed the '
-        .. 'picture this frame, so they don\'t smear or leave trails.', { why = 'Not used by Ray Reconstruction' }))
+    if s == 'failed' then add({ kind = 'button', label = fsr and 'Retry FSR' or 'Retry DLSS', act = function(set) set(c.vr and 'vr_dlss' or 'dlss', c.num(c.vr and 'vr_dlss' or 'dlss')) end }) end
+    add(toggle('dlss_effects', 'Reduce Particle Ghosting', 'The upscaler is told where spells, glows and particles changed '
+        .. 'the picture this frame, so they don\'t smear or leave trails.', { why = 'Not used by Ray Reconstruction' }))
     local f = c.v.state_framegen or 'off'
     add(choice('framegen', 'Frame Generation', { { 0, 'Off' }, { 1, '2x' }, { 2, '3x' }, { 3, '4x' } }, 'NVIDIA DLSS Frame '
         .. 'Generation: 2, 3 or 4 times as many frames reach the screen, made between the game\'s own (Max FPS counts the '
@@ -417,7 +429,7 @@ local function traced(c)
         state(c.on('traced') and s and s ~= 'on' and s ~= 'off' and 'Not running: ' .. s .. '.' or nil),
         choice('traced_dlss', 'Path Tracing DLSS Mode', { { 0, 'Same as DLSS Tab' }, { 1, 'DLAA' }, { 2, 'Quality' },
             { 3, 'Balanced' }, { 4, 'Performance' } }, 'The DLSS mode while path tracing runs; a mode here also lets it run '
-            .. 'with the DLSS tab Off. Ray Reconstruction costs far more at full size: Quality is about twice as fast as DLAA.',
+            .. 'with the Upscaling tab Off. Ray Reconstruction costs far more at full size: Quality is about twice as fast as DLAA.',
             { indent = 1, off = off, vr_why = 'In VR: VR DLSS (the VR tab)' }),
         choice('traced_bounces', 'Light Bounces', { { 1, '1 (Least Grain)' }, { 2, '2 Bounces' }, { 3, '3 Bounces' } },
             'How many bounces are traced ray by ray before the light probes take over. More: finer bounced light, more '
@@ -513,8 +525,9 @@ local function vr(c)
     local function h(o) o = o or {}; o.headset = true; return o end
     return {
         heading('Image Quality'),
-        { kind = 'modes', key = 'vr_dlss', label = 'VR DLSS / DLAA', off = c.v.state_dlss_available == 'no',
-            help = 'The headset\'s own DLSS mode, apart from the desktop one. Spacewarp needs a mode other than Off.' },
+        { kind = 'modes', key = 'vr_dlss', label = c.v.state_upscaler == 'fsr' and 'VR FSR / Native AA' or 'VR DLSS / DLAA',
+            off = select(3, upscaler_of(c)), dlaa = select(2, upscaler_of(c)),
+            help = 'The headset\'s own upscaling mode (the Upscaling tab\'s upscaler), apart from the desktop one.' },
         slider('vr_edge', 'Lens Edge Optimization', 0, 60, '%.0f degrees', 1, 'Beyond this angle from the middle of each '
             .. 'lens, where the lens blurs the picture anyway, shadows, lamp light and AO are worked out for one pixel in '
             .. 'four, and Volumetric Lighting takes half its steps: faster. 0: every pixel in full.', { step = 5 }),
