@@ -2,6 +2,10 @@
 
 ## Unreleased
 
+- Nights are no longer dark under Windower, or wherever the game lights the outdoors with two lights instead of one. It
+  then keeps the sun in its first light, under the ground at night, and the moon in a second. XIris read only the first,
+  so at night its sun and moon light came from below and the scenery stayed in shadow. It now takes the light that is
+  above, as the game itself does when it lights with one.
 - The game no longer freezes for about half a second the first time the world appears after logging in (from the second
   start on). XIris's own shaders (its scenery, its passes for the picture, glows and shadows) are kept in `shader-cache.bin`
   like the game's, so they are built once per install, not at every start.

@@ -70,6 +70,9 @@ bool eye_query_fields_match(const ClientText &text, const ScreenVisibilityHooks 
 struct EnvironmentHooks {
     uintptr_t projection_call, set_transform;
     uint32_t projection_offset, light_slot_offset, ambient_offset;
+    // The second light's slot. The game lights the outdoors with one light (whichever of sun and moon is above) or,
+    // in its other mode, with two: the sun always first, the moon second.
+    uint32_t second_slot_offset;
 };
 
 const char *discover_environment_hooks(ClientText text, EnvironmentHooks &out);

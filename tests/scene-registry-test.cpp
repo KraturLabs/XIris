@@ -1414,6 +1414,7 @@ int main(int argc,char **argv) {
         CHECK(!discover_vr_cursor(ambiguous,rejected) && !rejected.project);
         EnvironmentHooks env{}; WorldCasterLayout world{}; SceneryLayout scenery{};
         CHECK(!discover_environment_hooks(t,env)); CHECK(!discover_world_caster_layout(t,env,world));
+        CHECK(env.second_slot_offset==env.light_slot_offset+4);   // (the moon's slot, beside the sun's, when it lights with two)
         {   // the sun and moon's clock: the one ordinary arc call, its routine, the timer and the zone's fixed-time
             // field. A changed routine end (its RET size), an already-changed call (to code outside the client, as our
             // hook is, or elsewhere inside it) and an ambiguous image are refused: the stock path stays, never a guess.
