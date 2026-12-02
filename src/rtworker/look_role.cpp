@@ -36,6 +36,7 @@
 #include "look_clean_spread_cs.h"
 #include "look_clean_smooth_cs.h"
 #include "look_clean_finish_cs.h"
+#include "look_clean_prepare_cs.h"   // ... and AMD's Ray Regeneration's pictures from ours
 #endif
 #include <cmath>
 #include <share.h>
@@ -330,8 +331,9 @@ struct Opened {   // one generation's textures, as this process sees them
     ComPtr<ID3D12Resource> trace_colour, trace_albedo, trace_normal, trace_specular, trace_far, trace_under;
     // ... and its own grain remover's (pictures whose upscaler is FSR; ours alone at the render size, always unordered
     // access; all or none): the history, its moments and surfaces (two each: last frame's and this one's), the smoothing's
-    // two pictures; their table (look_clean.hlsl's t0 to t8, u0 to u8); the frames filtered on them (0: none yet).
-    ComPtr<ID3D12Resource> clean[8];
+    // two pictures, and AMD's Ray Regeneration's view distance (only where the pictures ask for it); their table
+    // (look_clean.hlsl's t0 to t8, u0 to u9); the frames filtered on them (0: none yet).
+    ComPtr<ID3D12Resource> clean[9];
     ComPtr<ID3D12DescriptorHeap> clean_heap;
     uint64_t clean_frames = 0;
     // Frame generation's made frame (shared, flat, the result's size and format; null: none on these pictures).
@@ -491,9 +493,16 @@ class Helper {
     // Path tracing's own grain remover (look_clean.hlsl), for pictures whose upscaler is FSR (Ray Reconstruction is
     // NVIDIA's): its table's root and four programs (none where the card cannot read its pictures back as it writes them).
     ComPtr<ID3D12RootSignature> clean_root_;
-    ComPtr<ID3D12PipelineState> clean_pso_[4];   // gather, spread, smooth, finish
+    ComPtr<ID3D12PipelineState> clean_pso_[5];   // gather, spread, smooth, finish; prepare (AMD's Ray Regeneration)
     bool clean_missed_[2]{true, true};   // the last job did not run it on this view: its history starts afresh
     bool clean_pass(ID3D12GraphicsCommandList2 *list, Opened &g, const Slot &slot, bool afresh);
+#ifdef XI12_FFX_REGEN
+    // AMD's Ray Regeneration in our own grain remover's place where the pictures ask for it (GenerationRegen) and it is
+    // made: the flat view's or the left eye's, and the right eye's (each its own history); the camera's last place for it.
+    FsrRegen regen_[2];
+    float regen_camera_[2][3]{};
+    void open_regen(const Generation &g, Opened &out, unsigned view);
+#endif
     uint32_t truth_frames_ = 0;
     uint64_t truth_generation_ = 0, truth_epoch_ = 0, truth_n_ = 0;
     float truth_camera_[16]{};
@@ -1374,14 +1383,14 @@ void Helper::open_sun() {
             if (log())
                 fprintf(log_, "sun: soft edges unavailable (0x%08X); hard shadows\n", unsigned(soft)), fflush(log_);
         }
-        // Path tracing's own grain remover: its constants (24 values) and one table (t0 to t8, u0 to u8). Its pictures
+        // Path tracing's own grain remover: its constants (12 values) and one table (t0 to t8, u0 to u9). Its pictures
         // are read back while written (a typed load of half floats), which every card with ray tracing does; a card that
         // says otherwise has no path tracing with FSR.
         D3D12_FEATURE_DATA_D3D12_OPTIONS options{};
         HRESULT clean = dev_->CheckFeatureSupport(D3D12_FEATURE_D3D12_OPTIONS, &options, sizeof options);
         if (SUCCEEDED(clean) && !options.TypedUAVLoadAdditionalFormats)
             clean = E_NOTIMPL;
-        const D3D12_DESCRIPTOR_RANGE clean_table[2] = {{D3D12_DESCRIPTOR_RANGE_TYPE_SRV, 9, 0, 0, 0}, {D3D12_DESCRIPTOR_RANGE_TYPE_UAV, 9, 0, 0, 9}};
+        const D3D12_DESCRIPTOR_RANGE clean_table[2] = {{D3D12_DESCRIPTOR_RANGE_TYPE_SRV, 9, 0, 0, 0}, {D3D12_DESCRIPTOR_RANGE_TYPE_UAV, 10, 0, 0, 9}};
         D3D12_ROOT_PARAMETER clean_params[2]{};
         clean_params[0].ParameterType = D3D12_ROOT_PARAMETER_TYPE_32BIT_CONSTANTS;
         clean_params[0].Constants.Num32BitValues = 12;
@@ -1395,9 +1404,10 @@ void Helper::open_sun() {
             clean = D3D12SerializeRootSignature(&clean_rd, D3D_ROOT_SIGNATURE_VERSION_1, &clean_blob, &clean_errors);
         if (SUCCEEDED(clean))
             clean = dev_->CreateRootSignature(0, clean_blob->GetBufferPointer(), clean_blob->GetBufferSize(), IID_PPV_ARGS(&clean_root_));
-        const D3D12_SHADER_BYTECODE clean_code[4] = {{kLookClean_gather, sizeof kLookClean_gather}, {kLookClean_spread, sizeof kLookClean_spread},
-                                                     {kLookClean_smooth, sizeof kLookClean_smooth}, {kLookClean_finish, sizeof kLookClean_finish}};
-        for (unsigned i = 0; i < 4 && SUCCEEDED(clean); ++i) {
+        const D3D12_SHADER_BYTECODE clean_code[5] = {{kLookClean_gather, sizeof kLookClean_gather}, {kLookClean_spread, sizeof kLookClean_spread},
+                                                     {kLookClean_smooth, sizeof kLookClean_smooth}, {kLookClean_finish, sizeof kLookClean_finish},
+                                                     {kLookClean_prepare, sizeof kLookClean_prepare}};
+        for (unsigned i = 0; i < 5 && SUCCEEDED(clean); ++i) {
             D3D12_COMPUTE_PIPELINE_STATE_DESC pd{};
             pd.pRootSignature = clean_root_.Get();
             pd.CS = clean_code[i];
@@ -2660,12 +2670,43 @@ bool Helper::clean_pass(ID3D12GraphicsCommandList2 *list, Opened &g, const Slot 
         list->Dispatch(gx, gy, 1);
         list->ResourceBarrier(1, &between);
     };
-    run(0);   // gather
-    run(1);   // spread (into the first smoothing picture)
-    for (unsigned k = 0; k < 4; ++k) {   // smooth: 1, 2, 4 and 8 pixels apart, back and forth (the last into the first)
-        j.step[2] = 1u << k;
-        j.step[3] = (k ? 0u : 1u) | effects | (k & 1) << 2 | ((k & 1) ^ 1) << 3;
-        run(2);
+    bool amd = false;   // AMD's Ray Regeneration ran in our grain remover's place (its result the first smoothing picture)
+#ifdef XI12_FFX_REGEN
+    const unsigned v = g.view & 1;
+    if (FsrRegen &regen = regen_[v]; (g.desc.before & GenerationRegen) && regen.ready() && regen.width() == w && regen.height() == h &&
+                                      g.clean[8] && clean_pso_[4]) {
+        run(4);   // prepare: AMD's pictures from ours
+        float inverse[16], camera[3] = {};
+        if (invert4(slot.view, inverse))
+            camera[0] = inverse[12], camera[1] = inverse[13], camera[2] = inverse[14];
+        float projection[16];
+        std::memcpy(projection, slot.projection, sizeof projection);
+        projection[8] = projection[9] = 0.f;   // (row 2's x and y: the camera shift, given to AMD apart)
+        FsrRegen::Inputs in{};
+        in.signal = g.clean[0].Get(), in.output = g.clean[6].Get(), in.depth = g.clean[8].Get(), in.normals = g.clean[1].Get();
+        in.albedo = g.clean[7].Get(), in.motion = g.motion.Get();
+        in.render_w = w, in.render_h = h, in.jitter_x = slot.jitter[0], in.jitter_y = slot.jitter[1];
+        in.view = slot.view, in.projection = projection;
+        for (unsigned k = 0; k < 3; ++k)
+            in.camera_delta[k] = j.step[1] ? 0.f : regen_camera_[v][k] - camera[k], regen_camera_[v][k] = camera[k];
+        in.reset = j.step[1] != 0;
+        amd = regen.evaluate(list, in);
+        list->SetDescriptorHeaps(1, own);   // (AMD's own table and root were bound: ours again)
+        list->SetComputeRootSignature(clean_root_.Get());
+        list->SetComputeRootDescriptorTable(1, g.clean_heap->GetGPUDescriptorHandleForHeapStart());
+        list->ResourceBarrier(1, &between);
+        if (!amd && log())
+            fprintf(log_, "regen: AMD's Ray Regeneration refused this frame (%u); our own grain remover for it\n", regen.result()), fflush(log_);
+    }
+#endif
+    if (!amd) {
+        run(0);   // gather
+        run(1);   // spread (into the first smoothing picture)
+        for (unsigned k = 0; k < 4; ++k) {   // smooth: 1, 2, 4 and 8 pixels apart, back and forth (the last into the first)
+            j.step[2] = 1u << k;
+            j.step[3] = (k ? 0u : 1u) | effects | (k & 1) << 2 | ((k & 1) ^ 1) << 3;
+            run(2);
+        }
     }
     D3D12_RESOURCE_BARRIER t{};
     t.Type = D3D12_RESOURCE_BARRIER_TYPE_TRANSITION;
@@ -2678,6 +2719,43 @@ bool Helper::clean_pass(ID3D12GraphicsCommandList2 *list, Opened &g, const Slot 
     list->ResourceBarrier(1, &t);
     return true;
 }
+
+#ifdef XI12_FFX_REGEN
+// AMD's Ray Regeneration for pictures that ask for it (GenerationRegen, with path tracing before FSR): made, or made again
+// for another size, once, before the generation is acknowledged; not made (not on this card, AMD's DLL missing, no room):
+// our own grain remover runs instead. Control::regen_state tells the renderer.
+void Helper::open_regen(const Generation &g, Opened &out, unsigned view) {
+    FsrRegen &regen = regen_[view & 1];
+    const char *const eye = g.views == 2 ? (view ? " for the right eye" : " for the left eye") : "";
+    const auto failed = [&](const char *why) {
+        InterlockedExchange(&c_->regen_state, PartFailed);
+        if (log())
+            fprintf(log_, "regen: AMD's Ray Regeneration not made%s: %s; our own grain remover instead\n", eye, why), fflush(log_);
+    };
+    if (!out.clean_heap || !out.clean[8] || !clean_pso_[4])
+        return failed("no room for its pictures");
+    if (regen.ready() && regen.width() == g.render_width && regen.height() == g.render_height) {
+        InterlockedExchange(&c_->regen_state, PartReady);
+        return;
+    }
+    if (!regen.started() && !regen.start(dev_.Get(), own_folder().c_str(), log()))
+        return failed(regen.why());
+    if (!regen.available())
+        return failed(regen.why());
+    if (regen.ready()) {   // made for another size: the old one goes once our queue is past it
+        if (!wait_own(fence_value_))
+            return;
+        regen.release();
+    }
+    if (!regen.create(g.render_width, g.render_height))
+        return failed(regen.why());
+    InterlockedExchange(&c_->regen_state, PartReady);
+    if (log())
+        fprintf(log_, "regen: AMD's Ray Regeneration made%s, %ux%u, %.0f MB of video memory\n", eye, g.render_width, g.render_height,
+                double(regen.memory()) / 1048576.0),
+            fflush(log_);
+}
+#endif
 #endif
 
 HRESULT Helper::open_generation(const Generation &g, Opened &out, unsigned view) {
@@ -2916,11 +2994,12 @@ HRESULT Helper::open_generation(const Generation &g, Opened &out, unsigned view)
                 out.trace_under.Reset();
         // Our own grain remover's pictures and table, where path tracing runs before FSR (all or none).
         if (out.trace_colour && clean_pso_[3] && (g.before & 2) && generation_upscaler(g) == UpscalerFsr) {
-            const DXGI_FORMAT kept[8] = {DXGI_FORMAT_R16G16B16A16_FLOAT, DXGI_FORMAT_R16G16B16A16_FLOAT, DXGI_FORMAT_R16G16_FLOAT,
+            const DXGI_FORMAT kept[9] = {DXGI_FORMAT_R16G16B16A16_FLOAT, DXGI_FORMAT_R16G16B16A16_FLOAT, DXGI_FORMAT_R16G16_FLOAT,
                                          DXGI_FORMAT_R16G16_FLOAT, DXGI_FORMAT_R16G16B16A16_FLOAT, DXGI_FORMAT_R16G16B16A16_FLOAT,
-                                         DXGI_FORMAT_R16G16B16A16_FLOAT, DXGI_FORMAT_R16G16B16A16_FLOAT};
+                                         DXGI_FORMAT_R16G16B16A16_FLOAT, DXGI_FORMAT_R16G16B16A16_FLOAT, DXGI_FORMAT_R32_FLOAT};
+            const unsigned pictures = g.before & GenerationRegen ? 9 : 8;
             bool made = true;
-            for (unsigned i = 0; i < 8 && made; ++i) {
+            for (unsigned i = 0; i < pictures && made; ++i) {
                 D3D12_RESOURCE_DESC cd{};
                 cd.Dimension = D3D12_RESOURCE_DIMENSION_TEXTURE2D;
                 cd.Width = g.render_width;
@@ -2934,7 +3013,7 @@ HRESULT Helper::open_generation(const Generation &g, Opened &out, unsigned view)
             }
             D3D12_DESCRIPTOR_HEAP_DESC hd{};
             hd.Type = D3D12_DESCRIPTOR_HEAP_TYPE_CBV_SRV_UAV;
-            hd.NumDescriptors = 18;
+            hd.NumDescriptors = 19;
             hd.Flags = D3D12_DESCRIPTOR_HEAP_FLAG_SHADER_VISIBLE;
             if (made)
                 made = SUCCEEDED(dev_->CreateDescriptorHeap(&hd, IID_PPV_ARGS(&out.clean_heap)));
@@ -2951,9 +3030,9 @@ HRESULT Helper::open_generation(const Generation &g, Opened &out, unsigned view)
                 }
                 D3D12_UNORDERED_ACCESS_VIEW_DESC uv{};
                 uv.ViewDimension = D3D12_UAV_DIMENSION_TEXTURE2D;
-                for (unsigned i = 0; i < 9; ++i, at.ptr += srv_size_) {
-                    uv.Format = i < 8 ? kept[i] : DXGI_FORMAT_R8G8B8A8_UNORM;
-                    dev_->CreateUnorderedAccessView(i < 8 ? out.clean[i].Get() : out.sun_lit.Get(), nullptr, &uv, at);
+                for (unsigned i = 0; i < 10; ++i, at.ptr += srv_size_) {   // (u8 the picture; u9 AMD's view distance, or none)
+                    uv.Format = i < 8 ? kept[i] : i == 8 ? DXGI_FORMAT_R8G8B8A8_UNORM : DXGI_FORMAT_R32_FLOAT;
+                    dev_->CreateUnorderedAccessView(i < 8 ? out.clean[i].Get() : i == 8 ? out.sun_lit.Get() : out.clean[8].Get(), nullptr, &uv, at);
                 }
             } else {
                 for (auto &c : out.clean)
@@ -3099,6 +3178,25 @@ HRESULT Helper::open_generation(const Generation &g, Opened &out, unsigned view)
                     g.result_width, g.result_height),
                 fflush(log_);
     }
+#ifdef XI12_FFX_REGEN
+    // AMD's Ray Regeneration asked for on these pictures: made now (else our own grain remover); not asked for: it goes.
+    if (SUCCEEDED(hr) && view < 2) {
+        if ((g.before & 2) && (g.before & GenerationRegen) && generation_upscaler(g) == UpscalerFsr && out.clean_heap)
+            open_regen(g, out, view);
+        else if (regen_[view].ready()) {
+            if (!wait_own(fence_value_))
+                return E_ABORT;
+            regen_[view].release();
+            InterlockedExchange(&c_->regen_state, PartOff);
+            if (log())
+                fprintf(log_, "regen: AMD's Ray Regeneration let go (not asked for on these pictures)\n"), fflush(log_);
+        } else if (!(g.before & GenerationRegen))
+            InterlockedExchange(&c_->regen_state, PartOff);
+    }
+#else
+    if (SUCCEEDED(hr) && (g.before & GenerationRegen))
+        InterlockedExchange(&c_->regen_state, PartFailed);   // (built without AMD's denoiser header)
+#endif
 #endif
 #ifdef XI12_NGX
     // Frame generation asked for on these pictures: made for them now, before the generation is acknowledged; not
@@ -3899,6 +3997,10 @@ int Helper::run() {
 #ifdef XI12_FFX
     fsr_[0].shutdown();
     fsr_[1].shutdown();
+#endif
+#if defined(XI12_FFX_REGEN) && defined(XI12_SUN)
+    regen_[0].shutdown();
+    regen_[1].shutdown();
 #endif
 #ifdef XI12_NGX
     sr_[0].shutdown();

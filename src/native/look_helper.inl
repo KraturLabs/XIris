@@ -1472,7 +1472,8 @@ void helper_frame_end(const LookOptions &want) {
     const uint32_t mode=want.dlss ? want.dlss : helper_sr_armed_ && look_.dlss_last==DlssDlaa ? uint32_t(DlssDlaa) : 0u;
     // Path tracing: Ray Reconstruction is made with the pictures (Generation::before's bits), so switching it, or its
     // model, takes new ones, as a DLSS mode does.
-    const uint32_t traced_key=want.traced && mode ? 2u | (want.traced_preset&3u)<<4 : 0u;
+    const uint32_t traced_key=want.traced && mode ? 2u | (want.traced_preset&3u)<<4 |
+        (want.traced_regen && want.upscaler==UpscalerFsr ? look::GenerationRegen : 0u) : 0u;   // (AMD's Ray Regeneration: with FSR)
     // Frame generation: made with the pictures too (`between` and NVIDIA's feature), so switching it takes new ones; at 3x
     // and 4x with a picture for each made frame, no more than the card allows once the helper has said (a second new set
     // then, when more were asked for).
@@ -2326,7 +2327,12 @@ std::string look_values_state(const LookOptions &want) const {
              presenter_.running() ? framegen_vrr_.follows : -1,fsr_fg ? "fsr" : "dlss",fg_available,fg_why);
     char shown[64];
     snprintf(shown,sizeof shown,"state_shown=%s\nstate_shown_fps=%.0f\n",shown_kind_,shown_fps_);
-    return std::string(s)+fg+shown+"state_materials="+(scenery_ ? scenery_->color.material_state() : std::string("off"))+"\n"+
+    // AMD's Ray Regeneration (path tracing with FSR, where asked for): on (made), unavailable (our own grain remover
+    // instead: the helper's log says why), starting, off.
+    const long regen=link.regen_state();
+    const char *regen_state=!(want.traced && want.traced_regen && want.upscaler==UpscalerFsr) ? "off" : regen==look::PartReady ? "on" :
+        regen==look::PartFailed ? "unavailable" : "starting";
+    return std::string(s)+fg+shown+"state_regen="+regen_state+"\n"+"state_materials="+(scenery_ ? scenery_->color.material_state() : std::string("off"))+"\n"+
         "state_timing="+(timing_why ? "off" : "on")+"\nstate_timing_why="+(timing_why ? timing_why : "")+"\n"+
         "state_smooth="+std::to_string(GameTime::routines_on())+" of "+std::to_string(GameTime::routines_present())+"\n"+
         // (this zone's light is the sun or moon: Original Lighting in Indoor Zones does nothing here)

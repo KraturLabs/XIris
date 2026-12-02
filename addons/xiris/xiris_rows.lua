@@ -52,7 +52,7 @@ M.COMMANDS = {
     traced_dlss = cmd('dlss traced', word({ [0] = 'same', 'dlaa', 'quality', 'balanced', 'performance' }, 'same')),
     traced_bounces = number('traced bounces'), traced_characters = number('traced characters'),
     traced_lamps = number('traced lamps'), traced_preset = cmd('traced preset', word({ [0] = 'default', 'd', 'e', 'f' }, 'default')),
-    traced_sky = number('traced sky'), traced_dome = switch('traced dome'), traced_shine = number('traced shine'),
+    traced_sky = number('traced sky'), traced_dome = switch('traced dome'), traced_regen = switch('traced regen'), traced_shine = number('traced shine'),
     traced_rough = number('traced rough'), traced_surfaces = switch('traced surfaces'), traced_water = number('traced water'),
     traced_screen = switch('traced screen'), material_maps = number('traced maps'),
     shafts = switch('shafts'), glows = switch('glows'), glows_still = switch('glows still'), lamp_halos = switch('glows lamps'), shaft_strength = number('shafts strength'), air_fog = number('shafts fog'),
@@ -93,7 +93,7 @@ M.ORDER = { 'look', 'preset', 'world', 'vsync', 'fps_limit', 'fps_background', '
     'lamps_indoor_light', 'lamps_indoors', 'lamps_marked', 'lamps_own', 'ao_strength', 'ao_radius', 'ao_bodies', 'bodies_pixel', 'dlss_effects',
     'traced_bounces', 'traced_characters', 'traced_lamps', 'traced_preset', 'traced_shine', 'traced_rough', 'traced_sky',
     'traced_dlss', 'traced', 'spell_light', 'spell_reach', 'paint_shade', 'air_fog', 'streaks', 'halos', 'mist', 'gear_shine',
-    'traced_dome', 'traced_surfaces', 'traced_screen', 'traced_water', 'material_maps', 'ao', 'shaft_strength', 'shafts', 'glows_still', 'glows', 'lamp_halos', 'sun_own',
+    'traced_dome', 'traced_surfaces', 'traced_screen', 'traced_water', 'traced_regen', 'material_maps', 'ao', 'shaft_strength', 'shafts', 'glows_still', 'glows', 'lamp_halos', 'sun_own',
     'sun_strength', 'sun_darkness', 'sun_characters_shade', 'sun', 'upscaler', 'dlss', 'vr_dlss', 'vr_edge', 'vr_spacewarp', 'framegen_by', 'framegen', 'show_fps' }
 
 -- The tabs: the word that opens each (/xiris <word>) and its title. The words stay as they were, so old shortcuts work;
@@ -451,6 +451,10 @@ local function traced(c)
         choice('traced_preset', 'Ray Reconstruction Model', { { 0, 'NVIDIA Default' }, { 1, 'Preset D' }, { 2, 'Preset E' },
             { 3, 'Preset F' } }, 'Which NVIDIA Ray Reconstruction model removes the grain (DLSS only). A change takes a moment.',
             { indent = 1, off = off or fsr }),
+        toggle('traced_regen', 'AMD Ray Regeneration', 'With FSR: AMD\'s own grain remover in place of XIris\'s, on Radeon '
+            .. 'RX 9000 cards and newer (Windows 11). Not yet tested on such a card.', { indent = 1, off = off or not fsr }),
+        state(c.on('traced') and fsr and c.on('traced_regen') and c.v.state_regen == 'unavailable'
+            and 'AMD Ray Regeneration does not run here: XIris\'s grain filter instead.' or nil),
         heading('Sky'),
         slider('traced_sky', 'Directional Skylight', 0, 100, PCT, 100, 'The sky lights by direction: toward the horizon in '
             .. 'the color of the game\'s haze. 0%: one color for the whole sky.', { indent = 1, off = off }),

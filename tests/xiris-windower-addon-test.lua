@@ -40,7 +40,7 @@ local FLAGS = { vsync = 'vsync', spacewarp = 'vr_spacewarp', detail = 'detail', 
     ['traced mapscheck'] = 'material_check', ['bounce caves'] = 'bounce_caves', glows = 'glows', ['glows still'] = 'glows_still', ['glows lamps'] = 'lamp_halos',
     ['lamps body'] = 'lamps_body', ['lamps single'] = 'lamps_single', ['lamps plants'] = 'lamps_plants',
     ['lamps crystals'] = 'lamps_crystals', ['lamps windows'] = 'lamps_windows', ['lamps all'] = 'lamps_all',
-    ['lamps indoors'] = 'lamps_indoors', ['lamps characters'] = 'lamps_marked', ['traced dome'] = 'traced_dome',
+    ['lamps indoors'] = 'lamps_indoors', ['lamps characters'] = 'lamps_marked', ['traced dome'] = 'traced_dome', ['traced regen'] = 'traced_regen',
     ['traced surfaces'] = 'traced_surfaces', ['traced screen'] = 'traced_screen' }
 local NUMBERS = { ['bounce floor'] = { 'bounce_floor', 0, 1 }, ['sun strength'] = { 'sun_strength', 0, 1 },
     ['lamps indoorlight'] = { 'lamps_indoor_light', 0, 1 }, sharpen = { 'sharpen', 0, 1 }, night = { 'night', 0, 1 }, mist = { 'mist', 0, 1 }, ['vr edge'] = { 'vr_edge', 0, 60 },

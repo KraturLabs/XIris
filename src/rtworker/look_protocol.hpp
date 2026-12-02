@@ -13,7 +13,7 @@
 #include <windows.h>
 
 namespace xi12::look {
-constexpr uint32_t magic = 0x4B4F4F4C, version = 43;   // 32: the effects mask; 33: the true picture; 34: path tracing; 35: each area's fog; 36: the air, the painted colours' dial; 37: the sky's rings; 38: which surfaces mirror, lamp halos, still water; 39: path tracing and streaks in the eyes; 40: frame generation; 41: its answer on a fence of its own ("<mapping>-between"); 42: FSR; 43: FSR frame generation   // 'LOOK'; the parked ray role's block has its own magic
+constexpr uint32_t magic = 0x4B4F4F4C, version = 44;   // 32: the effects mask; 33: the true picture; 34: path tracing; 35: each area's fog; 36: the air, the painted colours' dial; 37: the sky's rings; 38: which surfaces mirror, lamp halos, still water; 39: path tracing and streaks in the eyes; 40: frame generation; 41: its answer on a fence of its own ("<mapping>-between"); 42: FSR; 43: FSR frame generation; 44: AMD's Ray Regeneration   // 'LOOK'; the parked ray role's block has its own magic
 enum : LONG { Starting = 0, Ready = 1, Failed = 2, Stopped = 3 };
 constexpr DWORD exit_other_version = 4;   // the helper's exit code when this block is another XIris version's
 enum : uint32_t { ModeOff = 0, ModeCopy = 1, ModeMark = 2 };
@@ -69,6 +69,9 @@ constexpr uint32_t GenerationFsr = 1u << 12;
 // Bit 13 (version 43, with bit 8): the frames between are made by AMD's FSR Frame Generation, not NVIDIA's (one between two:
 // AMD's makes no more; a change publishes new pictures).
 constexpr uint32_t GenerationBetweenFsr = 1u << 13;
+// Bit 14 (version 44, with bit 1 and bit 12): path tracing's grain is removed by AMD's FSR Ray Regeneration where AMD's
+// loader has it for this card (Control::regen_state says), else by our own grain remover (a change publishes new pictures).
+constexpr uint32_t GenerationRegen = 1u << 14;
 inline uint32_t generation_upscaler(const Generation &g) { return g.before & GenerationFsr ? UpscalerFsr : UpscalerDlss; }
 constexpr unsigned max_between = 3;   // made frames between two at most (4x)
 // Frame generation's "do not show the made frames" ("<mapping>-fgskip", version 41, a shared buffer made with the link):
@@ -394,7 +397,10 @@ struct alignas(8) Control {
     // result, or no memory). Its cost: the helper's look-times.csv (between_ms).
     volatile LONG between_state, between_result;
     // ... (version 41): the frames between two NVIDIA allows on this card (MultiFrameCountMax; 0 until the helper asked).
-    volatile LONG between_most, between_spare;
+    // ... (version 44): AMD's Ray Regeneration where the pictures ask for it (GenerationRegen): PartOff until asked for,
+    // PartReady (made: it removes path tracing's grain), PartFailed (not on this card, or not made: our own grain
+    // remover instead; the helper's log says why).
+    volatile LONG between_most, regen_state;
     Slot slots[slot_count];
 };
 constexpr uint64_t bodies_refused_all = ~0ull;

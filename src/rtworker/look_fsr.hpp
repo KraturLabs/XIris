@@ -68,4 +68,51 @@ class FsrFg final : public Framegen {
     LARGE_INTEGER last_{};
     char why_text_[200]{};
 };
+
+#ifdef XI12_FFX_REGEN
+// AMD's FSR Ray Regeneration: AMD's own grain remover for path tracing (machine learned; Radeon RX 9000 and newer, Windows
+// 11), in our own grain remover's place where it is chosen and AMD's loader has a version of it for this card. Path
+// tracing's light without each pixel's own colour goes in as one signal (AMD's "indirect diffuse": the light and how far
+// its rays went); look_clean.hlsl's `prepare` writes AMD's pictures of the surfaces, its `finish` takes the result. The
+// signed amd_fidelityfx_denoiser_dx12.dll beside the helper.
+class FsrRegen {
+  public:
+    struct Inputs {
+        ID3D12Resource *signal, *output;            // the light (a: how far), its result (both unordered access)
+        ID3D12Resource *depth, *normals, *albedo;   // AMD's: view distance, octahedral normal (b roughness), colour
+        ID3D12Resource *motion;                     // ours, in render pixels (AMD's are in UV: scaled)
+        unsigned render_w, render_h;
+        float jitter_x, jitter_y;
+        const float *view, *projection;   // row vectors, as AMD's (the projection's jitter taken out)
+        float camera_delta[3];            // last frame's camera place less this frame's, in the world
+        bool reset;
+    };
+    bool start(ID3D12Device *dev, const wchar_t *folder, FILE *log);   // as Fsr::start
+    bool available();   // AMD's loader has a version of it for this card (asked once a start)
+    bool create(unsigned render_w, unsigned render_h);
+    bool evaluate(ID3D12GraphicsCommandList *list, const Inputs &in);
+    void release();
+    void shutdown();
+    bool started() const { return module_ != nullptr; }
+    bool ready() const { return context_ != nullptr; }
+    unsigned width() const { return width_; }
+    unsigned height() const { return height_; }
+    const char *why() const { return why_; }
+    unsigned result() const { return result_; }
+    unsigned long long memory();
+
+  private:
+    bool fail(const char *what, unsigned result);
+    HMODULE module_ = nullptr;
+    ID3D12Device *dev_ = nullptr;
+    FILE *log_ = nullptr;
+    void *functions_ = nullptr;   // ffxFunctions
+    void *context_ = nullptr;     // ffxContext
+    int available_ = -1;          // -1: not asked yet
+    unsigned width_ = 0, height_ = 0, result_ = 0;
+    unsigned long long frame_ = 0;   // AMD's frame number: one more each evaluate (any other step is a new start)
+    const char *why_ = "not started";
+    char why_text_[200]{};
+};
+#endif
 }

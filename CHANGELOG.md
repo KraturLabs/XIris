@@ -13,7 +13,10 @@
   removes path tracing's grain (each pixel's light added up over the frames it stays in view, then smoothed among its
   neighbours on the same surface, never across a texture's detail), and FSR upscales the picture as it does the game's.
   With DLSS, NVIDIA Ray Reconstruction does it as before. The Path Tracing tab's mode row is now **Path Tracing Upscaling
-  Mode**.
+  Mode**. Tested so far on an NVIDIA card with FSR chosen; not yet on AMD or Intel cards.
+- **AMD Ray Regeneration** (Path Tracing tab, off at first): with FSR, AMD's own machine-learned grain remover in place of
+  XIris's, on Radeon RX 9000 cards and newer (Windows 11). Elsewhere XIris's filter runs and the row says why. Not yet tested on
+  such a card. The download has one more AMD file, the signed `amd_fidelityfx_denoiser_dx12.dll`.
 
 ## 1.0.4
 

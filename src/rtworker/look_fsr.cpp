@@ -7,6 +7,10 @@
 #include <dx12/ffx_api_dx12.h>
 #include <ffx_upscale.h>
 #include <ffx_framegeneration.h>
+#ifdef XI12_FFX_REGEN
+#include <ffx_denoiser.h>
+#endif
+#include <cstring>
 
 namespace xi12::look {
 namespace {
@@ -304,4 +308,126 @@ void FsrFg::shutdown() {
     unload_loader(module_, functions_);
     why_ = "not started";
 }
+
+#ifdef XI12_FFX_REGEN
+bool FsrRegen::fail(const char *what, unsigned result) {
+    result_ = result;
+    snprintf(why_text_, sizeof why_text_, "%s (%u)", what, result);
+    why_ = why_text_;
+    if (log_)
+        fprintf(log_, "regen: %s\n", why_text_), fflush(log_);
+    return false;
+}
+
+bool FsrRegen::start(ID3D12Device *dev, const wchar_t *folder, FILE *log) {
+    log_ = g_log = log;
+    dev_ = dev;
+    unsigned error = 0;
+    if (!load_loader(folder, module_, functions_, error)) {
+        shutdown();
+        return fail(error ? "AMD's amd_fidelityfx_loader_dx12.dll is not beside the helper" : "AMD's loader lacks the FidelityFX API", error);
+    }
+    why_ = "started";
+    return true;
+}
+
+bool FsrRegen::available() {
+    if (available_ < 0 && functions_) {
+        uint64_t count = 0;
+        ffxQueryDescGetVersions q{};
+        q.header.type = FFX_API_QUERY_DESC_TYPE_GET_VERSIONS;
+        q.createDescType = FFX_API_CREATE_CONTEXT_DESC_TYPE_DENOISER;
+        q.device = dev_;
+        q.outputCount = &count;
+        const ffxReturnCode_t r = F(functions_).Query(nullptr, &q.header);
+        available_ = r == FFX_API_RETURN_OK && count > 0;
+        if (!available_)
+            fail("AMD's loader has no Ray Regeneration for this card (it needs a Radeon RX 9000 or newer, Windows 11 and "
+                 "amd_fidelityfx_denoiser_dx12.dll beside the helper)", r);
+    }
+    return available_ > 0;
+}
+
+bool FsrRegen::create(unsigned render_w, unsigned render_h) {
+    if (!functions_)
+        return fail("not started", result_);
+    if (!available())
+        return false;
+    ffxCreateBackendDX12Desc backend{};
+    backend.header.type = FFX_API_CREATE_CONTEXT_DESC_TYPE_BACKEND_DX12;
+    backend.device = dev_;
+    ffxCreateContextDescDenoiser c{};
+    c.header.type = FFX_API_CREATE_CONTEXT_DESC_TYPE_DENOISER;
+    c.header.pNext = &backend.header;
+    c.version = FFX_DENOISER_VERSION;
+    c.maxRenderSize = {render_w, render_h};
+    c.signalFlags = FFX_DENOISER_SIGNAL_INDIRECT_DIFFUSE;
+    ffxContext context = nullptr;
+    const ffxReturnCode_t r = F(functions_).CreateContext(&context, &c.header, nullptr);
+    if (r != FFX_API_RETURN_OK || !context)
+        return fail("AMD's loader could not make Ray Regeneration", r);
+    context_ = context;
+    width_ = render_w, height_ = render_h;
+    frame_ = 0;
+    result_ = r;
+    why_ = "in use";
+    return true;
+}
+
+bool FsrRegen::evaluate(ID3D12GraphicsCommandList *list, const Inputs &in) {
+    if (!context_)
+        return false;
+    ffxDispatchDescDenoiserIndirectDiffuse signal{};
+    signal.header.type = FFX_API_DISPATCH_DESC_TYPE_DENOISER_INDIRECT_DIFFUSE;
+    signal.signal.input = ffxApiGetResourceDX12(in.signal, FFX_API_RESOURCE_STATE_UNORDERED_ACCESS);
+    signal.signal.output = ffxApiGetResourceDX12(in.output, FFX_API_RESOURCE_STATE_UNORDERED_ACCESS);
+    ffxDispatchDescDenoiser d{};
+    d.header.type = FFX_API_DISPATCH_DESC_TYPE_DENOISER;
+    d.header.pNext = &signal.header;
+    d.commandList = list;
+    d.linearDepth = ffxApiGetResourceDX12(in.depth, FFX_API_RESOURCE_STATE_UNORDERED_ACCESS);
+    d.motionVectors = ffxApiGetResourceDX12(in.motion, FFX_API_RESOURCE_STATE_COMPUTE_READ);
+    d.normals = ffxApiGetResourceDX12(in.normals, FFX_API_RESOURCE_STATE_UNORDERED_ACCESS);
+    d.diffuseAlbedo = ffxApiGetResourceDX12(in.albedo, FFX_API_RESOURCE_STATE_UNORDERED_ACCESS);
+    // Ours are previous less current in render pixels (AMD's: in UV), with no depth change of their own (b: none).
+    d.motionVectorScale = {1.f / float(in.render_w), 1.f / float(in.render_h), 0.f};
+    d.jitterOffsets = {in.jitter_x, in.jitter_y};
+    d.cameraPositionDelta = {in.camera_delta[0], in.camera_delta[1], in.camera_delta[2]};
+    std::memcpy(&d.view, in.view, sizeof d.view);   // (both row vectors, rows stored in order: as AMD's)
+    std::memcpy(&d.projection, in.projection, sizeof d.projection);
+    d.linearDepthBounds = {0.f, 1e6f};   // (a pixel not ours is written far beyond: passed through)
+    d.renderSize = {in.render_w, in.render_h};
+    if (in.reset)
+        frame_ += 2;   // (any step but one is a new start to AMD; the flag says so too)
+    d.frameIndex = uint32_t(++frame_);
+    d.flags = FFX_DENOISER_DISPATCH_NON_ENCODED_ALBEDO | (in.reset ? FFX_DENOISER_DISPATCH_RESET : 0u);
+    const ffxReturnCode_t r = F(functions_).Dispatch(&context_, &d.header);
+    result_ = r;
+    return r == FFX_API_RETURN_OK;
+}
+
+unsigned long long FsrRegen::memory() {
+    if (!context_)
+        return 0;
+    FfxApiEffectMemoryUsage usage{};
+    ffxQueryDescDenoiserGetGPUMemoryUsage q{};
+    q.header.type = FFX_API_QUERY_DESC_TYPE_DENOISER_GPU_MEMORY_USAGE;
+    q.gpuMemoryUsage = &usage;
+    return F(functions_).Query(&context_, &q.header) == FFX_API_RETURN_OK ? usage.totalUsageInBytes : 0;
+}
+
+void FsrRegen::release() {
+    if (context_)
+        F(functions_).DestroyContext(&context_, nullptr);
+    context_ = nullptr;
+    width_ = height_ = 0;
+}
+
+void FsrRegen::shutdown() {
+    release();
+    unload_loader(module_, functions_);
+    available_ = -1;
+    why_ = "not started";
+}
+#endif
 }

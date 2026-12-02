@@ -46,7 +46,7 @@ Indoor zones can retain their original lighting style.
 
 XIris's ray-traced lighting checks whether light from the sun, moon and local light sources reaches a surface, producing accurate shadows. Indirect light bouncing between surfaces is estimated.
 
-**Path tracing** goes further by tracing light bounce by bounce, producing more detailed indirect lighting and reflections. It is the most demanding lighting mode. With DLSS, NVIDIA Ray Reconstruction removes its grain; with FSR, XIris's own grain filter does, so path tracing is not limited to NVIDIA. Surface reflections and water reflections (in supported areas) are optional. Path tracing needs an upscaling mode.
+**Path tracing** goes further by tracing light bounce by bounce, producing more detailed indirect lighting and reflections. It is the most demanding lighting mode. With DLSS, NVIDIA Ray Reconstruction removes its grain; with FSR, XIris's own grain filter does, so path tracing is not limited to NVIDIA (on Radeon RX 9000 cards AMD's FSR Ray Regeneration can do it instead, as an option). Surface reflections and water reflections (in supported areas) are optional. Path tracing needs an upscaling mode.
 
 ### Why XIris uses its own renderer
 
@@ -85,7 +85,7 @@ See [Settings](docs/SETTINGS.md) for more details.
 **Renderer compatibility:** XIris replaces dgVoodoo rather than running alongside it. It is not compatible with other graphics wrappers or renderers that replace FFXI's Direct3D 8 renderer. Back up and remove any existing renderer before installing XIris.
 
 1. Close FFXI and extract the [release archive](https://github.com/KraturLabs/XIris/releases).
-2. Copy `d3d8.dll`, `xiris-helper.exe`, `nvngx_dlss.dll`, `nvngx_dlssd.dll`, `nvngx_dlssg.dll`, `amd_fidelityfx_loader_dx12.dll`, `amd_fidelityfx_upscaler_dx12.dll` and `amd_fidelityfx_framegeneration_dx12.dll` into the folder containing `pol.exe` or your usual game loader, such as `xiloader.exe`.
+2. Copy `d3d8.dll`, `xiris-helper.exe`, `nvngx_dlss.dll`, `nvngx_dlssd.dll`, `nvngx_dlssg.dll`, `amd_fidelityfx_loader_dx12.dll`, `amd_fidelityfx_upscaler_dx12.dll`, `amd_fidelityfx_framegeneration_dx12.dll` and `amd_fidelityfx_denoiser_dx12.dll` into the folder containing `pol.exe` or your usual game loader, such as `xiloader.exe`.
 3. Launch the game as usual.
 
 ### Optional settings addon

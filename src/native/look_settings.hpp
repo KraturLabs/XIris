@@ -224,6 +224,9 @@ struct LookOptions {
     // Path tracing's sky by direction (traced_sky) from the game's own sky dome: its colours by height, as the game
     // blends them for the hour and the weather. Off: the simple model (the haze's hue toward the horizon).
     uint32_t traced_dome = 1;
+    // With FSR: path tracing's grain removed by AMD's FSR Ray Regeneration (Radeon RX 9000 and newer) instead of our own
+    // grain remover, where it runs (else ours: the panel says why). Off: ours everywhere.
+    uint32_t traced_regen = 0;
     // Screen streaks from the sun, with the sun and moon shadows (in the headset each eye its own): the bright sky near the sun gathered
     // along lines toward its place on the screen, so its light seems to spill past roof edges and through branches (the
     // classic "god rays", as VanaCore and XI on Anything draw them). Painted on the picture: only with the sun in front of
@@ -369,7 +372,7 @@ inline bool LookOptions::operator==(const LookOptions &o) const {
         && bounce_sky == o.bounce_sky && bounce_back == o.bounce_back && bounce_colour == o.bounce_colour
         && bounce_floor == o.bounce_floor && bounce_speed == o.bounce_speed && bounce_lamps == o.bounce_lamps && bounce_lamp_strength == o.bounce_lamp_strength && bounce_caves == o.bounce_caves && bounce_ours == o.bounce_ours && bounce_fill == o.bounce_fill && min_light == o.min_light && glow_light == o.glow_light && lamps_own == o.lamps_own && lamp_strength == o.lamp_strength && lamp_reach == o.lamp_reach && lamps_marked == o.lamps_marked && lamp_size == o.lamp_size && sun_darkness == o.sun_darkness && sun_characters_shade == o.sun_characters_shade && sun_tuning == o.sun_tuning
         && game_light == o.game_light && scenery_paint == o.scenery_paint && characters_ambient == o.characters_ambient
-        && paint_shade == o.paint_shade && air_fog == o.air_fog && gear_shine == o.gear_shine && traced_dome == o.traced_dome && streaks == o.streaks && halos == o.halos
+        && paint_shade == o.paint_shade && air_fog == o.air_fog && gear_shine == o.gear_shine && traced_dome == o.traced_dome && traced_regen == o.traced_regen && streaks == o.streaks && halos == o.halos
         && vsync == o.vsync && fps_limit == o.fps_limit && fps_background == o.fps_background && cutscene_speed == o.cutscene_speed && framegen == o.framegen && framegen_by == o.framegen_by && game_shadows == o.game_shadows && detail == o.detail && aniso == o.aniso && sun_tilt == o.sun_tilt && sharpen == o.sharpen && night == o.night && bodies_pixel == o.bodies_pixel && dlss_effects == o.dlss_effects && mist == o.mist
         && traced == o.traced && traced_bounces == o.traced_bounces && traced_characters == o.traced_characters && traced_view == o.traced_view
         && traced_lamps == o.traced_lamps && traced_preset == o.traced_preset && spell_light == o.spell_light && spell_reach == o.spell_reach

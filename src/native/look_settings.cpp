@@ -200,6 +200,7 @@ void look_read_ini(LookOptions &o, const std::function<std::string(const char *k
         {"native.rt_characters_pixel", "off", "on", &LookOptions::bodies_pixel},
         {"native.dlss_effects", "off", "on", &LookOptions::dlss_effects},
         {"native.rt_traced", "off", "on", &LookOptions::traced}, {"native.rt_traced_dome", "off", "on", &LookOptions::traced_dome},
+        {"native.rt_traced_regen", "off", "on", &LookOptions::traced_regen},
         {"native.rt_traced_surfaces", "off", "on", &LookOptions::traced_surfaces},
         {"native.rt_traced_screen", "off", "on", &LookOptions::traced_screen},
         {"native.gear_shine", "off", "on", &LookOptions::gear_shine},
@@ -563,6 +564,8 @@ bool look_apply_command(LookOptions &o, const char *line) {
         ok = flag(count, "off", "on", next.traced_surfaces);
     } else if (n == 3 && is(verb, "traced") && is(word, "dome")) {   // path tracing's sky from the game's own sky dome
         ok = flag(count, "off", "on", next.traced_dome);
+    } else if (n == 3 && is(verb, "traced") && is(word, "regen")) {   // with FSR: AMD's Ray Regeneration for its grain
+        ok = flag(count, "off", "on", next.traced_regen);
     } else if (n == 3 && is(verb, "sun") && is(word, "paintshade")) {   // the painted colours' dial: 1 their shade kept, to 0 none
         ok = number(count, 0, 1, next.paint_shade);
     } else if (n == 3 && is(verb, "lamps") && is(word, "halos")) {   // halos round lamps and torches, 0 to 1
@@ -969,9 +972,9 @@ std::string look_values(const LookOptions &o) {
              o.traced_surfaces, o.streaks, o.traced_screen, o.halos, o.traced_water, o.lamps_far);
     char maps[512];
     snprintf(maps, sizeof maps, "material_maps=%.3f\nmaterial_check=%u\nfps_limit=%u\nfps_background=%u\ncutscene_speed=%u\nframegen=%u\nvr_spacewarp=%u\n"
-             "preset=%u\npreset_keys=%s\nupscaler=%u\nframegen_by=%u\n",
+             "preset=%u\npreset_keys=%s\nupscaler=%u\nframegen_by=%u\ntraced_regen=%u\n",
              o.material_maps, o.material_check, o.fps_limit, o.fps_background, o.cutscene_speed, o.framegen, o.vr_spacewarp,
-             look_preset_of(o), look_preset_keys(), o.upscaler, o.framegen_by);
+             look_preset_of(o), look_preset_keys(), o.upscaler, o.framegen_by, o.traced_regen);
     return std::string(s) + more + maps;
 }
 }

@@ -20,8 +20,9 @@ if (-not (Select-String -Quiet -LiteralPath (Join-Path $repo 'build\helper\CMake
 if (-not (Select-String -Quiet -LiteralPath (Join-Path $repo 'build\helper\xiris-helper.vcxproj') -Pattern 'look_fsr\.cpp')) {
     throw 'The helper was built without FSR: run scripts\Get-Fsr.ps1, then scripts\Build.ps1 -Reconfigure'
 }
-# AMD's signed loader, upscaler and frame generation (FSR), under the same kind of signature check.
-$amd = foreach ($name in 'amd_fidelityfx_loader_dx12.dll', 'amd_fidelityfx_upscaler_dx12.dll', 'amd_fidelityfx_framegeneration_dx12.dll') {
+# AMD's signed loader, upscaler and frame generation (FSR) and Ray Regeneration, under the same kind of signature check.
+$amd = foreach ($name in 'amd_fidelityfx_loader_dx12.dll', 'amd_fidelityfx_upscaler_dx12.dll', 'amd_fidelityfx_framegeneration_dx12.dll',
+    'amd_fidelityfx_denoiser_dx12.dll') {
     $file = Join-Path $fsr "signedbin\$name"
     $signature = Get-AuthenticodeSignature -LiteralPath $file
     if ($signature.Status -ne 'Valid' -or $signature.SignerCertificate.Subject -notmatch 'O=Advanced Micro Devices') { throw "AMD's signature on $file is not valid" }

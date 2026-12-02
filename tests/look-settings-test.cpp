@@ -170,12 +170,13 @@ int main() {
         CHECK(r == look_start() && told.empty());
         ini = {{"native.look", "off"}, {"native.rt_sun", "off"}, {"native.rt_lamps_strength", "2"}, {"native.dlss", "quality"},
                {"native.vr_dlss", "dlaa"}, {"native.world_size", "game"}, {"native.vsync", "1"}, {"native.legacy_shadows", "1"},
-               {"native.look_helper", "mark"}, {"native.rt_sun_rock", "flat"}, {"native.rt_sun_darkness", "-0.5"}, {"native.upscaler", "fsr"}};
+               {"native.look_helper", "mark"}, {"native.rt_sun_rock", "flat"}, {"native.rt_sun_darkness", "-0.5"}, {"native.upscaler", "fsr"},
+               {"native.rt_traced_regen", "on"}};
         r = look_start();
         look_read_ini(r, get, complain);
         CHECK(r.look == 0 && r.sun == 0 && r.lamp_strength == 2.f && r.dlss == DlssQuality && r.dlss_last == DlssQuality &&
               r.vr_dlss == DlssDlaa && r.world == 0 && r.vsync == 1 && r.game_shadows == 1 && r.helper == HelperMark &&
-              r.sun_rock == RockFlat && r.sun_darkness == -0.5f && r.upscaler == UpscalerFsr && told.empty());
+              r.sun_rock == RockFlat && r.sun_darkness == -0.5f && r.upscaler == UpscalerFsr && r.traced_regen == 1 && told.empty());
         CHECK(r.sun_own == 1 && r.ao == 1 && r.lamp_reach == 3.f);   // what the file leaves out stays the start's
         // Minimum brightness: 0 with the look off (the picture as it was), a live control, in the values and the ini; only with
         // the game's light made ours (the old path keeps bounce_floor).
@@ -338,6 +339,11 @@ int main() {
               look_describe(u).find("upscaling DLAA (in the headset Quality) by DLSS") != std::string::npos);
         CHECK(look_apply_command(u, "upscaler auto") && u.upscaler == UpscalerAuto &&
               look_describe(u).find("upscaling DLAA or Native AA (in the headset Quality) by DLSS or FSR (automatic)") != std::string::npos);
+        // AMD's Ray Regeneration for path tracing with FSR: off at start; a switch, in the values.
+        LookOptions a = look_start();
+        CHECK(a.traced_regen == 0 && look_apply_command(a, "traced regen on") && a.traced_regen == 1 &&
+              look_values(a).find("traced_regen=1") != std::string::npos && !(a == look_start()));
+        CHECK(look_apply_command(a, "traced regen off") && a == look_start() && !look_apply_command(a, "traced regen maybe"));
         for (auto bad : {"upscaler", "upscaler xess"}) {
             LookOptions before = u; CHECK(!look_apply_command(u, bad) && u == before);
         }

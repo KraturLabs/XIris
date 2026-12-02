@@ -20,6 +20,8 @@
 //   light is to the pixel's, against its grain. The first step's result also becomes the history (as the paper does).
 // `finish`: the light multiplied back by the pixel's colour, the game's effects laid over it, into the picture the
 //   upscaler reads.
+// `prepare`: in their place, AMD's Ray Regeneration (look_fsr.hpp's FsrRegen) where it is chosen and runs: its pictures
+//   from ours; AMD's result is then `finish`'s first smoothing picture.
 Texture2D<float4> under : register(t0);     // the traced picture before the game's effects
 Texture2D<float4> traced : register(t1);    // ... and after them
 Texture2D<float4> albedo : register(t2);    // half the diffuse colour (look_bounce.hlsl's `truth_pixel`)
@@ -34,6 +36,7 @@ RWTexture2D<float2> moments[2] : register(u2);  // its brightness and brightness
 RWTexture2D<float4> surface[2] : register(u4);  // the world normal and 1 / the view distance (0: not ours)
 RWTexture2D<float4> smoothed[2] : register(u6); // the light (rgb) and its grain (a), one smoothing step to the next
 RWTexture2D<unorm float4> picture : register(u8);
+RWTexture2D<float> regen_depth : register(u9);   // (AMD's Ray Regeneration only: `prepare`)
 struct Job {
     float4 size;        // width, height, 1/width, 1/height
     float4 depth_map;   // P._43, P._34*P._33 (the view distance from the stored depth)
@@ -222,4 +225,34 @@ void finish(uint3 id : SV_DispatchThreadID) {
     float3 c = smoothed[(job.step.w >> 2) & 1][px].rgb * reflects(px);
     if (job.step.w & 2) c = effects(c, px);
     picture[px] = float4(saturate(c), 1);
+}
+
+// AMD's pictures from ours: the light without the pixel's colour and a typical bounce's reach (history[0]: rgb, a), the
+// octahedral normal with its roughness (history[1]), the colour it is divided by (smoothed[1]: AMD's diffuse albedo, not
+// encoded), the view distance (regen_depth; a pixel not ours far beyond AMD's bounds, so it passes through).
+float2 octahedral(float3 n) {
+    n /= abs(n.x) + abs(n.y) + abs(n.z);
+    float2 k = sign(n.xy);
+    k = float2(k.x == 0 ? 1 : k.x, k.y == 0 ? 1 : k.y);
+    if (n.z < 0) n.xy = (1 - abs(n.yx)) * k;
+    return n.xy * 0.5 + 0.5;
+}
+[numthreads(8, 8, 1)]
+void prepare(uint3 id : SV_DispatchThreadID) {
+    if (id.x >= (uint)job.size.x || id.y >= (uint)job.size.y) return;
+    const uint2 px = id.xy;
+    if (!ours(px)) {
+        history[0][px] = float4(under[px].rgb, 0);
+        history[1][px] = float4(0.5, 0.5, 1, 0);
+        smoothed[1][px] = float4(1, 1, 1, 1);
+        regen_depth[px] = 1e7;
+        return;
+    }
+    float3 light = under[px].rgb / reflects(px);
+    const float b = bright(light);
+    if (b > 16) light *= 16 / b;
+    history[0][px] = float4(light, 2.0);   // (a bounce's typical reach in the world's units: unknown per pixel)
+    history[1][px] = float4(octahedral(normalize(normal[px].xyz)), normal[px].a, 0);
+    smoothed[1][px] = float4(reflects(px), 1);
+    regen_depth[px] = 1 / inverse_w(depth[px]);
 }

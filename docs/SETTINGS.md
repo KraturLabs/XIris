@@ -55,7 +55,9 @@ ones: `/xiris gi`, `shadows`, `ao`, `lights`, `pt`, `diagnostics`.
 Path Tracing needs an upscaling mode: one on the Upscaling tab, or one picked in Path Tracing Upscaling Mode (which works
 with the Upscaling tab Off). With DLSS as the upscaler, NVIDIA Ray Reconstruction removes the grain; with FSR, XIris's own
 grain filter does it before FSR upscales the picture, on any graphics card with ray tracing. The Ray Reconstruction Model
-row is greyed with FSR.
+row is greyed with FSR. **AMD Ray Regeneration** (off at first, `native.rt_traced_regen`) lets AMD's own grain remover do it
+instead with FSR, on Radeon RX 9000 cards and newer under Windows 11; elsewhere XIris's filter runs, and the row says so. It has
+not yet been tested on such a card.
 If it is switched on but cannot run, the row under it names what is missing.
 
 If ray-traced lighting and upscaling stop, the panel says so. They start again by themselves within a minute, or at once with

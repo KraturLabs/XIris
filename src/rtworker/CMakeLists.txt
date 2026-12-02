@@ -61,7 +61,7 @@ if(XI12_DXC)
   endforeach()
   # Path tracing's own grain remover (look_clean.hlsl), the same way.
   set(XI12_CLEAN_HEADERS)
-  foreach(entry gather spread smooth finish)
+  foreach(entry gather spread smooth finish prepare)
     set(header "${CMAKE_CURRENT_BINARY_DIR}/look_clean_${entry}_cs.h")
     add_custom_command(OUTPUT "${header}"
       COMMAND "${XI12_DXC}" -T cs_6_5 -E ${entry} -O3 -Fh "${header}" -Vn kLookClean_${entry} "${CMAKE_CURRENT_SOURCE_DIR}/look_clean.hlsl"
@@ -101,6 +101,13 @@ if(EXISTS "${XIRIS_FFX_SDK}/upscalers/include/ffx_upscale.h")
                              "${XIRIS_FFX_SDK}/framegeneration/include")
   target_compile_definitions(xiris-helper PRIVATE XI12_FFX=1)
   message(STATUS "xiris-helper: FSR on (FidelityFX SDK ${XIRIS_FFX_SDK})")
+  # AMD's Ray Regeneration (path tracing's grain, Radeon RX 9000 and newer): its header where the SDK copy has it (an
+  # older copy without it: Get-Fsr.ps1's sparse-checkout line adds it).
+  if(EXISTS "${XIRIS_FFX_SDK}/denoisers/include/ffx_denoiser.h")
+    target_include_directories(xiris-helper PRIVATE "${XIRIS_FFX_SDK}/denoisers/include")
+    target_compile_definitions(xiris-helper PRIVATE XI12_FFX_REGEN=1)
+    message(STATUS "xiris-helper: AMD Ray Regeneration on")
+  endif()
 else()
   message(STATUS "xiris-helper: FSR off (no FidelityFX SDK)")
 endif()

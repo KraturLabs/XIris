@@ -56,7 +56,7 @@ local SWITCH = { vsync = 'vsync', detail = 'detail', aniso = 'aniso', ['dlss eff
     ['lamps windows'] = 'lamps_windows', ['lamps plants'] = 'lamps_plants', ['lamps all'] = 'lamps_all',
     ['lamps indoors'] = 'lamps_indoors', ['lamps characters'] = 'lamps_marked', ['lamps balls'] = 'lamps_balls', traced = 'traced',
     ['traced mapscheck'] = 'material_check', ['bounce caves'] = 'bounce_caves', glows = 'glows', ['glows still'] = 'glows_still', ['glows lamps'] = 'lamp_halos',
-    ['traced dome'] = 'traced_dome', ['traced surfaces'] = 'traced_surfaces', ['traced screen'] = 'traced_screen', shafts = 'shafts',
+    ['traced dome'] = 'traced_dome', ['traced regen'] = 'traced_regen', ['traced surfaces'] = 'traced_surfaces', ['traced screen'] = 'traced_screen', shafts = 'shafts',
     ['sun gearshine'] = 'gear_shine', ['sun tuning'] = 'sun_tuning', ['sun paint'] = 'scenery_paint', ['sun charambient'] = 'characters_ambient' };
 local NUMBER = { sharpen = { 'sharpen', 0, 1 }, ['vr edge'] = { 'vr_edge', 0, 60 }, ['sun plantself'] = { 'plant_self', 0, 1 },
     ['sun rocksoft'] = { 'rock_soft', 0, 1 }, ['sun size'] = { 'sun_size', 0.1, 2 }, ['sun fadeheight'] = { 'sun_horizon_height', 2, 30 },
@@ -349,6 +349,15 @@ check(clicked(h, 'Performance') == nil and clicked(h, 'Preset D') == nil, 'path 
 check(clicked(h, 'Path Tracing') == 'traced on' and saved_has('traced=1'), 'path tracing on: sent and saved');
 settle(h);
 check(clicked(h, 'Preset D') == 'traced preset d', 'then its rows work');
+-- AMD's Ray Regeneration: FSR's only (Ray Reconstruction's model is DLSS's only); where it does not run, the row says so.
+check(clicked(h, 'AMD Ray Regeneration') == nil, 'AMD Ray Regeneration is greyed with DLSS');
+m.state_upscaler = 'fsr'; settle(h);
+check(clicked(h, 'Preset E') == nil, 'with FSR: Ray Reconstruction\'s model greyed');
+check(clicked(h, 'AMD Ray Regeneration') == 'traced regen on' and saved_has('traced_regen=1'), 'and AMD Ray Regeneration works, saved');
+m.state_regen = 'unavailable'; settle(h);
+check(shown(h, 'AMD Ray Regeneration does not run here'), 'where it does not run, the row says so');
+check(clicked(h, 'AMD Ray Regeneration') == 'traced regen off' and saved_has('traced_regen=0'), 'and off again');
+m.state_regen = nil; m.state_upscaler = nil; settle(h);
 frame(h, nil, { ['Surface Roughness'] = 50 });
 check(h.sent[#h.sent] ~= 'traced rough 0.500', 'the roughness waits for some shine');
 frame(h, nil, { ['Reflection Strength'] = 25 }, 'Reflection Strength'); settle(h);
