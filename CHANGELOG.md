@@ -8,6 +8,12 @@
 - Shadows and bounce light arrive sooner after entering a zone or switching the sun on, with less stutter while they do:
   each piece of scenery's shape goes to `xiris-helper.exe` with the frame's own work instead of its own submission (which
   made the game wait for the graphics card), and up to 16 go a frame (was 4), within about 2 ms of the game's time.
+- A spell's light on its caster no longer seems to come from inside the body. The light sits in the middle of the spell,
+  often inside the character, so only the inner sides (inner arms, under the chin) were lit, and parts flickered between
+  lit and dark as it moved. Within about a body's size of a spell's light, a character now takes its light whichever way
+  it faces, like a ball of light round them; scenery is lit as before. A pale or grey spell light (the second-long opening
+  every white-magic spell shares) lights the body only gently that way, so it no longer washes the caster out in white;
+  coloured ones, such as Cure's purple, light it fully.
 
 ## 1.0.6
 
