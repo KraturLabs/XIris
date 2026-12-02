@@ -1,6 +1,6 @@
 # Changes
 
-## Next
+## 1.0.4
 
 - **Multiboxing**: several games started from one folder (under Ashita or Windower) no longer mix their settings up. Each
   game keeps its own, and the settings panel saves them **per character**, applied whenever that character logs in. **Copy
