@@ -1,5 +1,11 @@
 # Changes
 
+## Unreleased
+
+- Fixed: since XIris starts with the game's own lighting (1.0.1), a game started without the sun in `xiris.ini` never read
+  the lamps themselves, so **Light at the Visible Flame**, **Add Missing Lamp Lights** and the lamps' own strength did nothing all
+  session, even after a preset switched the sun on (Show Light Sources: dark rims only). The lamps are read at every start now.
+
 ## 1.0.4
 
 - **Multiboxing**: several games started from one folder (under Ashita or Windower) no longer mix their settings up. Each

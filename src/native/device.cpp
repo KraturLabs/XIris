@@ -377,7 +377,6 @@ namespace xi12::native
                 LookOptions defaults=look_start();
                 look_read_ini(defaults,[](const char *key) { return cfg(key,""); },
                               [](const std::string &line) { log("native: %s",line.c_str()); });
-                look_sun_at_start_=defaults.sun!=0;
                 look_settings_init(defaults,dll_dir()+L"\\look-command.txt");
                 log("native: look: %s",look_describe(defaults).c_str());
             }
@@ -476,14 +475,9 @@ namespace xi12::native
 			// the game wrote it, then switched (native.full_detail at start, /look detail and the options window after).
 			discover_scenery_detail();
 			set_scenery_detail(cfg_int("native.full_detail",0)!=0);
-            // The lamp registry feeds the eyes and our own light (each lamp at its own strength for the light meters and for lamps as our own lights: the game's own record dims a lamp by the camera's distance); the flat picture shades with the game's own
-            // light slots, so a flat session without the sun pass installs neither lamp detour.
-            bool lamp_readers=stereo_.mode || stereo_.producer.configured() || look_sun_at_start_;   // (the look's own start, xiris.ini's native.rt_sun counted in: a file without that key starts with the sun too)
-#ifdef XI12_SCENE_DEBUG
-            lamp_readers=lamp_readers || cfg_int("native.scene_light_keys",0);
-#endif
-            if(scenery_ && scenery_->enabled && !lamp_readers) log("native: no eyes and no sun pass configured; M2 lamp observer not installed (flat shades with the game's own light slots)");
-            if(scenery_ && scenery_->enabled && lamp_readers && cfg_int("native.m2_lamps",1) && scenery_->lamps.init(r_))
+            // The lamp registry feeds the eyes and our own light (each lamp at its own strength for the light meters and for lamps as our own lights: the game's own record dims a lamp by the camera's distance; a lamp's light at
+            // its visible flame; a lamp given a light). Installed at every start: XIris starts at Preset Off, and a preset or a character's saved settings switch the sun on only later, when it can no longer be installed.
+            if(scenery_ && scenery_->enabled && cfg_int("native.m2_lamps",1) && scenery_->lamps.init(r_))
                 scenery_->registry.lamps=&scenery_->lamps;
 #ifdef XI12_SCENE_DEBUG
             // Inspection: lamp identity on flat and eye slots (identity only; nothing consumes it).
@@ -6567,7 +6561,6 @@ namespace xi12::native
 		// draw-time caches
 		uint32_t dirty_ = DIRTY_ALL;
 		uint64_t epoch_ = 0;
-		bool look_sun_at_start_ = false;   // the look starts with the sun pass: the lamp registry is installed for it
 		bool up_ = false, ff_bound_ = false;
 		DXGI_FORMAT bound_rtv_format_ = DXGI_FORMAT_UNKNOWN, bound_dsv_format_ = DXGI_FORMAT_UNKNOWN;
 		D3D12_CPU_DESCRIPTOR_HANDLE bound_dsv_{};   // the game's depth bound with its target (bind_targets; 0: none)
