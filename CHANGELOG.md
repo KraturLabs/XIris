@@ -1,5 +1,11 @@
 # Changes
 
+## Unreleased
+
+- **Cel Shading** (Effects tab, off at start): a drawn look for the world. Inked outlines around characters, buildings and
+  scenery, with finer lines on folds of the ground and on far shapes, and light and shade painted in a few flat tones. Menus
+  and names are not affected. It works with any lighting, the game's own or XIris's.
+
 ## 1.0.3
 
 - **AMD FSR** beside NVIDIA DLSS, on any graphics card: FSR's **Native AA** smooths edges at full resolution in DLAA's place,

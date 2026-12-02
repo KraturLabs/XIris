@@ -14,6 +14,7 @@ uint64_t motion_made_frame_=UINT64_MAX, motion_epoch_=UINT64_MAX;
 bool motion_fresh_now_=false;                  // this frame's motion is zero: what is drawn starts fresh (Stage 4: DLSS reset)
 double motion_step_[3]{};                      // last frame's camera step: turn (degrees), travel (units), field of view change
 D3D12_CPU_DESCRIPTOR_HANDLE motion_view_srv_{};   // this frame's check view, at the world picture's size
+uint64_t motion_kind_frame_=UINT64_MAX;
 uint64_t motion_frames_=0, motion_fresh_frames_=0, motion_replayed_[MotionKinds]{};
 uint64_t motion_bodies_=0, motion_bodies_moved_=0, motion_bodies_unseen_=0, motion_bodies_cpu_=0;
 // "motion stats N": the next N frames measured; with them the camera's largest steps and the fresh frames.
@@ -146,6 +147,7 @@ void motion_frame() {
     size_t replayed[MotionKinds]{};
     for (const auto &d:motion_sink_.draws) ++replayed[d.kind];
     motion_.replay(motion_sink_.draws);
+    motion_kind_frame_=r_.frame;   // (the kind picture is this frame's: the outlines read it)
     for (unsigned k=0;k<MotionKinds;++k) motion_replayed_[k]+=replayed[k];
     const bool priming=motion_stats_left_ && !motion_stats_primed_ && !motion_.kept() && !fresh;   // nothing to compare with yet
     motion_stats_primed_=motion_stats_primed_ || priming;

@@ -7,12 +7,15 @@
 namespace xi12::native {
 namespace {
 using Microsoft::WRL::ComPtr;
-constexpr UINT kConstants = 12;   // the passes' root constants (cbuffer C)
+constexpr UINT kConstants = 24;   // the passes' root constants (cbuffer C)
 // One full-screen triangle; constants: source size, target size, mode (0 bilinear, 1 sharp), names present, and a
 // colour the result is multiplied by (VR's eyes: the game's screen tint, fades; 1 everywhere else).
 constexpr char shader[] = R"(
 cbuffer C : register(b0) { float2 src_size; float2 dst_size; float sharp; float names; float sharpen; float layers; float3 tint;
-                           float names_moved; };
+                           float names_moved;
+                           float outline; float outline_width; float2 depth_size;      // toon outlines (0: none)
+                           float outline_detail; float kinds_on; float outline_fade; float cel;   // cel: toon shading
+                           float3 depth_map; float cel_bands; };   // the projection's _43, _34, _33 (0: unknown)
 // Frame generation's names (names_moved of them): each name's window rectangle in the names layer and where a made frame
 // moves it (xy).
 cbuffer Moved : register(b1) { float4 name_rect[64]; float4 name_shift[64]; };
@@ -20,6 +23,8 @@ Texture2D<float4> src : register(t0);
 Texture2D<float4> layer : register(t1);
 Texture2D<float4> on_black : register(t2);   // frame generation's interface: the window image black under it ...
 Texture2D<float4> on_white : register(t3);   // ... and white (times the copy's tint)
+Texture2D<float> kinds : register(t5);   // the motion pass's kind of each pixel over 255 (1: a character), where kinds_on
+Texture2D<float> world_depth : register(t4);   // toon outlines: the world's depth (the world picture's size before DLSS)
 SamplerState lin : register(s0);
 float4 vs_main(uint id : SV_VertexID) : SV_Position {
     float2 p = float2((id << 1) & 2, id & 2);
@@ -69,9 +74,117 @@ int owner(float2 q, uint count) {
     }
     return best;
 }
+// Toon outlines. The depth buffer's value is linear across the screen on any flat surface, so its second difference
+// (a + b - 2c over a pixel and the two either side of it) is zero on floors and walls however steeply they are seen. It is
+// measured against 1 - depth (in proportion to 1 / distance), so a break counts by its share of the distance: the same
+// line near and far.
+float depth_at(float2 pos) { return world_depth.Load(int3(clamp(int2(pos / dst_size * depth_size), 0, int2(depth_size) - 1), 0)); }
+float view_distance(float d) {
+    const float q = d * depth_map.y - depth_map.z;
+    return depth_map.x != 0 && q != 0 ? abs(depth_map.x / q) : 0;   // (0: the camera is not known this frame)
+}
+// One direction: x, a break in depth with this pixel on its far side (the line lies on the background, around the nearer
+// shape); y, a fold in one surface (a ledge, a plate's edge, a crest in the ground).
+float2 outline_pair(float c, float a, float b);
+// Toon shading: this pixel's colour brought to one of a few flat tones. The brightness is first smoothed over the surface
+// the pixel lies on (neighbours at another depth, or much lighter or darker, count for little: the next object and a
+// texture's hard edges stay out of it), so the tone follows the light and shade and not the texture's grain; that is
+// stepped into `cel_bands` tones with a narrow blend between two, and the colour scaled by tone over brightness, which
+// keeps its hue and its texture. Below the darkest tone and above the brightest nothing changes (nights stay dark,
+// lights stay bright), and the sky keeps its gradients.
+float brightness(float3 c) { return dot(saturate(c), float3(0.299, 0.587, 0.114)); }
+float3 toned(float2 pos, float3 colour) {
+    const float c = depth_at(pos);
+    if (c >= 1) return colour;
+    const float here = brightness(colour), nearness = max(1 - c, 1e-7), reach = 5.0 * dst_size.y / 1080.0;
+    static const float2 ring[8] = { float2(1, 0), float2(0.7071, 0.7071), float2(0, 1), float2(-0.7071, 0.7071),
+                                    float2(-1, 0), float2(-0.7071, -0.7071), float2(0, -1), float2(0.7071, -0.7071) };
+    float sum = here, weight = 1;
+    for (int k = 0; k < 16; ++k) {
+        const float2 p = clamp(pos + ring[k & 7] * (k < 8 ? reach : 0.5 * reach), 0.5, dst_size - 0.5);
+        const float l = brightness(src.SampleLevel(lin, p / dst_size, 0).rgb);
+        const float same = saturate(1 - 8 * abs(depth_at(p) - c) / nearness), apart = (l - here) / 0.1;
+        const float w = same / (1 + apart * apart);
+        sum += l * w; weight += w;
+    }
+    const float smooth = sum / weight, bands = max(2.0, round(cel_bands)), t = smooth * bands;
+    float tone = smooth;
+    if (t > 0.5 && t < bands - 0.5) {
+        const float u = t - 0.5, f = floor(u);
+        tone = (f + 0.5 + smoothstep(0.42, 0.58, u - f)) / bands;
+    }
+    return saturate(colour * lerp(1.0, clamp(tone / max(smooth, 1e-3), 0.25, 4.0), cel));
+}
+float2 outline_pair(float c, float a, float b) {
+    const float nearest = max(1 - min(c, min(a, b)), 1e-7);
+    const float second = abs(a + b - 2 * c), bend = second / nearest;
+    const float da = (c - a) / nearest, db = (c - b) / nearest;   // above 0: that side is nearer than this pixel
+    float broken = smoothstep(0.06, 0.18, min(bend, max(da, db) * 2));
+    // A gap with nearer things on both sides (the sky between two leaves) is no outline: foliage would be all lines.
+    broken *= 1 - smoothstep(0.06, 0.18, min(da, db));
+    // A fold: the slope changes by a large share of itself, and it is not a break (those have their line already).
+    const float turn = second / (abs(a - c) + abs(b - c) + nearest * 4e-4);
+    const float fold = max(c, max(a, b)) < 1 ? smoothstep(0.5, 0.8, turn) * (1 - smoothstep(0.02, 0.06, bend)) : 0;
+    return float2(broken, fold);
+}
+// The same break seen from its near side: this pixel on the nearer shape, at its very edge. The line reaches this far into
+// the shape, over the edge's own blended pixels (the smoothed edge and the sharpening's light fringe lie on the shape's
+// side of the depth's edge, and showed as a gap between a shape and its line on a light ground). A shape only a few
+// pixels wide, with farther things on both sides, is left as it is: a blade or a leaf would be all line.
+float outline_inner(float c, float a, float b) {
+    const float nearest = max(1 - min(c, min(a, b)), 1e-7);
+    const float bend = abs(a + b - 2 * c) / nearest, da = (a - c) / nearest, db = (b - c) / nearest;   // above 0: farther
+    return smoothstep(0.06, 0.18, min(bend, max(da, db) * 2)) * (1 - smoothstep(0.06, 0.18, min(da, db)));
+}
+float3 outlined(float2 pos, float3 colour) {
+    // The strength is the line's weight: at 1 a bold black line of the full width, lower a finer and lighter one (never
+    // a wide grey band, which reads as a blur on a pale ground).
+    const float reach = max(1.0, outline_width * (dst_size.y / 1080.0) * (0.4 + 0.6 * outline));
+    // The fold lines keep one fine width whatever the outline's: over a longer reach the facets of a rounded model (a
+    // face, a chest) add up to a fold and are lined.
+    const float fine = max(1.0, 0.7 * dst_size.y / 1080.0);
+    const float c = depth_at(pos);
+    static const float2 dirs[4] = { float2(1, 0), float2(0, 1), float2(0.7071, 0.7071), float2(0.7071, -0.7071) };
+    float broken = 0, fold = 0, nearest = c;
+    for (int i = 0; i < 4; ++i) {
+        const float2 s = dirs[i];
+        // The line's weight follows the gap it marks, as a drawing's does: looked for at the full reach first, then drawn
+        // at a share of it by how far behind the nearer shape this pixel lies (the gap: 1 - near distance / far distance).
+        // A figure against a far hillside or the sky keeps the full width; a fold of the ground against the ground just
+        // behind it, or a foot against the floor it stands on, gets a fine line. Far lines narrow as well as lighten.
+        const float a = depth_at(pos + s * reach), b = depth_at(pos - s * reach);
+        const float near_side = min(c, min(a, b));
+        nearest = min(nearest, near_side);
+        float weight = lerp(0.35, 1.0, smoothstep(0.3, 0.9, (c - near_side) / max(1 - near_side, 1e-7)));
+        // A character's outline keeps the full width whatever lies behind it: seen from above, a figure has only the
+        // ground a little behind it all round, and by the gap alone its line would be finer than a rock's.
+        if (kinds_on > 0 && near_side < c) {
+            const float2 at = a < b ? pos + s * reach : pos - s * reach;
+            const float kind = kinds.Load(int3(clamp(int2(at / dst_size * depth_size), 0, int2(depth_size) - 1), 0)) * 255;
+            if (abs(kind - 1) < 0.5) weight = 1;
+        }
+        const float away = view_distance(near_side);
+        if (outline_fade > 0 && away > outline_fade) weight *= max(0.35, outline_fade / away);
+        const float r = max(1.0, reach * weight);
+        // Two reaches a pixel apart: the line's outer edge fades over that pixel.
+        const float a1 = depth_at(pos + s * r), b1 = depth_at(pos - s * r);
+        const float a2 = depth_at(pos + s * (r + 1)), b2 = depth_at(pos - s * (r + 1));
+        broken = max(broken, 0.5 * (outline_pair(c, a1, b1).x + outline_pair(c, a2, b2).x));
+        const float fa = depth_at(pos + s * fine), fb = depth_at(pos - s * fine);
+        if (outline_detail > 0) fold = max(fold, outline_pair(c, fa, fb).y);
+        broken = max(broken, outline_inner(c, fa, fb));
+    }
+    float ink = max(broken, fold * outline_detail) * (1 - (1 - outline) * (1 - outline));
+    // Far lines thin out, as a drawing leaves the leaves of a distant tree unlined.
+    const float distance = view_distance(nearest);
+    if (outline_fade > 0 && distance > outline_fade) ink *= outline_fade / distance;
+    return colour * (1 - ink);
+}
 float4 ps_window(float4 pos : SV_Position) : SV_Target {
     float4 c = resized(pos.xy);
     if (sharpen > 0 && all(src_size == dst_size)) c.rgb = sharpened(int2(pos.xy), saturate(c.rgb));   // (1:1: DLSS's output)
+    if (cel > 0) c.rgb = toned(pos.xy, c.rgb);
+    if (outline > 0) c.rgb = outlined(pos.xy, c.rgb);
     if (names != 0) {   // premultiplied names layer over the world, before the game's colour multiply (fades)
         float4 n = 0;
         if (names_moved > 0) {
@@ -125,7 +238,7 @@ float ps_depth(float4 pos : SV_Position) : SV_Depth {
 
 bool LookPasses::init(Renderer &r) {
     r_ = &r;
-    D3D12_DESCRIPTOR_RANGE range{D3D12_DESCRIPTOR_RANGE_TYPE_SRV, 4, 0, 0, 0};
+    D3D12_DESCRIPTOR_RANGE range{D3D12_DESCRIPTOR_RANGE_TYPE_SRV, 6, 0, 0, 0};
     D3D12_DESCRIPTOR_RANGE sampler{D3D12_DESCRIPTOR_RANGE_TYPE_SAMPLER, 1, 0, 0, 0};
     D3D12_ROOT_PARAMETER params[4]{};
     params[0].ParameterType = D3D12_ROOT_PARAMETER_TYPE_32BIT_CONSTANTS;
@@ -189,7 +302,8 @@ bool LookPasses::init(Renderer &r) {
 }
 
 void LookPasses::bind(UINT width, UINT height, D3D12_CPU_DESCRIPTOR_HANDLE first, D3D12_CPU_DESCRIPTOR_HANDLE second, const float *constants,
-                      const D3D12_CPU_DESCRIPTOR_HANDLE *more, const MovedNames *moved) {
+                      const D3D12_CPU_DESCRIPTOR_HANDLE *more, const MovedNames *moved, const D3D12_CPU_DESCRIPTOR_HANDLE *depth,
+                      const D3D12_CPU_DESCRIPTOR_HANDLE *kind) {
     // (b1 always set: the moved names, or zeros nothing reads)
     const UploadAlloc names = r_->upload(moved ? sizeof(MovedNames) : 256, 256);
     if (names.cpu) {
@@ -200,8 +314,9 @@ void LookPasses::bind(UINT width, UINT height, D3D12_CPU_DESCRIPTOR_HANDLE first
     l->SetGraphicsRootSignature(root_.Get());
     l->SetGraphicsRoot32BitConstants(0, kConstants, constants, 0);
     l->SetGraphicsRootConstantBufferView(3, names.gpu);
-    const D3D12_CPU_DESCRIPTOR_HANDLE table[4]{first, second, more ? more[0] : r_->null_srv_2d, more ? more[1] : r_->null_srv_2d};
-    l->SetGraphicsRootDescriptorTable(1, r_->gpu_srv_table(table, 4));
+    const D3D12_CPU_DESCRIPTOR_HANDLE table[6]{first, second, more ? more[0] : r_->null_srv_2d, more ? more[1] : r_->null_srv_2d,
+                                               depth ? *depth : r_->null_srv_2d, kind ? *kind : r_->null_srv_2d};
+    l->SetGraphicsRootDescriptorTable(1, r_->gpu_srv_table(table, 6));
     D3D12_SAMPLER_DESC sd{};
     sd.Filter = D3D12_FILTER_MIN_MAG_MIP_LINEAR;
     sd.AddressU = sd.AddressV = sd.AddressW = D3D12_TEXTURE_ADDRESS_MODE_CLAMP;
@@ -238,13 +353,20 @@ bool LookPasses::lay_interface(D3D12_CPU_DESCRIPTOR_HANDLE target, UINT width, U
 
 void LookPasses::window(D3D12_CPU_DESCRIPTOR_HANDLE target, UINT width, UINT height, D3D12_CPU_DESCRIPTOR_HANDLE world,
                         UINT world_width, UINT world_height, const D3D12_CPU_DESCRIPTOR_HANDLE *names, bool sharp, const float *tint,
-                        float sharpen, const D3D12_CPU_DESCRIPTOR_HANDLE *layers, const MovedNames *moved) {
+                        float sharpen, const D3D12_CPU_DESCRIPTOR_HANDLE *layers, const MovedNames *moved, const Outline *outline) {
     const bool move = names && moved && moved->count;
     const float c[kConstants]{float(world_width), float(world_height), float(width), float(height), sharp ? 1.f : 0.f, names ? 1.f : 0.f,
                       sharpen, layers ? 1.f : 0.f, tint ? tint[0] : 1.f, tint ? tint[1] : 1.f, tint ? tint[2] : 1.f,
-                      move ? float((std::min)(moved->count, MovedNames::kMost)) : 0.f};
+                      move ? float((std::min)(moved->count, MovedNames::kMost)) : 0.f,
+                      outline ? outline->strength : 0.f, outline ? outline->width : 0.f, outline ? float(outline->depth_width) : 1.f,
+                      outline ? float(outline->depth_height) : 1.f,
+                      outline ? outline->detail : 0.f, outline && outline->has_kind ? 1.f : 0.f, outline ? outline->fade : 0.f,
+                      outline ? outline->cel : 0.f,
+                      outline ? outline->depth_map[0] : 0.f, outline ? outline->depth_map[1] : 0.f, outline ? outline->depth_map[2] : 0.f,
+                      outline ? outline->cel_bands : 0.f};
     r_->list->OMSetRenderTargets(1, &target, FALSE, nullptr);
-    bind(width, height, world, names ? *names : r_->null_srv_2d, c, layers, move ? moved : nullptr);
+    bind(width, height, world, names ? *names : r_->null_srv_2d, c, layers, move ? moved : nullptr, outline ? &outline->depth : nullptr,
+         outline && outline->has_kind ? &outline->kind : nullptr);
     r_->list->SetPipelineState(window_pso_.Get());
     r_->list->DrawInstanced(3, 1, 0, 0);
 }

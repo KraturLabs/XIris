@@ -22,6 +22,20 @@ struct LookOptions {
     // Contrast-adaptive sharpening of the finished world (after DLSS), before the names and the interface go on: 0 off,
     // to 1. A pixel is pushed away from its neighbours by less where they are already near black or white.
     float sharpen = 0.f;
+    // Cel shading's outlines: inked lines on the finished world where the depth breaks (a character against what is
+    // behind it, a roof against the sky), drawn after DLSS and before the names and the interface. outline: 0 off, to 1
+    // (a bold black line; lower is a finer, lighter one). The width is in pixels of a 1080-line window and grows with the
+    // window. outline_detail: lines where a surface folds (ledges, armour plates), 0 to 1. outline_fade: the distance
+    // from which lines thin out (0: never). Lines are always black.
+    // cel_on: the switch for all of it (the outlines and the toon shading below); off, neither is drawn whatever their
+    // strengths, which keep their values for when it is switched on again.
+    uint32_t cel_on = 0;
+    float outline = 0.8f, outline_width = 2.5f, outline_detail = 0.7f, outline_fade = 40.f;
+    // Cel shading's tones: the finished world's light and shade drawn in a few flat tones, as a cel is painted.
+    // The brightness of each surface is smoothed (its texture's grain left out), stepped into `cel_bands` tones, and the
+    // picture brought to it; the texture's own detail, the sky, the darkest darks and the brightest lights are kept.
+    // cel: 0 off, to 1 (fully flat tones). Before the outlines, after DLSS.
+    float cel = 0.5f, cel_bands = 3.f;
     uint32_t jitter_frames = 0; // the big test shift's length ("jitter big N"); it then switches itself off
     uint32_t helper = 0;        // the 64-bit look helper's round trip (LookHelper); off until DLSS needs it
     // DLSS in the helper (LookDlss: 0 off, 1 DLAA); `dlss_last` is what "dlss toggle" switches on;
@@ -370,7 +384,7 @@ inline bool LookOptions::operator==(const LookOptions &o) const {
         && bounce_floor == o.bounce_floor && bounce_speed == o.bounce_speed && bounce_lamps == o.bounce_lamps && bounce_lamp_strength == o.bounce_lamp_strength && bounce_caves == o.bounce_caves && bounce_ours == o.bounce_ours && bounce_fill == o.bounce_fill && min_light == o.min_light && glow_light == o.glow_light && lamps_own == o.lamps_own && lamp_strength == o.lamp_strength && lamp_reach == o.lamp_reach && lamps_marked == o.lamps_marked && lamp_size == o.lamp_size && sun_darkness == o.sun_darkness && sun_characters_shade == o.sun_characters_shade && sun_tuning == o.sun_tuning
         && game_light == o.game_light && scenery_paint == o.scenery_paint && characters_ambient == o.characters_ambient
         && paint_shade == o.paint_shade && air_fog == o.air_fog && gear_shine == o.gear_shine && traced_dome == o.traced_dome && streaks == o.streaks && halos == o.halos
-        && vsync == o.vsync && fps_limit == o.fps_limit && fps_background == o.fps_background && cutscene_speed == o.cutscene_speed && framegen == o.framegen && framegen_by == o.framegen_by && game_shadows == o.game_shadows && detail == o.detail && aniso == o.aniso && sun_tilt == o.sun_tilt && sharpen == o.sharpen && night == o.night && bodies_pixel == o.bodies_pixel && dlss_effects == o.dlss_effects && mist == o.mist
+        && vsync == o.vsync && fps_limit == o.fps_limit && fps_background == o.fps_background && cutscene_speed == o.cutscene_speed && framegen == o.framegen && framegen_by == o.framegen_by && game_shadows == o.game_shadows && detail == o.detail && aniso == o.aniso && sun_tilt == o.sun_tilt && sharpen == o.sharpen && outline == o.outline && outline_width == o.outline_width && outline_detail == o.outline_detail && outline_fade == o.outline_fade && cel == o.cel && cel_bands == o.cel_bands && cel_on == o.cel_on && night == o.night && bodies_pixel == o.bodies_pixel && dlss_effects == o.dlss_effects && mist == o.mist
         && traced == o.traced && traced_bounces == o.traced_bounces && traced_characters == o.traced_characters && traced_view == o.traced_view
         && traced_lamps == o.traced_lamps && traced_preset == o.traced_preset && spell_light == o.spell_light && spell_reach == o.spell_reach
         && traced_shine == o.traced_shine && traced_rough == o.traced_rough && traced_dlss == o.traced_dlss && traced_surfaces == o.traced_surfaces && traced_screen == o.traced_screen && traced_water == o.traced_water
@@ -423,7 +437,8 @@ inline LookOptions look_effective(const LookOptions &o) {
     LookOptions e = o;
     // The master off: the game's picture, the game's stepped sun and moon included (sun_smooth does not need `sun`).
     if (!o.look) e.world = e.resize = e.names_after = e.motion = e.jitter = e.mip_bias = e.aniso = e.helper = e.view = e.dlss = e.sun = e.sun_smooth = e.eyes = e.framegen = 0;
-    if (!o.look) { e.glows = 1; e.glows_still = 0; e.lamp_halos = 1; e.sharpen = 0.f; e.mist = 0.f; e.gear_shine = 0; }   // the game's own glow cards, as it turns them
+    if (!o.look) { e.glows = 1; e.glows_still = 0; e.lamp_halos = 1; e.sharpen = 0.f; e.cel_on = 0; e.mist = 0.f; e.gear_shine = 0; }   // the game's own glow cards, as it turns them
+    if (!e.cel_on) e.outline = e.cel = 0.f;   // cel shading's switch: neither the outlines nor the tones
     if (!e.sun) {   // only with the sun: switching them meanwhile changes nothing on screen
         e.sun_cutouts = e.sun_characters = e.sun_turned = e.sun_own = e.bodies_pixel = 0;
         if (e.view == ViewSun) e.view = ViewPicture;   // the sun view shows what the sun pass did: nothing without it

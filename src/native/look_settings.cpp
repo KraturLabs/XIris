@@ -202,7 +202,7 @@ void look_read_ini(LookOptions &o, const std::function<std::string(const char *k
         {"native.rt_traced", "off", "on", &LookOptions::traced}, {"native.rt_traced_dome", "off", "on", &LookOptions::traced_dome},
         {"native.rt_traced_surfaces", "off", "on", &LookOptions::traced_surfaces},
         {"native.rt_traced_screen", "off", "on", &LookOptions::traced_screen},
-        {"native.gear_shine", "off", "on", &LookOptions::gear_shine},
+        {"native.gear_shine", "off", "on", &LookOptions::gear_shine}, {"native.cel_shading", "off", "on", &LookOptions::cel_on},
         {"native.rt_shafts", "off", "on", &LookOptions::shafts}, {"native.glows", "off", "on", &LookOptions::glows},
         {"native.glows_still", "off", "on", &LookOptions::glows_still}, {"native.lamp_halos", "off", "on", &LookOptions::lamp_halos}, {"native.eyes", "off", "on", &LookOptions::eyes},
     };
@@ -217,7 +217,9 @@ void look_read_ini(LookOptions &o, const std::function<std::string(const char *k
         {"native.rt_sun_size", 0.1f, 2, &LookOptions::sun_size}, {"native.vr_edge", 0, 60, &LookOptions::vr_edge},
         {"native.rt_sun_rocksoft", 0, 1, &LookOptions::rock_soft}, {"native.rt_sun_plantself", 0, 1, &LookOptions::plant_self},
         {"native.rt_sun_horizon_height", 2, 30, &LookOptions::sun_horizon_height}, {"native.rt_sun_path", 0.3f, 1, &LookOptions::sun_path},
-        {"native.rt_sun_tilt", -45, 45, &LookOptions::sun_tilt}, {"native.night", 0, 1, &LookOptions::night}, {"native.mist", 0, 1, &LookOptions::mist}, {"native.sharpen", 0, 1, &LookOptions::sharpen},
+        {"native.rt_sun_tilt", -45, 45, &LookOptions::sun_tilt}, {"native.night", 0, 1, &LookOptions::night}, {"native.mist", 0, 1, &LookOptions::mist}, {"native.sharpen", 0, 1, &LookOptions::sharpen}, {"native.outline", 0, 1, &LookOptions::outline}, {"native.outline_width", 0.5f, 4, &LookOptions::outline_width}, {"native.outline_detail", 0, 1, &LookOptions::outline_detail},
+        {"native.outline_fade", 0, 200, &LookOptions::outline_fade},
+        {"native.cel", 0, 1, &LookOptions::cel}, {"native.cel_bands", 2, 8, &LookOptions::cel_bands},
         {"native.rt_sun_lowest", 0, 40, &LookOptions::sun_lowest}, {"native.rt_sun_darkness", -1, 1, &LookOptions::sun_darkness},
         {"native.rt_sun_characters_shade", 0, 1, &LookOptions::sun_characters_shade},
         {"native.rt_paint_shade", 0, 1, &LookOptions::paint_shade}, {"native.air_fog", 0, 1, &LookOptions::air_fog},
@@ -327,6 +329,13 @@ bool look_apply_command(LookOptions &o, const char *line) {
         else if (is(verb, "motion")) ok = flag(word, "off", "on", next.motion);
         else if (is(verb, "aniso")) ok = flag(word, "off", "on", next.aniso);   // 16x filtering of the world's textures
         else if (is(verb, "sharpen")) ok = number(word, 0, 1, next.sharpen);   // sharpening after DLSS, 0 to 1
+        else if (is(verb, "cel_shading")) ok = flag(word, "off", "on", next.cel_on);   // outlines and toon shading together
+        else if (is(verb, "outline")) ok = number(word, 0, 1, next.outline);   // toon outlines, 0 (off) to 1
+        else if (is(verb, "outline_width")) ok = number(word, 0.5f, 4, next.outline_width);   // their width, 1080-line pixels
+        else if (is(verb, "outline_detail")) ok = number(word, 0, 1, next.outline_detail);   // lines at folds, 0 to 1
+        else if (is(verb, "outline_fade")) ok = number(word, 0, 200, next.outline_fade);   // thinning from this distance
+        else if (is(verb, "cel")) ok = number(word, 0, 1, next.cel);   // toon shading, 0 (off) to 1
+        else if (is(verb, "cel_bands")) ok = number(word, 2, 8, next.cel_bands);   // its tones
         else if (is(verb, "night")) ok = number(word, 0, 1, next.night);   // darker nights, 0 to 1
         else if (is(verb, "mist")) ok = number(word, 0, 1, next.mist);   // ground mist, 0 to 1
         else if (is(verb, "traced")) ok = flag(word, "off", "on", next.traced);   // path tracing
@@ -621,6 +630,16 @@ std::string look_describe(const LookOptions &o) {
         char sharp[48];
         snprintf(sharp, sizeof sharp, ", sharpened %.0f %%", 100 * o.sharpen);
         s += sharp;
+    }
+    if (o.cel_on && o.cel > 0.f) {
+        char line[64];
+        snprintf(line, sizeof line, ", cel shading tones %.0f %% (%.0f)", 100 * o.cel, o.cel_bands);
+        s += line;
+    }
+    if (o.cel_on && o.outline > 0.f) {
+        char line[64];
+        snprintf(line, sizeof line, ", cel shading outlines %.0f %% (width %.1f)", 100 * o.outline, o.outline_width);
+        s += line;
     }
     static const char *dlss[DlssModes] = {"off", "DLAA", "Quality", "Balanced", "Performance"};
     static const char *upscaler[Upscalers] = {"DLSS or FSR (automatic)", "DLSS", "FSR"};
@@ -928,13 +947,13 @@ std::string look_values(const LookOptions &o) {
              o.game_light, o.scenery_paint, o.characters_ambient,
              o.vsync, o.game_shadows, o.detail, o.aniso, o.sharpen,
              o.sun_horizon, o.sun_horizon_height, o.sun_path, o.sun_lowest, o.sun_hold, o.sun_tilt, o.night, o.mist, o.bounce_lamps, o.bounce_lamp_strength, o.lamps_own, o.lamp_strength, o.lamp_reach, o.bounce_caves, o.lamps_marked, o.lamp_size, o.ao, o.ao_strength, o.ao_radius, o.ao_view, o.ao_bodies, o.bodies_pixel, o.dlss_effects, o.shafts, o.shaft_strength, o.glows, o.glows_still, o.lamp_halos, o.rock_soft, o.plant_self, o.lamps_place, o.lamps_add, o.lamps_balls, o.lamps_all, o.lamps_single, o.lamps_plants, o.lamps_crystals, o.lamps_windows, o.lamps_body, o.lamps_indoors, o.lamps_indoor_light, o.lamps_enclosed, o.bounce_ours, o.bounce_fill, o.vr_dlss, o.vr_edge, o.min_light, o.glow_light);
-    char more[512];
+    char more[768];
     snprintf(more, sizeof more, "traced=%u\ntraced_bounces=%u\ntraced_characters=%.3f\ntraced_view=%u\ntraced_lamps=%u\ntraced_preset=%u\n"
              "spell_light=%.3f\nspell_reach=%.3f\ntraced_shine=%.3f\ntraced_rough=%.3f\ntraced_dlss=%u\ntraced_sky=%.3f\n"
-             "paint_shade=%.3f\nair_fog=%.3f\ngear_shine=%u\ntraced_dome=%u\ntraced_surfaces=%u\nstreaks=%.3f\ntraced_screen=%u\nhalos=%.3f\ntraced_water=%.3f\nlamps_far=%.3f\n",
+             "paint_shade=%.3f\nair_fog=%.3f\ngear_shine=%u\ntraced_dome=%u\ntraced_surfaces=%u\nstreaks=%.3f\ntraced_screen=%u\nhalos=%.3f\ntraced_water=%.3f\nlamps_far=%.3f\noutline=%.3f\noutline_width=%.3f\noutline_detail=%.3f\noutline_fade=%.3f\ncel=%.3f\ncel_bands=%.3f\ncel_on=%u\n",
              o.traced, o.traced_bounces, o.traced_characters, o.traced_view, o.traced_lamps, o.traced_preset, o.spell_light, o.spell_reach,
              o.traced_shine, o.traced_rough, o.traced_dlss, o.traced_sky, o.paint_shade, o.air_fog, o.gear_shine, o.traced_dome,
-             o.traced_surfaces, o.streaks, o.traced_screen, o.halos, o.traced_water, o.lamps_far);
+             o.traced_surfaces, o.streaks, o.traced_screen, o.halos, o.traced_water, o.lamps_far, o.outline, o.outline_width, o.outline_detail, o.outline_fade, o.cel, o.cel_bands, o.cel_on);
     char maps[512];
     snprintf(maps, sizeof maps, "material_maps=%.3f\nmaterial_check=%u\nfps_limit=%u\nfps_background=%u\ncutscene_speed=%u\nframegen=%u\nvr_spacewarp=%u\n"
              "preset=%u\npreset_keys=%s\nupscaler=%u\nframegen_by=%u\n",

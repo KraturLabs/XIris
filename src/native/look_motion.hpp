@@ -118,6 +118,8 @@ public:
     // this frame's motion and depth into the look helper's shared textures (made and left in COMMON), when
     // they are the given size. Through this pass's own tracked states.
     bool copy_out(ID3D12Resource *motion, ID3D12Resource *depth, UINT width, UINT height);
+    // The kind picture (each pixel's MotionKind over 255, the world picture's real size) made readable. False: there is none.
+    bool kind_picture(D3D12_CPU_DESCRIPTOR_HANDLE &out) { if (!kind_.res) return false; read(kind_); out = srv(kind_); return true; }
     bool kept() const { return kept_; }
     const float *kept_jitter() const { return kept_jitter_; }
     void forget_kept() { kept_ = false; }

@@ -1189,6 +1189,22 @@ int main() {
               v.find("\nao_bodies=0\n") != std::string::npos);
         CHECK(look_describe(w).find("16x texture filtering") != std::string::npos && look_describe(w).find("sharpened 50 %") != std::string::npos);
         CHECK(look_describe(w).find("the sun's path turned 20 degrees toward the north") != std::string::npos);
+        // Cel shading: off at start with its strengths kept; its switch, its commands and their ranges, the values list;
+        // neither the outlines nor the tones while the switch or the master is off.
+        CHECK(start.cel_on == 0 && start.outline == 0.8f && start.outline_width == 2.5f && start.cel == 0.5f && start.cel_bands == 3.f);
+        CHECK(look_effective(start).outline == 0.f && look_effective(start).cel == 0.f);
+        LookOptions cs = start;
+        CHECK(look_apply_command(cs, "cel_shading on") && cs.cel_on == 1 && look_effective(cs).outline == 0.8f && look_effective(cs).cel == 0.5f);
+        CHECK(look_apply_command(cs, "outline 0.6") && cs.outline == 0.6f && !look_apply_command(cs, "outline 1.5") && cs.outline == 0.6f);
+        CHECK(look_apply_command(cs, "outline_width 3") && cs.outline_width == 3.f && !look_apply_command(cs, "outline_width 0.2") &&
+              look_apply_command(cs, "outline_detail 0.25") && cs.outline_detail == 0.25f && look_apply_command(cs, "outline_fade 0") && cs.outline_fade == 0.f);
+        CHECK(look_apply_command(cs, "cel 1") && cs.cel == 1.f && look_apply_command(cs, "cel_bands 5") && cs.cel_bands == 5.f &&
+              !look_apply_command(cs, "cel_bands 1") && cs.cel_bands == 5.f);
+        CHECK(look_values(cs).find("\noutline=0.600\noutline_width=3.000\noutline_detail=0.250\noutline_fade=0.000\ncel=1.000\ncel_bands=5.000\ncel_on=1\n") != std::string::npos);
+        CHECK(look_describe(cs).find("cel shading outlines 60 %") != std::string::npos && look_describe(cs).find("cel shading tones 100 % (5)") != std::string::npos);
+        CHECK(look_apply_command(cs, "cel_shading off") && cs.outline == 0.6f && look_effective(cs).outline == 0.f && look_effective(cs).cel == 0.f &&
+              look_describe(cs).find("cel shading") == std::string::npos);
+        CHECK(look_apply_command(cs, "cel_shading on") && look_apply_command(cs, "off") && look_effective(cs).cel_on == 0 && look_effective(cs).outline == 0.f);
         // Darker nights: 0.5 at start, a command, the values list, nothing without our own light; the share by the clock.
         CHECK(start.night == 0.5f && LookOptions{}.night == 0.f && look_apply_command(w, "night 0.8") && w.night == 0.8f &&
               !look_apply_command(w, "night 2") && look_values(w).find("\nnight=0.800\n") != std::string::npos);
