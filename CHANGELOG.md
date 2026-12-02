@@ -5,7 +5,8 @@
 - **Cel Shading** (Effects tab, off at start): a drawn look for the world. Inked outlines around characters, buildings and
   scenery, with finer lines on folds of the ground and on far shapes, and light and shade painted in a few flat tones. Menus
   and names are not affected (`native.cel`). It works with the game's own light and with path tracing, with DLSS and FSR,
-  and on frame generation's frames; flat screen only, not in VR. Written and sent by
+  and on frame generation's frames, whose lines move with the shapes they outline; flat screen only, not in VR. The lines
+  are held steady from frame to frame, so edges don't shimmer under DLSS's camera shift. Written and sent by
   [AssortedGoods](https://github.com/AssortedGoods) ([#4](https://github.com/KraturLabs/XIris/issues/4)).
 
 ## 1.0.6

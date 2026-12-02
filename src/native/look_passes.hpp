@@ -28,9 +28,14 @@ public:
                      // The motion pass's kind picture (the depth's size), when this frame has one: a character's outline
                      // keeps its full width whatever is behind it.
                      D3D12_CPU_DESCRIPTOR_HANDLE kind; bool has_kind;
-                     // A made frame of frame generation: its share of the way back to the frame before, and the motion
-                     // picture (the depth's size) that moves the real frame's depth back with it. 0: a real frame.
-                     D3D12_CPU_DESCRIPTOR_HANDLE motion; float share; };
+                     // This frame's motion picture (the depth's size, made with the kinds): the lines' history follows it,
+                     // and a made frame's shapes move along it. fresh: this frame's motion starts afresh (no history).
+                     // share: a made frame of frame generation, its share of the way back to the frame before (0: real).
+                     D3D12_CPU_DESCRIPTOR_HANDLE motion; bool has_motion, fresh; float share; };
+    // A made frame's shapes (o.share): the real frame's depth and kinds, each pixel moved along its own motion by that
+    // share, the nearest kept where two land, a gap filled from the background around it. They take the real ones' place
+    // in `o`. False: none (no motion, no memory); `o` keeps the real frame's.
+    bool move_shapes(Outline &o);
     // layers: frame generation's two interface layers (the window's size; the window image black and white under the
     // game's interface), laid over the result as black + (white - black) x result. moved: a made frame's names, each taken
     // from its rectangle to where it is moved (and none left where it was).
@@ -55,9 +60,21 @@ private:
               const MovedNames *moved = nullptr,                   // b1 (else zeros)
               const D3D12_CPU_DESCRIPTOR_HANDLE *depth = nullptr,  // t4: Cel Shading's depth (else nothing bound there)
               const D3D12_CPU_DESCRIPTOR_HANDLE *kind = nullptr,   // t5: the kind picture (else nothing bound there)
-              const D3D12_CPU_DESCRIPTOR_HANDLE *motion = nullptr); // t6: the motion picture (else nothing bound there)
+              const D3D12_CPU_DESCRIPTOR_HANDLE *motion = nullptr,  // t6: the motion picture (else nothing bound there)
+              const D3D12_CPU_DESCRIPTOR_HANDLE *ink = nullptr,     // t7: Cel Shading's lines
+              const D3D12_CPU_DESCRIPTOR_HANDLE *before = nullptr); // t8: their history
+    // Cel Shading's own pictures: a render target, or (writes) a compute pass's; each with a view to read it.
+    struct Picture { Microsoft::WRL::ComPtr<ID3D12Resource> res; D3D12_RESOURCE_STATES state = D3D12_RESOURCE_STATE_COMMON;
+                     UINT srv = UINT_MAX, view = UINT_MAX, width = 0, height = 0; bool writes = false; };
+    bool make(Picture &p, UINT w, UINT h, DXGI_FORMAT format, bool writes);   // (kept when already that size)
+    void drop(Picture &p);
+    bool lines(const Outline &o, UINT w, UINT h, const float *constants, D3D12_CPU_DESCRIPTOR_HANDLE &out);
     Renderer *r_ = nullptr;
-    Microsoft::WRL::ComPtr<ID3D12RootSignature> root_;
-    Microsoft::WRL::ComPtr<ID3D12PipelineState> window_pso_, depth_pso_, mask_pso_, interface_pso_;
+    Microsoft::WRL::ComPtr<ID3D12RootSignature> root_, move_root_;
+    Microsoft::WRL::ComPtr<ID3D12PipelineState> window_pso_, depth_pso_, mask_pso_, interface_pso_, ink_pso_, steady_pso_,
+        clear_pso_, move_pso_, fill_pso_;
+    Picture ink_, steady_[2], shapes_, moved_depth_, moved_kind_;
+    unsigned steady_now_ = 0;                  // the history: steady_[steady_now_]
+    uint64_t steady_frame_ = UINT64_MAX;       // the frame it was written
 };
 }

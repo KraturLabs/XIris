@@ -201,18 +201,20 @@ bool look_copy_draw(D3DPRIMITIVETYPE type,UINT prims,const void *data,UINT strid
 }
 // Cel Shading's outlines and tones: the world's depth made readable for the window pass, when either is on and this frame
 // has a depth of the format the pass reads. False: none of it this frame. `share`: a made frame's (frame generation), whose
-// lines follow its picture back toward the frame before by this frame's motion.
+// shapes are moved back toward the frame before along this frame's motion.
 bool cel_inputs(LookPasses::Outline &o, float share=0.f) {
     if (!(look_used_.cel_outline>0.f || look_used_.cel_shade>0.f) || !world_depth_ || !world_depth_->res || format_info(world_depth_->format).dxgi!=DXGI_FORMAT_R24G8_TYPELESS) return false;
-    r_.transition(world_depth_->res,world_depth_->state,D3D12_RESOURCE_STATE_PIXEL_SHADER_RESOURCE);
+    r_.transition(world_depth_->res,world_depth_->state,D3D12_RESOURCE_STATE_PIXEL_SHADER_RESOURCE|D3D12_RESOURCE_STATE_NON_PIXEL_SHADER_RESOURCE);   // (the move pass is compute)
     o.depth=r_.srv_cpu.at(world_depth_->srv); o.depth_width=world_depth_->real_width(); o.depth_height=world_depth_->real_height();
     o.strength=look_used_.cel_outline; o.width=look_used_.cel_width;
     o.detail=look_used_.cel_detail; o.fade=look_used_.cel_fade;
     o.cel=look_used_.cel_shade; o.cel_bands=look_used_.cel_tones;
     o.has_kind=motion_kind_frame_==r_.frame && motion_.kind_picture(o.kind);   // which pixels are characters
-    o.share=share>0.f && o.has_kind && motion_.motion_picture(o.motion) ? share : 0.f;   // (this frame's motion, made with the kinds)
+    o.has_motion=o.has_kind && motion_.motion_picture(o.motion);   // (this frame's motion, made with the kinds)
+    o.fresh=motion_fresh_now_; o.share=share;
     const D3DMATRIX &p=motion_now_.projection;   // (this frame's camera, where it was captured: distances for the thinning)
     if (motion_now_.frame==r_.frame && motion_projection(p)) { o.depth_map[0]=p._43; o.depth_map[1]=p._34; o.depth_map[2]=p._33; }
+    if (share>0.f) look_passes_.move_shapes(o);   // (failing that, the real frame's shapes)
     return true;
 }
 // W = the world picture at the bound target's size (the window), with the names layer over it. With the helper's
