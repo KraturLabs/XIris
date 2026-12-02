@@ -457,12 +457,14 @@ ID3D12PipelineState *SceneryRenderer::state(DXGI_FORMAT color,DXGI_FORMAT depth,
     D3D12_GRAPHICS_PIPELINE_STATE_DESC p{};
     p.pRootSignature=root_.Get(); p.VS={vs_->GetBufferPointer(),vs_->GetBufferSize()}; p.PS={ps_->GetBufferPointer(),ps_->GetBufferSize()};
     if(shadow) { const auto &vs=instanced?depth_instanced_vs_:depth_vs_; p.VS={vs->GetBufferPointer(),vs->GetBufferSize()}; p.PS={depth_ps_->GetBufferPointer(),depth_ps_->GetBufferSize()}; }
+    // Stream 1 is the whole vertex (upload); these offsets and look_motion.cpp's COLOR/TEXCOORD follow SceneryVertex.
+    static_assert(offsetof(SceneryVertex,normal)==12 && offsetof(SceneryVertex,color)==24 && offsetof(SceneryVertex,uv)==28 && offsetof(SceneryVertex,tangent)==36);
     const D3D12_INPUT_ELEMENT_DESC input[]{
         {"POSITION",0,DXGI_FORMAT_R32G32B32_FLOAT,0,0,D3D12_INPUT_CLASSIFICATION_PER_VERTEX_DATA,0},
-        {"NORMAL",0,DXGI_FORMAT_R32G32B32_FLOAT,1,0,D3D12_INPUT_CLASSIFICATION_PER_VERTEX_DATA,0},
-        {"COLOR",0,DXGI_FORMAT_R8G8B8A8_UNORM,1,12,D3D12_INPUT_CLASSIFICATION_PER_VERTEX_DATA,0},
-        {"TEXCOORD",0,DXGI_FORMAT_R32G32_FLOAT,1,16,D3D12_INPUT_CLASSIFICATION_PER_VERTEX_DATA,0},
-        {"TANGENT",0,DXGI_FORMAT_R32G32B32_FLOAT,1,24,D3D12_INPUT_CLASSIFICATION_PER_VERTEX_DATA,0},
+        {"NORMAL",0,DXGI_FORMAT_R32G32B32_FLOAT,1,12,D3D12_INPUT_CLASSIFICATION_PER_VERTEX_DATA,0},
+        {"COLOR",0,DXGI_FORMAT_R8G8B8A8_UNORM,1,24,D3D12_INPUT_CLASSIFICATION_PER_VERTEX_DATA,0},
+        {"TEXCOORD",0,DXGI_FORMAT_R32G32_FLOAT,1,28,D3D12_INPUT_CLASSIFICATION_PER_VERTEX_DATA,0},
+        {"TANGENT",0,DXGI_FORMAT_R32G32B32_FLOAT,1,36,D3D12_INPUT_CLASSIFICATION_PER_VERTEX_DATA,0},
         {"CLIP",0,DXGI_FORMAT_R32G32B32A32_FLOAT,2,0,D3D12_INPUT_CLASSIFICATION_PER_INSTANCE_DATA,1},
         {"CLIP",1,DXGI_FORMAT_R32G32B32A32_FLOAT,2,16,D3D12_INPUT_CLASSIFICATION_PER_INSTANCE_DATA,1},
         {"CLIP",2,DXGI_FORMAT_R32G32B32A32_FLOAT,2,32,D3D12_INPUT_CLASSIFICATION_PER_INSTANCE_DATA,1},
@@ -546,7 +548,9 @@ const SceneryRenderer::AssetBuffers *SceneryRenderer::upload(const std::shared_p
         for(const auto &pose:s.poses) { memcpy(cursor,pose.data(),pose_bytes); cursor+=pose_bytes; }
         memcpy(cursor,s.indices.data(),ib);
         SurfaceBuffer b;
-        const auto gpu=cache.memory.gpu+at; b.attributes={gpu+12,vb-12,sizeof(SceneryVertex)};
+        // The attributes read the whole vertex (their offsets skip the position): AMD bounds a stream in whole strides, so a
+        // view starting inside the vertex lost each surface's last one (dark, smeared triangles; issue 6).
+        const auto gpu=cache.memory.gpu+at; b.attributes={gpu,vb,sizeof(SceneryVertex)};
         if(s.poses.empty()) b.positions.push_back({gpu,vb,sizeof(SceneryVertex)});
         else for(unsigned pose=0;pose<s.poses.size();++pose) b.positions.push_back({gpu+vb+uint64_t(pose)*pose_bytes,pose_bytes,12});
         b.indices={gpu+index_offset,ib,DXGI_FORMAT_R32_UINT}; b.count=UINT(s.indices.size()); cache.surfaces.push_back(std::move(b));

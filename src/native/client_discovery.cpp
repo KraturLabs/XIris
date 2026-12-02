@@ -272,7 +272,7 @@ const char *discover_environment_hooks(ClientText text, EnvironmentHooks &out) {
         !text.matches(setter + 0x3e, "8B 40 0C 52 53 50 8B 08 FF 91 94 00 00 00 5F 5E 5B C2 08 00"))
         return "zone projection setter and renderer member";
 
-    out = {projection + 26, setter, word(projection + 2), word(primary + 2), word(primary + 0x4c)};
+    out = {projection + 26, setter, word(projection + 2), word(primary + 2), word(primary + 0x4c), word(primary + 28)};
     return nullptr;
 }
 

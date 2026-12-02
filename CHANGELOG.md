@@ -8,12 +8,47 @@
   and on frame generation's frames, whose lines move with the shapes they outline; flat screen only, not in VR. The lines
   are held steady from frame to frame, so edges don't shimmer under DLSS's camera shift. Written and sent by
   [AssortedGoods](https://github.com/AssortedGoods) ([#4](https://github.com/KraturLabs/XIris/issues/4)).
+
+## 1.0.7
+
+- Fixed: on AMD graphics cards, terrain and buildings showed sharp dark triangles with their texture stretched
+  across them, with or without FSR (seen on a Radeon RX 5600 XT). XIris hands each piece of scenery's corners to the
+  graphics card as one stream; AMD's cards read such a stream in whole corners and dropped the last one of every piece,
+  so one corner of a triangle turned black and lost its place on the texture. NVIDIA's cards read it differently and drew
+  it right. The stream now starts at each corner. Trees' outlines in shadows and in FSR's motion had the same corner.
+  Not tested on an AMD card here. Reported in KraturLabs/XIris#6.
+- Nights are no longer dark under Windower, or wherever the game lights the outdoors with two lights instead of one. It
+  then keeps the sun in its first light, under the ground at night, and the moon in a second. XIris read only the first,
+  so at night its sun and moon light came from below and the scenery stayed in shadow. It now takes the light that is
+  above, as the game itself does when it lights with one.
+- Shadows and light no longer jump on and off in La Theine Plateau and other places with swaying scenery: for a frame or a
+  few at a time the picture fell back to the game's own lighting, and characters lost their sun shadow. At the end of a
+  sway the game moves such a piece a hair past its last pose; XIris took that as a piece it could not draw and showed the
+  game's own picture for the whole frame. Such a piece now keeps its last pose, and stays in the shadows and bounce light
+  that frame too. Reported in KraturLabs/XIris#15.
 - The game no longer freezes for about half a second the first time the world appears after logging in (from the second
   start on). XIris's own shaders (its scenery, its passes for the picture, glows and shadows) are kept in `shader-cache.bin`
   like the game's, so they are built once per install, not at every start.
 - Shadows and bounce light arrive sooner after entering a zone or switching the sun on, with less stutter while they do:
   each piece of scenery's shape goes to `xiris-helper.exe` with the frame's own work instead of its own submission (which
   made the game wait for the graphics card), and up to 16 go a frame (was 4), within about 2 ms of the game's time.
+- On Linux (Wine or Proton), `xiris-helper.exe` could not start (`the helper could not start (0x80004001)` in `xiris.log`),
+  so ray-traced light and shadows stayed off. Wine's Direct3D 12 cannot open the helper's shared pictures by name; the helper
+  now opens them through Wine's own calls instead (Wine 10.20 or newer, such as GE-Proton 11). Not tested on Linux here.
+  Reported in KraturLabs/XIris#8 and KraturLabs/XIris#13.
+- A spell's light on its caster no longer seems to come from inside the body. The light sits in the middle of the spell,
+  often inside the character, so only the inner sides (inner arms, under the chin) were lit, and parts flickered between
+  lit and dark as it moved. Within about a body's size of a spell's light, a character now takes its light whichever way
+  it faces, like a ball of light round them; scenery is lit as before. A pale or grey spell light (the second-long opening
+  every white-magic spell shares) lights the body only gently that way, so it no longer washes the caster out in white;
+  coloured ones, such as Cure's purple, light it fully.
+- Spells made of a few large glowing pieces light what is around them. A spell's light grows with how much of it glows,
+  and each glowing piece counted the same whatever its size, so such spells lit almost nothing: Aero and Water about a
+  twentieth of Fire, Silence, Stun, Blind and Sleep a sixth to a tenth. Each piece now also counts by how much it covers,
+  where that is more, so those light too (Aero about half of Fire, Water a third), and no spell lights less than before.
+- Ashita's `/fillmode` works again: the scenery and characters, which XIris draws itself, now turn to wireframe
+  with the rest. Exceptions: `/fillmode 1` (points) draws solid, as Direct3D 12 has no points mode; shadows stay solid;
+  the headset draws solid. Reported in KraturLabs/XIris#16.
 
 ## 1.0.6
 

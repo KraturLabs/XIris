@@ -23,8 +23,10 @@ inline bool finite_bits(float v) { uint32_t u; std::memcpy(&u, &v, 4); return (u
 bool retained(const BufferStore &b) { return !b.dynamic && b.size && b.shadow.size() == b.size; }
 }
 unsigned scenery_pose(unsigned count, float phase) {
-    if (!count || !finite_bits(phase) || phase < 0 || phase > 1) return UINT_MAX;
-    return unsigned(double(count-1)*phase);
+    if (!count || !finite_bits(phase)) return UINT_MAX;
+    // The game's own phase passes 1 by up to about 0.002 at the end of a sway (issue 15, La Theine Plateau): the last
+    // pose, not a piece without one (which made the whole frame the game's own picture).
+    return unsigned(double(count-1)*(phase < 0 ? 0.f : phase > 1 ? 1.f : phase));
 }
 unsigned scenery_lod(const float (&distance)[2], const DirectX::XMFLOAT3 &eye, const DirectX::XMFLOAT3 &origin) {
     const auto x = eye.x - origin.x, y = eye.y - origin.y, z = eye.z - origin.z;

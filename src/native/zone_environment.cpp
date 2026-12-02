@@ -43,8 +43,8 @@ bool ZoneEnvironment::init(IDirect3DDevice8 &device, PublishLight publish, World
         log("native: zone environment unavailable (projection call patch failed)");
         return false;
     }
-    log("native: zone environment call +0x%X, light slot +0x%X, ambient +0x%X",
-        unsigned(hooks_.projection_call - base), hooks_.light_slot_offset, hooks_.ambient_offset);
+    log("native: zone environment call +0x%X, light slot +0x%X, second light slot +0x%X, ambient +0x%X",
+        unsigned(hooks_.projection_call - base), hooks_.light_slot_offset, hooks_.second_slot_offset, hooks_.ambient_offset);
     // The sun and moon's clock: found once, always; the call is patched only when smoothing is first wanted
     // (set_continuous_time). A missed or ambiguous match keeps the game's stepped light and says why.
     celestial_reason_ = discover_celestial_clock(text, celestial_);
@@ -184,6 +184,18 @@ HRESULT __fastcall ZoneEnvironment::projection_hook(uintptr_t wrapper, void *, D
     ZoneLight sample{};
     env.fresh_ = SUCCEEDED(hr) && SUCCEEDED(env.device_->GetLight(slot, &sample.light)) &&
         sample.light.Type == D3DLIGHT_DIRECTIONAL;
+    if (env.fresh_ && sample.light.Direction.y < 0) {
+        // Lit from below: the sun at night when the game lights with two. Its moon is then the second light; take it
+        // when it is on and from above, the game's own pick when it lights with one.
+        const auto second = *reinterpret_cast<const DWORD *>(renderer + env.hooks_.second_slot_offset);
+        D3DLIGHT8 moon{};
+        BOOL on = FALSE;
+        if (second != slot && SUCCEEDED(env.device_->GetLightEnable(second, &on)) && on &&
+            SUCCEEDED(env.device_->GetLight(second, &moon)) && moon.Type == D3DLIGHT_DIRECTIONAL && moon.Direction.y >= 0) {
+            sample.light = moon;
+            ++env.second_light_;
+        }
+    }
     if (env.fresh_) {
         sample.ambient = *reinterpret_cast<const DWORD *>(renderer + env.hooks_.ambient_offset);
         sample.renderer = renderer;
@@ -259,8 +271,8 @@ void ZoneEnvironment::log_stats() const {
             celestial_calls_, celestial_smoothed_, celestial_passed_, celestial_on_ ? "on" : "off");
     const auto &d = light_.light.Direction;
     const auto &c = light_.light.Diffuse;
-    log("native: zone environment samples=%llu frames_without_light=%llu last_direction=(%.6f,%.6f,%.6f) last_diffuse=(%.6f,%.6f,%.6f) ambient=%08lX in_world=%u",
-        samples_, frames_without_light_, d.x, d.y, d.z, c.r, c.g, c.b, light_.ambient, light_.player != 0);
+    log("native: zone environment samples=%llu frames_without_light=%llu second_light=%llu last_direction=(%.6f,%.6f,%.6f) last_diffuse=(%.6f,%.6f,%.6f) ambient=%08lX in_world=%u",
+        samples_, frames_without_light_, second_light_, d.x, d.y, d.z, c.r, c.g, c.b, light_.ambient, light_.player != 0);
 }
 
 } // namespace xi12::native

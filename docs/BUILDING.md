@@ -15,13 +15,13 @@ generation and Ray Regeneration) in `third_party\fidelityfx\Kits\FidelityFX\sign
 An SDK copy fetched before Ray Regeneration was added builds without it; `git -C third_party\fidelityfx sparse-checkout add
 /Kits/FidelityFX/denoisers/include/ /Kits/FidelityFX/signedbin/amd_fidelityfx_denoiser_dx12.dll` adds it.
 
-Each compile takes 2 to 6 GB of RAM, so builds run at most 4 at once, one build at a time, and first wait until a quarter of
+Each compile takes under 1 GB of RAM and builds run one per CPU thread, one build at a time, first waiting until a quarter of
 the PC's RAM is free (at most 16 GB). `-MinFreeGB` sets another amount, 0 none.
 
 ## Packaging
 
 ```powershell
-scripts\Package.ps1 -Version 1.0.6
+scripts\Package.ps1 -Version 1.0.7
 ```
 
 This makes the download in `build\package` from the last build and a clean checkout. It needs the DLSS SDK and AMD's SDK.

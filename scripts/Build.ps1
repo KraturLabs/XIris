@@ -4,8 +4,8 @@ param(
     [string]$Config = 'RelWithDebInfo',
     [switch]$Reconfigure,
     [switch]$Tests,          # the offline test programs too (scripts\Test.ps1 builds them this way and runs them)
-    [int]$MinFreeGB = -1     # waits for this much free RAM first: each compile takes 2 to 6 GB, up to 4 run at once (at
-                             # start: a quarter of the PC's RAM, at most 16 GB)
+    [int]$MinFreeGB = -1     # waits for this much free RAM first (at start: a quarter of the PC's RAM, at most 16 GB); each
+                             # compile takes under 1 GB, one per CPU thread
 )
 # Builds, with Visual Studio 2022 (C++ tools) and the Windows SDK 10.0.26100 (or, without it, the newest installed):
 #   build\renderer\<Config>\d3d8.dll          the renderer, 32-bit
