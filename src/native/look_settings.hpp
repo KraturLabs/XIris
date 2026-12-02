@@ -335,10 +335,12 @@ struct LookOptions {
     // front, else 5 to 1000). Out of the world the game is never run faster than 60.
     uint32_t fps_limit = 1, fps_background = 0;
     uint32_t cutscene_speed = 1;   // cutscenes played this many times as fast (1 normal, to 6; game_time.cpp)
-    // Frame generation (the helper, NVIDIA's DLSS Frame Generation; flat only): the frames made between each two the game
-    // draws, 0 off, 1 2x, 2 3x, 3 4x (no more than the card allows: fewer then), shown evenly between them, the interface
-    // laid over each; the frame limit holds the game at the rate shown over this plus one (frame_presenter.cpp).
-    uint32_t framegen = 0;
+    // Frame generation (the helper; flat only): the frames made between each two the game draws, 0 off, 1 2x, 2 3x, 3 4x (no
+    // more than the maker allows: fewer then), shown evenly between them, the interface laid over each; the frame limit holds
+    // the game at the rate shown over this plus one (frame_presenter.cpp). `framegen_by` (LookUpscaler's values): who makes
+    // them, automatically (NVIDIA's DLSS Frame Generation where it runs, else AMD's FSR), NVIDIA or AMD (2x at most); the
+    // frame's choice (look_frame.inl) is never automatic.
+    uint32_t framegen = 0, framegen_by = 0;
     uint32_t view = 0;          // what the window shows: 0 the picture, else a check view (LookView)
     uint32_t stats_frames = 0, stats_serial = 0;   // "stats N": the motion error per kind over the next N frames, logged
     uint32_t helper_serial = 0; // +1 on every "helper on|mark" (a new try after a failure, even with no change of value)
@@ -368,7 +370,7 @@ inline bool LookOptions::operator==(const LookOptions &o) const {
         && bounce_floor == o.bounce_floor && bounce_speed == o.bounce_speed && bounce_lamps == o.bounce_lamps && bounce_lamp_strength == o.bounce_lamp_strength && bounce_caves == o.bounce_caves && bounce_ours == o.bounce_ours && bounce_fill == o.bounce_fill && min_light == o.min_light && glow_light == o.glow_light && lamps_own == o.lamps_own && lamp_strength == o.lamp_strength && lamp_reach == o.lamp_reach && lamps_marked == o.lamps_marked && lamp_size == o.lamp_size && sun_darkness == o.sun_darkness && sun_characters_shade == o.sun_characters_shade && sun_tuning == o.sun_tuning
         && game_light == o.game_light && scenery_paint == o.scenery_paint && characters_ambient == o.characters_ambient
         && paint_shade == o.paint_shade && air_fog == o.air_fog && gear_shine == o.gear_shine && traced_dome == o.traced_dome && streaks == o.streaks && halos == o.halos
-        && vsync == o.vsync && fps_limit == o.fps_limit && fps_background == o.fps_background && cutscene_speed == o.cutscene_speed && framegen == o.framegen && game_shadows == o.game_shadows && detail == o.detail && aniso == o.aniso && sun_tilt == o.sun_tilt && sharpen == o.sharpen && night == o.night && bodies_pixel == o.bodies_pixel && dlss_effects == o.dlss_effects && mist == o.mist
+        && vsync == o.vsync && fps_limit == o.fps_limit && fps_background == o.fps_background && cutscene_speed == o.cutscene_speed && framegen == o.framegen && framegen_by == o.framegen_by && game_shadows == o.game_shadows && detail == o.detail && aniso == o.aniso && sun_tilt == o.sun_tilt && sharpen == o.sharpen && night == o.night && bodies_pixel == o.bodies_pixel && dlss_effects == o.dlss_effects && mist == o.mist
         && traced == o.traced && traced_bounces == o.traced_bounces && traced_characters == o.traced_characters && traced_view == o.traced_view
         && traced_lamps == o.traced_lamps && traced_preset == o.traced_preset && spell_light == o.spell_light && spell_reach == o.spell_reach
         && traced_shine == o.traced_shine && traced_rough == o.traced_rough && traced_dlss == o.traced_dlss && traced_surfaces == o.traced_surfaces && traced_screen == o.traced_screen && traced_water == o.traced_water

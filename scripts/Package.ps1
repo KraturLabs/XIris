@@ -20,8 +20,8 @@ if (-not (Select-String -Quiet -LiteralPath (Join-Path $repo 'build\helper\CMake
 if (-not (Select-String -Quiet -LiteralPath (Join-Path $repo 'build\helper\xiris-helper.vcxproj') -Pattern 'look_fsr\.cpp')) {
     throw 'The helper was built without FSR: run scripts\Get-Fsr.ps1, then scripts\Build.ps1 -Reconfigure'
 }
-# AMD's signed loader and upscaler (FSR), under the same kind of signature check.
-$amd = foreach ($name in 'amd_fidelityfx_loader_dx12.dll', 'amd_fidelityfx_upscaler_dx12.dll') {
+# AMD's signed loader, upscaler and frame generation (FSR), under the same kind of signature check.
+$amd = foreach ($name in 'amd_fidelityfx_loader_dx12.dll', 'amd_fidelityfx_upscaler_dx12.dll', 'amd_fidelityfx_framegeneration_dx12.dll') {
     $file = Join-Path $fsr "signedbin\$name"
     $signature = Get-AuthenticodeSignature -LiteralPath $file
     if ($signature.Status -ne 'Valid' -or $signature.SignerCertificate.Subject -notmatch 'O=Advanced Micro Devices') { throw "AMD's signature on $file is not valid" }
@@ -39,7 +39,7 @@ if ($signature.Status -ne 'Valid' -or $signature.SignerCertificate.Subject -notm
 $framegen = Join-Path $dlss 'lib\Windows_x86_64\rel\nvngx_dlssg.dll'
 $signature = Get-AuthenticodeSignature -LiteralPath $framegen
 if ($signature.Status -ne 'Valid' -or $signature.SignerCertificate.Subject -notmatch 'O=NVIDIA Corporation') { throw "NVIDIA's signature on $framegen is not valid" }
-Copy-Item -LiteralPath "$built\d3d8.dll", "$built\xiris-helper.exe", $library, $denoiser, $framegen, $amd[0], $amd[1] -Destination $out
+Copy-Item -LiteralPath "$built\d3d8.dll", "$built\xiris-helper.exe", $library, $denoiser, $framegen, $amd -Destination $out
 Copy-Item -LiteralPath (Join-Path $repo 'addons\xiris\xiris.lua'), (Join-Path $repo 'addons\xiris\xiris_rows.lua') -Destination "$out\addons\xiris"
 Copy-Item -LiteralPath (Join-Path $repo 'addons\windower\xiris\xiris.lua'), (Join-Path $repo 'addons\windower\xiris\xiris_rows.lua') -Destination "$out\windower\xiris"
 Copy-Item -LiteralPath (Join-Path $repo 'README.md'), (Join-Path $repo 'CHANGELOG.md'), (Join-Path $repo 'CREDITS.md') -Destination $out

@@ -67,8 +67,11 @@ Names and menus remain crisp because they are drawn separately from the reconstr
 
 On every other graphics card, AMD's FSR takes DLSS's place with the same modes: **Native AA** (smoother edges at full
 resolution, in DLAA's place), Quality, Balanced and Performance. The **Upscaler** setting picks Automatic (DLSS where it
-runs, else FSR), DLSS or FSR; FSR also runs on NVIDIA cards, for comparing. Path tracing needs DLSS, and Frame Generation
-is NVIDIA's.
+runs, else FSR), DLSS or FSR; FSR also runs on NVIDIA cards, for comparing. Path tracing needs DLSS.
+
+AMD's **FSR Frame Generation** makes one frame between each two (2x) on any graphics card, where NVIDIA's frame generation
+cannot run (before RTX 40, or another make of card). The **Frame Generator** setting picks Automatic (NVIDIA's where it
+runs, else AMD's), NVIDIA's or AMD's. XIris shows the made frames itself, the same way for both.
 
 ## In-game settings
 
@@ -92,7 +95,7 @@ See [Settings](docs/SETTINGS.md) for more details.
 **Renderer compatibility:** XIris replaces dgVoodoo rather than running alongside it. It is not compatible with other graphics wrappers or renderers that replace FFXI's Direct3D 8 renderer. Back up and remove any existing renderer before installing XIris.
 
 1. Close FFXI and extract the [release archive](https://github.com/KraturLabs/XIris/releases).
-2. Copy `d3d8.dll`, `xiris-helper.exe`, `nvngx_dlss.dll`, `nvngx_dlssd.dll`, `nvngx_dlssg.dll`, `amd_fidelityfx_loader_dx12.dll` and `amd_fidelityfx_upscaler_dx12.dll` into the folder containing `pol.exe` or your usual game loader, such as `xiloader.exe`.
+2. Copy `d3d8.dll`, `xiris-helper.exe`, `nvngx_dlss.dll`, `nvngx_dlssd.dll`, `nvngx_dlssg.dll`, `amd_fidelityfx_loader_dx12.dll`, `amd_fidelityfx_upscaler_dx12.dll` and `amd_fidelityfx_framegeneration_dx12.dll` into the folder containing `pol.exe` or your usual game loader, such as `xiloader.exe`.
 3. Launch the game as usual.
 
 ### Optional settings addon

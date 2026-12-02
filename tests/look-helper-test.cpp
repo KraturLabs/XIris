@@ -4205,6 +4205,41 @@ int wmain(int argc, wchar_t **argv) {
     } else
         printf("fsr: not tested (AMD's DLLs are not beside the helper)\n");
 
+    // AMD's frame generation (where its DLL is beside the helper too), run without AMD's swap chain: made before its
+    // pictures are acknowledged, 12 frames through it with the results still the exact copy, every evaluate taken, the
+    // made frame written (it was made black), the skip buffer's second word cleared, and one frame between two at most.
+    if (fsr_beside_helper() && GetFileAttributesW((g_exe.substr(0, g_exe.find_last_of(L"\\/") + 1) +
+                                                   L"amd_fidelityfx_framegeneration_dx12.dll").c_str()) != INVALID_FILE_ATTRIBUTES) {
+        check(link.start(gpu.dev.Get(), gpu.fence.Get(), g_exe, g_debug, {}) && wait_ready(link, 15000), "fsr fg: helper Ready");
+        Trips trips(gpu, link);
+        const double t0 = now_ms();
+        check(trips.generation(640, 360, 0, 0, 0, look::GenerationBetween | look::GenerationBetweenFsr) && trips.tex.between,
+              "fsr fg: pictures acknowledged (with the made frame's texture), AMD's frame generation made first");
+        long state = 0;
+        unsigned result = 0;
+        link.between_status(state, result);
+        printf("fsr fg: made in %.0f ms, state %ld, result %u\n", now_ms() - t0, state, result);
+        check(state == look::PartReady && link.between_most() == 1, "fsr fg: the helper made AMD's, one frame between two");
+        trips.between = 1;
+        bool all = true;
+        for (uint32_t f = 1; f <= 12 && all; ++f)
+            all = trips.frame(f, look::ModeCopy);
+        check(trips.drain() && all, "fsr fg: 12 frames, each result the exact copy");
+        link.between_status(state, result);
+        printf("fsr fg: after 12 frames state %ld, result %u\n", state, result);
+        check(state == look::PartReady, "fsr fg: every evaluate taken");
+        double mean = 0;
+        check(trips.read_between(mean) && mean > 1, "fsr fg: the made frame written");
+        printf("fsr fg: the made frame's mean %.1f of 765 a pixel\n", mean);
+        uint32_t skip[2]{9, 9};
+        check(trips.read_skip(skip) && skip[0] == 0 && skip[1] == 0, "fsr fg: the skip buffer says the evaluate ran, and nothing withheld");
+        gpu.wait(gpu.value);
+        link.poll();
+        link.stop();
+        check(link.state() == LookLink::Off, "fsr fg: stopped");
+    } else
+        printf("fsr fg: not tested (AMD's frame generation DLL is not beside the helper)\n");
+
     // A folder without NVIDIA's DLL (only with --nvidia, the run that has DLSS): DLSS fails, the frames get the exact copy,
     // and a second try (a new generation, as the renderer publishes when it is asked for again) fails the same way
     // without harm.

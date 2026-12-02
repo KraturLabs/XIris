@@ -267,7 +267,7 @@ void multiply4(const float *a, const float *b, float *out) {   // row-major, a t
 // Frame generation's camera from a slot's two (D3D's row vectors, no camera shift in them): this clip to the previous
 // clip through the world, and back; the eye's place and axes from the view's inverse; near, far, the vertical field of
 // view and the aspect from a perspective projection. False: a camera with no inverse (none sent this frame).
-bool between_camera(const Slot &s, Fg::Camera &c) {
+bool between_camera(const Slot &s, Framegen::Camera &c) {
     float to_view[16], to_world[16], a[16], b[16];
     if (!invert4(s.projection, to_view) || !invert4(s.view, to_world))
         return false;
@@ -393,13 +393,18 @@ class Helper {
     bool rr_missed_[2]{true, true};   // the last job did not run it: its history starts afresh at the next evaluate
     void open_rr(const Generation &g, unsigned preset, unsigned view);
     unsigned rr_tried_preset_[2]{};
-    // Frame generation (the flat view), made when a generation asks for it (Generation::before's bit 8).
+    // Frame generation (the flat view), made when a generation asks for it (Generation::before's bit 8): NVIDIA's, or AMD's
+    // (bit 13), the one in use in fg_in_ (null: none made yet).
     Fg fg_;
+#ifdef XI12_FFX
+    FsrFg fsr_fg_;
+#endif
+    Framegen *fg_in_ = nullptr;
     bool fg_missed_ = true;   // the last job did not run it: the next evaluate is a reset
     void open_fg(const Generation &g);
     // The evaluate runs in a list of its own after the job's, between Signal(done, n) and Signal(between, n), so the
     // renderer's window pass and interface (behind done) do not wait for it. record() leaves it here; serve() runs it.
-    struct FgJob { Opened *g = nullptr; Fg::Camera camera{}; float jitter[2]{}; bool reset = false; uint64_t n = 0; unsigned r = 0,
+    struct FgJob { Opened *g = nullptr; Framegen::Camera camera{}; float jitter[2]{}; bool reset = false; uint64_t n = 0; unsigned r = 0,
                    count = 1; };
     FgJob fg_job_;
     ComPtr<ID3D12CommandAllocator> fg_alloc_[kRing];
@@ -783,42 +788,62 @@ void Helper::open_rr(const Generation &g, unsigned preset, unsigned view) {
 #endif
 
 #ifdef XI12_NGX
-// Frame generation for a generation that asks for it (Generation::before's bit 8, flat): made (or made again for another
-// size) on its own list, finished before the generation is acknowledged. A failure leaves `between` unwritten
-// (Control::between_state says why) until the next generation that asks for it.
+// Frame generation for a generation that asks for it (Generation::before's bit 8, flat): NVIDIA's, or AMD's (bit 13), made
+// (or made again for another size or maker) on its own list, finished before the generation is acknowledged. A failure
+// leaves `between` unwritten (Control::between_state says why) until the next generation that asks for it.
 void Helper::open_fg(const Generation &g) {
     const auto failed = [&](unsigned result) {
         InterlockedExchange(&c_->between_result, LONG(result));
         InterlockedExchange(&c_->between_state, PartFailed);
     };
-    if (fg_.ready() && fg_.width() == g.result_width && fg_.height() == g.result_height && fg_.render_width() == g.render_width &&
-        fg_.render_height() == g.render_height)
+    Framegen *maker = nullptr;
+    if (g.before & GenerationBetweenFsr) {
+#ifdef XI12_FFX
+        maker = &fsr_fg_;
+#endif
+    } else
+        maker = &fg_;
+    if (!maker)
+        return failed(0xBAD00001);   // FeatureNotSupported: built without AMD's SDK
+    if (fg_in_ == maker && maker->fits(g.result_width, g.result_height, g.render_width, g.render_height))
         return;
-    if (!ngx_up())
-        return failed(ngx_.result());
-    if (!fg_.started() && !fg_.start(ngx_)) {
-        const unsigned result = fg_.result();
-        fg_.shutdown();
-        ngx_idle_down();
+    if (maker == &fg_) {
+        if (!ngx_up())
+            return failed(ngx_.result());
+        if (!fg_.started() && !fg_.start(ngx_)) {
+            const unsigned result = fg_.result();
+            fg_.shutdown();
+            ngx_idle_down();
+            return failed(result);
+        }
+    }
+#ifdef XI12_FFX
+    else if (!fsr_fg_.started() && !fsr_fg_.start(dev_.Get(), own_folder().c_str(), log())) {
+        const unsigned result = fsr_fg_.result();
+        fsr_fg_.shutdown();
         return failed(result);
     }
-    InterlockedExchange(&c_->between_most, LONG(fg_.most()));   // (the renderer offers 3x and 4x by it)
-    if (fg_.ready()) {   // made for another size: the old feature goes once our queue is past it
-        if (!wait_own(fence_value_))
-            return;
-        fg_.release();
-    }
+#endif
+    InterlockedExchange(&c_->between_most, LONG(maker->most()));   // (the renderer offers 3x and 4x by it)
+    // The other maker's feature, or this one's made for another size, goes once our queue is past it.
+    for (Framegen *old : {fg_in_, maker})
+        if (old && old->ready()) {
+            if (!wait_own(fence_value_))
+                return;
+            old->release();
+        }
+    fg_in_ = maker;
     const unsigned r = ring_++ % kRing;
     if (!wait_own(ring_value_[r]))
         return;
     collect(r);
     alloc_[r]->Reset();
     list_[r]->Reset(alloc_[r].Get(), nullptr);
-    const bool made = fg_.create(list_[r].Get(), g.result_width, g.result_height, g.result_format, g.render_width, g.render_height);
+    const bool made = maker->create(list_[r].Get(), g.result_width, g.result_height, g.result_format, g.render_width, g.render_height);
     const HRESULT closed = list_[r]->Close();
     if (!made || FAILED(closed)) {   // nothing of the creation runs: a failed or unclosable list is never executed
-        const unsigned result = made ? unsigned(closed) : fg_.result();
-        fg_.release();
+        const unsigned result = made ? unsigned(closed) : maker->result();
+        maker->release();
         return failed(result);
     }
     ID3D12CommandList *lists[] = {list_[r].Get()};
@@ -828,26 +853,33 @@ void Helper::open_fg(const Generation &g) {
     timed_[r] = false;
     wait_own(fence_value_);
     fg_missed_ = true;
-    InterlockedExchange(&c_->between_result, LONG(fg_.result()));
+    InterlockedExchange(&c_->between_result, LONG(maker->result()));
     InterlockedExchange(&c_->between_state, PartReady);
-    if (log())
-        fprintf(log_, "fg: frame generation made, %ux%u (motion and depth %ux%u), up to %u frames between two\n", g.result_width,
-                g.result_height, g.render_width, g.render_height, fg_.most()),
-            fflush(log_);
+    if (log()) {
+        char which[96] = "";
+#ifdef XI12_FFX
+        if (maker == &fsr_fg_)
+            snprintf(which, sizeof which, " (AMD's %s, %.0f MB of video memory)", fsr_fg_.version(), double(fsr_fg_.memory()) / 1048576.0);
+#endif
+        fprintf(log_, "fg: %s frame generation made%s, %ux%u (motion and depth %ux%u), up to %u frames between two\n", maker->name(),
+                which, g.result_width, g.result_height, g.render_width, g.render_height, maker->most());
+        fflush(log_);
+    }
 }
 
 // The job's frame generation (the flat view, after its final pass): whether it runs, and what it needs from the slot
 // (between_job runs it after the job). No camera this frame (or the feature not for these pictures): none, and the next
 // evaluate is a reset.
 bool Helper::between_take(Opened &g, const Slot &slot, unsigned r) {
-    Fg::Camera camera{};
-    if (!fg_.ready() || fg_.width() != g.desc.result_width || fg_.height() != g.desc.result_height ||
-        fg_.render_width() != g.desc.render_width || fg_.render_height() != g.desc.render_height || !between_camera(slot, camera)) {
+    Framegen::Camera camera{};
+    Framegen *fg = fg_in_;
+    if (!fg || !fg->fits(g.desc.result_width, g.desc.result_height, g.desc.render_width, g.desc.render_height) ||
+        !between_camera(slot, camera)) {
         fg_missed_ = true;
         fg_job_ = {&g, {}, {}, false, slot.n, r, 0};   // (no evaluate: only the skip buffer says so)
         return false;
     }
-    const unsigned most = fg_.most() ? fg_.most() : 1;
+    const unsigned most = fg->most() ? fg->most() : 1;
     unsigned count = slot.between < g.between_count ? slot.between : g.between_count;
     if (count > most)
         count = most;
@@ -899,8 +931,8 @@ void Helper::between_job() {
             skip_to(D3D12_RESOURCE_STATE_COPY_DEST, D3D12_RESOURCE_STATE_UNORDERED_ACCESS);
         done = true;
         for (unsigned i = 0; i < job.count && done; ++i)
-            done = fg_.evaluate(list, g.result.Get(), g.motion.Get(), g.depth.Get(), made[i], job.camera, job.jitter[0], job.jitter[1],
-                                job.reset || fg_missed_, job.n, fg_skip_.Get(), job.count, i + 1);
+            done = fg_in_->evaluate(list, g.result.Get(), g.motion.Get(), g.depth.Get(), made[i], job.camera, job.jitter[0], job.jitter[1],
+                                    job.reset || fg_missed_, job.n, fg_skip_.Get(), job.count, i + 1);
         for (unsigned i = 0; i < n; ++i)
             std::swap(b[i].Transition.StateBefore, b[i].Transition.StateAfter);
         list->ResourceBarrier(n, b);
@@ -947,10 +979,11 @@ void Helper::between_job() {
     fg_missed_ = !done;
     const LONG state = done ? PartReady : PartStalled;
     if (InterlockedCompareExchange(&c_->between_state, 0, 0) != state) {
-        InterlockedExchange(&c_->between_result, LONG(fg_.result()));
+        InterlockedExchange(&c_->between_result, LONG(fg_in_->result()));
         InterlockedExchange(&c_->between_state, state);
         if (log())
-            fprintf(log_, "fg: %s (0x%08X)\n", done ? "evaluates taken" : "NVIDIA refused an evaluate; the next one starts afresh", fg_.result()),
+            fprintf(log_, done ? "fg: %s's evaluates taken (0x%08X)\n" : "fg: %s refused an evaluate; the next one starts afresh (0x%08X)\n",
+                    fg_in_->name(), fg_in_->result()),
                 fflush(log_);
     }
 }
@@ -2908,10 +2941,10 @@ HRESULT Helper::open_generation(const Generation &g, Opened &out, unsigned view)
     if (SUCCEEDED(hr) && !view) {
         if (out.between)
             open_fg(g);
-        else if (fg_.ready()) {
+        else if (fg_in_ && fg_in_->ready()) {
             if (!wait_own(fence_value_))
                 return E_ABORT;
-            fg_.release();
+            fg_in_->release();
             InterlockedExchange(&c_->between_state, PartOff);
             if (log())
                 fprintf(log_, "fg: frame generation let go (not asked for on these pictures)\n"), fflush(log_);
@@ -3689,6 +3722,9 @@ int Helper::run() {
     rr_[0].shutdown();
     rr_[1].shutdown();
     fg_.shutdown();
+#ifdef XI12_FFX
+    fsr_fg_.shutdown();
+#endif
     ngx_.shutdown(dev_.Get());   // also after a failed start
 #endif
     drain_debug();

@@ -33,7 +33,7 @@ settings afterwards and the row says Custom; that change is kept at the next sta
 | Tab | What is there |
 |---|---|
 | Display | XIris Graphics (off: the game's original look, to compare), Quality Preset, V-Sync, Max FPS (Match Display at start; the game keeps its normal speed at any rate), Background FPS, FPS Counter (`/xiris fps`), Cutscene Speed, Render Scale, Maximum Level of Detail (LOD), Anisotropic Filtering, Sharpening |
-| Upscaling | Upscaler: Automatic (DLSS where it runs, else FSR), NVIDIA DLSS or AMD FSR; its modes: Off (at first start), DLAA (FSR: Native AA), Quality, Balanced, Performance; Reduce Particle Ghosting; Frame Generation (2x on RTX 40 and newer, 3x and 4x on RTX 50), with NVIDIA Reflex on while it runs |
+| Upscaling | Upscaler: Automatic (DLSS where it runs, else FSR), NVIDIA DLSS or AMD FSR; its modes: Off (at first start), DLAA (FSR: Native AA), Quality, Balanced, Performance; Reduce Particle Ghosting; Frame Generation and its Frame Generator: NVIDIA's (2x on RTX 40 and newer, 3x and 4x on RTX 50, with NVIDIA Reflex on while it runs) or AMD's FSR (2x, on any card) |
 | Sun & Moon | Ray-Traced Sun & Moon Shadows, foliage and character shadows, Enhanced Sun & Moon Lighting, terrain shading, sunlight in covered areas, path tilt, night darkness, soft shadows, sunrise and sunset, Material Maps |
 | GI | Global Illumination: its intensity, skylight, secondary bounces, color bleeding, lamps in GI; Ambient Light Through GI and Minimum Brightness; character self-glow |
 | Shadows & AO | Shadow darkness, character shadow darkness, baked shading; Ambient Occlusion (AO): intensity, radius, characters |
@@ -65,4 +65,5 @@ XIris needs no settings file. For problem solving, a text file `xiris.ini` besid
 | `native.fps_limit` | `screen` (default), `off`, or 20 to 1000 | The frame limit from the first frame. |
 | `native.nvidia_dir` | a folder | Where `nvngx_dlss.dll` (and `nvngx_dlssd.dll`, `nvngx_dlssg.dll`) is, when it is not beside `d3d8.dll`. |
 | `native.upscaler` | `auto` (default), `dlss`, `fsr` | Which upscaler runs the upscaling modes. AMD's files are always beside `d3d8.dll`. |
+| `native.framegen_by` | `auto` (default), `dlss`, `fsr` | Who makes frame generation's frames: NVIDIA's, or AMD's FSR (2x, on any card). |
 | `d3d12_debug` | `0` (default), `1` | Direct3D's own checks, written to `xiris.log`. Slow. |

@@ -61,7 +61,7 @@ try {
             if (Test-Path -LiteralPath $from) { Copy-Item -LiteralPath $from -Destination (Join-Path $repo $folder) -Force }
         }
         # AMD's DLLs (FSR), which the helper loads from its own folder; copied when missing or changed.
-        foreach ($f in 'amd_fidelityfx_loader_dx12.dll', 'amd_fidelityfx_upscaler_dx12.dll') {
+        foreach ($f in 'amd_fidelityfx_loader_dx12.dll', 'amd_fidelityfx_upscaler_dx12.dll', 'amd_fidelityfx_framegeneration_dx12.dll') {
             $from = Join-Path $repo "third_party\fidelityfx\Kits\FidelityFX\signedbin\$f"
             $to = Join-Path $repo "$folder\$f"
             if ((Test-Path -LiteralPath $from) -and -not ((Test-Path -LiteralPath $to) -and (Get-Item -LiteralPath $to).Length -eq (Get-Item -LiteralPath $from).Length)) {

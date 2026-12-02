@@ -7,6 +7,9 @@
   Automatic (DLSS where it runs, else FSR), DLSS or FSR (`native.upscaler`). FSR needs AMD's
   `amd_fidelityfx_loader_dx12.dll` and `amd_fidelityfx_upscaler_dx12.dll` beside `d3d8.dll`. Path tracing still needs
   DLSS.
+- AMD's FSR Frame Generation beside NVIDIA's: one frame between each two (2x) on any graphics card, shown by XIris as
+  NVIDIA's are (the interface and names laid over each). The **Frame Generator** setting picks Automatic (NVIDIA's where it
+  runs, else AMD's), NVIDIA's or AMD's (`native.framegen_by`). It needs `amd_fidelityfx_framegeneration_dx12.dll` too.
 
 ## 1.0.2
 

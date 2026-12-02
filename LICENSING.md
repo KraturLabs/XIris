@@ -29,7 +29,7 @@ as section 7 allows.
 
 2. **AMD FidelityFX (FSR).** If you modify this Program, or any covered work, by linking or combining it with AMD's
    FidelityFX SDK (or a modified version of it), including AMD's signed runtime libraries such as
-   `amd_fidelityfx_loader_dx12.dll` and `amd_fidelityfx_upscaler_dx12.dll`, containing parts covered by the terms of AMD's
+   `amd_fidelityfx_loader_dx12.dll`, `amd_fidelityfx_upscaler_dx12.dll` and `amd_fidelityfx_framegeneration_dx12.dll`, containing parts covered by the terms of AMD's
    licence for them, the licensors of this Program grant you additional permission to convey the resulting work. AMD's
    software stays under AMD's licence: this permission does not put it under the GPL, and its source code is not part of
    the Corresponding Source of such a combination.

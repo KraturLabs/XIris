@@ -176,7 +176,8 @@ countries. NVIDIA does not sponsor or endorse XIris.
 ## AMD FidelityFX (FSR)
 
 XIris uses AMD's FidelityFX SDK (https://github.com/GPUOpen-LibrariesAndSDKs/FidelityFX-SDK, v2.4.0), which is not part of this
-repository. The download contains AMD's signed `amd_fidelityfx_loader_dx12.dll` and `amd_fidelityfx_upscaler_dx12.dll`, and
+repository. The download contains AMD's signed `amd_fidelityfx_loader_dx12.dll`, `amd_fidelityfx_upscaler_dx12.dll` and
+`amd_fidelityfx_framegeneration_dx12.dll`, and
 `xiris-helper.exe` is built with the SDK's API headers. Those parts are Copyright (C) Advanced Micro Devices, Inc. and under AMD's
 licence for the SDK (`licenses/AMD-FidelityFX-License.md` in the download), not XIris's licence. AMD and FidelityFX are
 trademarks of Advanced Micro Devices, Inc. AMD does not sponsor or endorse XIris.

@@ -74,7 +74,7 @@ local NUMBER = { sharpen = { 'sharpen', 0, 1 }, ['vr edge'] = { 'vr_edge', 0, 60
     ['shafts strength'] = { 'shaft_strength', 0, 2 }, ['shafts fog'] = { 'air_fog', 0, 1 }, ['shafts streaks'] = { 'streaks', 0, 1 },
     mist = { 'mist', 0, 1 } };
 local MODES = { off = 0, dlaa = 1, quality = 2, balanced = 3, performance = 4 };
-local WORDS = { dlss = { 'dlss', MODES }, ['dlss vr'] = { 'vr_dlss', MODES }, upscaler = { 'upscaler', { auto = 0, dlss = 1, fsr = 2 } }, framegen = { 'framegen', { off = 0, ['2x'] = 1, ['3x'] = 2, ['4x'] = 3 } },
+local WORDS = { dlss = { 'dlss', MODES }, ['dlss vr'] = { 'vr_dlss', MODES }, upscaler = { 'upscaler', { auto = 0, dlss = 1, fsr = 2 } }, ['framegen by'] = { 'framegen_by', { auto = 0, dlss = 1, fsr = 2 } }, framegen = { 'framegen', { off = 0, ['2x'] = 1, ['3x'] = 2, ['4x'] = 3 } },
     ['dlss traced'] = { 'traced_dlss', { same = 0, dlaa = 1, quality = 2, balanced = 3, performance = 4 } },
     ['traced preset'] = { 'traced_preset', { default = 0, d = 1, e = 2, f = 3 } },
     ['traced view'] = { 'traced_view', { off = 0, direct = 1, bounced = 2, least = 3, meters = 4, albedo = 5, normal = 6 } },
@@ -217,6 +217,17 @@ check(has(h.calls, 'Native AA##dlss') and not has(h.calls, 'DLAA##dlss') and has
 check(clicked(h, 'Automatic') == 'upscaler auto' and saved_has('upscaler=0'), 'automatic again');
 m.state_upscaler = 'dlss'; settle(h);
 check(has(h.calls, 'DLAA##dlss') and not has(h.calls, 'Native AA##dlss'), 'DLSS in use: its modes');
+-- 2c. Frame generation's maker: a choice, sent and saved; AMD's at work says so, and what cannot run says why.
+check(clicked(h, 'AMD FSR Frame Generation') == 'framegen by fsr' and saved_has('framegen_by=2'), 'the frame generator: AMD\'s sent and saved');
+m.framegen, m.state_framegen, m.state_framegen_made, m.state_framegen_by = '1', 'on', '1', 'fsr'; settle(h);
+check(shown(h, 'Active (2x, AMD FSR).'), 'AMD\'s frame generation at work: said');
+m.state_framegen_available, m.state_framegen_why = 'no', 'AMD\'s frame generation files are not beside the renderer'; settle(h);
+check(shown(h, 'Frame Generation is unavailable: AMD\'s frame generation files are not beside the renderer.') and
+    clicked(h, '3x') == nil, 'AMD\'s cannot run: said, and frame generation greyed');
+m.state_framegen_available, m.state_framegen_by, m.state_framegen = nil, 'dlss', 'off'; settle(h);
+check(clicked(h, 'Automatic (NVIDIA where it runs, else AMD)') == 'framegen by auto' and saved_has('framegen_by=0'), 'the frame generator: automatic again');
+check(clicked(h, 'Off') == 'framegen off', 'frame generation off again');
+m.state_framegen_made = nil; settle(h);
 -- 3. VR: the VR tab works; what the headset does its own way is greyed with why on its line (flat's DLSS, vertical sync,
 -- frame generation, path tracing's own upscaling); path tracing, sharpening and the effects mask work there too.
 m.state_vr = '1'; settle(h);

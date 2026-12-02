@@ -278,6 +278,10 @@ void look_read_ini(LookOptions &o, const std::function<std::string(const char *k
         if (text == "off" || text == "2x" || text == "3x" || text == "4x") o.framegen = text == "off" ? 0 : uint32_t(text[0] - '1');
         else bad("native.framegen", text, "off, 2x, 3x or 4x");
     }
+    if (const std::string text = get("native.framegen_by"); !text.empty()) {   // who makes those frames
+        if (text == "auto" || text == "dlss" || text == "fsr") o.framegen_by = text == "auto" ? UpscalerAuto : text == "dlss" ? UpscalerDlss : UpscalerFsr;
+        else bad("native.framegen_by", text, "auto, dlss or fsr");
+    }
     if (const std::string text = get("native.world_size"); !text.empty() && !look_parse_world(text.c_str(), o.world))
         bad("native.world_size", text, "game, screen or 25 to 200");
     if (const std::string text = get("native.look_helper"); !text.empty()) {
@@ -569,6 +573,10 @@ bool look_apply_command(LookOptions &o, const char *line) {
         ok = number(count, 0, 1, next.air_fog);
     } else if (n == 3 && is(verb, "sun") && is(word, "charambient")) {   // ... characters' ambient light
         ok = flag(count, "off", "on", next.characters_ambient);
+    } else if (n == 3 && is(verb, "framegen") && is(word, "by")) {   // who makes frame generation's frames (a new try too)
+        static const char *names[Upscalers] = {"auto", "dlss", "fsr"};
+        for (uint32_t u = 0; u < Upscalers; ++u)
+            if (is(count, names[u])) { next.framegen_by = u; ++next.helper_serial; ok = true; }
     } else if (n == 3 && is(verb, "dlss") && is(word, "traced")) {   // DLSS's mode while path tracing is on (same: as `dlss`)
         static const char *modes[DlssModes] = {"same", "dlaa", "quality", "balanced", "performance"};
         for (uint32_t m = 0; m < DlssModes; ++m)
@@ -790,7 +798,11 @@ std::string look_describe(const LookOptions &o) {
     s += fps;
     if (o.fps_background) { std::snprintf(fps, sizeof fps, " (%u behind other windows)", unsigned(o.fps_background)); s += fps; }
     if (o.cutscene_speed > 1) { std::snprintf(fps, sizeof fps, ", cutscenes %u times as fast", unsigned(o.cutscene_speed)); s += fps; }
-    if (o.framegen) { std::snprintf(fps, sizeof fps, ", frame generation %ux", unsigned(o.framegen) + 1); s += fps; }
+    if (o.framegen) {
+        static const char *by[Upscalers] = {"", " by DLSS", " by FSR"};
+        std::snprintf(fps, sizeof fps, ", frame generation %ux%s", unsigned(o.framegen) + 1, by[o.framegen_by < Upscalers ? o.framegen_by : 0]);
+        s += fps;
+    }
     s += o.game_shadows ? ", the game's character shadows on" : ", the game's character shadows off";
     s += o.detail ? ", full detail at every distance" : ", the game's detail levels";
     return s;
@@ -923,9 +935,9 @@ std::string look_values(const LookOptions &o) {
              o.traced_surfaces, o.streaks, o.traced_screen, o.halos, o.traced_water, o.lamps_far);
     char maps[512];
     snprintf(maps, sizeof maps, "material_maps=%.3f\nmaterial_check=%u\nfps_limit=%u\nfps_background=%u\ncutscene_speed=%u\nframegen=%u\nvr_spacewarp=%u\n"
-             "preset=%u\npreset_keys=%s\nupscaler=%u\n",
+             "preset=%u\npreset_keys=%s\nupscaler=%u\nframegen_by=%u\n",
              o.material_maps, o.material_check, o.fps_limit, o.fps_background, o.cutscene_speed, o.framegen, o.vr_spacewarp,
-             look_preset_of(o), look_preset_keys(), o.upscaler);
+             look_preset_of(o), look_preset_keys(), o.upscaler, o.framegen_by);
     return std::string(s) + more + maps;
 }
 }

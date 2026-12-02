@@ -217,6 +217,7 @@ UINT helper_size_[2]{};                         // the generation's render size 
 UINT helper_result_[2]{};                       // its result size (the window's when DLSS upscales)
 uint32_t helper_sr_mode_=0;                     // its DLSS mode (0 none)
 uint32_t helper_upscaler_=UpscalerDlss;         // ... and the upscaler it names (LookUpscaler: DLSS or FSR)
+uint32_t helper_framegen_by_=UpscalerDlss;      // ... and who makes its frame generation's frames (DLSS or FSR)
 DXGI_FORMAT helper_format_=DXGI_FORMAT_UNKNOWN;
 uint32_t helper_serial_=0;                      // the last "helper on|mark" acted on
 bool helper_rearm_=false;                       // a new try asked for after a failure
@@ -1446,8 +1447,9 @@ void helper_frame_end(const LookOptions &want) {
         link.between_status(state,result);
         if (state!=helper_between_logged_) {
             helper_between_logged_=state;
-            log("native: look helper: frame generation %s (0x%08X)",state==look::PartReady ? "in use" : state==look::PartFailed ?
-                "failed; the real frames instead" : state==look::PartStalled ? "made, but NVIDIA refused an evaluate" : "off",result);
+            log("native: look helper: %s frame generation %s (0x%08X)",upscaler_name(helper_framegen_by_),state==look::PartReady ? "in use" :
+                state==look::PartFailed ? "failed; the real frames instead" : state==look::PartStalled ? "made, but its last evaluate was refused" :
+                "off",result);
         }
     }
     helper_sr_armed_=helper_sr_armed_ || want.dlss;
@@ -1475,8 +1477,9 @@ void helper_frame_end(const LookOptions &want) {
     // then, when more were asked for).
     unsigned made=framegen_on(want) ? (std::min)(want.framegen,look::max_between) : 1u;
     if (const unsigned most=link.between_most(); most && made>most) made=most;
-    const uint32_t key=traced_key | (want.view==ViewBetween || framegen_on(want) ?
-        look::GenerationBetween | (made-1)<<look::GenerationBetweenShift : 0u);
+    if (want.framegen_by==UpscalerFsr) made=1;   // (AMD's makes one frame between two)
+    const uint32_t key=traced_key | (want.view==ViewBetween || framegen_on(want) ? look::GenerationBetween |
+        (made-1)<<look::GenerationBetweenShift | (want.framegen_by==UpscalerFsr ? look::GenerationBetweenFsr : 0u) : 0u);
     if (helper_tex_.generation && helper_size_[0]==w && helper_size_[1]==h && helper_result_[0]==rw && helper_result_[1]==rh &&
         helper_sr_mode_==mode && helper_format_==d.Format && !helper_sr_retry_ && helper_sr_published_==helper_sr_armed_ &&
         helper_traced_key_==key && helper_upscaler_==want.upscaler) return;
@@ -1488,7 +1491,7 @@ void helper_frame_end(const LookOptions &want) {
     g.sun=1;
     g.before=key | (want.upscaler==UpscalerFsr ? look::GenerationFsr : 0u);
     if (!link.publish(g,helper_tex_)) return;
-    helper_traced_key_=key; helper_upscaler_=want.upscaler;
+    helper_traced_key_=key; helper_upscaler_=want.upscaler; helper_framegen_by_=want.framegen_by;
     helper_size_[0]=w; helper_size_[1]=h; helper_result_[0]=rw; helper_result_[1]=rh; helper_format_=d.Format; helper_sr_mode_=mode;
     helper_sr_published_=helper_sr_armed_; helper_sr_retry_=false;
     D3D12_SHADER_RESOURCE_VIEW_DESC s{};
@@ -2108,6 +2111,43 @@ uint32_t upscaler_for(uint32_t choice) const {
 // The upscaler in use cannot run here: DLSS's dlss_impossible, or AMD's files missing for FSR (the modes then do nothing).
 bool upscaler_impossible(uint32_t upscaler) const { return upscaler==UpscalerFsr ? *fsr_blocked()!=0 : dlss_impossible(); }
 static const char *upscaler_name(uint32_t upscaler) { return upscaler==UpscalerFsr ? "FSR" : "DLSS"; }
+// Frame generation's makers, the same way. NVIDIA's cannot run here: DLSS cannot (dlss_impossible), NVIDIA's frame
+// generation file is missing, or NGX would not start it this session (no frame generation on this card: an RTX 40 or newer
+// makes it; told by a failure before NGX said how many frames it makes, kept for the session).
+mutable bool fg_refused_=false;
+const char *dlssg_blocked() const {
+    static const char *why=[] {
+        const auto has=[](const std::wstring &folder) {
+            return !folder.empty() && GetFileAttributesW((folder+L"\\nvngx_dlssg.dll").c_str())!=INVALID_FILE_ATTRIBUTES;
+        };
+        return has(nvidia_dir()) || has(dll_dir()) ? "" : "NVIDIA's frame generation file (nvngx_dlssg.dll) is not beside the renderer";
+    }();
+    return why;
+}
+const char *framegen_dlss_why() const {
+    if (!fg_refused_ && helper_framegen_by_==UpscalerDlss) {
+        long state=look::PartOff; unsigned code=0;
+        r_.look_link.between_status(state,code);
+        fg_refused_=state==look::PartFailed && r_.look_link.between_most()==0;
+    }
+    return *dlss_blocked() ? dlss_blocked() : *dlssg_blocked() ? dlssg_blocked() : fg_refused_ || dlss_refused_ ?
+        "NVIDIA's frame generation is not available on this card (an RTX 40 or newer makes it)" : "";
+}
+// AMD's cannot run here: its loader or frame generation file is not beside the renderer.
+const char *fsr_fg_blocked() const {
+    static const char *why=[] {
+        for (const wchar_t *file:{L"\\amd_fidelityfx_loader_dx12.dll",L"\\amd_fidelityfx_framegeneration_dx12.dll"})
+            if (GetFileAttributesW((dll_dir()+file).c_str())==INVALID_FILE_ATTRIBUTES)
+                return "AMD's frame generation files (amd_fidelityfx_loader_dx12.dll, amd_fidelityfx_framegeneration_dx12.dll) are not beside the renderer";
+        return "";
+    }();
+    return why;
+}
+// Who makes the frames, from the choice: NVIDIA or AMD as chosen; automatically NVIDIA's where it can run, else AMD's.
+uint32_t framegen_maker_for(uint32_t choice) const {
+    if (choice==UpscalerDlss || choice==UpscalerFsr) return choice;
+    return *framegen_dlss_why() ? uint32_t(UpscalerFsr) : uint32_t(UpscalerDlss);
+}
 
 // For /look status.
 std::string helper_report() const {
@@ -2271,11 +2311,17 @@ std::string look_values_state(const LookOptions &want) const {
     link.between_status(between,between_code);
     const char *framegen=!framegen_on(want) ? "off" : framegen_failed_ || between==look::PartFailed ? "failed" :
         framegen_made_frame_ ? "on" : between==look::PartReady || between==look::PartStalled ? "waiting" : "making";
-    // ... and its frames: made a real frame last frame (0: none), and the most this card allows (0: not known yet).
-    char fg[160];
+    // ... and its frames: made a real frame last frame (0: none), and the most this card allows (0: not known yet); who makes
+    // them, and whether that one can run here (no, with why; yes once it was made; else unknown).
+    const bool fsr_fg=want.framegen_by==UpscalerFsr;
+    const char *fg_why=fsr_fg ? fsr_fg_blocked() : framegen_dlss_why();
+    const char *fg_available=*fg_why ? "no" : helper_framegen_by_==want.framegen_by && (between==look::PartReady || between==look::PartStalled) ?
+        "yes" : "unknown";
+    char fg[512];
     snprintf(fg,sizeof fg,"state_framegen=%s\nstate_framegen_code=0x%08X\nstate_framegen_made=%u\nstate_framegen_most=%u\n"
-             "state_framegen_vrr=%d\n",framegen,framegen_failed_ ? 0u : between_code,framegen_made_frame_,link.between_most(),
-             presenter_.running() ? framegen_vrr_.follows : -1);
+             "state_framegen_vrr=%d\nstate_framegen_by=%s\nstate_framegen_available=%s\nstate_framegen_why=%s\n",framegen,
+             framegen_failed_ ? 0u : between_code,framegen_made_frame_,fsr_fg ? 1u : link.between_most(),
+             presenter_.running() ? framegen_vrr_.follows : -1,fsr_fg ? "fsr" : "dlss",fg_available,fg_why);
     char shown[64];
     snprintf(shown,sizeof shown,"state_shown=%s\nstate_shown_fps=%.0f\n",shown_kind_,shown_fps_);
     return std::string(s)+fg+shown+"state_materials="+(scenery_ ? scenery_->color.material_state() : std::string("off"))+"\n"+

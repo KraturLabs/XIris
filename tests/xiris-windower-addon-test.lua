@@ -58,7 +58,7 @@ local NUMBERS = { ['bounce floor'] = { 'bounce_floor', 0, 1 }, ['sun strength'] 
     ['shafts strength'] = { 'shaft_strength', 0, 2 }, ['shafts fog'] = { 'air_fog', 0, 1 },
     ['shafts streaks'] = { 'streaks', 0, 1 } }
 local MODES = { off = 0, dlaa = 1, quality = 2, balanced = 3, performance = 4 }
-local WORDS = { dlss = { 'dlss', MODES }, ['dlss vr'] = { 'vr_dlss', MODES }, upscaler = { 'upscaler', { auto = 0, dlss = 1, fsr = 2 } }, framegen = { 'framegen', { off = 0, ['2x'] = 1, ['3x'] = 2, ['4x'] = 3 } },
+local WORDS = { dlss = { 'dlss', MODES }, ['dlss vr'] = { 'vr_dlss', MODES }, upscaler = { 'upscaler', { auto = 0, dlss = 1, fsr = 2 } }, ['framegen by'] = { 'framegen_by', { auto = 0, dlss = 1, fsr = 2 } }, framegen = { 'framegen', { off = 0, ['2x'] = 1, ['3x'] = 2, ['4x'] = 3 } },
     ['dlss traced'] = { 'traced_dlss', { same = 0, dlaa = 1, quality = 2, balanced = 3, performance = 4 } },
     ['traced preset'] = { 'traced_preset', { default = 0, d = 1, e = 2, f = 3 } },
     ['traced view'] = { 'traced_view', { off = 0, direct = 1, bounced = 2, least = 3, meters = 4, albedo = 5, normal = 6 } },
@@ -365,6 +365,11 @@ check(shown(h, 'DLSS is unavailable: not an NVIDIA graphics card.'), 'no DLSS: s
 m.state_upscaler, m.dlss = 'fsr', '1'
 frames(h, 30)
 check(value(h, 'AMD FSR / Native AA') == '< Native AA >' and not shown(h, 'NVIDIA DLSS / DLAA'), 'FSR in use: its name and Native AA')
+check(value(h, 'Frame Generator') == '< Automatic (NVIDIA where it runs, else AMD) >', 'the frame generator: automatic at start')
+click(h, 'Frame Generator')
+check(h.sent[#h.sent] == 'framegen by dlss' and saved():find('framegen_by=1', 1, true), 'the frame generator: the next one, sent and saved')
+click(h, 'Frame Generator', 4)
+check(h.sent[#h.sent] == 'framegen by auto', 'and back')
 m.state_upscaler, m.dlss = 'dlss', '0'
 frames(h, 30)
 m.state_dlss_available, m.state_rt, m.state_vr = 'yes', 'yes', '1'
@@ -428,7 +433,7 @@ check(#h2.sent == 0, 'nothing sent before the renderer is ready')
 m2.ready = '1'
 frames(h2, 200)
 -- (the preset first; the lens edge saved before it went with it: a preset sets it)
-check(table.concat(h2.sent, ', ') == 'preset high, world screen, vsync on, sharpen 1.000, sun darkness 0.000, sun characters shade 0.000, dlss off',
+check(table.concat(h2.sent, ', ') == 'preset high, world screen, vsync on, sharpen 1.000, sun darkness 0.000, sun characters shade 0.000, dlss off, framegen by auto',
     'the saved settings sent at the next start, in order: ' .. table.concat(h2.sent, ', '))
 check(m2.vsync == '1' and m2.dlss == '0' and m2.sharpen == '1.000' and m2.preset == '3' and m2.eyes == '0' and m2.lamps_balls == nil,
     'the renderer has them, and no check or eye adaptation')

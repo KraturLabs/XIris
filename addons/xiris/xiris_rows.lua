@@ -25,6 +25,7 @@ M.COMMANDS = {
     dlss = cmd('dlss', word(DLSS, 'off')), vr_dlss = cmd('dlss vr', word(DLSS, 'quality')), vr_edge = number('vr edge'), vr_spacewarp = switch('spacewarp'),
     dlss_effects = switch('dlss effects'), upscaler = cmd('upscaler', word({ [0] = 'auto', 'dlss', 'fsr' }, 'auto')),
     framegen = function(v) local n = tonumber(v) or 0; return 'framegen ' .. (n >= 1 and n <= 3 and (n + 1) .. 'x' or 'off') end,
+    framegen_by = cmd('framegen by', word({ [0] = 'auto', 'dlss', 'fsr' }, 'auto')),
     sun = switch('sun'), sun_cutouts = switch('sun cutouts'), plant_self = number('sun plantself'),
     sun_characters = switch('sun characters'), bodies_pixel = switch('sun pixel'), sun_own = switch('sun own'),
     sun_rock = function(v) return 'sun rock ' .. ((tonumber(v) or 0) ~= 0 and 'flat' or 'round') end,
@@ -93,7 +94,7 @@ M.ORDER = { 'look', 'preset', 'world', 'vsync', 'fps_limit', 'fps_background', '
     'traced_bounces', 'traced_characters', 'traced_lamps', 'traced_preset', 'traced_shine', 'traced_rough', 'traced_sky',
     'traced_dlss', 'traced', 'spell_light', 'spell_reach', 'paint_shade', 'air_fog', 'streaks', 'halos', 'mist', 'gear_shine',
     'traced_dome', 'traced_surfaces', 'traced_screen', 'traced_water', 'material_maps', 'ao', 'shaft_strength', 'shafts', 'glows_still', 'glows', 'lamp_halos', 'sun_own',
-    'sun_strength', 'sun_darkness', 'sun_characters_shade', 'sun', 'upscaler', 'dlss', 'vr_dlss', 'vr_edge', 'vr_spacewarp', 'framegen', 'show_fps' }
+    'sun_strength', 'sun_darkness', 'sun_characters_shade', 'sun', 'upscaler', 'dlss', 'vr_dlss', 'vr_edge', 'vr_spacewarp', 'framegen_by', 'framegen', 'show_fps' }
 
 -- The tabs: the word that opens each (/xiris <word>) and its title. The words stay as they were, so old shortcuts work;
 -- TAB_WORDS adds the new names' words.
@@ -199,15 +200,21 @@ local function dlss(c)
     add(toggle('dlss_effects', 'Reduce Particle Ghosting', 'The upscaler is told where spells, glows and particles changed '
         .. 'the picture this frame, so they don\'t smear or leave trails.', { why = 'Not used by Ray Reconstruction' }))
     local f = c.v.state_framegen or 'off'
-    add(choice('framegen', 'Frame Generation', { { 0, 'Off' }, { 1, '2x' }, { 2, '3x' }, { 3, '4x' } }, 'NVIDIA DLSS Frame '
-        .. 'Generation: 2, 3 or 4 times as many frames reach the screen, made between the game\'s own (Max FPS counts the '
-        .. 'frames shown). Menus and names stay sharp. NVIDIA Reflex is on while it runs. Needs an RTX 40 card or newer '
-        .. '(3x and 4x: RTX 50).', { off = c.v.state_dlss_available == 'no',
+    local fsr_fg = c.v.state_framegen_by == 'fsr'
+    add(choice('framegen', 'Frame Generation', { { 0, 'Off' }, { 1, '2x' }, { 2, '3x' }, { 3, '4x' } }, '2, 3 or 4 times as '
+        .. 'many frames reach the screen, made between the game\'s own (Max FPS counts the frames shown). Menus and names stay '
+        .. 'sharp. NVIDIA\'s needs an RTX 40 card or newer (3x and 4x: RTX 50), with NVIDIA Reflex on while it runs; AMD\'s '
+        .. 'FSR runs on any card, at 2x.', { off = c.v.state_framegen_available == 'no',
         vr_why = 'Not in VR: use Spacewarp (the VR tab)' }))
+    add(choice('framegen_by', 'Frame Generator', { { 0, 'Automatic (NVIDIA where it runs, else AMD)' }, { 1, 'NVIDIA DLSS Frame Generation' },
+        { 2, 'AMD FSR Frame Generation' } }, 'Who makes the frames. Automatic: NVIDIA\'s where it runs, else AMD\'s.',
+        { indent = 1, vr_why = 'Not in VR: use Spacewarp (the VR tab)' }))
     if not c.vr then
+        add(state(c.v.state_framegen_available == 'no' and ('Frame Generation is unavailable: ' .. (c.v.state_framegen_why or '?') .. '.') or nil))
         local most, asked = tonumber(c.v.state_framegen_most) or 0, tonumber(c.v.framegen) or 0
-        add(state(c.on('framegen') and (f == 'on' and ('Active (' .. ((tonumber(c.v.state_framegen_made) or 1) + 1) .. 'x).'
-                .. (most > 0 and asked > most and (' This card makes ' .. (most + 1) .. 'x at most.') or '')
+        add(state(c.on('framegen') and (f == 'on' and ('Active (' .. ((tonumber(c.v.state_framegen_made) or 1) + 1) .. 'x'
+                .. (fsr_fg and ', AMD FSR).' or ').')
+                .. (most > 0 and asked > most and (fsr_fg and ' AMD\'s makes 2x.' or (' This card makes ' .. (most + 1) .. 'x at most.')) or '')
                 .. (c.v.state_framegen_vrr == '0' and ' No G-Sync on this screen: the frames follow its refresh.' or ''))
             or f == 'making' and 'Starting (a few seconds the first time).'
             or f == 'waiting' and 'Paused: no generated frame this frame (outside the game world, a diagnostic view, or the picture is changing).'

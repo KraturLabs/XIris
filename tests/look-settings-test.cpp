@@ -269,6 +269,16 @@ int main() {
         look_read_ini(r, get, complain);
         CHECK(r.framegen == 0 && told.size() == 1);
         told.clear();
+        // Who makes them: automatic at start; NVIDIA's or AMD's by the file too.
+        ini = {{"native.framegen_by", "fsr"}};
+        r = look_start();
+        look_read_ini(r, get, complain);
+        CHECK(look_start().framegen_by == UpscalerAuto && r.framegen_by == UpscalerFsr && told.empty());
+        ini = {{"native.framegen_by", "xess"}};
+        r = look_start();
+        look_read_ini(r, get, complain);
+        CHECK(r.framegen_by == UpscalerAuto && told.size() == 1);
+        told.clear();
         // Spacewarp in the headset: on at start, live, in the values, the description and the ini.
         LookOptions sw = look_start();
         CHECK(sw.vr_spacewarp == 1 && look_values(sw).find("\nvr_spacewarp=1\n") != std::string::npos);
@@ -324,6 +334,18 @@ int main() {
               u.upscaler == UpscalerAuto && look_describe(u).find("by automatic") != std::string::npos);
         for (auto bad : {"upscaler", "upscaler xess"}) {
             LookOptions before = u; CHECK(!look_apply_command(u, bad) && u == before);
+        }
+    }
+    {   // Frame generation's maker, the same way: a choice (a new try too), in the values and the description.
+        LookOptions g = look_start();
+        const uint32_t serial = g.helper_serial;
+        CHECK(look_apply_command(g, "framegen by fsr") && g.framegen_by == UpscalerFsr && g.helper_serial == serial + 1 &&
+              !(g == look_start()) && look_values(g).find("\nframegen_by=2\n") != std::string::npos);
+        CHECK(look_apply_command(g, "framegen 2x") && look_describe(g).find("frame generation 2x by FSR") != std::string::npos);
+        CHECK(look_apply_command(g, "framegen by dlss") && g.framegen_by == UpscalerDlss && look_apply_command(g, "framegen by auto") &&
+              g.framegen_by == UpscalerAuto && look_describe(g).find("frame generation 2x,") != std::string::npos);
+        for (auto bad : {"framegen by", "framegen by xess"}) {
+            LookOptions before = g; CHECK(!look_apply_command(g, bad) && g == before);
         }
     }
     {   // the modes, next, the toggle remembering the last mode, and the render sizes.
