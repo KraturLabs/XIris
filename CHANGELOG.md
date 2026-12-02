@@ -8,6 +8,11 @@
 - Shadows and bounce light arrive sooner after entering a zone or switching the sun on, with less stutter while they do:
   each piece of scenery's shape goes to `xiris-helper.exe` with the frame's own work instead of its own submission (which
   made the game wait for the graphics card), and up to 16 go a frame (was 4), within about 2 ms of the game's time.
+- Shadows and light no longer jump on and off in La Theine Plateau and other places with swaying scenery: for a frame or a
+  few at a time the picture fell back to the game's own lighting, and characters lost their sun shadow. At the end of a
+  sway the game moves such a piece a hair past its last pose; XIris took that as a piece it could not draw and showed the
+  game's own picture for the whole frame. Such a piece now keeps its last pose, and stays in the shadows and bounce light
+  that frame too. Reported in KraturLabs/XIris#15.
 
 ## 1.0.6
 
