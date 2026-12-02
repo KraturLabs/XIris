@@ -12,6 +12,7 @@
 // Usage: look-helper-tests <xiris-helper.exe> [--debug | --gbv] [--nvidia <folder>] [--golden[-write] <folder>]
 //        [--whole-look]
 #include "look_link.hpp"
+#include "../src/rtworker/look_open.hpp"
 #include <dxgi1_6.h>
 #include <share.h>
 #include <algorithm>
@@ -3911,6 +3912,41 @@ int wmain(int argc, wchar_t **argv) {
     }
     LookLink link;
     gpu.link = &link;
+
+    // 0b. Opening by name the way the helper does under Wine, where OpenSharedHandleByName is missing (look_open.hpp: gdi32's
+    // D3DKMT calls, which Windows has too): a named fence opens as the same fence, a named buffer as the same buffer.
+    {
+        wchar_t fence_name[64], buffer_name[64];
+        swprintf_s(fence_name, L"XI12-OPEN-%lu-fence", GetCurrentProcessId());
+        swprintf_s(buffer_name, L"XI12-OPEN-%lu-buffer", GetCurrentProcessId());
+        D3D12_RESOURCE_DESC d{};
+        d.Dimension = D3D12_RESOURCE_DIMENSION_BUFFER;
+        d.Width = 4096;
+        d.Height = d.DepthOrArraySize = d.MipLevels = 1;
+        d.SampleDesc.Count = 1;
+        d.Layout = D3D12_TEXTURE_LAYOUT_ROW_MAJOR;
+        const D3D12_HEAP_PROPERTIES heap{D3D12_HEAP_TYPE_DEFAULT};
+        ComPtr<ID3D12Fence> fence, fence_again;
+        ComPtr<ID3D12Resource> shared, shared_again;
+        HANDLE made[2]{}, opened[2]{};
+        const bool built = SUCCEEDED(gpu.dev->CreateFence(0, D3D12_FENCE_FLAG_SHARED, IID_PPV_ARGS(&fence))) &&
+                           SUCCEEDED(gpu.dev->CreateSharedHandle(fence.Get(), nullptr, GENERIC_ALL, fence_name, &made[0])) &&
+                           SUCCEEDED(gpu.dev->CreateCommittedResource(&heap, D3D12_HEAP_FLAG_SHARED, &d, D3D12_RESOURCE_STATE_COMMON,
+                                                                      nullptr, IID_PPV_ARGS(&shared))) &&
+                           SUCCEEDED(gpu.dev->CreateSharedHandle(shared.Get(), nullptr, GENERIC_ALL, buffer_name, &made[1]));
+        const bool fence_open = built && SUCCEEDED(look::open_kmt_name(fence_name, true, &opened[0])) &&
+                                SUCCEEDED(gpu.dev->OpenSharedHandle(opened[0], IID_PPV_ARGS(&fence_again))) &&
+                                SUCCEEDED(fence->Signal(7)) && fence_again->GetCompletedValue() == 7;
+        const bool buffer_open = built && SUCCEEDED(look::open_kmt_name(buffer_name, false, &opened[1])) &&
+                                 SUCCEEDED(gpu.dev->OpenSharedHandle(opened[1], IID_PPV_ARGS(&shared_again))) &&
+                                 shared_again->GetDesc().Width == 4096;
+        for (HANDLE h : {made[0], made[1], opened[0], opened[1]})
+            if (h)
+                CloseHandle(h);
+        check(built, "by name, Wine's way: a named shared fence and buffer");
+        check(fence_open, "by name, Wine's way: the fence opens as the same fence");
+        check(buffer_open, "by name, Wine's way: the buffer opens");
+    }
 
     // 1. Start, Ready, a generation acknowledged; 300 checked round trips with up to three in flight.
     check(link.start(gpu.dev.Get(), gpu.fence.Get(), g_exe, g_debug), "start");

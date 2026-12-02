@@ -5,6 +5,7 @@
 // acknowledged, so the renderer's stall clock never counts it.
 #include "look_role.hpp"
 #include "look_protocol.hpp"
+#include "look_open.hpp"
 #include "look_upscale.hpp"
 #ifdef XI12_NGX
 #include "look_sr.hpp"
@@ -1029,13 +1030,7 @@ void Helper::sr_frame(bool evaluated, unsigned result) {
 HRESULT Helper::open_shared(const wchar_t *kind, uint64_t generation, REFIID iid, void **out) {
     wchar_t name[128];
     object_name(name, mapping_, kind, generation);
-    HANDLE handle = nullptr;
-    HRESULT hr = dev_->OpenSharedHandleByName(name, GENERIC_ALL, &handle);
-    if (SUCCEEDED(hr)) {
-        hr = dev_->OpenSharedHandle(handle, iid, out);
-        CloseHandle(handle);
-    }
-    return hr;
+    return open_shared_name(dev_.Get(), name, iid, out);
 }
 
 HRESULT Helper::start() {
