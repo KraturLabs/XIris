@@ -28,7 +28,7 @@ public:
     // per frame). readbacks: GPU readback waits this frame (each waits for all GPU work so far) and the time they took.
     // submits: ExecuteCommandLists calls after the last frame's Present submission up to this one's, itself included.
     // handoff: this frame's hand-off n to the look helper (0: none), the key to the helper's look-times.csv.
-    struct Sample { uint64_t frame; int64_t qpc,interval,wall,cpu; uint64_t readbacks=0; double readback_us=0; Light light{}; Clock clock{};
+    struct Sample { uint64_t frame=0; int64_t qpc=0,interval=0,wall=0,cpu=0; uint64_t readbacks=0; double readback_us=0; Light light{}; Clock clock{};
                     uint32_t submits=0; uint64_t handoff=0; Ours ours{}; };
     explicit FrameTimes(const std::wstring &directory)
         : flag_(directory+L"\\frame-times.flag"), csv_(directory+L"\\frame-times.csv") {
@@ -170,8 +170,10 @@ private:
     // frame_us: FrameBegin to FrameEnd, to CutBegin, CutBegin to InputsReady, InputsReady to HandoffEnd (the queue's
     // wait for the helper), HandoffEnd to FrameEnd; VR's eye scenery; HandoffEnd to WindowEnd.
     struct GpuSample { uint64_t frame=UINT64_MAX; double shadow_us=-1,color_us=-1,motion_us=-1,handoff_us=-1; float frame_us[7]{-1,-1,-1,-1,-1,-1,-1}; };
-    std::array<Sample,capacity> samples_{};
-    std::array<GpuSample,capacity> gpu_ring_{};
+    // Not `{}`: MSVC expands a braced array's 65536 elements one by one, in every file that includes this (10 s and
+    // 9.8 GB per compile). Every member has its own initialiser, so they start the same.
+    std::array<Sample,capacity> samples_;
+    std::array<GpuSample,capacity> gpu_ring_;
     std::array<GpuSlot,gpu_slots> gpu_slots_{};
     Microsoft::WRL::ComPtr<ID3D12QueryHeap> gpu_heap_;
     Microsoft::WRL::ComPtr<ID3D12Resource> gpu_readback_;

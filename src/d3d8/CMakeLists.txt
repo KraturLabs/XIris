@@ -91,9 +91,9 @@ target_compile_definitions(
 )
 
 if(MSVC)
-  # At most 4 files at once, not one per CPU thread: each compile grows to 3-5 GB or more, and 16 at once took 62 GB
-  # of RAM within 10 s.
-  target_compile_options(d3d8to9 PRIVATE /W3 /MP4)
+  # One file per CPU thread: each compile takes under 1 GB (a braced 65536-element array in a header once made that
+  # 10 GB, see frame_times.hpp, and 16 compiles at once then filled the RAM).
+  target_compile_options(d3d8to9 PRIVATE /W3 /MP)
   target_link_options(d3d8to9 PRIVATE /DEF:${CMAKE_CURRENT_SOURCE_DIR}/res/d3d8.def "/PDBALTPATH:%_PDB%")   # (the PDB's name only, not the build folder)
 else()
   target_compile_options(d3d8to9 PRIVATE -Wall -Wno-delete-non-virtual-dtor -Wno-unknown-pragmas)
