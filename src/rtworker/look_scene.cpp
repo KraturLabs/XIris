@@ -1,5 +1,6 @@
 // Our scenery as the sun's rays see it (look_scene.hpp).
 #include "look_scene.hpp"
+#include "look_open.hpp"
 #include "look_protocol.hpp"
 #include <algorithm>
 #include <cstring>
@@ -517,13 +518,8 @@ void LookScene::update(uint64_t completed) {
             p.named = newest_frame_;
             HRESULT hr = S_OK;
             const auto open = [&](const wchar_t *name, auto &out) {
-                HANDLE handle = nullptr;
                 if (SUCCEEDED(hr))
-                    hr = dev_->OpenSharedHandleByName(name, GENERIC_ALL, &handle);
-                if (SUCCEEDED(hr)) {
-                    hr = dev_->OpenSharedHandle(handle, IID_PPV_ARGS(&out));
-                    CloseHandle(handle);
-                }
+                    hr = open_shared_name(dev_.Get(), name, IID_PPV_ARGS(&out));
             };
             wchar_t name[128];
             rt::asset_name(name, c_->owner_pid, slot.serial, L'b');

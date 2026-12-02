@@ -6,6 +6,10 @@
   then keeps the sun in its first light, under the ground at night, and the moon in a second. XIris read only the first,
   so at night its sun and moon light came from below and the scenery stayed in shadow. It now takes the light that is
   above, as the game itself does when it lights with one.
+- On Linux (Wine or Proton), `xiris-helper.exe` could not start (`the helper could not start (0x80004001)` in `xiris.log`),
+  so ray-traced light and shadows stayed off. Wine's Direct3D 12 cannot open the helper's shared pictures by name; the helper
+  now opens them through Wine's own calls instead (Wine 10.20 or newer, such as GE-Proton 11). Not tested on Linux here.
+  Reported in KraturLabs/XIris#8 and KraturLabs/XIris#13.
 - The game no longer freezes for about half a second the first time the world appears after logging in (from the second
   start on). XIris's own shaders (its scenery, its passes for the picture, glows and shadows) are kept in `shader-cache.bin`
   like the game's, so they are built once per install, not at every start.
