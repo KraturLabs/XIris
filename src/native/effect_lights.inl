@@ -16,10 +16,10 @@
 // factor and its corners' own colours (where the game's effects carry their hue). Draws within 1.5 units become one light
 // and the light stands 1.5 units above where they were drawn (an earlier RTX Remix setup's merge distance and height, kept); a
 // light's strength grows with what was drawn there and stops at 1. It is handed over with the frame's lamps and torches,
-// so it shadows as they do. What a draw adds to that strength: by default its opacity times its triangles (a burst of
-// many sprites more than one card); with `spell_size` on, that or how much it covers (effect_light_cover), whichever is
-// more, so an effect of a few large pieces (Aero, Water: a twentieth of Fire's light the old way) lights too, and one of
-// many small sparks (Fire, Bio) keeps its light.
+// so it shadows as they do. What a draw adds to that strength: its opacity times its triangles (a burst of many sprites
+// more than one card) or how much it covers (effect_light_cover), whichever is more, so an effect of a few large pieces
+// (Aero, Water: a twentieth of Fire's light by triangles alone) lights too, and one of many small sparks (Fire, Bio)
+// keeps its light.
 struct EffectLightTables { uintptr_t clone=0, task=0; };
 static inline EffectLightTables effect_light_tables{};
 // A class's table in the client, by its name: the name, the one descriptor that points to it, that descriptor's accessor
@@ -121,7 +121,7 @@ uint32_t effect_light_enter(uintptr_t element) {
     effect_light_kind_=effect_kind_lights(kind) ? kind : 0;
     return prior;
 }
-// spell_size: how much one draw covers, the opacity its alpha stages give it (the colour factor's alpha and its corners'
+// How much one draw covers, the opacity its alpha stages give it (the colour factor's alpha and its corners'
 // alpha, where a stage reads them) times its size in the world (the two longest sides of the box round its corners, at
 // most 100 square units); -1 without its corners in memory. `to` takes its corners into the world. Times 1.1, so Fire's
 // pieces add up to what they did (measured in game over 36 spells, 11 job abilities and 7 weapon skills: the mean over
@@ -214,8 +214,7 @@ void effect_light_note(UINT primitives) {
         }
     }
     amount*=(std::min)(float(primitives),64.f)/8;   // (a burst of many sprites counts for more than one card)
-    if(look_used_.spell_size)   // (whichever is more: many small sparks keep what they gave)
-        amount=(std::max)(amount,effect_light_cover(world*view*back,corner_alpha));
+    amount=(std::max)(amount,effect_light_cover(world*view*back,corner_alpha));   // (whichever is more)
     if(!(colour[0]+colour[1]+colour[2]>0.02f) || !(amount>0)) return;
     ++effect_light_draws_;
     for(auto &l:effect_lights_) {   // within 1.5 units of one already there: the same light

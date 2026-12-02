@@ -14,11 +14,10 @@
   it faces, like a ball of light round them; scenery is lit as before. A pale or grey spell light (the second-long opening
   every white-magic spell shares) lights the body only gently that way, so it no longer washes the caster out in white;
   coloured ones, such as Cure's purple, light it fully.
-- New: **Spell Light by Size** (Local Lights tab, under Spell & Ability Lighting; off by default; `native.rt_spell_size`
-  in `xiris.ini`). A spell's light grows with how much of it glows. Until now each glowing piece counted the same
-  whatever its size, so spells made of a few large pieces lit almost nothing: Aero and Water about a twentieth of Fire,
-  Silence, Stun, Blind and Sleep a sixth to a tenth. With the switch on, each piece counts by how much it covers where
-  that is more, so those light too (Aero about half of Fire, Water a third), and no spell lights less than before.
+- Spells made of a few large glowing pieces light what is around them. A spell's light grows with how much of it glows,
+  and each glowing piece counted the same whatever its size, so such spells lit almost nothing: Aero and Water about a
+  twentieth of Fire, Silence, Stun, Blind and Sleep a sixth to a tenth. Each piece now also counts by how much it covers,
+  where that is more, so those light too (Aero about half of Fire, Water a third), and no spell lights less than before.
 
 ## 1.0.6
 

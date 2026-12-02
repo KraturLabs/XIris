@@ -206,7 +206,6 @@ void look_read_ini(LookOptions &o, const std::function<std::string(const char *k
         {"native.gear_shine", "off", "on", &LookOptions::gear_shine},
         {"native.rt_shafts", "off", "on", &LookOptions::shafts}, {"native.glows", "off", "on", &LookOptions::glows},
         {"native.glows_still", "off", "on", &LookOptions::glows_still}, {"native.lamp_halos", "off", "on", &LookOptions::lamp_halos}, {"native.eyes", "off", "on", &LookOptions::eyes},
-        {"native.rt_spell_size", "off", "on", &LookOptions::spell_size},
     };
     for (const auto &w : words) {
         const std::string text = get(w.key);
@@ -480,8 +479,6 @@ bool look_apply_command(LookOptions &o, const char *line) {
         ok = number(count, 0, 3, next.spell_light);
     } else if (n == 3 && is(verb, "lamps") && is(word, "spellreach")) {   // ... how far it carries, 3 to 15 units
         ok = number(count, 3, 15, next.spell_reach);
-    } else if (n == 3 && is(verb, "lamps") && is(word, "spellsize")) {   // ... each glowing piece counted by how much it covers
-        ok = flag(count, "off", "on", next.spell_size);
     } else if (n == 3 && is(verb, "traced") && is(word, "shine")) {   // ... surface shine on our scenery, 0 to 1
         ok = number(count, 0, 1, next.traced_shine);
     } else if (n == 3 && is(verb, "traced") && is(word, "rough")) {   // ... and its roughness, 0.05 to 1
@@ -776,7 +773,6 @@ std::string look_describe(const LookOptions &o) {
     }
     if (o.lamps_enclosed && o.sun && o.sun_own && o.sun_bounce) s += ", where no sky is seen the game's own light (our lamps)";
     if (!o.lamp_halos) s += ", the game's glow cards at lamps not drawn";
-    if (o.spell_size && o.spell_light > 0 && o.lamps_own) s += ", spells' light by how much their glow covers";
     if (!o.glows) s += ", the game's big far glows not drawn";
     else if (!o.glows_still) s += ", the game's big far glows turning with the camera as the game draws them";
     if (o.eyes) {
@@ -969,9 +965,9 @@ std::string look_values(const LookOptions &o) {
              o.sun_horizon, o.sun_horizon_height, o.sun_path, o.sun_lowest, o.sun_hold, o.sun_tilt, o.night, o.mist, o.bounce_lamps, o.bounce_lamp_strength, o.lamps_own, o.lamp_strength, o.lamp_reach, o.bounce_caves, o.lamps_marked, o.lamp_size, o.ao, o.ao_strength, o.ao_radius, o.ao_view, o.ao_bodies, o.bodies_pixel, o.dlss_effects, o.shafts, o.shaft_strength, o.glows, o.glows_still, o.lamp_halos, o.rock_soft, o.plant_self, o.lamps_place, o.lamps_add, o.lamps_balls, o.lamps_all, o.lamps_single, o.lamps_plants, o.lamps_crystals, o.lamps_windows, o.lamps_body, o.lamps_indoors, o.lamps_indoor_light, o.lamps_enclosed, o.bounce_ours, o.bounce_fill, o.vr_dlss, o.vr_edge, o.min_light, o.glow_light);
     char more[512];
     snprintf(more, sizeof more, "traced=%u\ntraced_bounces=%u\ntraced_characters=%.3f\ntraced_view=%u\ntraced_lamps=%u\ntraced_preset=%u\n"
-             "spell_light=%.3f\nspell_reach=%.3f\nspell_size=%u\ntraced_shine=%.3f\ntraced_rough=%.3f\ntraced_dlss=%u\ntraced_sky=%.3f\n"
+             "spell_light=%.3f\nspell_reach=%.3f\ntraced_shine=%.3f\ntraced_rough=%.3f\ntraced_dlss=%u\ntraced_sky=%.3f\n"
              "paint_shade=%.3f\nair_fog=%.3f\ngear_shine=%u\ntraced_dome=%u\ntraced_surfaces=%u\nstreaks=%.3f\ntraced_screen=%u\nhalos=%.3f\ntraced_water=%.3f\nlamps_far=%.3f\n",
-             o.traced, o.traced_bounces, o.traced_characters, o.traced_view, o.traced_lamps, o.traced_preset, o.spell_light, o.spell_reach, o.spell_size,
+             o.traced, o.traced_bounces, o.traced_characters, o.traced_view, o.traced_lamps, o.traced_preset, o.spell_light, o.spell_reach,
              o.traced_shine, o.traced_rough, o.traced_dlss, o.traced_sky, o.paint_shade, o.air_fog, o.gear_shine, o.traced_dome,
              o.traced_surfaces, o.streaks, o.traced_screen, o.halos, o.traced_water, o.lamps_far);
     char maps[512];
