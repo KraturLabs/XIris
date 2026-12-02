@@ -84,12 +84,14 @@ namespace xi12::native
 	};
 
 	class VrProducer;
+	class Pipeline;
 
 	class Renderer
 	{
 	public:
 		bool init(HWND hwnd, UINT width, UINT height, bool vsync);
 		void shutdown();
+		Pipeline *shaders = nullptr;   // the shader cache (Pipeline::compile), set by Pipeline::init before anything draws
 		ID3D12Device *dev = nullptr;
 		ID3D12CommandQueue *queue = nullptr;
 		ID3D12GraphicsCommandList *list = nullptr;
@@ -107,6 +109,9 @@ namespace xi12::native
 
 		// command submission
 		uint64_t submit();                 // close + execute + signal; returns the fence value of this submission
+		// `f` set to 1 after the next submission (what is recorded so far done): a shape's copies for the helper
+		// (RtAssets::send) ride the frame's own submission instead of one each.
+		void signal_after_submit(ID3D12Fence *f) { f->AddRef(); signal_after_.push_back(f); }
 		// Every CPU wait for our GPU: a loop that re-reads the fence and, while a hand-off to the look helper is
 		// outstanding, rescues a helper that ended or stopped answering (look_link.hpp), so no wait can hang.
 		// spin: poll the fence up to spin_us before sleeping on the event; `into`: the recorder's column for the time waited.
@@ -259,6 +264,7 @@ namespace xi12::native
 		ID3D12GraphicsCommandList *eye_list_ = nullptr;
 		bool eye_open_ = false;
 		std::vector<ID3D12Resource *> eye_refs_;
+		std::vector<ID3D12Fence *> signal_after_;   // signal_after_submit's, each with its own reference
 		ID3D12Resource *eye_owned_[2] = {};
 		uint64_t alloc_fence_[kAllocators] = {};
 		int alloc_index_ = 0;

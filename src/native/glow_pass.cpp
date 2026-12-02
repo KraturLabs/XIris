@@ -1,4 +1,5 @@
 #include "glow_pass.hpp"
+#include "pipeline.hpp"
 #include "xi.hpp"
 #include <cstring>
 #include <d3dcompiler.h>
@@ -153,12 +154,11 @@ bool GlowPass::ready(Renderer &r, DXGI_FORMAT format) {
 ID3D12PipelineState *GlowPass::pipeline(const char *entry, DXGI_FORMAT format, bool term) {
     for (const auto &p : pipelines_)
         if (!strcmp(p.entry, entry) && p.format == format && p.term == term) return p.state.Get();
-    ComPtr<ID3DBlob> vs, ps, error;
-    const auto compile = [&](const char *name, const char *target, ComPtr<ID3DBlob> &out) {
-        error.Reset();
-        if (SUCCEEDED(D3DCompile(shader, sizeof shader - 1, "glow_pass", nullptr, nullptr, name, target, D3DCOMPILE_OPTIMIZATION_LEVEL3, 0, &out, &error)))
+    ComPtr<ID3DBlob> vs, ps;
+    const auto compile = [&](const char *name, const char *target, ComPtr<ID3DBlob> &out) {   // through the shader cache
+        if ((out = r_->shaders->compile(std::string(shader, sizeof shader - 1), name, target, nullptr, D3DCOMPILE_OPTIMIZATION_LEVEL3)))
             return true;
-        log("native: body glow shader %s failed: %s", name, error ? static_cast<char *>(error->GetBufferPointer()) : "unknown");
+        log("native: body glow shader %s failed (the compile line before)", name);
         return false;
     };
     D3D12_GRAPHICS_PIPELINE_STATE_DESC p{};

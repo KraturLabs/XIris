@@ -417,28 +417,27 @@ bool SceneryRenderer::pipeline() {
 #ifdef XI12_SCENE_DEBUG
     if(cfg_int("native.m1_scenery_test_tint",0)) program.replace(program.find("return color;"),13,"return float4(1,0,1,color.a);");
 #endif
+    // Through the shader cache: compiled on the render thread they held a zone's first frame for half a second, every session.
+    const auto compile=[&](const std::string &text,const char *entry,const char *target,ComPtr<ID3DBlob> &out) {
+        out=r_->shaders->compile(text,entry,target,nullptr,D3DCOMPILE_OPTIMIZATION_LEVEL3); return out!=nullptr;   // (failures logged there)
+    };
     ComPtr<ID3DBlob> blob,error;
     if (FAILED(D3D12SerializeRootSignature(&desc,D3D_ROOT_SIGNATURE_VERSION_1,&blob,&error)) ||
-        FAILED(D3DCompile(program.data(),program.size(),nullptr,nullptr,nullptr,"vs_main","vs_5_0",D3DCOMPILE_OPTIMIZATION_LEVEL3,0,&vs_,&error)) ||
-        FAILED(D3DCompile(program.data(),program.size(),nullptr,nullptr,nullptr,"ps_main","ps_5_0",D3DCOMPILE_OPTIMIZATION_LEVEL3,0,&ps_,&error)) ||
-        FAILED(D3DCompile(program.data(),program.size(),nullptr,nullptr,nullptr,"ps_sun","ps_5_0",D3DCOMPILE_OPTIMIZATION_LEVEL3,0,&sun_ps_,&error)) ||
-        FAILED(D3DCompile(program.data(),program.size(),nullptr,nullptr,nullptr,"vs_depth","vs_5_0",D3DCOMPILE_OPTIMIZATION_LEVEL3,0,&depth_vs_,&error)) ||
-        FAILED(D3DCompile(program.data(),program.size(),nullptr,nullptr,nullptr,"vs_depth_instanced","vs_5_0",D3DCOMPILE_OPTIMIZATION_LEVEL3,0,&depth_instanced_vs_,&error)) ||
-        FAILED(D3DCompile(program.data(),program.size(),nullptr,nullptr,nullptr,"ps_depth","ps_5_0",D3DCOMPILE_OPTIMIZATION_LEVEL3,0,&depth_ps_,&error))) {
-        log("native: scenery color shader failed: %s",error?static_cast<const char *>(error->GetBufferPointer()):"root serialization"); return false;
+        !compile(program,"vs_main","vs_5_0",vs_) || !compile(program,"ps_main","ps_5_0",ps_) || !compile(program,"ps_sun","ps_5_0",sun_ps_) ||
+        !compile(program,"vs_depth","vs_5_0",depth_vs_) || !compile(program,"vs_depth_instanced","vs_5_0",depth_instanced_vs_) ||
+        !compile(program,"ps_depth","ps_5_0",depth_ps_)) {
+        log("native: scenery color shader failed: %s",error?static_cast<const char *>(error->GetBufferPointer()):"a shader (the line before)"); return false;
     }
     // Our own sun light's pair, from the same text with its block in. Without it our own light is unavailable and the sun
     // keeps today's path; the rest is unaffected.
-    const D3D_SHADER_MACRO own[]{{"XI12_OWN","1"},{nullptr,nullptr}};
-    ComPtr<ID3DBlob> own_error;
-    if(FAILED(D3DCompile(program.data(),program.size(),nullptr,own,nullptr,"vs_own","vs_5_0",D3DCOMPILE_OPTIMIZATION_LEVEL3,0,&own_vs_,&own_error)) ||
-       FAILED(D3DCompile(program.data(),program.size(),nullptr,own,nullptr,"ps_sun_own","ps_5_0",D3DCOMPILE_OPTIMIZATION_LEVEL3,0,&own_ps_,&own_error))) {
-        log("native: scenery: our own sun light's shaders failed, so it is unavailable: %s",own_error?static_cast<const char *>(own_error->GetBufferPointer()):"");
+    const std::string own="#define XI12_OWN 1\n"+program;
+    if(!compile(own,"vs_own","vs_5_0",own_vs_) || !compile(own,"ps_sun_own","ps_5_0",own_ps_)) {
+        log("native: scenery: our own sun light's shaders failed, so it is unavailable");
         own_vs_.Reset(); own_ps_.Reset();
     }
     // A cut-out's lamp surface (lamps and torches as our own lights on trees and fences): without it they keep the game's.
-    else if(FAILED(D3DCompile(program.data(),program.size(),nullptr,own,nullptr,"ps_sun_cut","ps_5_0",D3DCOMPILE_OPTIMIZATION_LEVEL3,0,&cut_ps_,&own_error))) {
-        log("native: scenery: the cut-outs' lamp surface shader failed, so trees, fences and characters keep the game's lamp light: %s",own_error?static_cast<const char *>(own_error->GetBufferPointer()):"");
+    else if(!compile(own,"ps_sun_cut","ps_5_0",cut_ps_)) {
+        log("native: scenery: the cut-outs' lamp surface shader failed, so trees, fences and characters keep the game's lamp light");
         cut_ps_.Reset();
     }
     return SUCCEEDED(r_->dev->CreateRootSignature(0,blob->GetBufferPointer(),blob->GetBufferSize(),IID_PPV_ARGS(&root_)));

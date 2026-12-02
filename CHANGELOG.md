@@ -1,5 +1,14 @@
 # Changes
 
+## Unreleased
+
+- The game no longer freezes for about half a second the first time the world appears after logging in (from the second
+  start on). XIris's own shaders (its scenery, its passes for the picture, glows and shadows) are kept in `shader-cache.bin`
+  like the game's, so they are built once per install, not at every start.
+- Shadows and bounce light arrive sooner after entering a zone or switching the sun on, with less stutter while they do:
+  each piece of scenery's shape goes to `xiris-helper.exe` with the frame's own work instead of its own submission (which
+  made the game wait for the graphics card), and up to 16 go a frame (was 4), within about 2 ms of the game's time.
+
 ## 1.0.6
 
 - A crash on zone change is fixed (in `FFXiMain.dll`, seen zoning into San d'Oria with Windower): the game can set up a

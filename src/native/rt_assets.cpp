@@ -3,6 +3,7 @@
 #include "sun_casters.hpp"
 #include "xi.hpp"
 #include <algorithm>
+#include <chrono>
 #include <cfloat>
 #include <climits>
 #include <cmath>
@@ -192,12 +193,9 @@ bool RtAssets::send(const std::shared_ptr<SceneryAsset> &asset, uint32_t first_p
     renderer_.list->CopyBufferRegion(shared.buffer.Get(), 0, allocation.res, allocation.offset, shape.bytes.size());
     D3D12_RESOURCE_STATES state = D3D12_RESOURCE_STATE_COPY_DEST;
     renderer_.transition(shared.buffer.Get(), state, D3D12_RESOURCE_STATE_COMMON);
-    renderer_.submit();
-    hr = renderer_.queue->Signal(shared.ready.Get(), 1);
-    if (FAILED(hr)) {
-        release(shared);
-        return false;
-    }
+    // Ready with the frame's own submission (the helper builds it once the fence reads 1): a submission of its own made
+    // the render thread wait for the graphics card's command allocators.
+    renderer_.signal_after_submit(shared.ready.Get());
     shared.serial = serial;
     slot.serial = serial;
     slot.geometry_count = uint32_t(shape.geometry.size());
@@ -399,8 +397,10 @@ RtAssets::SunStats RtAssets::publish_sun(const SceneRegistry &scene, RtService &
     }
     stats.overflow = unsigned(keep_sun_casters(casters_, rt::max_placements, select_scratch_));
     // The shapes still missing, nearest first and opaque before cut-outs (so L1's fill after zoning is unchanged), one
-    // per free slot.
+    // per free slot, for about 2 ms of the render thread a frame (one at least: a shape's shared buffer, handles and
+    // copies are made here).
     if (!missing_.empty()) {
+        const auto until = std::chrono::steady_clock::now() + std::chrono::milliseconds(2);
         for (const Caster &c : casters_)
             if (!c.shared)
                 missing_[c.missing].distance = (std::min)(missing_[c.missing].distance, c.distance);
@@ -436,6 +436,8 @@ RtAssets::SunStats RtAssets::publish_sun(const SceneRegistry &scene, RtService &
                 InterlockedExchange(&slot->state, rt::SlotFree);
                 unsendable_.insert(m.key);
             }
+            if (std::chrono::steady_clock::now() > until)
+                break;
         }
     }
     rt::FrameSlot *frame = nullptr;

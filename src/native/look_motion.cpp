@@ -1,4 +1,5 @@
 #include "look_motion.hpp"
+#include "pipeline.hpp"
 #include "xi.hpp"
 #include <d3dcompiler.h>
 #include <algorithm>
@@ -260,11 +261,9 @@ bool LookMotion::init(Renderer &r) {
     const D3D12_ROOT_SIGNATURE_DESC compute{3, compute_params, 1, &sampler, D3D12_ROOT_SIGNATURE_FLAG_NONE};
     if (!root(graphics, root_) || !root(compute, stats_root_)) { log("native: motion root signatures failed"); return false; }
     ComPtr<ID3DBlob> vs_full, ps_camera, vs_replay, ps_replay, ps_view, cs_stats;
-    auto compile = [&](const char *entry, const char *target, ComPtr<ID3DBlob> &out) {
-        error.Reset();
-        if (SUCCEEDED(D3DCompile(shader, sizeof shader - 1, "look_motion", nullptr, nullptr, entry, target,
-                                 D3DCOMPILE_OPTIMIZATION_LEVEL3, 0, &out, &error))) return true;
-        log("native: motion shader %s failed: %s", entry, error ? static_cast<char *>(error->GetBufferPointer()) : "unknown");
+    auto compile = [&](const char *entry, const char *target, ComPtr<ID3DBlob> &out) {   // through the shader cache
+        if ((out = r.shaders->compile(std::string(shader, sizeof shader - 1), entry, target, nullptr, D3DCOMPILE_OPTIMIZATION_LEVEL3))) return true;
+        log("native: motion shader %s failed (the compile line before)", entry);
         return false;
     };
     if (!compile("vs_full", "vs_5_0", vs_full) || !compile("ps_camera", "ps_5_0", ps_camera) ||
