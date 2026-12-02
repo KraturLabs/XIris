@@ -9,6 +9,11 @@
   (one of them not replaced in an update) the log says so, instead of only "exit code 4", and the helper is no longer started
   again every minute and at every setting that needs it: each try would be refused the same way until the game restarts.
   Reported in KraturLabs/XIris#9.
+- Fixed: under Windower the game could crash a few minutes into play, inside Windower's `Hook.dll` (on an AMD Radeon
+  RX 9070). Windower answers every key check in the game from the game's keyboard device, and frees it before storing its
+  replacement whenever the game rebuilds the device; the graphics driver checks keys from a thread of its own, and one
+  check in between read the freed device. The graphics driver's key checks now go straight to Windows. The log names
+  each driver file this changed. Reported in KraturLabs/XIris#9.
 - A crash's line in `xiris.log` says which thread crashed (the game's, or where another one started, such as a graphics
   driver's) and lists twice as many return addresses, so it reaches past another program's own calls.
 - `xiris-helper.log` no longer grows by a line almost every frame while the camera moves among lamps (one long session wrote

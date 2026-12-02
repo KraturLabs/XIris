@@ -32,6 +32,7 @@ set(D3D8TO9_SOURCE
   ../native/vr/ui_windows.cpp
   ../native/vr/vr_pad.cpp
   ../native/pad_search.cpp
+  ../native/driver_keys.cpp
   ../native/game_time.cpp
   ../native/game_smooth.cpp
   ../native/game_waits.cpp
@@ -150,6 +151,10 @@ if(XI12_SCENE_DEBUG)
   #: the crash record's line (the fault, its place, the calls found on the stack), offline.
   add_executable(crash-record-tests ../../tests/crash-record-test.cpp ../native/crash_record.cpp)
   target_include_directories(crash-record-tests PRIVATE ../native)
+  #: the graphics drivers' key checks pointed past add-ons' hooks (this program's own import table), offline.
+  add_executable(driver-keys-tests ../../tests/driver-keys-test.cpp ../native/driver_keys.cpp)
+  target_include_directories(driver-keys-tests PRIVATE ../native)
+  target_link_libraries(driver-keys-tests psapi)
   add_executable(native-frame-times-tests ../../tests/frame-times-test.cpp)
   target_include_directories(native-frame-times-tests PRIVATE ../native)
   target_compile_definitions(native-frame-times-tests PRIVATE _CRT_SECURE_NO_WARNINGS)

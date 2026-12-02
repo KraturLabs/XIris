@@ -51,7 +51,7 @@ try {
         Build-Project 'src\d3d8' 'renderer-tests' 'Win32' @('-DXI12_ACTOR_HANDOFF=ON', '-DXI12_SCENE_DEBUG=ON') @('d3d8to9',
             'm1-scene-registry-tests', 'native-processor-tests', 'body-fade-tests', 'vr-camera-tests', 'look-settings-tests',
             'vr-settings-tests', 'look-helper-tests', 'rt-pack-tests', 'material-maps-tests', 'sun-casters-tests', 'sun-bodies-tests',
-            'native-frame-times-tests', 'celestial-time-tests', 'game-time-tests', 'crash-record-tests')
+            'native-frame-times-tests', 'celestial-time-tests', 'game-time-tests', 'crash-record-tests', 'driver-keys-tests')
         $out += "build\renderer-tests\$Config"
     }
     Build-Project 'src\rtworker' 'helper' 'x64' @() @('xiris-helper')
