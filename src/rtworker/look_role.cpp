@@ -3736,10 +3736,10 @@ int Helper::run() {
 
 int look_role(const wchar_t *mapping, void *view, size_t size, const wchar_t *nvidia_folder) {
     if (size < sizeof(Control))
-        return 4;
+        return exit_other_version;
     auto *control = static_cast<Control *>(view);
     if (control->version_value != version || control->size_value != sizeof(Control))
-        return 4;
+        return exit_other_version;
     Helper helper(mapping, control, nvidia_folder);
     return helper.run();
 }

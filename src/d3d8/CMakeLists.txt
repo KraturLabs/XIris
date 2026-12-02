@@ -108,7 +108,7 @@ set_property(DIRECTORY APPEND PROPERTY CMAKE_CONFIGURE_DEPENDS "${CMAKE_CURRENT_
 file(CONFIGURE OUTPUT "${CMAKE_CURRENT_BINARY_DIR}/generated/look_bounce_read.inc" CONTENT "R\"xi12hlsl(${XI12_BOUNCE_READ})xi12hlsl\"\n" @ONLY)
 target_include_directories(d3d8to9 PRIVATE "${CMAKE_CURRENT_BINARY_DIR}/generated")
 target_compile_definitions(d3d8to9 PRIVATE _CRT_SECURE_NO_WARNINGS XI12_SCENE_INSPECTOR)
-target_link_libraries(d3d8to9 d3d12 dxgi d3dcompiler psapi dxguid)
+target_link_libraries(d3d8to9 d3d12 dxgi d3dcompiler psapi dxguid version)
 
 option(XI12_SCENE_DEBUG "Build M1 registry inspection and detached flat camera" OFF)
 if(XI12_SCENE_DEBUG)

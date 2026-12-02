@@ -219,7 +219,8 @@ void LookLink::poll() {
             fail("the helper could not start (0x%08X)", unsigned(InterlockedCompareExchange(&control_->error, 0, 0)));
         } else if (WaitForSingleObject(process_, 0) == WAIT_OBJECT_0) {
             GetExitCodeProcess(process_, &code);
-            fail("the helper ended at start (exit code %lu)", code);
+            fail("the helper ended at start (exit code %lu%s)", code, code == look::exit_other_version ?
+                 ": xiris-helper.exe and d3d8.dll are from different XIris versions; copy both from one download" : "");
         } else if (GetTickCount64() - started_ > 15000) {
             fail("no Ready from the helper within 15 seconds");
         }
