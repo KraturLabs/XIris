@@ -1242,7 +1242,7 @@ namespace xi12::native
 			rs_[D3DRS_ALPHABLENDENABLE] = TRUE; // observed ONE/ZERO path
 			if (!write_depth)
 				rs_[D3DRS_ZWRITEENABLE] = FALSE; // local depth-contribution control
-			rs_[D3DRS_FILLMODE] = D3DFILL_SOLID;
+			rs_[D3DRS_FILLMODE] = game_fill_;
 			rs_[D3DRS_STENCILENABLE] = FALSE;
 			rs_[D3DRS_DIFFUSEMATERIALSOURCE] = D3DMCS_COLOR1;
 			rs_[D3DRS_SPECULARMATERIALSOURCE] = D3DMCS_COLOR2;
@@ -2808,6 +2808,7 @@ namespace xi12::native
 				s.registry.view_eye_ready[0]=s.registry.view_eye_ready[1]=false;
 			}
 			s.color.fog_state(rs_[D3DRS_FOGENABLE]!=0);
+			s.color.fill_state(game_fill_==D3DFILL_WIREFRAME);
 #ifdef XI12_ACTOR_HANDOFF
             s.main_view=view; s.main_projection=projection;
 #endif
@@ -3602,6 +3603,7 @@ namespace xi12::native
 			const DWORD i = static_cast<DWORD>(s);
 			if (i >= 256) return D3DERR_INVALIDCALL;
 			if (recording_) { recording_->rs[i] = v; return D3D_OK; }
+			if (i == D3DRS_FILLMODE) game_fill_ = v;   // Ashita's /fillmode; our own passes overwrite rs_
 			if (rs_[i] == v) return D3D_OK;
 			flush_ui();
 			rs_[i] = v;
@@ -6549,6 +6551,7 @@ namespace xi12::native
 		UINT palette_index_ = 0;
 
 		DWORD rs_[256] = {};
+		DWORD game_fill_ = D3DFILL_SOLID;
 		DWORD tss_[8][32] = {};
 		D3DMATRIX xf_[14] = {};   // view, projection, texture 0-7, world 0-3
 		D3DMATERIAL8 material_ = {};
