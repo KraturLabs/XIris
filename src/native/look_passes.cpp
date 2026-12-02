@@ -1,4 +1,5 @@
 #include "look_passes.hpp"
+#include "pipeline.hpp"
 #include "xi.hpp"
 #include <algorithm>
 #include <cstring>
@@ -415,11 +416,9 @@ bool LookPasses::init(Renderer &r) {
         log("native: look passes root signature failed");
         return false;
     }
-    auto compile = [&](const char *entry, const char *target, ComPtr<ID3DBlob> &out) {
-        error.Reset();
-        if (SUCCEEDED(D3DCompile(shader, sizeof shader - 1, "look_passes", nullptr, nullptr, entry, target,
-                                 D3DCOMPILE_OPTIMIZATION_LEVEL3, 0, &out, &error))) return true;
-        log("native: look passes shader %s failed: %s", entry, error ? static_cast<char *>(error->GetBufferPointer()) : "unknown");
+    auto compile = [&](const char *entry, const char *target, ComPtr<ID3DBlob> &out) {   // through the shader cache
+        if ((out = r.shaders->compile(std::string(shader, sizeof shader - 1), entry, target, nullptr, D3DCOMPILE_OPTIMIZATION_LEVEL3))) return true;
+        log("native: look passes shader %s failed (the compile line before)", entry);
         return false;
     };
     if (!compile("vs_main", "vs_5_0", vs) || !compile("ps_window", "ps_5_0", ps_window) || !compile("ps_depth", "ps_5_0", ps_depth) ||

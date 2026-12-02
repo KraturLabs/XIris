@@ -265,6 +265,7 @@ RtAssets::SunStats sun_stats_{};   // what was sent to the helper this frame
 double sun_publish_ms_=0, sun_publish_most_=0;   // the time choosing them took since the last log line: total, the most
 unsigned sun_publish_frames_=0;
 unsigned sun_overflow_most_=0, sun_overflow_frames_=0;   // since the last log line: the most cut-outs left out, the frames that left any out
+uint64_t sun_missing_frame_=0; LONGLONG sun_missing_tick_=0;   // the frame (and time) casters first went without their shape, 0: none since
 uint64_t sun_rays_seen_[3]{}, sun_rays_link_=0;   // the helper's sun passes, rays and cut-out candidates at the last log line
 uint64_t sun_scene_frame_=0;   // the scene frame they were sent for (the helper traces each picture with its own)
 uint64_t sun_link_=0;          // the link (helper) the transport serves: a new one starts it afresh
@@ -2457,6 +2458,13 @@ bool look_sun_frame(const SceneRegistry &scene,const DirectX::XMFLOAT3 &eye,cons
         const double ms=double(ended.QuadPart-started.QuadPart)*tick_ms;
         sun_publish_ms_+=ms; sun_publish_most_=(std::max)(sun_publish_most_,ms); ++sun_publish_frames_;
         if (sun_stats_.overflow) { sun_overflow_most_=(std::max)(sun_overflow_most_,sun_stats_.overflow); ++sun_overflow_frames_; }
+        // How long a zone's start (or the sun switched on) leaves casters without their shape: until then they cast nothing.
+        if (sun_stats_.missing && !sun_missing_frame_) { sun_missing_frame_=scene.frame; sun_missing_tick_=started.QuadPart; }
+        else if (!sun_stats_.missing && sun_missing_frame_) {
+            log("native: sun: every caster's shape sent %llu frames (%.2f s) after some first went without; %u casters",
+                static_cast<unsigned long long>(scene.frame-sun_missing_frame_),double(ended.QuadPart-sun_missing_tick_)*tick_ms/1000,sun_stats_.sent);
+            sun_missing_frame_=0;
+        }
     }
     sun_scene_frame_=scene.frame;
     sun_epoch_=scene.epoch;

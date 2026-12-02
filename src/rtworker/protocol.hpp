@@ -7,10 +7,10 @@
 
 // Fixed-width shared ABI. One writer per interlocked field.
 namespace xi12::rt {
-constexpr uint32_t magic = 0x34545258, version = 23;
+constexpr uint32_t magic = 0x34545258, version = 24;
 enum : LONG { Starting = 0, Ready = 1, Failed = 2, Stopped = 3 };
 enum : LONG { SlotFree = 0, SlotWriting = 1, SlotReady = 2, SlotReading = 3, SlotResult = 4, SlotHeld = 5 };
-constexpr uint32_t asset_slots = 4, max_geometry = 64, no_texture = UINT32_MAX;
+constexpr uint32_t asset_slots = 16, max_geometry = 64, no_texture = UINT32_MAX;
 // mask_placements: M4's mask draws no more (its descriptor tables).
 constexpr uint32_t frame_slots = 3, max_placements = 32768, mask_placements = 4096;
 // One part of a shape, in the shape's shared buffer: 48-byte vertices (position, normal, colour at +24, uv at +28,
