@@ -19,6 +19,7 @@ namespace xi12::native::crash_record {
 namespace {
 LPTOP_LEVEL_EXCEPTION_FILTER previous = nullptr;
 volatile LONG entered = 0;
+DWORD game_thread = 0;   // the thread that installed the record: the game's own, which makes the device
 
 void append(char *out, size_t size, size_t &used, const char *fmt, ...) {
     if (used + 1 >= size) return;
@@ -78,7 +79,19 @@ LONG WINAPI filter(EXCEPTION_POINTERS *e) {
 #endif
         const auto *tib = reinterpret_cast<const NT_TIB *>(NtCurrentTeb());
         describe(*e->ExceptionRecord, stack, uintptr_t(tib->StackBase), line, sizeof line);
-        log_unless_busy("native: CRASH on thread %lu: %s", GetCurrentThreadId(), line);
+        // Which thread: the game's, or where another one started (a driver's or an add-on's own thread, say).
+        static char thread[MAX_PATH + 64];
+        uintptr_t start = 0;
+        using Query = LONG(NTAPI *)(HANDLE, int, void *, ULONG, ULONG *);
+        const auto query = reinterpret_cast<Query>(GetProcAddress(GetModuleHandleW(L"ntdll.dll"), "NtQueryInformationThread"));
+        if (GetCurrentThreadId() == game_thread)
+            strcpy_s(thread, "the game's thread");
+        else if (query && query(GetCurrentThread(), 9 /* ThreadQuerySetWin32StartAddress */, &start, sizeof start, nullptr) >= 0 && start) {
+            strcpy_s(thread, "a thread that started in ");
+            place(thread + strlen(thread), sizeof thread - strlen(thread), start);
+        } else
+            strcpy_s(thread, "a thread of unknown start");
+        log_unless_busy("native: CRASH on thread %lu (%s): %s", GetCurrentThreadId(), thread, line);
     }
     return previous ? previous(e) : EXCEPTION_CONTINUE_SEARCH;   // the game's own crash handling goes on as before
 }
@@ -95,9 +108,10 @@ void describe(const EXCEPTION_RECORD &r, uintptr_t stack, uintptr_t stack_end, c
         append(out, size, used, " %s %p", r.ExceptionInformation[0] == 0 ? "reading" : r.ExceptionInformation[0] == 8 ? "running" : "writing",
             reinterpret_cast<void *>(r.ExceptionInformation[1]));
     append(out, size, used, " in %s; return addresses on its stack (a scan: some may be left over from earlier calls), nearest first:", where);
-    // The first 4 KB of the stack, at most 16 addresses: enough to see which program called into the fault.
+    // The first 8 KB of the stack, at most 32 addresses: enough to see which program called into the fault, past another
+    // program's own calls (16 were all Windower's and a driver's in KraturLabs/XIris#9).
     unsigned found = 0;
-    for (uintptr_t p = stack; found < 16 && p < stack + 4096 && p + sizeof(uintptr_t) <= stack_end; p += sizeof(uintptr_t)) {
+    for (uintptr_t p = stack; found < 32 && p < stack + 8192 && p + sizeof(uintptr_t) <= stack_end; p += sizeof(uintptr_t)) {
         uintptr_t value = 0;
         __try { value = *reinterpret_cast<const uintptr_t *>(p); } __except (EXCEPTION_EXECUTE_HANDLER) { break; }
         if (!in_code(value) || !after_call(value)) continue;
@@ -112,6 +126,7 @@ void install() {
     static bool installed = false;
     if (installed) return;
     installed = true;
+    game_thread = GetCurrentThreadId();
     // The handler must outlive the device: this file stays loaded until the process ends.
     HMODULE self = nullptr;
     GetModuleHandleExW(GET_MODULE_HANDLE_EX_FLAG_FROM_ADDRESS | GET_MODULE_HANDLE_EX_FLAG_PIN, reinterpret_cast<LPCWSTR>(&filter), &self);

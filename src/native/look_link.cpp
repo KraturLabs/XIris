@@ -43,6 +43,7 @@ bool LookLink::start(ID3D12Device *dev, ID3D12Fence *own, const std::wstring &ex
                      uint32_t test_version) {
     if (state_ != Off)
         return state_ == Starting || state_ == Ready;
+    other_version_ = false;
     dev_ = dev;
     own_ = own;
     static LONG serial = 0;
@@ -219,7 +220,9 @@ void LookLink::poll() {
             fail("the helper could not start (0x%08X)", unsigned(InterlockedCompareExchange(&control_->error, 0, 0)));
         } else if (WaitForSingleObject(process_, 0) == WAIT_OBJECT_0) {
             GetExitCodeProcess(process_, &code);
-            fail("the helper ended at start (exit code %lu)", code);
+            other_version_ = code == look::exit_other_version;
+            fail("the helper ended at start (exit code %lu%s)", code, other_version_ ?
+                 ": xiris-helper.exe and d3d8.dll are from different XIris versions; copy both from one download" : "");
         } else if (GetTickCount64() - started_ > 15000) {
             fail("no Ready from the helper within 15 seconds");
         }
@@ -349,8 +352,8 @@ void LookLink::fail(const char *fmt, ...) {
         record_ = own_ ? own_->GetCompletedValue() < after_ : false;
     }
     state_ = Dead;
-    log("native: look helper stopped: %s (pid %lu, hand-off %llu, %s); the plain resize until `/look helper on`",
-        why_text_, pid_, static_cast<unsigned long long>(last_n_), release);
+    log("native: look helper stopped: %s (pid %lu, hand-off %llu, %s); the plain resize until %s",
+        why_text_, pid_, static_cast<unsigned long long>(last_n_), release, other_version_ ? "the game restarts" : "`/look helper on`");
 }
 
 void LookLink::wait(LookLink *link, ID3D12Fence *own, HANDLE event, uint64_t value) {

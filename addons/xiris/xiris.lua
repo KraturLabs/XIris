@@ -4,10 +4,12 @@ addon.version = '0.2';
 addon.desc    = 'Graphics settings for XIris: /xiris opens the panel';
 -- The settings panel: tabs of every setting the renderer takes while it runs (xiris_rows.lua, shared with the Windower
 -- panel), each greyed where it cannot act now (what it needs is off, or path tracing does it its own way), and never a
--- word in the chat. What is changed is remembered in Ashita's config\addons\xiris\settings.txt and sent again at the next
--- start; everything else is the renderer's own start values. Reset to Defaults puts every setting back to those (the
--- renderer's "defaults"), a right-click one setting (from the start values the renderer lists: default_<key>).
--- /xiris opens and closes it; /xiris <tab> opens it on a tab.
+-- word in the chat. What is changed is remembered per character, in Ashita's config\addons\xiris\characters\<name>.txt,
+-- and sent again when that character logs in (a character with no file of their own starts from settings.txt beside it,
+-- where the panel saved for everyone before); everything else is the renderer's own start values. Each game keeps its own
+-- settings, so several games at once (multiboxing) never change each other's. Copy From takes another character's saved
+-- settings. Reset to Defaults puts every setting back to the start values (the renderer's "defaults"), a right-click one
+-- setting (from the start values the renderer lists: default_<key>). /xiris opens and closes it; /xiris <tab> opens it on a tab.
 require('common');
 local ffi = require('ffi');
 local imgui = require('imgui');
@@ -31,6 +33,7 @@ local buffer = ffi.new('char[16384]');
 local open, select_tab = { false }, nil;
 local values, values_at = {}, -1e9;
 local saved, imported, applied, next_try, save_failed = {}, false, false, 0, false;
+local character, copy_from, others_list, others_at, next_who = nil, nil, {}, -1e9, 0;   -- (the character logged in, nil before)
 local DLSS_NAMES = { 'Off', 'DLAA', 'Quality', 'Balanced', 'Performance' };
 local function now_ms() return tonumber(kernel.GetTickCount64()); end
 
@@ -80,8 +83,10 @@ local function read_into(path, into)
     f:close();
     return true;
 end
+local function character_file(name) return config('xiris\\characters\\' .. name .. '.txt'); end
 local function write_saved()
-    local path = config('xiris\\settings.txt');
+    if not character then return; end   -- (before login: in use, not saved)
+    local path = character_file(character);
     if not path then return; end
     local folder = path:match('^(.*)\\');
     if ashita.fs and not ashita.fs.exists(folder) then ashita.fs.create_dir(folder); end
@@ -92,11 +97,14 @@ local function write_saved()
     if imported then f:write('imported=1\n'); end
     f:close();
 end
--- The retired developer add-on's settings come over once: it was loaded after this one, so its values won.
-local function load_saved()
+-- The character's saved settings. One with no file of their own starts from settings.txt, where the panel saved for every
+-- character before, and the retired developer add-on's settings come over once (it was loaded after this one, so its won).
+local function load_saved(name)
+    saved, imported = {}, false;
+    if read_into(character_file(name), saved) then return; end
     read_into(config('xiris\\settings.txt'), saved);
-    if imported then return; end
-    if read_into(config('xirisdev\\options.txt'), saved) then imported = true; write_saved(); end
+    if not imported and read_into(config('xirisdev\\options.txt'), saved) then imported = true; end
+    if next(saved) or imported then write_saved(); end
 end
 -- The headset's own settings: through the renderer's VR channel, which keeps them itself (its vr-settings.ini, 'save').
 local function vr(line) return vrsend ~= nil and vrsend(line) ~= 0; end
@@ -136,10 +144,74 @@ local function reset_all()
     write_saved();
     values_at = -1e9;   -- (read again at once)
 end
+-- The character logged in (nil on the title screen and the character list), looked for twice a second. When it changes
+-- to another, every setting goes back to its start value before theirs are sent.
+local function player_name()
+    local memory = AshitaCore and AshitaCore.GetMemoryManager and AshitaCore:GetMemoryManager();
+    if not memory or memory:GetPlayer():GetLoginStatus() ~= 2 then return nil; end
+    local name = memory:GetParty():GetMemberName(0);
+    return name ~= nil and name ~= '' and name or nil;
+end
+local function follow_character()
+    if now_ms() < next_who then return; end
+    next_who = now_ms() + 500;
+    local name = player_name();
+    if not name or name == character then return; end
+    if character and connect() then send('defaults'); values_at = -1e9; end
+    character, copy_from, others_at = name, nil, -1e9;
+    load_saved(name);
+    applied, next_try = false, 0;
+end
+-- Copy From: the other characters with saved settings on this PC (looked at every 2 s while the panel is open), and theirs
+-- taken in place of this character's, at once and from then on.
+local function others()
+    if now_ms() - others_at < 2000 then return others_list; end
+    others_at, others_list = now_ms(), {};
+    local folder = config('xiris\\characters\\');
+    for _, file in ipairs(folder and ashita.fs.get_dir and ashita.fs.get_dir(folder, '.*\\.txt', false) or {}) do
+        local name = file:match('([^\\]+)%.txt$');
+        if name and name ~= character then others_list[#others_list + 1] = name; end
+    end
+    table.sort(others_list);
+    return others_list;
+end
+local function copy_settings(name)
+    local s = {};
+    if not read_into(character_file(name), s) then return; end
+    saved = s;
+    write_saved();
+    send('defaults');
+    applied, next_try, values_at = false, 0, -1e9;
+end
+local function copy_row()
+    if not character then return; end
+    imgui.TextDisabled(('Settings for %s.'):format(character));
+    local list = others();
+    if #list == 0 then return; end
+    local known = false;
+    for _, n in ipairs(list) do known = known or n == copy_from; end
+    if not known then copy_from = list[1]; end
+    imgui.SameLine();
+    if imgui.BeginCombo('Copy From##xiris_copy', copy_from, 0) then
+        for _, n in ipairs(list) do if imgui.Selectable(n, n == copy_from) then copy_from = n; end end
+        imgui.EndCombo();
+    end
+    imgui.ShowHelp('Another character\'s saved settings: the characters that changed a setting in XIris on this PC.');
+    imgui.SameLine();
+    if imgui.Button('Copy##xiris_copy') then imgui.OpenPopup('##xiris_copy'); end
+    imgui.ShowHelp(('Replaces %s\'s settings with the chosen character\'s, at once and at every login. The VR tab\'s headset placement settings are kept.'):format(character));
+    if imgui.BeginPopup('##xiris_copy') then
+        imgui.TextUnformatted(('Replace %s\'s settings with %s\'s?'):format(character, copy_from));
+        if imgui.Button('Copy Settings##xiris_copy') then copy_settings(copy_from); imgui.CloseCurrentPopup(); end
+        imgui.SameLine();
+        if imgui.Button('Cancel##xiris_copy') then imgui.CloseCurrentPopup(); end
+        imgui.EndPopup();
+    end
+end
 local function right_clicked(r) return not r.off and imgui.IsItemClicked(ImGuiMouseButton_Right or 1); end
--- At start, once the renderer is ready: what was changed before, once.
+-- Once the character is known and the renderer is ready: what they changed before, once.
 local function apply_saved()
-    if applied or now_ms() < next_try then return; end
+    if applied or not character or now_ms() < next_try then return; end
     next_try = now_ms() + 500;
     if not connect() or not read_values() then return; end
     for _, k in ipairs(R.ORDER) do if saved[k] and not R.LOCAL[k] then send(R.COMMANDS[k](saved[k])); end end
@@ -244,7 +316,8 @@ local function panel()
     end
     select_tab = nil;
     imgui.Separator();
-    imgui.TextDisabled(save_failed and 'Changes could not be saved for the next start.' or 'Changes apply at once and are saved. Right-click a setting to reset it.');
+    imgui.TextDisabled(save_failed and 'Changes could not be saved for the next start.' or not character and 'Changes apply at once. Log in to save them for your character.'
+        or 'Changes apply at once and are saved. Right-click a setting to reset it.');
     imgui.SameLine();
     if imgui.Button('Reset to Defaults') then imgui.OpenPopup('##xiris_reset'); end
     imgui.ShowHelp('Every setting back to XIris\'s starting values, at once and at the next start. The VR tab\'s headset placement settings are kept.');
@@ -255,6 +328,7 @@ local function panel()
         if imgui.Button('Cancel##xiris_reset') then imgui.CloseCurrentPopup(); end
         imgui.EndPopup();
     end
+    copy_row();
 end
 
 local function draw()
@@ -273,7 +347,7 @@ local function draw()
     imgui.End();
 end
 
-ashita.events.register('load', 'xiris_load', load_saved);
+ashita.events.register('load', 'xiris_load', follow_character);
 ashita.events.register('command', 'xiris_command', function(e)
     local text = e.command:lower() .. ' ';
     -- The retired XIris VR add-on's commands: its settings are the VR tab's now. /xirisvr opens it; /xirisvr <setting>
@@ -296,6 +370,7 @@ ashita.events.register('command', 'xiris_command', function(e)
     open[1] = not open[1];
 end);
 ashita.events.register('d3d_present', 'xiris_present', function()
+    follow_character();
     apply_saved();
     draw();
     frame_rate();

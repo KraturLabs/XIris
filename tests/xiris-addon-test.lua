@@ -13,11 +13,13 @@ local function wait_ms(ms) local t0 = os.clock(); while (os.clock() - t0) * 1000
 local function read_file(path) local f = io.open(path, 'rb'); if not f then return nil; end local s = f:read('*a'); f:close(); return s; end
 local function write_file(path, s) local f = assert(io.open(path, 'w')); f:write(s); f:close(); end
 local tmp = (os.getenv('TEMP') or '.') .. '\\xiris-test-' .. tostring(os.time()) .. '-' .. tostring(math.random(100000));
-os.execute('mkdir "' .. tmp .. '\\config\\addons\\xiris" >nul 2>nul');
+os.execute('mkdir "' .. tmp .. '\\config\\addons\\xiris\\characters" >nul 2>nul');
 os.execute('mkdir "' .. tmp .. '\\config\\addons\\xirisdev" >nul 2>nul');
-local settings = tmp .. '\\config\\addons\\xiris\\settings.txt';
+-- Saved per character (Zulu's file unless another is named); settings.txt is where the panel saved for everyone before.
+local function char_file(name) return tmp .. '\\config\\addons\\xiris\\characters\\' .. (name or 'Zulu') .. '.txt'; end
+local settings, shared = char_file(), tmp .. '\\config\\addons\\xiris\\settings.txt';
 local dev_options = tmp .. '\\config\\addons\\xirisdev\\options.txt';
-local function saved() return ((read_file(settings) or ''):gsub('\r', '')); end
+local function saved(name) return ((read_file(char_file(name)) or ''):gsub('\r', '')); end
 local function saved_has(line) return ('\n' .. saved()):find('\n' .. line .. '\n', 1, true) ~= nil; end
 local function saved_num(key) return tonumber(saved():match('%f[%w_]' .. key .. '=([^\n]+)')); end
 
@@ -54,7 +56,7 @@ local SWITCH = { vsync = 'vsync', detail = 'detail', aniso = 'aniso', ['dlss eff
     ['lamps windows'] = 'lamps_windows', ['lamps plants'] = 'lamps_plants', ['lamps all'] = 'lamps_all',
     ['lamps indoors'] = 'lamps_indoors', ['lamps characters'] = 'lamps_marked', ['lamps balls'] = 'lamps_balls', traced = 'traced',
     ['traced mapscheck'] = 'material_check', ['bounce caves'] = 'bounce_caves', glows = 'glows', ['glows still'] = 'glows_still', ['glows lamps'] = 'lamp_halos',
-    ['traced dome'] = 'traced_dome', ['traced surfaces'] = 'traced_surfaces', ['traced screen'] = 'traced_screen', shafts = 'shafts',
+    ['traced dome'] = 'traced_dome', ['traced regen'] = 'traced_regen', ['traced surfaces'] = 'traced_surfaces', ['traced screen'] = 'traced_screen', shafts = 'shafts',
     ['sun gearshine'] = 'gear_shine', ['sun tuning'] = 'sun_tuning', ['sun paint'] = 'scenery_paint', ['sun charambient'] = 'characters_ambient' };
 local NUMBER = { sharpen = { 'sharpen', 0, 1 }, ['vr edge'] = { 'vr_edge', 0, 60 }, ['sun plantself'] = { 'plant_self', 0, 1 },
     ['sun rocksoft'] = { 'rock_soft', 0, 1 }, ['sun size'] = { 'sun_size', 0.1, 2 }, ['sun fadeheight'] = { 'sun_horizon_height', 2, 30 },
@@ -100,11 +102,16 @@ local function model_send(m, line)
     return 0;
 end
 
--- A fresh copy of xiris on the stand-in renderer `m`.
+-- A fresh copy of xiris on the stand-in renderer `m`, with `name` logged in (false: nobody yet; h.name can change later).
 local printed = {};
-local function start(m)
+local function start(m, name)
     local h = { m = m, sent = {}, cb = {}, out = {}, calls = {}, click = {}, slide = {}, release = nil, last = nil, disabled = 0,
         stack = {}, selected = {}, tab_off = {}, vr_sent = {}, headset = nil, rclick = nil };
+    if name == nil then h.name = 'Zulu'; elseif name then h.name = name; end
+    local memory = {
+        GetPlayer = function() return { GetLoginStatus = function() return h.name and 2 or 0; end }; end,
+        GetParty = function() return { GetMemberName = function() return h.name or ''; end }; end,
+    };
     if not STARTS[m] then local s = {}; for k, v in pairs(m) do s[k] = v; end STARTS[m] = s; end
     local function item(name) h.last = name; h.calls[#h.calls + 1] = name; return h.disabled == 0; end
     local gui = setmetatable({
@@ -153,9 +160,15 @@ local function start(m)
     };
     local env = setmetatable({
         addon = {}, xiris_fake = fake, ImGuiTabItemFlags_SetSelected = 2,
-        AshitaCore = { GetInstallPath = function() return tmp; end },
+        AshitaCore = { GetInstallPath = function() return tmp; end, GetMemoryManager = function() return memory; end },
         ashita = { events = { register = function(event, _, fn) h.cb[event] = fn; end },
-            fs = { exists = function() return true; end, create_dir = function() end } },
+            fs = { exists = function() return true; end, create_dir = function() end,
+                get_dir = function(folder)
+                    local list, p = {}, io.popen('dir /b "' .. folder .. '*.txt" 2>nul');
+                    for l in p:lines() do list[#list + 1] = l; end
+                    p:close();
+                    return list;
+                end } },
         print = function(s) printed[#printed + 1] = s; end,
         require = function(name)
             if name == 'imgui' then return gui; end
@@ -234,7 +247,7 @@ m.state_vr = '1'; settle(h);
 check(not h.tab_off['VR'], 'in VR: the VR tab works');
 check(clicked(h, 'Quality##dlss') == nil and shown(h, 'In VR: VR DLSS, on the VR tab'), 'in VR: flat\'s DLSS greyed, and why');
 check(clicked(h, 'V-Sync') == nil and shown(h, 'In VR: the headset sets the pace'), 'in VR: vertical sync greyed, and why');
-check(shown(h, 'Not in VR: use Spacewarp (the VR tab)') and shown(h, 'In VR: VR DLSS (the VR tab)'),
+check(shown(h, 'Not in VR: use Spacewarp (the VR tab)') and shown(h, 'In VR: the VR tab\'s upscaling mode'),
     'in VR: frame generation and path tracing\'s own upscaling say why');
 check(has(h.calls, 'Path Tracing') and has(h.calls, 'God Rays') and has(h.calls, 'Sharpening') and has(h.calls, 'Reduce Particle Ghosting'),
     'in VR: path tracing, sun streaks, sharpening and the effects mask are there');
@@ -336,6 +349,15 @@ check(clicked(h, 'Performance') == nil and clicked(h, 'Preset D') == nil, 'path 
 check(clicked(h, 'Path Tracing') == 'traced on' and saved_has('traced=1'), 'path tracing on: sent and saved');
 settle(h);
 check(clicked(h, 'Preset D') == 'traced preset d', 'then its rows work');
+-- AMD's Ray Regeneration: FSR's only (Ray Reconstruction's model is DLSS's only); where it does not run, the row says so.
+check(clicked(h, 'AMD Ray Regeneration') == nil, 'AMD Ray Regeneration is greyed with DLSS');
+m.state_upscaler = 'fsr'; settle(h);
+check(clicked(h, 'Preset E') == nil, 'with FSR: Ray Reconstruction\'s model greyed');
+check(clicked(h, 'AMD Ray Regeneration') == 'traced regen on' and saved_has('traced_regen=1'), 'and AMD Ray Regeneration works, saved');
+m.state_regen = 'unavailable'; settle(h);
+check(shown(h, 'AMD Ray Regeneration does not run here'), 'where it does not run, the row says so');
+check(clicked(h, 'AMD Ray Regeneration') == 'traced regen off' and saved_has('traced_regen=0'), 'and off again');
+m.state_regen = nil; m.state_upscaler = nil; settle(h);
 frame(h, nil, { ['Surface Roughness'] = 50 });
 check(h.sent[#h.sent] ~= 'traced rough 0.500', 'the roughness waits for some shine');
 frame(h, nil, { ['Reflection Strength'] = 25 }, 'Reflection Strength'); settle(h);
@@ -347,6 +369,10 @@ check(clicked(h, 'Character AO') == 'ao bodies on', 'and on again');
 m.state_traced = 'on'; settle(h);
 check(clicked(h, 'Character AO') == nil and shown(h, 'Path Tracing shades them itself'), 'running: on characters too is greyed, with why');
 check(clicked(h, 'Reduce Particle Ghosting') == nil and shown(h, 'Not used by Ray Reconstruction'), 'and DLSS\'s effects mask');
+m.state_upscaler = 'fsr'; settle(h);   -- with FSR, path tracing's picture goes through FSR, which takes the effects mask
+check(clicked(h, 'Reduce Particle Ghosting') ~= nil and not shown(h, 'Not used by Ray Reconstruction'), 'with FSR the effects mask works');
+check(clicked(h, 'Reduce Particle Ghosting') ~= nil, 'and back');
+m.state_upscaler = nil; settle(h);
 check(clicked(h, 'Ambient Occlusion (AO)') == nil and shown(h, 'Path Tracing shades corners itself'), 'running: AO greyed, with why');
 check(shown(h, 'Partly: the light probes\' share only'), 'a row that acts in part says so (GI\'s color bleeding)');
 m.state_traced = 'not in caves and indoor zones that keep the game\'s light'; settle(h);
@@ -466,6 +492,63 @@ local h5 = start(copy(START));
 frame(h5); wait_ms(600); frame(h5);
 check(#h5.sent == 0 and has(h5.calls, 'Begin ##xiris_fps') and not has(h5.calls, 'Begin XIris') and rate_shown(h5),
     'the frame rate remembered: shown at the next start, the panel closed, nothing sent');
+-- 19. Several games at once (multiboxing), four here: each panel keeps its own game's settings and saves for its own
+-- character; a change in one reaches no other game and no other file. A character with no file of their own starts from
+-- the old shared settings.txt.
+local names = { 'Alpha', 'Bravo', 'Charlie', 'Delta' };
+write_file(shared, 'sharpen=0.500\nimported=1\n');
+local games = {};
+for i, name in ipairs(names) do games[i] = start(copy(START), name); end
+for _, g in ipairs(games) do frame(g); end
+for i, g in ipairs(games) do
+    check(g.m.sharpen == '0.500' and saved(names[i]):find('sharpen=0.500', 1, true), names[i] .. ': the old shared settings at the first login');
+end
+command(games[2], '/xiris'); frame(games[2]);
+check(clicked(games[2], 'V-Sync') == 'vsync on' and saved('Bravo'):find('vsync=1', 1, true), 'Bravo\'s change: Bravo\'s game and file');
+for _, i in ipairs({ 1, 3, 4 }) do
+    frame(games[i]);
+    check(games[i].m.vsync == '0' and not saved(names[i]):find('vsync', 1, true), names[i] .. ': untouched by Bravo\'s change');
+end
+-- The next start of all four: each game gets its own character's settings.
+for i, name in ipairs(names) do write_file(char_file(name), ('sharpen=%.3f\nimported=1\n'):format(i / 10)); end
+for i, name in ipairs(names) do games[i] = start(copy(START), name); end
+for i, g in ipairs(games) do
+    frame(g);
+    check(g.m.sharpen == ('%.3f'):format(i / 10) and #g.sent == 1, names[i] .. ': their own settings at the next start');
+end
+-- 20. Nobody logged in yet: changes apply, are not saved, and the panel says so; at login the character's settings are
+-- sent; at a switch to another character every setting goes back to its start value first, then theirs.
+write_file(char_file('Echo'), 'sharpen=0.700\nimported=1\n');
+write_file(char_file('Foxtrot'), 'dlss=3\nimported=1\n');
+local he = start(copy(START), false);
+command(he, '/xiris'); frame(he);
+check(shown(he, 'Changes apply at once. Log in to save them for your character.') and not has(he.calls, 'Copy From##xiris_copy'),
+    'before login: said, nothing to copy');
+check(clicked(he, 'V-Sync') == 'vsync on' and not saved('Echo'):find('vsync', 1, true), 'before login: applied, not saved');
+he.name = 'Echo'; wait_ms(600); frame(he);
+check(he.m.sharpen == '0.700' and shown(he, 'Settings for Echo.') and not has(he.sent, 'defaults'), 'at login: Echo\'s settings');
+he.name = nil; wait_ms(600); frame(he);
+check(he.m.sharpen == '0.700', 'logged out: the settings stay');
+he.name = 'Foxtrot'; wait_ms(600); frame(he);
+local at_defaults, at_dlss;
+for i, line in ipairs(he.sent) do
+    if line == 'defaults' then at_defaults = i; end
+    if line == 'dlss balanced' then at_dlss = i; end
+end
+check(at_defaults and at_dlss and at_defaults < at_dlss and he.m.sharpen == START.sharpen and he.m.vsync == '0' and he.m.dlss == '3',
+    'a switch: the start values, then Foxtrot\'s');
+-- 21. Copy From: the other characters with saved settings in a list, the chosen one's settings taken after a question, at
+-- once and in the file.
+write_file(char_file('Golf'), 'vsync=1\nimported=1\n');
+local hg = start(copy(START), 'Golf');
+command(hg, '/xiris'); frame(hg);
+check(hg.m.vsync == '1' and shown(hg, 'Settings for Golf.') and has(hg.calls, 'Copy From##xiris_copy') and has(hg.calls, 'Alpha')
+    and has(hg.calls, 'Bravo') and has(hg.calls, 'Foxtrot') and not has(hg.calls, 'Golf'), 'Copy From: the other characters');
+frame(hg, { Bravo = true });
+check(shown(hg, 'Replace Golf\'s settings with Bravo\'s?') and hg.m.sharpen == START.sharpen, 'Bravo chosen; nothing taken yet');
+frame(hg, { ['Copy Settings##xiris_copy'] = true }); frame(hg);
+check(hg.m.sharpen == '0.200' and hg.m.vsync == '0' and has(hg.sent, 'defaults'), 'Copy: Bravo\'s settings, from the start values');
+check(saved('Golf') == saved('Bravo') and saved('Bravo') == 'sharpen=0.200\nimported=1\n', 'and in Golf\'s file; Bravo\'s as it was');
 check(#printed == 0, 'nothing is ever written to the chat');
 os.execute('rmdir /s /q "' .. tmp .. '" >nul 2>nul');
 print(('settings panel: %d checks passed'):format(tests));

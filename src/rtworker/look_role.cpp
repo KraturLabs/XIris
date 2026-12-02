@@ -32,6 +32,11 @@
 #include "look_sun_shafts_cs.h"      // ... and its `shafts` program (light shafts' walk through the air)
 #include "look_soft_spread_cs.h"
 #include "look_soft_tidy_cs.h"
+#include "look_clean_gather_cs.h"   // look_clean.hlsl's four programs (path tracing's own grain remover)
+#include "look_clean_spread_cs.h"
+#include "look_clean_smooth_cs.h"
+#include "look_clean_finish_cs.h"
+#include "look_clean_prepare_cs.h"   // ... and AMD's Ray Regeneration's pictures from ours
 #endif
 #include <cmath>
 #include <share.h>
@@ -324,6 +329,13 @@ struct Opened {   // one generation's textures, as this process sees them
     // ... and each pixel's own colour as the picture layers it (shared, flat; null: none, the lamp surface's is taken).
     ComPtr<ID3D12Resource> paint;
     ComPtr<ID3D12Resource> trace_colour, trace_albedo, trace_normal, trace_specular, trace_far, trace_under;
+    // ... and its own grain remover's (pictures whose upscaler is FSR; ours alone at the render size, always unordered
+    // access; all or none): the history, its moments and surfaces (two each: last frame's and this one's), the smoothing's
+    // two pictures, and AMD's Ray Regeneration's view distance (only where the pictures ask for it); their table
+    // (look_clean.hlsl's t0 to t8, u0 to u9); the frames filtered on them (0: none yet).
+    ComPtr<ID3D12Resource> clean[9];
+    ComPtr<ID3D12DescriptorHeap> clean_heap;
+    uint64_t clean_frames = 0;
     // Frame generation's made frame (shared, flat, the result's size and format; null: none on these pictures).
     ComPtr<ID3D12Resource> between, between_more[max_between - 1];   // frame generation's made frames (between_count of them)
     unsigned between_count = 0;
@@ -434,7 +446,7 @@ class Helper {
     // (soft lamp shadows); and for the log: the fills, and the grid's size at the last line.
     LampBlock lamp_block_{};
     bool lamp_block_soft_ = false;
-    uint64_t lamp_fills_ = 0;
+    uint64_t lamp_fills_ = 0, lamp_logged_fill_ = 0;
     uint32_t lamp_logged_[3]{UINT32_MAX, 0, 0};
     uint32_t fill_lamps(const Slot &slot);
     // Soft shadow edges, contact shading's filter and the picture's last steps (look_soft.hlsl). Without them (a
@@ -478,6 +490,19 @@ class Helper {
     bool traced_pass(ID3D12GraphicsCommandList2 *list, Opened &g, const Slot &slot, uint32_t width, uint32_t height, unsigned r);
     bool traced_air(ID3D12GraphicsCommandList2 *list, Opened &g, const Slot &slot, uint32_t width, uint32_t height, unsigned r);
     void traced_said(const char *why, const Slot &slot);
+    // Path tracing's own grain remover (look_clean.hlsl), for pictures whose upscaler is FSR (Ray Reconstruction is
+    // NVIDIA's): its table's root and four programs (none where the card cannot read its pictures back as it writes them).
+    ComPtr<ID3D12RootSignature> clean_root_;
+    ComPtr<ID3D12PipelineState> clean_pso_[5];   // gather, spread, smooth, finish; prepare (AMD's Ray Regeneration)
+    bool clean_missed_[2]{true, true};   // the last job did not run it on this view: its history starts afresh
+    bool clean_pass(ID3D12GraphicsCommandList2 *list, Opened &g, const Slot &slot, bool afresh);
+#ifdef XI12_FFX_REGEN
+    // AMD's Ray Regeneration in our own grain remover's place where the pictures ask for it (GenerationRegen) and it is
+    // made: the flat view's or the left eye's, and the right eye's (each its own history); the camera's last place for it.
+    FsrRegen regen_[2];
+    float regen_camera_[2][3]{};
+    void open_regen(const Generation &g, Opened &out, unsigned view);
+#endif
     uint32_t truth_frames_ = 0;
     uint64_t truth_generation_ = 0, truth_epoch_ = 0, truth_n_ = 0;
     float truth_camera_[16]{};
@@ -590,16 +615,16 @@ static std::wstring own_folder() {
 }
 
 // The helper's own log beside it, opened at its first use (the debug layer's messages, DLSS's lines). Appended to, and
-// shared for reading, so a helper started after a failure keeps the lines that explain it.
+// shared for reading, so a helper started after a failure keeps the lines that explain it. Its game's log number comes
+// in XIRIS_LOG (host.cpp): the helper of the game writing xiris-2.log writes xiris-helper-2.log.
 FILE *Helper::log() {
     if (!log_) {
-        wchar_t path[MAX_PATH];
+        wchar_t path[MAX_PATH], number[8] = L"";
+        GetEnvironmentVariableW(L"XIRIS_LOG", number, 8);
         const DWORD length = GetModuleFileNameW(nullptr, path, MAX_PATH);
         wchar_t *slash = length && length < MAX_PATH ? wcsrchr(path, L'\\') : nullptr;
-        if (slash) {
-            wcscpy_s(slash + 1, MAX_PATH - (slash + 1 - path), L"xiris-helper.log");
+        if (slash && swprintf_s(slash + 1, MAX_PATH - (slash + 1 - path), L"xiris-helper%ls.log", number) > 0)
             log_ = _wfsopen(path, L"a", _SH_DENYWR);
-        }
         if (log_) {
             SYSTEMTIME t;
             GetLocalTime(&t);
@@ -1358,6 +1383,42 @@ void Helper::open_sun() {
             if (log())
                 fprintf(log_, "sun: soft edges unavailable (0x%08X); hard shadows\n", unsigned(soft)), fflush(log_);
         }
+        // Path tracing's own grain remover: its constants (12 values) and one table (t0 to t8, u0 to u9). Its pictures
+        // are read back while written (a typed load of half floats), which every card with ray tracing does; a card that
+        // says otherwise has no path tracing with FSR.
+        D3D12_FEATURE_DATA_D3D12_OPTIONS options{};
+        HRESULT clean = dev_->CheckFeatureSupport(D3D12_FEATURE_D3D12_OPTIONS, &options, sizeof options);
+        if (SUCCEEDED(clean) && !options.TypedUAVLoadAdditionalFormats)
+            clean = E_NOTIMPL;
+        const D3D12_DESCRIPTOR_RANGE clean_table[2] = {{D3D12_DESCRIPTOR_RANGE_TYPE_SRV, 9, 0, 0, 0}, {D3D12_DESCRIPTOR_RANGE_TYPE_UAV, 10, 0, 0, 9}};
+        D3D12_ROOT_PARAMETER clean_params[2]{};
+        clean_params[0].ParameterType = D3D12_ROOT_PARAMETER_TYPE_32BIT_CONSTANTS;
+        clean_params[0].Constants.Num32BitValues = 12;
+        clean_params[1].ParameterType = D3D12_ROOT_PARAMETER_TYPE_DESCRIPTOR_TABLE;
+        clean_params[1].DescriptorTable = {2, clean_table};
+        D3D12_ROOT_SIGNATURE_DESC clean_rd{};
+        clean_rd.NumParameters = 2;
+        clean_rd.pParameters = clean_params;
+        ComPtr<ID3DBlob> clean_blob, clean_errors;
+        if (SUCCEEDED(clean))
+            clean = D3D12SerializeRootSignature(&clean_rd, D3D_ROOT_SIGNATURE_VERSION_1, &clean_blob, &clean_errors);
+        if (SUCCEEDED(clean))
+            clean = dev_->CreateRootSignature(0, clean_blob->GetBufferPointer(), clean_blob->GetBufferSize(), IID_PPV_ARGS(&clean_root_));
+        const D3D12_SHADER_BYTECODE clean_code[5] = {{kLookClean_gather, sizeof kLookClean_gather}, {kLookClean_spread, sizeof kLookClean_spread},
+                                                     {kLookClean_smooth, sizeof kLookClean_smooth}, {kLookClean_finish, sizeof kLookClean_finish},
+                                                     {kLookClean_prepare, sizeof kLookClean_prepare}};
+        for (unsigned i = 0; i < 5 && SUCCEEDED(clean); ++i) {
+            D3D12_COMPUTE_PIPELINE_STATE_DESC pd{};
+            pd.pRootSignature = clean_root_.Get();
+            pd.CS = clean_code[i];
+            clean = dev_->CreateComputePipelineState(&pd, IID_PPV_ARGS(&clean_pso_[i]));
+        }
+        if (FAILED(clean)) {
+            for (auto &p : clean_pso_)
+                p.Reset();
+            if (log())
+                fprintf(log_, "traced: our own grain remover unavailable (0x%08X); no path tracing with FSR\n", unsigned(clean)), fflush(log_);
+        }
     }
     // The counts: each ring slot's own, and a mapped copy the CPU reads once the slot's job is done.
     const auto counts = [&](bool readback, ComPtr<ID3D12Resource> &out) {
@@ -2056,10 +2117,13 @@ uint32_t Helper::fill_lamps(const Slot &slot) {
         b.grid[0] = x0, b.grid[1] = z0, b.grid[2] = 1.f / width, b.grid[3] = width;
     }   // (else, which the room makes impossible: no columns, only the wide lamps)
     ++lamp_fills_;
-    // One line when the lamps' count moves by an eighth or more, or every 1 800 jobs.
+    // One line when the lamps' count moves by an eighth or more, at most one such line every 600 jobs (a camera moving
+    // among lamps changes it nearly every job: a long session wrote 200 000 lines), or every 1 800 jobs.
     const uint32_t was = lamp_logged_[0];
-    if ((was == UINT32_MAX || n * 8 >= was * 9 || n * 9 <= was * 8 || lamp_fills_ % 1800 == 0) && log()) {
+    const bool moved = was == UINT32_MAX || ((n * 8 >= was * 9 || n * 9 <= was * 8) && lamp_fills_ >= lamp_logged_fill_ + 600);
+    if ((moved || lamp_fills_ % 1800 == 0) && log()) {
         lamp_logged_[0] = n;
+        lamp_logged_fill_ = lamp_fills_;
         fprintf(log_, "lamps: %u lamps and torches into %u x %u columns %.1f units wide (%u entries, %u wide lamps, at most %u in a "
                 "column%s)\n", n, b.columns[0], b.columns[1], width, entries, b.more[2], most,
                 entries > kLampIndex ? "; MORE THAN FIT: only the wide lamps are lit" : "");
@@ -2576,6 +2640,125 @@ bool Helper::traced_air(ID3D12GraphicsCommandList2 *list, Opened &g, const Slot 
     move(g.sr_out.Get(), kWrite, kRead);
     return true;
 }
+
+// Path tracing's own grain remover (look_clean.hlsl), after the traced pass: its four programs at the render size, the
+// last one writing the sun pass's picture, which FSR then upscales as it does the game's. `afresh`: no history (a cut, a
+// check view or a job without it before this one).
+bool Helper::clean_pass(ID3D12GraphicsCommandList2 *list, Opened &g, const Slot &slot, bool afresh) {
+    if (!g.clean_heap || !clean_root_ || !clean_pso_[3] || !g.sun_lit || slot.projection[14] == 0)
+        return false;
+    const uint32_t w = g.desc.render_width, h = g.desc.render_height;
+    struct {
+        float size[4], depth_map[4];
+        uint32_t step[4];
+    } j{};
+    static_assert(sizeof j == 12 * 4, "look_clean.hlsl's Job");
+    j.size[0] = float(w), j.size[1] = float(h), j.size[2] = 1.f / float(w), j.size[3] = 1.f / float(h);
+    const float *p = slot.projection;
+    j.depth_map[0] = p[14], j.depth_map[1] = p[11] * p[10], j.depth_map[2] = p[11];
+    j.step[0] = uint32_t(g.clean_frames & 1);
+    j.step[1] = afresh || !g.clean_frames ? 1u : 0u;
+    ++g.clean_frames;
+    const uint32_t effects = g.before && (slot.traced_flags & TracedBefore) ? 2u : 0u;
+    D3D12_RESOURCE_BARRIER between{};   // (every unordered access done before the next program reads it)
+    between.Type = D3D12_RESOURCE_BARRIER_TYPE_UAV;
+    ID3D12DescriptorHeap *own[] = {g.clean_heap.Get()};
+    list->SetDescriptorHeaps(1, own);
+    list->SetComputeRootSignature(clean_root_.Get());
+    list->SetComputeRootDescriptorTable(1, g.clean_heap->GetGPUDescriptorHandleForHeapStart());
+    const UINT gx = (w + 7) / 8, gy = (h + 7) / 8;
+    const auto run = [&](unsigned program) {
+        list->SetComputeRoot32BitConstants(0, sizeof j / 4, &j, 0);
+        list->SetPipelineState(clean_pso_[program].Get());
+        list->Dispatch(gx, gy, 1);
+        list->ResourceBarrier(1, &between);
+    };
+    bool amd = false;   // AMD's Ray Regeneration ran in our grain remover's place (its result the first smoothing picture)
+#ifdef XI12_FFX_REGEN
+    const unsigned v = g.view & 1;
+    if (FsrRegen &regen = regen_[v]; (g.desc.before & GenerationRegen) && regen.ready() && regen.width() == w && regen.height() == h &&
+                                      g.clean[8] && clean_pso_[4]) {
+        run(4);   // prepare: AMD's pictures from ours
+        float inverse[16], camera[3] = {};
+        if (invert4(slot.view, inverse))
+            camera[0] = inverse[12], camera[1] = inverse[13], camera[2] = inverse[14];
+        float projection[16];
+        std::memcpy(projection, slot.projection, sizeof projection);
+        projection[8] = projection[9] = 0.f;   // (row 2's x and y: the camera shift, given to AMD apart)
+        FsrRegen::Inputs in{};
+        in.signal = g.clean[0].Get(), in.output = g.clean[6].Get(), in.depth = g.clean[8].Get(), in.normals = g.clean[1].Get();
+        in.albedo = g.clean[7].Get(), in.motion = g.motion.Get();
+        in.render_w = w, in.render_h = h, in.jitter_x = slot.jitter[0], in.jitter_y = slot.jitter[1];
+        in.view = slot.view, in.projection = projection;
+        for (unsigned k = 0; k < 3; ++k)
+            in.camera_delta[k] = j.step[1] ? 0.f : regen_camera_[v][k] - camera[k], regen_camera_[v][k] = camera[k];
+        in.reset = j.step[1] != 0;
+        amd = regen.evaluate(list, in);
+        list->SetDescriptorHeaps(1, own);   // (AMD's own table and root were bound: ours again)
+        list->SetComputeRootSignature(clean_root_.Get());
+        list->SetComputeRootDescriptorTable(1, g.clean_heap->GetGPUDescriptorHandleForHeapStart());
+        list->ResourceBarrier(1, &between);
+        if (!amd && log())
+            fprintf(log_, "regen: AMD's Ray Regeneration refused this frame (%u); our own grain remover for it\n", regen.result()), fflush(log_);
+    }
+#endif
+    if (!amd) {
+        run(0);   // gather
+        run(1);   // spread (into the first smoothing picture)
+        for (unsigned k = 0; k < 4; ++k) {   // smooth: 1, 2, 4 and 8 pixels apart, back and forth (the last into the first)
+            j.step[2] = 1u << k;
+            j.step[3] = (k ? 0u : 1u) | effects | (k & 1) << 2 | ((k & 1) ^ 1) << 3;
+            run(2);
+        }
+    }
+    D3D12_RESOURCE_BARRIER t{};
+    t.Type = D3D12_RESOURCE_BARRIER_TYPE_TRANSITION;
+    t.Transition = {g.sun_lit.Get(), D3D12_RESOURCE_BARRIER_ALL_SUBRESOURCES, D3D12_RESOURCE_STATE_NON_PIXEL_SHADER_RESOURCE,
+                    D3D12_RESOURCE_STATE_UNORDERED_ACCESS};
+    list->ResourceBarrier(1, &t);
+    j.step[3] = effects;   // finish: from the first smoothing picture
+    run(3);
+    std::swap(t.Transition.StateBefore, t.Transition.StateAfter);
+    list->ResourceBarrier(1, &t);
+    return true;
+}
+
+#ifdef XI12_FFX_REGEN
+// AMD's Ray Regeneration for pictures that ask for it (GenerationRegen, with path tracing before FSR): made, or made again
+// for another size, once, before the generation is acknowledged; not made (not on this card, AMD's DLL missing, no room):
+// our own grain remover runs instead. Control::regen_state tells the renderer.
+void Helper::open_regen(const Generation &g, Opened &out, unsigned view) {
+    FsrRegen &regen = regen_[view & 1];
+    const char *const eye = g.views == 2 ? (view ? " for the right eye" : " for the left eye") : "";
+    const auto failed = [&](const char *why) {
+        InterlockedExchange(&c_->regen_state, PartFailed);
+        if (log())
+            fprintf(log_, "regen: AMD's Ray Regeneration not made%s: %s; our own grain remover instead\n", eye, why), fflush(log_);
+    };
+    if (!out.clean_heap || !out.clean[8] || !clean_pso_[4])
+        return failed("no room for its pictures");
+    if (regen.ready() && regen.width() == g.render_width && regen.height() == g.render_height) {
+        InterlockedExchange(&c_->regen_state, PartReady);
+        return;
+    }
+    if (!regen.started() && !regen.start(dev_.Get(), own_folder().c_str(), log()))
+        return failed(regen.why());
+    if (!regen.available())
+        return failed(regen.why());
+    if (regen.ready()) {   // made for another size: the old one goes once our queue is past it
+        if (!wait_own(fence_value_))
+            return;
+        regen.release();
+    }
+    if (!regen.create(g.render_width, g.render_height))
+        return failed(regen.why());
+    InterlockedExchange(&c_->regen_state, PartReady);
+    if (log())
+        fprintf(log_, "regen: AMD's Ray Regeneration made%s, %ux%u, %.0f MB of video memory\n", eye, g.render_width, g.render_height,
+                double(regen.memory()) / 1048576.0),
+            fflush(log_);
+}
+#endif
 #endif
 
 HRESULT Helper::open_generation(const Generation &g, Opened &out, unsigned view) {
@@ -2812,6 +2995,54 @@ HRESULT Helper::open_generation(const Generation &g, Opened &out, unsigned view)
               picture(DXGI_FORMAT_R16G16B16A16_FLOAT, g.render_width, g.render_height, out.trace_under)))
             out.trace_colour.Reset(), out.trace_albedo.Reset(), out.trace_normal.Reset(), out.trace_specular.Reset(), out.trace_far.Reset(),
                 out.trace_under.Reset();
+        // Our own grain remover's pictures and table, where path tracing runs before FSR (all or none).
+        if (out.trace_colour && clean_pso_[3] && (g.before & 2) && generation_upscaler(g) == UpscalerFsr) {
+            const DXGI_FORMAT kept[9] = {DXGI_FORMAT_R16G16B16A16_FLOAT, DXGI_FORMAT_R16G16B16A16_FLOAT, DXGI_FORMAT_R16G16_FLOAT,
+                                         DXGI_FORMAT_R16G16_FLOAT, DXGI_FORMAT_R16G16B16A16_FLOAT, DXGI_FORMAT_R16G16B16A16_FLOAT,
+                                         DXGI_FORMAT_R16G16B16A16_FLOAT, DXGI_FORMAT_R16G16B16A16_FLOAT, DXGI_FORMAT_R32_FLOAT};
+            const unsigned pictures = g.before & GenerationRegen ? 9 : 8;
+            bool made = true;
+            for (unsigned i = 0; i < pictures && made; ++i) {
+                D3D12_RESOURCE_DESC cd{};
+                cd.Dimension = D3D12_RESOURCE_DIMENSION_TEXTURE2D;
+                cd.Width = g.render_width;
+                cd.Height = g.render_height;
+                cd.DepthOrArraySize = cd.MipLevels = 1;
+                cd.Format = kept[i];
+                cd.SampleDesc.Count = 1;
+                cd.Flags = D3D12_RESOURCE_FLAG_ALLOW_UNORDERED_ACCESS;
+                made = SUCCEEDED(dev_->CreateCommittedResource(&heap, D3D12_HEAP_FLAG_NONE, &cd, D3D12_RESOURCE_STATE_UNORDERED_ACCESS,
+                                                               nullptr, IID_PPV_ARGS(&out.clean[i])));
+            }
+            D3D12_DESCRIPTOR_HEAP_DESC hd{};
+            hd.Type = D3D12_DESCRIPTOR_HEAP_TYPE_CBV_SRV_UAV;
+            hd.NumDescriptors = 19;
+            hd.Flags = D3D12_DESCRIPTOR_HEAP_FLAG_SHADER_VISIBLE;
+            if (made)
+                made = SUCCEEDED(dev_->CreateDescriptorHeap(&hd, IID_PPV_ARGS(&out.clean_heap)));
+            if (made) {
+                D3D12_CPU_DESCRIPTOR_HANDLE at = out.clean_heap->GetCPUDescriptorHandleForHeapStart();
+                ID3D12Resource *read[9] = {out.trace_under.Get(), out.trace_colour.Get(), out.trace_albedo.Get(), out.trace_specular.Get(),
+                                           out.trace_normal.Get(), out.depth.Get(), out.motion.Get(), out.colour.Get(), out.before.Get()};
+                const DXGI_FORMAT read_format[9] = {DXGI_FORMAT_R16G16B16A16_FLOAT, DXGI_FORMAT_R16G16B16A16_FLOAT, DXGI_FORMAT_R8G8B8A8_UNORM,
+                                                    DXGI_FORMAT_R8G8B8A8_UNORM, DXGI_FORMAT_R16G16B16A16_FLOAT, DXGI_FORMAT_R32_FLOAT,
+                                                    DXGI_FORMAT_R16G16_FLOAT, DXGI_FORMAT(g.colour_format), DXGI_FORMAT(g.colour_format)};
+                for (unsigned i = 0; i < 9; ++i, at.ptr += srv_size_) {
+                    const D3D12_SHADER_RESOURCE_VIEW_DESC sv = plain_view(read_format[i]);
+                    dev_->CreateShaderResourceView(read[i], &sv, at);
+                }
+                D3D12_UNORDERED_ACCESS_VIEW_DESC uv{};
+                uv.ViewDimension = D3D12_UAV_DIMENSION_TEXTURE2D;
+                for (unsigned i = 0; i < 10; ++i, at.ptr += srv_size_) {   // (u8 the picture; u9 AMD's view distance, or none)
+                    uv.Format = i < 8 ? kept[i] : i == 8 ? DXGI_FORMAT_R8G8B8A8_UNORM : DXGI_FORMAT_R32_FLOAT;
+                    dev_->CreateUnorderedAccessView(i < 8 ? out.clean[i].Get() : i == 8 ? out.sun_lit.Get() : out.clean[8].Get(), nullptr, &uv, at);
+                }
+            } else {
+                for (auto &c : out.clean)
+                    c.Reset();
+                out.clean_heap.Reset();
+            }
+        }
         if (out.sun_views.first != UINT32_MAX) {
             D3D12_CPU_DESCRIPTOR_HANDLE h = scene_.heap()->GetCPUDescriptorHandleForHeapStart();
             h.ptr += SIZE_T(out.sun_views.first + kTraceTable) * srv_size_;
@@ -2923,7 +3154,7 @@ HRESULT Helper::open_generation(const Generation &g, Opened &out, unsigned view)
     // Path tracing wanted on these pictures (Generation::before): Ray Reconstruction made for them now (each view its own),
     // before the generation is acknowledged; not wanted: its feature goes (its video memory with it).
     if (SUCCEEDED(hr) && view < 2) {
-        if ((g.before & 2) && out.trace_colour && out.sr_out)
+        if ((g.before & 2) && generation_upscaler(g) != UpscalerFsr && out.trace_colour && out.sr_out)
             open_rr(g, (g.before >> 4) & 3, view);
         else if (rr_[view].ready()) {
             if (!wait_own(fence_value_))
@@ -2932,10 +3163,45 @@ HRESULT Helper::open_generation(const Generation &g, Opened &out, unsigned view)
             rr_missed_[view] = true;
             InterlockedExchange(&c_->traced_state, PartOff);
             if (log())
-                fprintf(log_, "rr: Ray Reconstruction let go (path tracing is off on these pictures)\n"), fflush(log_);
-        } else if ((g.before & 2) && log())
+                fprintf(log_, "rr: Ray Reconstruction let go (path tracing is off on these pictures, or FSR upscales them)\n"), fflush(log_);
+        } else if ((g.before & 2) && generation_upscaler(g) != UpscalerFsr && log())
             fprintf(log_, "rr: not made: these pictures have no room for path tracing's own\n"), fflush(log_);
     }
+#endif
+#ifdef XI12_SUN
+    // Path tracing before FSR: our own grain remover, its pictures made above (the renderer's state, as Ray
+    // Reconstruction's).
+    if (SUCCEEDED(hr) && view < 2 && (g.before & 2) && generation_upscaler(g) == UpscalerFsr) {
+        InterlockedExchange(&c_->traced_result, out.clean_heap ? 0 : LONG(E_OUTOFMEMORY));
+        InterlockedExchange(&c_->traced_state, out.clean_heap ? PartReady : PartFailed);
+        if (log())
+            fprintf(log_, "traced: our own grain remover %s%s, %ux%u, then FSR to %ux%u\n",
+                    out.clean_heap ? "made" : !clean_pso_[3] ? "unavailable on this card" : !out.trace_colour ? "not made: no path tracing pictures here" : "not made: no room for its pictures",
+                    g.views == 2 ? (view ? " for the right eye" : " for the left eye") : "", g.render_width, g.render_height,
+                    g.result_width, g.result_height),
+                fflush(log_);
+    }
+#ifdef XI12_FFX_REGEN
+    // AMD's Ray Regeneration asked for on these pictures: made now (else our own grain remover); not asked for: it goes.
+    if (SUCCEEDED(hr) && view < 2) {
+        if ((g.before & 2) && (g.before & GenerationRegen) && generation_upscaler(g) == UpscalerFsr && out.clean_heap)
+            open_regen(g, out, view);
+        else if (regen_[view].ready()) {
+            if (!wait_own(fence_value_))
+                return E_ABORT;
+            regen_[view].release();
+            InterlockedExchange(&c_->regen_state, PartOff);
+            if (log())
+                fprintf(log_, "regen: AMD's Ray Regeneration let go (not asked for on these pictures)\n"), fflush(log_);
+        } else if (!(g.before & GenerationRegen))
+            InterlockedExchange(&c_->regen_state, PartOff);
+    }
+#else
+    if (SUCCEEDED(hr) && (g.before & GenerationRegen))
+        InterlockedExchange(&c_->regen_state, PartFailed);   // (built without AMD's denoiser header)
+#endif
+#endif
+#ifdef XI12_NGX
     // Frame generation asked for on these pictures: made for them now, before the generation is acknowledged; not
     // asked for: its feature goes (its video memory with it).
     if (SUCCEEDED(hr) && !view) {
@@ -3219,17 +3485,33 @@ void Helper::view_job(ID3D12GraphicsCommandList2 *list, Opened &g, const Slot *s
     sun_done = false;
     bool bounce_viewed = false;
     bool traced = false;
+    bool cleaned = false;   // path tracing's picture made by our own grain remover (FSR then upscales it as the game's)
 #ifdef XI12_SUN
     // Path tracing (the flat view or each eye, no check view): its own pass in the sun pass's place, where this view's Ray
-    // Reconstruction is ready for these pictures and the job's meters ran; else today's light.
+    // Reconstruction (or, before FSR, our own grain remover and FSR) is ready for these pictures and the job's meters ran;
+    // else today's light.
+    const bool fsr = generation_upscaler(g.desc) == UpscalerFsr;
+    const bool asked = slot && slot->traced && !slot->sun_view && !slot->bounce_view && bounce_done && slot->sr && slot->sun &&
+                       g.desc.sun && g.sr_out;
+    if (slot && slot->traced && fsr) {
+        Upscaler *up = up_[v];
+        if (asked && g.clean_heap && up && up->fits(g.desc)) {
+            traced = traced_pass(list, g, *slot, width, height, r);
+            cleaned = traced && clean_pass(list, g, *slot, slot->reset != 0 || viewed_before_[v] || clean_missed_[v]);
+            traced = cleaned;   // (traced but not filtered: today's light this frame, never Ray Reconstruction's branch)
+        } else
+            traced_said(!g.clean_heap ? "waiting: our own grain remover is not made for these pictures" :
+                        !up || !up->fits(g.desc) ? "waiting: FSR is not made for these pictures" :
+                        !bounce_done ? "waiting: the light meters did not run" : "waiting: a check view, or no FSR or sun in this job", *slot);
+    }
+    clean_missed_[v] = !cleaned;
 #ifdef XI12_NGX
     Rr &rr = rr_[v];
-    if (slot && slot->traced && !slot->sun_view && !slot->bounce_view && bounce_done && slot->sr && slot->sun && g.desc.sun &&
-        g.sr_out && rr.ready() && rr.mode() == g.desc.dlss && rr.render_width() == g.desc.render_width &&
+    if (!fsr && asked && rr.ready() && rr.mode() == g.desc.dlss && rr.render_width() == g.desc.render_width &&
         rr.render_height() == g.desc.render_height && rr.output_width() == g.desc.result_width &&
         rr.output_height() == g.desc.result_height)
         traced = traced_pass(list, g, *slot, width, height, r);
-    else if (slot && slot->traced)
+    else if (!fsr && slot && slot->traced)
         traced_said(!rr.ready() ? "waiting: Ray Reconstruction is not made for these pictures" : !bounce_done ? "waiting: the light meters did not run" :
                     "waiting: a check view, or no DLSS or sun in this job", *slot);
 #endif
@@ -3240,7 +3522,7 @@ void Helper::view_job(ID3D12GraphicsCommandList2 *list, Opened &g, const Slot *s
 #else
     (void)bounce_done;
 #endif
-    ID3D12Resource *picture = sun_done ? g.sun_lit.Get() : g.colour.Get();
+    ID3D12Resource *picture = sun_done || cleaned ? g.sun_lit.Get() : g.colour.Get();
     // the sun check view drawn, the pass's classes in the picture's place. DLSS stays off it (its history
     // must not blend the classes) and starts afresh at the next job after it, which it did not see. A slot in the view
     // whose sun pass did not run (the sun unavailable, or not traced this frame) is the picture as usual.
@@ -3255,7 +3537,7 @@ void Helper::view_job(ID3D12GraphicsCommandList2 *list, Opened &g, const Slot *s
     const bool direct = mode == ModeCopy && !(slot && slot->eye && eye_pso_) && !traced;
     bool direct_done = false;
 #ifdef XI12_NGX
-    if (traced) {   // Ray Reconstruction on the traced picture, into DLSS's own output
+    if (traced && !cleaned) {   // Ray Reconstruction on the traced picture, into DLSS's own output
         D3D12_RESOURCE_BARRIER t{};
         t.Type = D3D12_RESOURCE_BARRIER_TYPE_TRANSITION;
         t.Transition = {g.sr_out.Get(), D3D12_RESOURCE_BARRIER_ALL_SUBRESOURCES, D3D12_RESOURCE_STATE_NON_PIXEL_SHADER_RESOURCE,
@@ -3291,7 +3573,7 @@ void Helper::view_job(ID3D12GraphicsCommandList2 *list, Opened &g, const Slot *s
         rr_missed_[v] = true;
 #endif
     // DLSS or FSR, whichever these pictures were made for.
-    if (Upscaler *up = up_[v]; !traced && sr_wanted && g.sr_out && up && up->fits(g.desc)) {
+    if (Upscaler *up = up_[v]; (!traced || cleaned) && sr_wanted && g.sr_out && up && up->fits(g.desc)) {
         D3D12_RESOURCE_BARRIER t{};
         t.Type = D3D12_RESOURCE_BARRIER_TYPE_TRANSITION;
         t.Transition.pResource = g.sr_out.Get();
@@ -3322,6 +3604,10 @@ void Helper::view_job(ID3D12GraphicsCommandList2 *list, Opened &g, const Slot *s
             mark(list, r, eye + EyeDlssEnd);
         }
         sr_frame(sr_done, up->result());   // a refused evaluate gives this frame the copy; the next frame tries again
+#ifdef XI12_SUN
+        if (cleaned && sr_done)   // path tracing's ground mist and light shafts over the upscaled picture, as over Ray Reconstruction's
+            traced_air(list, g, *slot, width, height, r);
+#endif
         direct_done = direct && sr_done;
     }
     if (direct_done) {   // (no final pass: the eye neither measured nor scaled)
@@ -3716,6 +4002,10 @@ int Helper::run() {
     fsr_[0].shutdown();
     fsr_[1].shutdown();
 #endif
+#if defined(XI12_FFX_REGEN) && defined(XI12_SUN)
+    regen_[0].shutdown();
+    regen_[1].shutdown();
+#endif
 #ifdef XI12_NGX
     sr_[0].shutdown();
     sr_[1].shutdown();
@@ -3736,10 +4026,10 @@ int Helper::run() {
 
 int look_role(const wchar_t *mapping, void *view, size_t size, const wchar_t *nvidia_folder) {
     if (size < sizeof(Control))
-        return 4;
+        return exit_other_version;
     auto *control = static_cast<Control *>(view);
     if (control->version_value != version || control->size_value != sizeof(Control))
-        return 4;
+        return exit_other_version;
     Helper helper(mapping, control, nvidia_folder);
     return helper.run();
 }

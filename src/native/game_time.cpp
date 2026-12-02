@@ -15,8 +15,9 @@ constexpr size_t kMoveTicks = 0x2C / sizeof(float);
 constexpr size_t kTickLength = 33;   // the tick function's bytes; its padding follows
 constexpr uint32_t kAppDivisor = 0x30;
 
-// In place of the game's tick functions, for every caller and thread: the answer for this caller (game_smooth.cpp), with
-// ecx and edx kept as the game's own leaves edx (ecx it overwrites anyway).
+// Where the game's calls of its tick functions land, for every caller and thread (through the jump in the padding after each
+// function): the answer for this caller (game_smooth.cpp), with ecx and edx kept as the game's own leaves edx (ecx it
+// overwrites anyway).
 __declspec(naked) void tick_stub() {
     __asm {
         push ecx
@@ -31,16 +32,16 @@ __declspec(naked) void tick_stub() {
     }
 }
 
-// Two bytes at once, so a thread running the code sees the old or the new instruction, never half of each.
-bool swap2(uintptr_t at, const uint8_t (&from)[2], const uint8_t (&to)[2]) {
+// The call at `call` sent from `from` to `to`, only while it still calls `from`: its four bytes in one locked write (whole even
+// where they cross a cache line), so a thread running the code takes the old call or the new, never half of each.
+bool move_call(uintptr_t call, uintptr_t from, uintptr_t to) {
+    const auto rel = reinterpret_cast<volatile LONG *>(call + 1);
+    const auto was = LONG(from - (call + 5)), now = LONG(to - (call + 5));
     DWORD old;
-    if (!VirtualProtect(reinterpret_cast<void *>(at), 2, PAGE_EXECUTE_READWRITE, &old)) return false;
-    short expect, want;
-    std::memcpy(&expect, from, 2);
-    std::memcpy(&want, to, 2);
-    const bool ok = InterlockedCompareExchange16(reinterpret_cast<volatile short *>(at), want, expect) == expect;
-    VirtualProtect(reinterpret_cast<void *>(at), 2, old, &old);
-    FlushInstructionCache(GetCurrentProcess(), reinterpret_cast<void *>(at), 2);
+    if (!VirtualProtect(reinterpret_cast<void *>(call + 1), 4, PAGE_EXECUTE_READWRITE, &old)) return false;
+    const bool ok = InterlockedCompareExchange(rel, now, was) == was;
+    VirtualProtect(reinterpret_cast<void *>(call + 1), 4, old, &old);
+    FlushInstructionCache(GetCurrentProcess(), reinterpret_cast<void *>(call + 1), 4);
     return ok;
 }
 const char *other_frame_tool() {
@@ -48,7 +49,6 @@ const char *other_frame_tool() {
     if (GetModuleHandleW(L"framefix.dll")) return "FrameFix";
     return nullptr;
 }
-const uint8_t kShortJump[2] = {0xEB, uint8_t(kTickLength - 2)};   // to the padding after the tick function
 }
 
 bool GameTime::installed_ = false, GameTime::other_tool_ = false;
@@ -81,26 +81,35 @@ void GameTime::init() {
     std::string left_out;
     unsigned present = 0;
     const unsigned in = smooth_install(text, sites_.app_slot, sites_.tick, present, left_out);
-    // The tick functions: a jump to ours in the padding after each, then their first two bytes a short jump to it.
-    uint8_t tick_bytes[2][2], pad_bytes[2][5];
-    int written = 0;
-    for (; written < 2; ++written) {
-        const uintptr_t tick = sites_.tick[written];
-        std::memcpy(tick_bytes[written], reinterpret_cast<const void *>(tick), 2);
-        std::memcpy(pad_bytes[written], reinterpret_cast<const void *>(tick + kTickLength), 5);
-        uint8_t pad[5] = {0xE9};
-        const uint32_t to = uint32_t(reinterpret_cast<uintptr_t>(&tick_stub) - (tick + kTickLength + 5));
-        std::memcpy(pad + 1, &to, 4);
-        if (!game::write_code(tick + kTickLength, pad, 5) || !swap2(tick, tick_bytes[written], kShortJump)) break;
+    // The tick functions: a jump to ours in the padding after each, then the game's calls of them sent to that jump. The
+    // functions stay as the game has them: other tools find them by their first bytes (Nameplate, TrueFPS). The calls are
+    // found now, after smooth motion has taken the ones it answers itself.
+    const auto calls = tick_calls(text, sites_.tick);
+    uint8_t pad_bytes[2][5];
+    bool ok = !calls.empty();
+    for (int i = 0; i < 2; ++i) {
+        const uintptr_t pad = sites_.tick[i] + kTickLength;
+        std::memcpy(pad_bytes[i], reinterpret_cast<const void *>(pad), 5);
+        uint8_t jump[5] = {0xE9};
+        const uint32_t to = uint32_t(reinterpret_cast<uintptr_t>(&tick_stub) - (pad + 5));
+        std::memcpy(jump + 1, &to, 4);
+        ok = ok && game::write_code(pad, jump, 5);
     }
-    if (written < 2) {   // all or none
-        for (int i = 0; i <= written && i < 2; ++i) {
-            if (i < written) swap2(sites_.tick[i], kShortJump, tick_bytes[i]);
-            game::write_code(sites_.tick[i] + kTickLength, pad_bytes[i], 5);
+    size_t moved = 0;
+    for (; ok && moved < calls.size(); ++moved) {
+        const uintptr_t tick = text.branch(calls[moved]);
+        if (!move_call(calls[moved], tick, tick + kTickLength)) { ok = false; break; }
+    }
+    if (!ok) {   // all or none (a call that failed stays as it was)
+        while (moved--) {
+            const uintptr_t entry = text.branch(calls[moved]);
+            move_call(calls[moved], entry, entry - kTickLength);
         }
+        for (int i = 0; i < 2; ++i) game::write_code(sites_.tick[i] + kTickLength, pad_bytes[i], 5);
         why_ = "its tick functions could not be written";
         log("native: frame rate: the game's timing stays as it has it (its tick functions could not be written)"); return;
     }
+    for (const uintptr_t tick : sites_.tick) smooth_tick_entry(tick, tick + kTickLength);
     // Your character's movement: `mov eax,[app]` (A1) becomes `mov eax,<our block>` (B8), the same five bytes.
     uint8_t move[5] = {0xB8};
     const auto block = uint32_t(reinterpret_cast<uintptr_t>(g_move_block));
@@ -115,9 +124,10 @@ void GameTime::init() {
         waits_missing.empty() ? "" : "; counted as the game has them: ", waits_missing.c_str());
     installed_ = true;
     why_ = nullptr;
-    log("native: frame rate: XIris keeps the game's time (tick functions at RVA 0x%X and 0x%X, movement at 0x%X; %s); smooth "
-        "motion: %u of the %u routines this client has%s%s", unsigned(sites_.tick[0] - base), unsigned(sites_.tick[1] - base),
-        unsigned(sites_.move - base), timer_ ? "high-resolution timer" : "no high-resolution timer: Sleep", in, present,
+    log("native: frame rate: XIris keeps the game's time (tick functions at RVA 0x%X and 0x%X, their %zu calls, movement at "
+        "0x%X; %s); smooth motion: %u of the %u routines this client has%s%s", unsigned(sites_.tick[0] - base),
+        unsigned(sites_.tick[1] - base), calls.size(), unsigned(sites_.move - base),
+        timer_ ? "high-resolution timer" : "no high-resolution timer: Sleep", in, present,
         left_out.empty() ? "" : "; left as the game has them: ", left_out.c_str());
     routines_ = present;
 }

@@ -51,7 +51,7 @@ try {
         Build-Project 'src\d3d8' 'renderer-tests' 'Win32' @('-DXI12_ACTOR_HANDOFF=ON', '-DXI12_SCENE_DEBUG=ON') @('d3d8to9',
             'm1-scene-registry-tests', 'native-processor-tests', 'body-fade-tests', 'vr-camera-tests', 'look-settings-tests',
             'vr-settings-tests', 'look-helper-tests', 'rt-pack-tests', 'material-maps-tests', 'sun-casters-tests', 'sun-bodies-tests',
-            'native-frame-times-tests', 'celestial-time-tests', 'game-time-tests', 'crash-record-tests')
+            'native-frame-times-tests', 'celestial-time-tests', 'game-time-tests', 'crash-record-tests', 'driver-keys-tests')
         $out += "build\renderer-tests\$Config"
     }
     Build-Project 'src\rtworker' 'helper' 'x64' @() @('xiris-helper')
@@ -60,8 +60,10 @@ try {
             $from = Join-Path $repo "build\helper\$Config\$f"
             if (Test-Path -LiteralPath $from) { Copy-Item -LiteralPath $from -Destination (Join-Path $repo $folder) -Force }
         }
-        # AMD's DLLs (FSR), which the helper loads from its own folder; copied when missing or changed.
-        foreach ($f in 'amd_fidelityfx_loader_dx12.dll', 'amd_fidelityfx_upscaler_dx12.dll', 'amd_fidelityfx_framegeneration_dx12.dll') {
+        # AMD's DLLs (FSR, and Ray Regeneration where the SDK copy has it), which the helper loads from its own folder;
+        # copied when missing or changed.
+        foreach ($f in 'amd_fidelityfx_loader_dx12.dll', 'amd_fidelityfx_upscaler_dx12.dll', 'amd_fidelityfx_framegeneration_dx12.dll',
+            'amd_fidelityfx_denoiser_dx12.dll') {
             $from = Join-Path $repo "third_party\fidelityfx\Kits\FidelityFX\signedbin\$f"
             $to = Join-Path $repo "$folder\$f"
             if ((Test-Path -LiteralPath $from) -and -not ((Test-Path -LiteralPath $to) -and (Get-Item -LiteralPath $to).Length -eq (Get-Item -LiteralPath $from).Length)) {

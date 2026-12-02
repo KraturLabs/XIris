@@ -54,7 +54,7 @@ M.COMMANDS = {
     traced_dlss = cmd('dlss traced', word({ [0] = 'same', 'dlaa', 'quality', 'balanced', 'performance' }, 'same')),
     traced_bounces = number('traced bounces'), traced_characters = number('traced characters'),
     traced_lamps = number('traced lamps'), traced_preset = cmd('traced preset', word({ [0] = 'default', 'd', 'e', 'f' }, 'default')),
-    traced_sky = number('traced sky'), traced_dome = switch('traced dome'), traced_shine = number('traced shine'),
+    traced_sky = number('traced sky'), traced_dome = switch('traced dome'), traced_regen = switch('traced regen'), traced_shine = number('traced shine'),
     traced_rough = number('traced rough'), traced_surfaces = switch('traced surfaces'), traced_water = number('traced water'),
     traced_screen = switch('traced screen'), material_maps = number('traced maps'),
     shafts = switch('shafts'), glows = switch('glows'), glows_still = switch('glows still'), lamp_halos = switch('glows lamps'), shaft_strength = number('shafts strength'), air_fog = number('shafts fog'),
@@ -95,7 +95,7 @@ M.ORDER = { 'look', 'preset', 'world', 'vsync', 'fps_limit', 'fps_background', '
     'lamps_indoor_light', 'lamps_indoors', 'lamps_marked', 'lamps_own', 'ao_strength', 'ao_radius', 'ao_bodies', 'bodies_pixel', 'dlss_effects',
     'traced_bounces', 'traced_characters', 'traced_lamps', 'traced_preset', 'traced_shine', 'traced_rough', 'traced_sky',
     'traced_dlss', 'traced', 'spell_light', 'spell_reach', 'paint_shade', 'air_fog', 'streaks', 'halos', 'mist', 'gear_shine',
-    'traced_dome', 'traced_surfaces', 'traced_screen', 'traced_water', 'material_maps', 'ao', 'shaft_strength', 'shafts', 'glows_still', 'glows', 'lamp_halos', 'sun_own',
+    'traced_dome', 'traced_surfaces', 'traced_screen', 'traced_water', 'traced_regen', 'material_maps', 'ao', 'shaft_strength', 'shafts', 'glows_still', 'glows', 'lamp_halos', 'sun_own',
     'sun_strength', 'sun_darkness', 'sun_characters_shade', 'sun', 'upscaler', 'dlss', 'vr_dlss', 'vr_edge', 'vr_spacewarp', 'framegen_by', 'framegen', 'show_fps' }
 
 -- The tabs: the word that opens each (/xiris <word>) and its title. The words stay as they were, so old shortcuts work;
@@ -185,7 +185,7 @@ local function dlss(c)
     local chosen = c.num('upscaler')
     add(choice('upscaler', 'Upscaler', { { 0, 'Automatic' }, { 1, 'NVIDIA DLSS' }, { 2, 'AMD FSR' } }, 'Which upscaler runs the '
         .. 'modes below. Automatic: DLSS where it runs, else FSR. DLSS needs an NVIDIA RTX card; FSR runs on any card. Path '
-        .. 'Tracing needs DLSS.'))
+        .. 'Tracing works with both.'))
     if c.v.state_dlss_available == 'no' and chosen ~= 2 then add(state('DLSS is unavailable: ' .. (c.v.state_dlss_why or '?') .. '.')) end
     if c.v.state_fsr_available == 'no' and chosen ~= 1 then add(state('FSR is unavailable: ' .. (c.v.state_fsr_why or '?') .. '.')) end
     add({ kind = 'modes', key = 'dlss', label = fsr and 'AMD FSR / Native AA' or 'NVIDIA DLSS / DLAA', off = blocked, dlaa = dlaa,
@@ -201,7 +201,7 @@ local function dlss(c)
         and 'Failed (code ' .. (c.v.state_dlss_code or '?') .. ').' or nil))
     if s == 'failed' then add({ kind = 'button', label = fsr and 'Retry FSR' or 'Retry DLSS', act = function(set) set(c.vr and 'vr_dlss' or 'dlss', c.num(c.vr and 'vr_dlss' or 'dlss')) end }) end
     add(toggle('dlss_effects', 'Reduce Particle Ghosting', 'The upscaler is told where spells, glows and particles changed '
-        .. 'the picture this frame, so they don\'t smear or leave trails.', { why = 'Not used by Ray Reconstruction' }))
+        .. 'the picture this frame, so they don\'t smear or leave trails.', { why = not fsr and 'Not used by Ray Reconstruction' or nil }))
     local f = c.v.state_framegen or 'off'
     local fsr_fg = c.v.state_framegen_by == 'fsr'
     add(choice('framegen', 'Frame Generation', { { 0, 'Off' }, { 1, '2x' }, { 2, '3x' }, { 3, '4x' } }, '2, 3 or 4 times as '
@@ -432,15 +432,16 @@ local function traced(c)
     local off = not c.on('traced')
     local shine = c.num('traced_shine') > 0
     local s = c.v.state_traced
+    local fsr, dlaa = upscaler_of(c)
     return {
-        toggle('traced', 'Path Tracing', 'Every pixel sends rays each frame (sun or moon, lamps, sky, bounced light) and '
-            .. 'NVIDIA Ray Reconstruction removes the grain. The most demanding lighting. Needs Enhanced Sun & Moon '
-            .. 'Lighting, GI, Ambient Light Through GI, Ray-Traced Local Lights and a DLSS mode.'),
+        toggle('traced', 'Path Tracing', 'Every pixel sends rays each frame (sun or moon, lamps, sky, bounced light); Ray '
+            .. 'Reconstruction (DLSS) or XIris\'s grain filter (FSR) removes the grain. The most demanding lighting. Needs '
+            .. 'Enhanced Sun & Moon Lighting, GI, Ambient Light Through GI, Ray-Traced Local Lights and an upscaling mode.'),
         state(c.on('traced') and s and s ~= 'on' and s ~= 'off' and 'Not running: ' .. s .. '.' or nil),
-        choice('traced_dlss', 'Path Tracing DLSS Mode', { { 0, 'Same as DLSS Tab' }, { 1, 'DLAA' }, { 2, 'Quality' },
-            { 3, 'Balanced' }, { 4, 'Performance' } }, 'The DLSS mode while path tracing runs; a mode here also lets it run '
-            .. 'with the Upscaling tab Off. Ray Reconstruction costs far more at full size: Quality is about twice as fast as DLAA.',
-            { indent = 1, off = off, vr_why = 'In VR: VR DLSS (the VR tab)' }),
+        choice('traced_dlss', 'Path Tracing Upscaling Mode', { { 0, 'Same as Upscaling Tab' }, { 1, dlaa }, { 2, 'Quality' },
+            { 3, 'Balanced' }, { 4, 'Performance' } }, 'The upscaling mode while path tracing runs; a mode here also lets it '
+            .. 'run with the Upscaling tab Off. Removing the grain costs far more at full size: Quality is about twice as fast as '
+            .. dlaa .. '.', { indent = 1, off = off, vr_why = 'In VR: the VR tab\'s upscaling mode' }),
         choice('traced_bounces', 'Light Bounces', { { 1, '1 (Least Grain)' }, { 2, '2 Bounces' }, { 3, '3 Bounces' } },
             'How many bounces are traced ray by ray before the light probes take over. More: finer bounced light, more '
             .. 'grain and cost. Leaves, grass and fences use the probes alone, so they stay steady as you move.',
@@ -451,8 +452,12 @@ local function traced(c)
             { 2, '2 per Pixel' } }, 'Per pixel: each pixel traces one or two lamps, picked by how much light they would '
             .. 'give, so the cost no longer grows with the number of lamps.', { indent = 1, off = off }),
         choice('traced_preset', 'Ray Reconstruction Model', { { 0, 'NVIDIA Default' }, { 1, 'Preset D' }, { 2, 'Preset E' },
-            { 3, 'Preset F' } }, 'Which NVIDIA Ray Reconstruction model removes the grain. A change takes a moment.',
-            { indent = 1, off = off }),
+            { 3, 'Preset F' } }, 'Which NVIDIA Ray Reconstruction model removes the grain (DLSS only). A change takes a moment.',
+            { indent = 1, off = off or fsr }),
+        toggle('traced_regen', 'AMD Ray Regeneration', 'With FSR: AMD\'s own grain remover in place of XIris\'s, on Radeon '
+            .. 'RX 9000 cards and newer (Windows 11). Not yet tested on such a card.', { indent = 1, off = off or not fsr }),
+        state(c.on('traced') and fsr and c.on('traced_regen') and c.v.state_regen == 'unavailable'
+            and 'AMD Ray Regeneration does not run here: XIris\'s grain filter instead.' or nil),
         heading('Sky'),
         slider('traced_sky', 'Directional Skylight', 0, 100, PCT, 100, 'The sky lights by direction: toward the horizon in '
             .. 'the color of the game\'s haze. 0%: one color for the whole sky.', { indent = 1, off = off }),

@@ -234,6 +234,9 @@ struct LookOptions {
     // Path tracing's sky by direction (traced_sky) from the game's own sky dome: its colours by height, as the game
     // blends them for the hour and the weather. Off: the simple model (the haze's hue toward the horizon).
     uint32_t traced_dome = 1;
+    // With FSR: path tracing's grain removed by AMD's FSR Ray Regeneration (Radeon RX 9000 and newer) instead of our own
+    // grain remover, where it runs (else ours: the panel says why). Off: ours everywhere.
+    uint32_t traced_regen = 0;
     // Screen streaks from the sun, with the sun and moon shadows (in the headset each eye its own): the bright sky near the sun gathered
     // along lines toward its place on the screen, so its light seems to spill past roof edges and through branches (the
     // classic "god rays", as VanaCore and XI on Anything draw them). Painted on the picture: only with the sun in front of
@@ -379,7 +382,7 @@ inline bool LookOptions::operator==(const LookOptions &o) const {
         && bounce_sky == o.bounce_sky && bounce_back == o.bounce_back && bounce_colour == o.bounce_colour
         && bounce_floor == o.bounce_floor && bounce_speed == o.bounce_speed && bounce_lamps == o.bounce_lamps && bounce_lamp_strength == o.bounce_lamp_strength && bounce_caves == o.bounce_caves && bounce_ours == o.bounce_ours && bounce_fill == o.bounce_fill && min_light == o.min_light && glow_light == o.glow_light && lamps_own == o.lamps_own && lamp_strength == o.lamp_strength && lamp_reach == o.lamp_reach && lamps_marked == o.lamps_marked && lamp_size == o.lamp_size && sun_darkness == o.sun_darkness && sun_characters_shade == o.sun_characters_shade && sun_tuning == o.sun_tuning
         && game_light == o.game_light && scenery_paint == o.scenery_paint && characters_ambient == o.characters_ambient
-        && paint_shade == o.paint_shade && air_fog == o.air_fog && gear_shine == o.gear_shine && traced_dome == o.traced_dome && streaks == o.streaks && halos == o.halos
+        && paint_shade == o.paint_shade && air_fog == o.air_fog && gear_shine == o.gear_shine && traced_dome == o.traced_dome && traced_regen == o.traced_regen && streaks == o.streaks && halos == o.halos
         && vsync == o.vsync && fps_limit == o.fps_limit && fps_background == o.fps_background && cutscene_speed == o.cutscene_speed && framegen == o.framegen && framegen_by == o.framegen_by && game_shadows == o.game_shadows && detail == o.detail && aniso == o.aniso && sun_tilt == o.sun_tilt && sharpen == o.sharpen && cel == o.cel && cel_outline == o.cel_outline && cel_width == o.cel_width && cel_detail == o.cel_detail && cel_fade == o.cel_fade && cel_shade == o.cel_shade && cel_tones == o.cel_tones && night == o.night && bodies_pixel == o.bodies_pixel && dlss_effects == o.dlss_effects && mist == o.mist
         && traced == o.traced && traced_bounces == o.traced_bounces && traced_characters == o.traced_characters && traced_view == o.traced_view
         && traced_lamps == o.traced_lamps && traced_preset == o.traced_preset && spell_light == o.spell_light && spell_reach == o.spell_reach
@@ -466,9 +469,9 @@ inline LookOptions look_effective(const LookOptions &o) {
     if (!e.sun_cutouts) e.plant_self = 1.f;          // no plant casts: nothing of its own to pass
     if (!e.sun_bounce && ((e.view >= ViewBounce && e.view <= ViewBounceRays) || e.view == ViewTruth)) e.view = ViewPicture;   // nothing to show
     if (!e.sun || !e.sun_own || !e.sun_bounce) e.lamps_enclosed = e.bounce_ours = 0;   // (the meters tell where no sky is seen)
-    // Path tracing starts from our own light's surfaces, the lamps' and the meters (the game's light made ours), with DLSS on
-    // (Ray Reconstruction takes DLSS's place: not with FSR).
-    if (!e.sun || !e.sun_own || !e.sun_bounce || !e.bounce_ours || !e.lamps_own || !e.dlss || e.upscaler == UpscalerFsr) e.traced = 0;
+    // Path tracing starts from our own light's surfaces, the lamps' and the meters (the game's light made ours), with an
+    // upscaling mode on (Ray Reconstruction takes DLSS's place; before FSR, our own grain remover and then FSR).
+    if (!e.sun || !e.sun_own || !e.sun_bounce || !e.bounce_ours || !e.lamps_own || !e.dlss) e.traced = 0;
     if (!e.traced) e.traced_view = 0;
     if (!e.bounce_ours) e.min_light = 0.f;   // (the old path keeps its own least light, bounce_floor)
     if (e.bounce_ours) {   // the game's own light read, not drawn: the meters carry it (bounce_fill)
@@ -514,9 +517,8 @@ inline std::string look_traced_needs(const LookOptions &o, bool headset) {
     need(!o.sun_bounce, "Global Illumination");
     need(!o.bounce_ours, "Ambient Light Through GI");
     need(!o.lamps_own, "Ray-Traced Local Lights");
-    need(o.upscaler == UpscalerFsr, "DLSS as the Upscaler (Ray Reconstruction is NVIDIA's)");
-    if (headset) need(!o.vr_dlss, "VR DLSS (the VR tab)");
-    else need(!o.dlss && !(o.traced_dlss && o.traced_dlss < DlssModes), "a DLSS mode (the Upscaling tab, or Path Tracing DLSS Mode)");
+    if (headset) need(!o.vr_dlss, "a VR upscaling mode (the VR tab)");
+    else need(!o.dlss && !(o.traced_dlss && o.traced_dlss < DlssModes), "an upscaling mode (the Upscaling tab, or Path Tracing Upscaling Mode)");
     return s;
 }
 

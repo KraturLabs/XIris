@@ -46,7 +46,7 @@ Indoor zones can retain their original lighting style.
 
 XIris's ray-traced lighting checks whether light from the sun, moon and local light sources reaches a surface, producing accurate shadows. Indirect light bouncing between surfaces is estimated.
 
-**Path tracing** goes further by tracing light bounce by bounce, producing more detailed indirect lighting and reflections. It is the most demanding lighting mode and uses NVIDIA Ray Reconstruction to reduce noise. Surface reflections and water reflections (in supported areas) are optional. Path tracing requires compatible NVIDIA hardware and a DLSS mode.
+**Path tracing** goes further by tracing light bounce by bounce, producing more detailed indirect lighting and reflections. It is the most demanding lighting mode, and it works with either upscaler: with DLSS, NVIDIA Ray Reconstruction removes its grain; with FSR, XIris's own grain filter does, so path tracing is not limited to NVIDIA. On Radeon RX 9000 cards and newer, AMD's FSR Ray Regeneration can remove the grain instead (an option, off by default). Path tracing needs an upscaling mode: the Upscaling tab's, or its own **Path Tracing Upscaling Mode**, which works with the Upscaling tab off. Surface reflections and water reflections (in supported areas) are optional.
 
 ### Why XIris uses its own renderer
 
@@ -59,9 +59,9 @@ XIris supports both NVIDIA DLSS and AMD FSR. By default it uses DLSS where your 
 - **Anti-aliasing at full resolution:** DLAA (DLSS) or Native AA (FSR) smooths edges without lowering the resolution.
 - **Upscaling:** Quality, Balanced and Performance modes render the world at a lower resolution and reconstruct it at full size to improve performance. FSR works on any Direct3D 12 graphics card, including NVIDIA, AMD and Intel.
 - **Frame Generation:** Creates additional frames between rendered frames. NVIDIA's supports 2x on the 40-series and newer, and 3x and 4x on the 50-series, with NVIDIA Reflex enabled to reduce latency. AMD's FSR Frame Generation supports 2x on any graphics card, so older NVIDIA cards and AMD and Intel cards can use frame generation too. The upscaler and the frame generator are chosen separately.
-- **Reduced particle ghosting:** Helps prevent moving spells, glows and particles from leaving trails.
+- **Reduced particle ghosting:** Helps prevent moving spells, glows and particles from leaving trails. Not used while Ray Reconstruction is removing path tracing's grain.
 
-Names and menus remain crisp because they are drawn separately from the reconstructed world. Upscaling and Frame Generation are off by default. Path tracing requires DLSS.
+Names and menus remain crisp because they are drawn separately from the reconstructed world. Upscaling and Frame Generation are off by default.
 
 ## In-game settings
 
@@ -76,16 +76,16 @@ See [Settings](docs/SETTINGS.md) for more details.
 - Windows 11 and a Direct3D 12-compatible graphics card. Windows 10 has not been tested.
 - [Ashita v4](https://www.ashitaxi.com/) or [Windower 4](https://www.windower.net/). Windower support is newer and less extensively tested.
 - DirectX Raytracing Tier 1.1 support for enhanced lighting. Not required for playing with the original lighting.
-- A compatible NVIDIA graphics card for DLSS, NVIDIA Frame Generation and path tracing. AMD FSR and FSR Frame Generation run on any Direct3D 12 graphics card.
+- A compatible NVIDIA graphics card for DLSS and NVIDIA Frame Generation. AMD FSR and FSR Frame Generation run on any Direct3D 12 graphics card, and path tracing runs with either.
 
-**Tested so far:** NVIDIA RTX 5090 with Ashita v4, including FSR and FSR Frame Generation. AMD and Intel graphics cards have not yet been tested.
+**Tested so far:** NVIDIA RTX 5090 with Ashita v4, including FSR, FSR Frame Generation and path tracing with FSR. AMD and Intel graphics cards have not yet been tested.
 
 ## Installation
 
 **Renderer compatibility:** XIris replaces dgVoodoo rather than running alongside it. It is not compatible with other graphics wrappers or renderers that replace FFXI's Direct3D 8 renderer. Back up and remove any existing renderer before installing XIris.
 
 1. Close FFXI and extract the [release archive](https://github.com/KraturLabs/XIris/releases).
-2. Copy `d3d8.dll`, `xiris-helper.exe`, `nvngx_dlss.dll`, `nvngx_dlssd.dll`, `nvngx_dlssg.dll`, `amd_fidelityfx_loader_dx12.dll`, `amd_fidelityfx_upscaler_dx12.dll` and `amd_fidelityfx_framegeneration_dx12.dll` into the folder containing `pol.exe` or your usual game loader, such as `xiloader.exe`.
+2. Copy `d3d8.dll`, `xiris-helper.exe`, `nvngx_dlss.dll`, `nvngx_dlssd.dll`, `nvngx_dlssg.dll`, `amd_fidelityfx_loader_dx12.dll`, `amd_fidelityfx_upscaler_dx12.dll`, `amd_fidelityfx_framegeneration_dx12.dll` and `amd_fidelityfx_denoiser_dx12.dll` into the folder containing `pol.exe` or your usual game loader, such as `xiloader.exe`.
 3. Launch the game as usual.
 
 ### Optional settings addon
@@ -98,7 +98,8 @@ See [Settings](docs/SETTINGS.md) for more details.
 | Open settings | `/xiris` | `//xiris` |
 | Load automatically | Add `/addon load xiris` to your startup script | Add `lua load xiris` to `scripts\init.txt` |
 
-If something goes wrong, check `xiris.log` beside `d3d8.dll`. XIris locates the game code it needs at startup rather than relying on a specific client version. If a required part cannot be found, the affected feature may be unavailable.
+If something goes wrong, check `xiris.log` beside `d3d8.dll` (with several games open from one folder, the second writes
+`xiris-2.log`, the third `xiris-3.log`, and so on). XIris locates the game code it needs at startup rather than relying on a specific client version. If a required part cannot be found, the affected feature may be unavailable.
 
 To uninstall, close the game, remove XIris's installed files and optional addon, and restore your previous renderer if needed.
 

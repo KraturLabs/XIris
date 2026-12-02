@@ -2,6 +2,7 @@
 
 #include <cstddef>
 #include <cstdint>
+#include <vector>
 
 namespace xi12::native {
 
@@ -19,11 +20,14 @@ struct ClientText {
     uintptr_t data_operand(uintptr_t address, size_t length = sizeof(uint32_t)) const;
 };
 
-// The game's tick function at `at` (`mov ecx,[app]; fld [ecx+28h]`, at least one 60th): as the game has it, or with XIris's
-// timing's two-byte jump at its start (game_time.cpp: the rest unchanged, every call through it answered by XIris). Every
-// search that checks a call into the tick goes through this: XIris's timing writes the jump at the device's start, before
-// most of them run.
-bool tick_function(ClientText text, uintptr_t at);
+// The game's tick function a call leads to (`mov ecx,[app]; fld [ecx+28h]`, at least one 60th): `at` itself, or the function
+// before it when `at` is XIris's timing's jump in the padding after one (game_time.cpp sends the game's calls there and
+// leaves the function as the game has it); 0 for anything else. Every search that checks a call into the tick goes through
+// this: XIris's timing moves the calls at the device's start, before most of them run.
+uintptr_t tick_function(ClientText text, uintptr_t at);
+// The game's calls into its two tick functions (`call rel32`; the game keeps no other way in: no jump, no stored address, in
+// the two builds checked).
+std::vector<uintptr_t> tick_calls(ClientText text, const uintptr_t (&ticks)[2]);
 
 // Native processor vtable cohort used by eye halo/flare projection. Validates
 // the actual selected methods, including their ABI and shared bounds helper.

@@ -1118,14 +1118,27 @@ bool ActorHandoff::scene_draw(Device *device, const scene::Material &material,
 
 bool ActorHandoff::aura_supported() { return actor_render.aura_setting != 0; }
 
+// The aura's definition and angle behind an actor (0: none), every read guarded: the eyes' ordering under path tracing
+// (device.cpp) asks it of each character in the frame's snapshot, and one gone since left its old place to be read (an
+// access violation in the headset with path tracing; a character there has no aura, as one with nothing there).
+static void aura_words(uint32_t actor, uint32_t &definition, int32_t &angle) {
+    definition = 0, angle = 0;
+    __try {
+        const auto holder = appearance_word(actor + 0x714);
+        definition = holder ? appearance_word(holder) : 0;
+        angle = int32_t(appearance_word(actor + 0x718));
+    } __except (EXCEPTION_EXECUTE_HANDLER) { definition = 0, angle = 0; }
+}
+
 ActorAura ActorHandoff::scene_aura(uint32_t actor) {
     // The game's test (0x10039420 and the outline pass): setting 200 on, the definition pointer through the draw
     // wrapper (actor +0x714) and the definition it points to.
     if (!actor || !actor_render.aura_setting) return {};
-    const auto holder = appearance_word(actor + 0x714);
-    const auto definition = holder ? appearance_word(holder) : 0;
+    uint32_t definition;
+    int32_t angle;
+    aura_words(actor, definition, angle);
     if (!definition || !reinterpret_cast<int(__cdecl *)(int)>(actor_render.aura_setting)(200)) return {};
-    return {definition, int32_t(appearance_word(actor + 0x718)), actor_render.aura_radius_scale, actor_render.aura_degree};
+    return {definition, angle, actor_render.aura_radius_scale, actor_render.aura_degree};
 }
 
 void ActorHandoff::scene_aura_step(uint32_t actor) {

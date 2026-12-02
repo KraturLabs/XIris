@@ -170,12 +170,13 @@ int main() {
         CHECK(r == look_start() && told.empty());
         ini = {{"native.look", "off"}, {"native.rt_sun", "off"}, {"native.rt_lamps_strength", "2"}, {"native.dlss", "quality"},
                {"native.vr_dlss", "dlaa"}, {"native.world_size", "game"}, {"native.vsync", "1"}, {"native.legacy_shadows", "1"},
-               {"native.look_helper", "mark"}, {"native.rt_sun_rock", "flat"}, {"native.rt_sun_darkness", "-0.5"}, {"native.upscaler", "fsr"}};
+               {"native.look_helper", "mark"}, {"native.rt_sun_rock", "flat"}, {"native.rt_sun_darkness", "-0.5"}, {"native.upscaler", "fsr"},
+               {"native.rt_traced_regen", "on"}};
         r = look_start();
         look_read_ini(r, get, complain);
         CHECK(r.look == 0 && r.sun == 0 && r.lamp_strength == 2.f && r.dlss == DlssQuality && r.dlss_last == DlssQuality &&
               r.vr_dlss == DlssDlaa && r.world == 0 && r.vsync == 1 && r.game_shadows == 1 && r.helper == HelperMark &&
-              r.sun_rock == RockFlat && r.sun_darkness == -0.5f && r.upscaler == UpscalerFsr && told.empty());
+              r.sun_rock == RockFlat && r.sun_darkness == -0.5f && r.upscaler == UpscalerFsr && r.traced_regen == 1 && told.empty());
         CHECK(r.sun_own == 1 && r.ao == 1 && r.lamp_reach == 3.f);   // what the file leaves out stays the start's
         // Minimum brightness: 0 with the look off (the picture as it was), a live control, in the values and the ini; only with
         // the game's light made ours (the old path keeps bounce_floor).
@@ -342,6 +343,11 @@ int main() {
               look_describe(u).find("upscaling DLAA (in the headset Quality) by DLSS") != std::string::npos);
         CHECK(look_apply_command(u, "upscaler auto") && u.upscaler == UpscalerAuto &&
               look_describe(u).find("upscaling DLAA or Native AA (in the headset Quality) by DLSS or FSR (automatic)") != std::string::npos);
+        // AMD's Ray Regeneration for path tracing with FSR: off at start; a switch, in the values.
+        LookOptions a = look_start();
+        CHECK(a.traced_regen == 0 && look_apply_command(a, "traced regen on") && a.traced_regen == 1 &&
+              look_values(a).find("traced_regen=1") != std::string::npos && !(a == look_start()));
+        CHECK(look_apply_command(a, "traced regen off") && a == look_start() && !look_apply_command(a, "traced regen maybe"));
         for (auto bad : {"upscaler", "upscaler xess"}) {
             LookOptions before = u; CHECK(!look_apply_command(u, bad) && u == before);
         }
@@ -1116,8 +1122,26 @@ int main() {
     const std::wstring cmd = std::wstring(temp) + L"xi12-look-command-" + std::to_wstring(GetCurrentProcessId()) + L".txt";
     DeleteFileW(cmd.c_str()); DeleteFileW((cmd + L".done").c_str()); DeleteFileW((cmd + L".result").c_str());
     if (FILE *f = _wfopen(cmd.c_str(), L"wb")) { std::fputs("world 50", f); std::fclose(f); }   // left by an earlier run
+    // Each game's own file beside the shared one (<name>-<id>.txt); a game no longer running leaves its files, removed at the
+    // next start, while those of a game that may still run (one this test may not look into: the System process) stay.
+    const std::wstring stem = cmd.substr(0, cmd.size() - 4) + L"-", own = stem + std::to_wstring(GetCurrentProcessId()) + L".txt";
+    DWORD gone_pid = 0;
+    {
+        STARTUPINFOW si{sizeof si};
+        PROCESS_INFORMATION pi{};
+        wchar_t line[] = L"cmd.exe /c exit";
+        CHECK(CreateProcessW(nullptr, line, nullptr, nullptr, FALSE, CREATE_NO_WINDOW, nullptr, nullptr, &si, &pi));
+        WaitForSingleObject(pi.hProcess, 10000);
+        CloseHandle(pi.hThread); CloseHandle(pi.hProcess);
+        gone_pid = pi.dwProcessId;
+    }
+    const std::wstring gone = stem + std::to_wstring(gone_pid) + L".txt.values", system = stem + L"4.txt.values";
+    for (const std::wstring &p : {gone, system})
+        if (FILE *f = _wfopen(p.c_str(), L"wb")) { std::fputs("ready=1\n", f); std::fclose(f); }
     look_settings_init(LookOptions{1, 0, 0, 0, 0}, cmd);
     CHECK(GetFileAttributesW(cmd.c_str()) == INVALID_FILE_ATTRIBUTES);   // set aside at start, not applied
+    CHECK(GetFileAttributesW(gone.c_str()) == INVALID_FILE_ATTRIBUTES && GetFileAttributesW(system.c_str()) != INVALID_FILE_ATTRIBUTES);
+    DeleteFileW(system.c_str());
     LookOptions cached;
     Sleep(300);
     CHECK(look_settings_poll(cached) && !look_settings_poll(cached) && cached.world == 0);
@@ -1166,6 +1190,16 @@ int main() {
     { const uint32_t at = cached.revision;
       CHECK(send("values") == "ok\n" && cached.revision == at && values_file().find("\nvsync=1\n") != std::string::npos); }
     CHECK(send("vsync sideways") == "rejected\n" && values_file().find("\nvsync=1\n") != std::string::npos);
+    {   // The game's own file answers the same way, in its own .result and .values.
+        if (FILE *f = _wfopen(own.c_str(), L"wb")) { std::fputs("vsync off", f); std::fclose(f); }
+        Sleep(300);
+        look_settings_poll(cached);
+        char b[16]{};
+        if (FILE *f = _wfopen((own + L".result").c_str(), L"rb")) { std::fread(b, 1, 15, f); std::fclose(f); }
+        CHECK(std::string(b) == "ok\n" && cached.vsync == 0 && GetFileAttributesW((own + L".values").c_str()) != INVALID_FILE_ATTRIBUTES);
+        for (const wchar_t *end : {L".done", L".result", L".values"}) DeleteFileW((own + end).c_str());
+        CHECK(xi12_look_command("vsync on") && look_settings_poll(cached) && cached.vsync == 1);
+    }
     {   // Reset to Defaults: the start values of what changed (default_<key>), nothing for the rest; "defaults" puts all back.
         static char all[16384];
         CHECK(xi12_look_values(all, sizeof all) < sizeof all);
@@ -1272,19 +1306,18 @@ int main() {
             const bool with = look_effective(t).traced == 1;
             t.lamps_own = 0;
             const bool without_lamps = look_effective(t).traced == 0;
-            t.lamps_own = 1, t.upscaler = UpscalerFsr;   // (Ray Reconstruction is NVIDIA's: none with FSR, and the reason says so)
-            const bool without_dlss = look_effective(t).traced == 0 &&
-                                      look_traced_needs(t, false) == "needs DLSS as the Upscaler (Ray Reconstruction is NVIDIA's)";
+            t.lamps_own = 1, t.upscaler = UpscalerFsr;   // (FSR too: our own grain remover in Ray Reconstruction's place)
+            const bool with_fsr = look_effective(t).traced == 1 && look_traced_needs(t, false).empty();
             t.upscaler = UpscalerAuto, t.dlss = DlssOff;
-            CHECK(with && without_lamps && without_dlss && look_effective(t).traced == 0);
-            // DLSS off: path tracing's own mode lets it run, and the panel's reason names only what is missing.
-            CHECK(look_traced_dlss(t) == 0 && look_traced_needs(t, false) == "needs a DLSS mode (the Upscaling tab, or Path Tracing DLSS Mode)");
+            CHECK(with && without_lamps && with_fsr && look_effective(t).traced == 0);
+            // No upscaling mode: path tracing's own mode lets it run, and the panel's reason names only what is missing.
+            CHECK(look_traced_dlss(t) == 0 && look_traced_needs(t, false) == "needs an upscaling mode (the Upscaling tab, or Path Tracing Upscaling Mode)");
             t.traced_dlss = DlssQuality;
             CHECK(look_traced_dlss(t) == DlssQuality && look_traced_needs(t, false).empty());
             t.lamps_own = 0;
             CHECK(look_traced_dlss(t) == 0 && look_traced_needs(t, false) == "needs Ray-Traced Local Lights");
             t.lamps_own = 1, t.sun_bounce = 0, t.vr_dlss = DlssOff;
-            CHECK(look_traced_needs(t, true) == "needs Global Illumination, VR DLSS (the VR tab)");
+            CHECK(look_traced_needs(t, true) == "needs Global Illumination, a VR upscaling mode (the VR tab)");
             t.sun_bounce = 1, t.traced = 0;
             CHECK(look_traced_dlss(t) == 0);
         }

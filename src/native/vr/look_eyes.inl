@@ -696,7 +696,8 @@ void eyes_publish(const LookOptions &want) {
     }
     const UINT ow=stereo_.scaled() ? stereo_.out_width : w, oh=stereo_.scaled() ? stereo_.out_height : h;
     // Path tracing in the eyes (version 39): Ray Reconstruction for each eye is made with the pictures, as flat's.
-    const uint32_t traced_key=want.traced && mode ? 2u | (want.traced_preset&3u)<<4 : 0u;
+    const uint32_t traced_key=want.traced && mode ? 2u | (want.traced_preset&3u)<<4 |
+        (want.traced_regen && want.upscaler==UpscalerFsr ? look::GenerationRegen : 0u) : 0u;   // (AMD's Ray Regeneration: with FSR)
     if (helper_tex_.generation && helper_tex_.right && helper_size_[0]==w && helper_size_[1]==h && helper_result_[0]==ow &&
         helper_result_[1]==oh && helper_format_==format && helper_sr_mode_==mode && !helper_sr_retry_ && helper_sr_published_==helper_sr_armed_ &&
         helper_traced_key_==traced_key && helper_upscaler_==want.upscaler) return;

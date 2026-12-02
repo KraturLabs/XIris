@@ -4,42 +4,49 @@ _addon.version = '0.2'
 _addon.commands = { 'xiris' }
 -- The players' settings panel under Windower 4: //xiris opens and closes it, //xiris <tab> opens it on a tab. The tabs and
 -- rows of the Ashita panel (xiris_rows.lua, the same file as addons/xiris's), and never a word in the chat. Windower's Lua
--- cannot call into d3d8.dll, so the panel talks to the renderer through look-command.txt beside it
--- (src/native/command_file.hpp): one line in, "ok" or "rejected" in look-command.txt.result, every value in
--- look-command.txt.values. Wherever d3d8.dll is (beside pol.exe, a server's loader), the renderer serves that file in
--- Windower's own folder too while Windower runs in the game, so that is where the panel looks. What a player changes is
--- remembered in data\settings.txt and sent again at the next start. Reset to Defaults puts every setting back to the
--- renderer's start values ("defaults"), a middle-click one setting (from the start values it lists: default_<key>).
--- shortcut: two games started from the same folder share that file, so a change can reach the other one; upgrade to a
--- file per game if players run two clients from one folder.
+-- cannot call into d3d8.dll, so the panel talks to the renderer through a command file (src/native/command_file.hpp): one
+-- line in look-command-<game>.txt, "ok" or "rejected" in its .result, every value in its .values. <game> is the game's
+-- process id, which the renderer puts in XIRIS_GAME, so several games started from one folder (multiboxing) each talk to
+-- their own; without it, the shared look-command.txt. Wherever d3d8.dll is (beside pol.exe, a server's loader), the
+-- renderer serves these files in Windower's own folder too while Windower runs in the game, so that is where the panel
+-- looks. What a player changes is remembered per character, in data\characters\<name>.txt, and sent again when that
+-- character logs in (one with no file of their own starts from data\settings.txt, where the panel saved for everyone
+-- before). Copy From takes another character's. Reset to Defaults puts every setting back to the renderer's start values
+-- ("defaults"), a middle-click one setting (from the start values it lists: default_<key>).
 local texts = require('texts')
 local R = require('xiris_rows')
 
 local DLSS_NAMES = { [0] = 'Off', 'DLAA', 'Quality', 'Balanced', 'Performance' }   -- the renderer's modes 0 to 4
 
-local CMD = windower.windower_path .. 'look-command.txt'
+local GAME = (os.getenv('XIRIS_GAME') or ''):match('^%d+$')
+local CMD = windower.windower_path .. (GAME and 'look-command-' .. GAME .. '.txt' or 'look-command.txt')
 local RESULT, VALUES = CMD .. '.result', CMD .. '.values'
 local box, open, rows, hovered, drag
 local fps_box, fps_frames, fps_since, fps_ready = nil, 0, nil, false
 local tab = 1
 local waiting, queue, values, saved, applied, next_poll, next_refresh = nil, {}, {}, {}, false, 0, 0
+local character, copy_from, next_who = nil, nil, 0   -- (the character logged in, nil before)
 local function now() return os.clock() end   -- (on Windows the C library's clock is the time since the game started)
 local function num(key) return tonumber(values[key]) or 0 end
 
-local function settings_path() return windower.addon_path .. 'data\\settings.txt' end
-local function load_saved()
-    local f = io.open(settings_path(), 'r')
-    if not f then return end
+local DATA = windower.addon_path .. 'data'
+local function character_file(name) return DATA .. '\\characters\\' .. name .. '.txt' end
+local function read_saved(path)
+    local f = io.open(path, 'r')
+    if not f then return nil end
+    local s = {}
     for line in f:lines() do
         local k, v = line:match('^([%w_]+)=(%S+)')
-        if k and tonumber(v) and (R.REMEMBER[k] or k == 'x' or k == 'y') then saved[k] = v end
+        if k and tonumber(v) and (R.REMEMBER[k] or k == 'x' or k == 'y') then s[k] = v end
     end
     f:close()
+    return s
 end
 local function write_saved()
-    local dir = windower.addon_path .. 'data'
-    if not windower.dir_exists(dir) then windower.create_dir(dir) end
-    local f = io.open(settings_path(), 'w')
+    if not character then return end   -- (before login: in use, not saved)
+    for _, dir in ipairs({ DATA, DATA .. '\\characters' }) do if not windower.dir_exists(dir) then windower.create_dir(dir) end end
+    local f = io.open(character_file(character), 'w')
+    if not f then return end
     for _, k in ipairs(R.ORDER) do if saved[k] then f:write(k, '=', saved[k], '\n') end end
     if saved.x then f:write('x=', saved.x, '\ny=', saved.y, '\n') end
     f:close()
@@ -102,6 +109,49 @@ local function apply_saved()
     for _, k in ipairs(R.ORDER) do if saved[k] and not R.LOCAL[k] then enqueue(k, R.COMMANDS[k](saved[k])) end end
     applied = true
 end
+-- The character logged in, looked for twice a second: once known, what they changed before is sent; at a switch to another,
+-- every setting goes back to its start value first. Their saved place for the panel too.
+local place
+local function follow_character(t)
+    if t < next_who then return end
+    next_who = t + 0.5
+    local player = windower.ffxi.get_player()
+    local name = player and player.name
+    if not name or name == '' or name == character then return end
+    if character then send('defaults') end
+    character, copy_from, applied = name, nil, false
+    saved = read_saved(character_file(name))
+    if not saved then
+        saved = read_saved(DATA .. '\\settings.txt') or {}
+        if next(saved) then write_saved() end
+    end
+    if place then place() end
+end
+-- Copy From: the other characters with saved settings on this PC, and theirs taken in place of this character's (a second
+-- click within 5 seconds), at once and from then on; the panel stays where it is.
+local function others()
+    local list = {}
+    for _, file in ipairs(windower.get_dir and windower.get_dir(DATA .. '\\characters') or {}) do
+        local name = file:match('^(.+)%.txt$')
+        if name and name ~= character then list[#list + 1] = name end
+    end
+    table.sort(list)
+    return list
+end
+local copy_armed
+local function copy_click()
+    if copy_armed and now() - copy_armed < 5 then
+        copy_armed = nil
+        local s = read_saved(character_file(copy_from))
+        if not s then return end
+        s.x, s.y = saved.x, saved.y
+        saved, applied = s, false
+        write_saved()
+        send('defaults')
+    else
+        copy_armed = now()
+    end
+end
 -- The renderer is asked while the panel is open, or until what was saved has been sent.
 local function wanted()
     if open or saved.show_fps == '1' then return true end   -- (the frame rate's FG or SW line wants the renderer's count too)
@@ -145,6 +195,7 @@ local function poll()
         redraw()
         return
     end
+    follow_character(t)
     if #queue == 0 and wanted() and t >= next_refresh then
         -- what the renderer found out by itself (a stopped helper), or that it is ready for what was saved
         queue[1] = { key = 'values', line = 'values' }
@@ -236,6 +287,20 @@ local function build()
     add({ label = armed and 'Reset to Defaults: click again to reset everything' or 'Reset to Defaults', show = function() return '' end,
         help = 'Every setting back to XIris\'s starting values, at once and at the next start. The VR tab\'s headset placement settings are kept.',
         act = reset_click, click_only = true })
+    if not character then note('Changes apply at once; log in to save them.'); return list end
+    note('Settings for ' .. character .. '.')
+    local names = others()
+    if #names == 0 then return list end
+    local at = 1
+    for i, n in ipairs(names) do if n == copy_from then at = i end end
+    copy_from = names[at]
+    add({ label = 'Copy From', show = function() return '< ' .. copy_from .. ' >' end,
+        help = 'Another character\'s saved settings: the characters that changed a setting in XIris on this PC.',
+        act = function(dir) copy_from = names[(at - 1 + dir) % #names + 1]; copy_armed = nil end })
+    armed = copy_armed and now() - copy_armed < 5
+    add({ label = armed and 'Copy: click again to replace ' .. character .. '\'s settings' or 'Copy ' .. copy_from .. '\'s Settings',
+        show = function() return '' end, act = copy_click, click_only = true,
+        help = 'Replaces ' .. character .. '\'s settings with ' .. copy_from .. '\'s, at once and at every login. The VR tab\'s headset placement settings are kept.' })
     return list
 end
 
@@ -324,13 +389,15 @@ local function on_screen(v, size, keep, fallback)   -- (keep: how much of the pa
     v = tonumber(v) or fallback
     return math.max(0, math.min(v, size - keep))
 end
-windower.register_event('load', function()
-    load_saved()
+function place()
     local s = windower.get_windower_settings and windower.get_windower_settings() or {}
     local w, h = s.ui_x_res or s.x_res or 1920, s.ui_y_res or s.y_res or 1080
-    box = texts.new('', { pos = { x = on_screen(saved.x, w, 480, 200), y = on_screen(saved.y, h, 240, 200) },
-        bg = { alpha = 210, red = 18, green = 20, blue = 28 }, flags = { draggable = false },
-        text = { size = 11, font = 'Arial' }, padding = 0 })
+    box:pos(on_screen(saved.x, w, 480, 200), on_screen(saved.y, h, 240, 200))
+end
+windower.register_event('load', function()
+    box = texts.new('', { pos = { x = 200, y = 200 }, bg = { alpha = 210, red = 18, green = 20, blue = 28 },
+        flags = { draggable = false }, text = { size = 11, font = 'Arial' }, padding = 0 })
+    follow_character(now())
     fps_box = texts.new('', { pos = { x = 10, y = 10 }, bg = { alpha = 150, red = 18, green = 20, blue = 28 },
         flags = { draggable = true }, text = { size = 11, font = 'Arial' }, padding = 2 })
 end)

@@ -65,6 +65,8 @@ class LookLink {
     bool rearm();
     State state() const { return state_; }
     const char *why() const { return why_; }
+    // Dead because the helper is another XIris version's (look::exit_other_version): every new try would be refused too.
+    bool other_version() const { return other_version_; }
     DWORD pid() const { return pid_; }
     HANDLE process() const { return process_; }
 
@@ -102,6 +104,8 @@ class LookLink {
     void between_status(long &state, unsigned &result) const;
     // The frames between two NVIDIA allows on this card (0 until the helper first made frame generation).
     unsigned between_most() const { return control_ ? unsigned(InterlockedCompareExchange(&control_->between_most, 0, 0)) : 0; }
+    // AMD's Ray Regeneration (path tracing's grain with FSR, where asked for): look::PartOff / PartReady / PartFailed.
+    long regen_state() const { return control_ ? InterlockedCompareExchange(&control_->regen_state, 0, 0) : look::PartOff; }
     // The sun pass's (look::PartOff / PartReady / PartFailed and why), the casters in the helper's newest scene and its assets.
     void sun_status(long &state, unsigned &result, unsigned &casters, unsigned &assets) const;
     // The sun passes the helper has counted so far, their rays and the alpha-tested candidates those rays met.
@@ -148,6 +152,7 @@ class LookLink {
     ID3D12Device *dev_ = nullptr;
     ID3D12Fence *own_ = nullptr;
     State state_ = Off;
+    bool other_version_ = false;
     const char *why_ = "off";
     char why_text_[200]{};
     wchar_t name_[96]{};

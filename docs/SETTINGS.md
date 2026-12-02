@@ -1,14 +1,20 @@
 # Settings
 
 Use the panel: `/xiris` opens and closes it, `/xiris <tab>` opens it on a tab (`/xiris dlss`, `/xiris vr`). It shows what
-your PC can use; a row that cannot act is greyed with the reason beside it. What you change is remembered in Ashita's
-`config\addons\xiris\settings.txt` and applied at every start. Each row's help (hover over it) says what it does.
-Right-click a setting to put it back to its default. **Reset to Defaults**, at the bottom, puts every setting back at once
-(it asks first); the VR tab's headset placement settings are kept.
+your PC can use; a row that cannot act is greyed with the reason beside it. What you change is remembered **for each
+character**, in Ashita's `config\addons\xiris\characters\<name>.txt`, and applied whenever that character logs in (before
+you log in, changes apply but are not saved). Each row's help (hover over it) says what it does. Right-click a setting to
+put it back to its default. **Reset to Defaults**, at the bottom, puts every setting back at once (it asks first); the VR
+tab's headset placement settings are kept. **Copy From**, beside it, gives this character another character's settings.
+
+Several games at once (multiboxing) each keep their own settings: a change in one game never reaches another, even when
+they all start from the same folder. A character who has no saved settings yet starts from the ones saved before XIris
+saved per character (`settings.txt`).
 
 Under Windower the panel is `//xiris`, with the same tabs and rows. Click a row to switch it or raise it, right-click it or
 turn the wheel down to lower it, middle-click it for its default, and drag its title to move it. **Reset to Defaults**
-takes a second click to confirm. What you change is remembered in Windower's `addons\xiris\data\settings.txt`.
+takes a second click to confirm. What you change is remembered for each character, in Windower's
+`addons\xiris\data\characters\<name>.txt`; **Copy From** and the row under it give this character another's settings.
 
 ## Quality presets
 
@@ -38,7 +44,7 @@ settings afterwards and the row says Custom; that change is kept at the next sta
 | GI | Global Illumination: its intensity, skylight, secondary bounces, color bleeding, lamps in GI; Ambient Light Through GI and Minimum Brightness; character self-glow |
 | Shadows & AO | Shadow darkness, character shadow darkness, baked shading; Ambient Occlusion (AO): intensity, radius, characters |
 | Local Lights | Ray-Traced Local Lights: which lamps give light, intensity, range, source size, draw distance; spell and ability lighting; light halos |
-| Path Tracing | Path Tracing (NVIDIA Ray Reconstruction removes its grain) and its own DLSS mode, light bounces, character brightness, local light sampling, the sky; reflections and water reflections |
+| Path Tracing | Path Tracing (NVIDIA Ray Reconstruction removes its grain with DLSS, XIris's own grain filter with FSR) and its own upscaling mode, light bounces, character brightness, local light sampling, the sky; reflections and water reflections |
 | Effects | Volumetric lighting, ground mist, weather-based fog, god rays, the game's distant glows and lamp glow cards, PS2-style gear shine; Cel Shading (off at start): inked outlines with their strength, width, detail lines and distance, and flat shading with its number of tones |
 | Diagnostics | Views of one part of the light alone, light sources, material map coverage, and switches for comparing; they reset at every start |
 | VR | XIris VR's headset: VR DLSS, lens edge optimization, Spacewarp, VR render scale, the menu panel, names and the camera. Greyed when you play flat |
@@ -46,8 +52,12 @@ settings afterwards and the row says Custom; that change is kept at the next sta
 The old tab words still open their tabs (`/xiris sun`, `bounce`, `shade`, `lamps`, `traced`, `checks`), and so do the new
 ones: `/xiris gi`, `shadows`, `ao`, `lights`, `pt`, `diagnostics`.
 
-Path Tracing needs DLSS: a mode on the Upscaling tab with DLSS as its upscaler, or one picked in Path Tracing DLSS Mode
-(which works with the Upscaling tab Off). With FSR as the upscaler, path tracing is off.
+Path Tracing needs an upscaling mode: one on the Upscaling tab, or one picked in Path Tracing Upscaling Mode (which works
+with the Upscaling tab Off). With DLSS as the upscaler, NVIDIA Ray Reconstruction removes the grain; with FSR, XIris's own
+grain filter does it before FSR upscales the picture, on any graphics card with ray tracing. The Ray Reconstruction Model
+row is greyed with FSR. **AMD Ray Regeneration** (off at first, `native.rt_traced_regen`) lets AMD's own grain remover do it
+instead with FSR, on Radeon RX 9000 cards and newer under Windows 11; elsewhere XIris's filter runs, and the row says so. It has
+not yet been tested on such a card.
 If it is switched on but cannot run, the row under it names what is missing.
 
 If ray-traced lighting and upscaling stop, the panel says so. They start again by themselves within a minute, or at once with

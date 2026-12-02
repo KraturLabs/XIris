@@ -1406,13 +1406,14 @@ void helper_frame_end(const LookOptions &want) {
     if (look_.helper_serial!=helper_serial_) { helper_serial_=look_.helper_serial; helper_rearm_=true; helper_auto_tries_=0; }
     // Stopped (it owed an answer for a second, or it ended): a new try by itself a minute later, three times at most
     // since the last one asked for, so one stall of the PC does not cost the lighting for the rest of the session.
+    // A helper of another XIris version refuses every start: no new try of either kind until the game restarts.
     if (link.state()!=LookLink::Dead) helper_dead_since_=0;
     else if (!helper_dead_since_) helper_dead_since_=GetTickCount64();
-    else if (!helper_rearm_ && helper_auto_tries_<3 && GetTickCount64()-helper_dead_since_>=60000) {
+    else if (!helper_rearm_ && helper_auto_tries_<3 && !link.other_version() && GetTickCount64()-helper_dead_since_>=60000) {
         helper_rearm_=true; helper_dead_since_=0;
         log("native: look helper: stopped for a minute; new try %u of 3 by itself",++helper_auto_tries_);
     }
-    if (helper_rearm_) {
+    if (helper_rearm_ && !link.other_version()) {
         if (link.state()!=LookLink::Dead) {
             helper_rearm_=false;
             long state=look::PartOff; unsigned result=0;
@@ -1471,7 +1472,8 @@ void helper_frame_end(const LookOptions &want) {
     const uint32_t mode=want.dlss ? want.dlss : helper_sr_armed_ && look_.dlss_last==DlssDlaa ? uint32_t(DlssDlaa) : 0u;
     // Path tracing: Ray Reconstruction is made with the pictures (Generation::before's bits), so switching it, or its
     // model, takes new ones, as a DLSS mode does.
-    const uint32_t traced_key=want.traced && mode ? 2u | (want.traced_preset&3u)<<4 : 0u;
+    const uint32_t traced_key=want.traced && mode ? 2u | (want.traced_preset&3u)<<4 |
+        (want.traced_regen && want.upscaler==UpscalerFsr ? look::GenerationRegen : 0u) : 0u;   // (AMD's Ray Regeneration: with FSR)
     // Frame generation: made with the pictures too (`between` and NVIDIA's feature), so switching it takes new ones; at 3x
     // and 4x with a picture for each made frame, no more than the card allows once the helper has said (a second new set
     // then, when more were asked for).
@@ -2156,7 +2158,8 @@ uint32_t framegen_maker_for(uint32_t choice) const {
 std::string helper_report() const {
     const LookLink &link=r_.look_link;
     if (!look_used_.helper) return {};
-    if (link.state()==LookLink::Dead) return std::string(" Helper: stopped after a failure (")+link.why()+"); /look helper on tries again.";
+    if (link.state()==LookLink::Dead) return std::string(" Helper: stopped after a failure (")+link.why()+(link.other_version() ?
+        "); not tried again until the game restarts." : "); /look helper on tries again.");
     if (link.state()==LookLink::Starting) return " Helper: starting.";
     if (look_used_.dlss && helper_sr_published_ && !strcmp(helper_gate_,"the helper is opening new pictures"))
         return std::string(" ")+upscaler_name(look_used_.upscaler)+": being made (a few seconds; the plain picture meanwhile).";
@@ -2327,7 +2330,12 @@ std::string look_values_state(const LookOptions &want) const {
              presenter_.running() ? framegen_vrr_.follows : -1,fsr_fg ? "fsr" : "dlss",fg_available,fg_why);
     char shown[64];
     snprintf(shown,sizeof shown,"state_shown=%s\nstate_shown_fps=%.0f\n",shown_kind_,shown_fps_);
-    return std::string(s)+fg+shown+"state_materials="+(scenery_ ? scenery_->color.material_state() : std::string("off"))+"\n"+
+    // AMD's Ray Regeneration (path tracing with FSR, where asked for): on (made), unavailable (our own grain remover
+    // instead: the helper's log says why), starting, off.
+    const long regen=link.regen_state();
+    const char *regen_state=!(want.traced && want.traced_regen && want.upscaler==UpscalerFsr) ? "off" : regen==look::PartReady ? "on" :
+        regen==look::PartFailed ? "unavailable" : "starting";
+    return std::string(s)+fg+shown+"state_regen="+regen_state+"\n"+"state_materials="+(scenery_ ? scenery_->color.material_state() : std::string("off"))+"\n"+
         "state_timing="+(timing_why ? "off" : "on")+"\nstate_timing_why="+(timing_why ? timing_why : "")+"\n"+
         "state_smooth="+std::to_string(GameTime::routines_on())+" of "+std::to_string(GameTime::routines_present())+"\n"+
         // (this zone's light is the sun or moon: Original Lighting in Indoor Zones does nothing here)

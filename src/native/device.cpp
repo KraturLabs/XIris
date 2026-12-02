@@ -203,6 +203,28 @@ namespace xi12::native
 		if (lamp_emitter_site) game::write_code(lamp_emitter_site, lamp_emitter_saved, sizeof lamp_emitter_saved);
 		lamp_emitter_site = 0;
 	}
+	// A game fault on zone change: a new character model looks its "inte" schedule up in the zone's resources, which are
+	// empty between leaving one zone and loading the next. The game's test for that jumps into the lookup with an unset
+	// pointer (the model's vtable read as a resource list; issue 1, FFXiMain+0x724da), where its twin ("inst") leaves.
+	// The jump is pointed at the function's own not-found exit (the pop edi; pop esi; pop ecx; ret that +0x43 reaches).
+	static uintptr_t zone_gap_site = 0;
+	static const char *install_zone_gap_guard(const ClientText &t)
+	{
+		const auto at = t.find("51 56 A1 ?? ?? ?? ?? 8B F1 57 8B 88 AC 01 00 00 8B BE ?? ?? ?? ?? F7 DF 1B FF 81 E7 00 00 00 FE 81 C7 69 6E 74 65 "
+			"85 C9 74 1D 8B 96 ?? ?? ?? ?? 8D 44 24 08 52 6A 01 50 E8 ?? ?? ?? ?? 8B 44 24 08 85 C0 74 5E EB 04 8B 44 24 08 8B 08 57");
+		if (!at) return "not found";
+		if (!t.matches(at + 0xa3, "5F 5E 59 C3")) return "its exit differs";
+		const uint8_t exit = 0xa3 - 0x2a;
+		if (!game::write_code(at + 0x29, &exit, 1)) return "patch failed";
+		zone_gap_site = at + 0x29;
+		return nullptr;
+	}
+	static void remove_zone_gap_guard()
+	{
+		const uint8_t stock = 0x1d;
+		if (zone_gap_site) game::write_code(zone_gap_site, &stock, 1);
+		zone_gap_site = 0;
+	}
 
 #ifdef XI12_ACTOR_HANDOFF
 	static Device *active_actor_device;
@@ -277,6 +299,7 @@ namespace xi12::native
 			ui_windows_.shutdown();
 			vr_pad_.shutdown();
 			pad_search_.shutdown();
+			remove_zone_gap_guard();
 			game_time_.shutdown();
 			window_image_.Reset(); names_layer_.Reset(); names_depth_.destroy(this); proxy_depth_.destroy(this);
 			motion_teardown();
@@ -377,7 +400,6 @@ namespace xi12::native
                 LookOptions defaults=look_start();
                 look_read_ini(defaults,[](const char *key) { return cfg(key,""); },
                               [](const std::string &line) { log("native: %s",line.c_str()); });
-                look_sun_at_start_=defaults.sun!=0;
                 look_settings_init(defaults,dll_dir()+L"\\look-command.txt");
                 log("native: look: %s",look_describe(defaults).c_str());
             }
@@ -397,6 +419,9 @@ namespace xi12::native
 			if (vr_ui_enabled_) ui_windows_.init(this, [](void *p) { static_cast<Device *>(p)->flush_ui(); });
 			if (stereo_.producer.configured() && cfg_int("native.vr_pad", 1)) vr_pad_.init();
 			pad_search_.init();
+			if (const auto missing = install_zone_gap_guard(ClientText::loaded(uintptr_t(GetModuleHandleW(L"FFXiMain.dll")))))
+				log("native: zone change guard left out (the game's model schedule lookup: %s)", missing);
+			else log("native: zone change guard on: a model made before the zone's resources skips its schedule");
 			game_time_.init();
             invisible_eye_body_ = cfg_inspection_int("native.vr_invisible_body",1)!=0;
 			D3D12_FEATURE_DATA_FORMAT_SUPPORT fs = { DXGI_FORMAT_B4G4R4A4_UNORM };
@@ -476,14 +501,9 @@ namespace xi12::native
 			// the game wrote it, then switched (native.full_detail at start, /look detail and the options window after).
 			discover_scenery_detail();
 			set_scenery_detail(cfg_int("native.full_detail",0)!=0);
-            // The lamp registry feeds the eyes and our own light (each lamp at its own strength for the light meters and for lamps as our own lights: the game's own record dims a lamp by the camera's distance); the flat picture shades with the game's own
-            // light slots, so a flat session without the sun pass installs neither lamp detour.
-            bool lamp_readers=stereo_.mode || stereo_.producer.configured() || look_sun_at_start_;   // (the look's own start, xiris.ini's native.rt_sun counted in: a file without that key starts with the sun too)
-#ifdef XI12_SCENE_DEBUG
-            lamp_readers=lamp_readers || cfg_int("native.scene_light_keys",0);
-#endif
-            if(scenery_ && scenery_->enabled && !lamp_readers) log("native: no eyes and no sun pass configured; M2 lamp observer not installed (flat shades with the game's own light slots)");
-            if(scenery_ && scenery_->enabled && lamp_readers && cfg_int("native.m2_lamps",1) && scenery_->lamps.init(r_))
+            // The lamp registry feeds the eyes and our own light (each lamp at its own strength for the light meters and for lamps as our own lights: the game's own record dims a lamp by the camera's distance; a lamp's light at
+            // its visible flame; a lamp given a light). Installed at every start: XIris starts at Preset Off, and a preset or a character's saved settings switch the sun on only later, when it can no longer be installed.
+            if(scenery_ && scenery_->enabled && cfg_int("native.m2_lamps",1) && scenery_->lamps.init(r_))
                 scenery_->registry.lamps=&scenery_->lamps;
 #ifdef XI12_SCENE_DEBUG
             // Inspection: lamp identity on flat and eye slots (identity only; nothing consumes it).
@@ -6567,7 +6587,6 @@ namespace xi12::native
 		// draw-time caches
 		uint32_t dirty_ = DIRTY_ALL;
 		uint64_t epoch_ = 0;
-		bool look_sun_at_start_ = false;   // the look starts with the sun pass: the lamp registry is installed for it
 		bool up_ = false, ff_bound_ = false;
 		DXGI_FORMAT bound_rtv_format_ = DXGI_FORMAT_UNKNOWN, bound_dsv_format_ = DXGI_FORMAT_UNKNOWN;
 		D3D12_CPU_DESCRIPTOR_HANDLE bound_dsv_{};   // the game's depth bound with its target (bind_targets; 0: none)
