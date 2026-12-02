@@ -11,7 +11,9 @@
 //
 // `gather`: this frame's light added to the pixel's history, found where it stood last frame (the motion vectors), when
 //   the surface there is the same (its normal and view distance); with it the light's first two moments (its brightness
-//   and the brightness squared), whose difference is how grainy the pixel still is.
+//   and the brightness squared), whose difference is how grainy the pixel still is. The history is first kept within this
+//   frame's light around the pixel (its mean, give or take twice its spread; as temporal anti-aliasing clamps its
+//   history), so a moving shadow does not trail.
 // `spread`: that grain's measure for each pixel, from its own history once it has four frames, else from its neighbours.
 // `smooth`: one step of the smoothing (an a-trous wavelet: the same five taps each way, `step.z` pixels apart, 1, 2, 4,
 //   8): neighbours on the same surface (normal, and view distance as the surface's slope predicts it), by how close their
@@ -43,6 +45,8 @@ ConstantBuffer<Job> job : register(b0);
 #define MOST_FRAMES 32.0   // the history's weight is never under 1/32 of the new frame's... (1 / its frames)
 #define LEAST_SHARE 0.1    // ... nor the light's share under a tenth (it follows a change within about ten frames)
 #define LEAST_MOMENTS 0.2
+#define CLAMP_SPREAD 2.0   // the history's clamp: this frame's mean around the pixel, give or take twice its spread
+#define CLAMPED_FRAMES 3.0 // ... and a clamped history counts as this many frames at most
 float bright(float3 c) { return dot(c, float3(0.2126, 0.7152, 0.0722)); }
 float3 reflects(uint2 px) { return max(2 * albedo[px].rgb + specular[px].rgb, 0.02); }
 bool ours(uint2 px) { const float3 n = normal[px].xyz; return dot(n, n) > 0.25; }
@@ -53,8 +57,19 @@ float3 effects(float3 light, uint2 px) {
     return light * lerp(1, min(v, b) / max(b, 1e-4), step(1.0 / 255, b)) + max(v - b, 0);
 }
 
+// This frame's light's brightness around each pixel (a 5 x 5 square), for the history's clamp: the group's 8 x 8 pixels
+// and two more each way, -1 where a pixel is not ours.
+groupshared float around[12 * 12];
+float light_bright(int2 q) {
+    if (any(q < 0) || q.x >= (int)job.size.x || q.y >= (int)job.size.y || !ours(uint2(q))) return -1;
+    return min(bright(under[q].rgb / reflects(uint2(q))), 16);
+}
 [numthreads(8, 8, 1)]
-void gather(uint3 id : SV_DispatchThreadID) {
+void gather(uint3 id : SV_DispatchThreadID, uint3 group : SV_GroupID, uint3 in_group : SV_GroupThreadID, uint index : SV_GroupIndex) {
+    const int2 corner = int2(group.xy) * 8 - 2;
+    for (uint k = index; k < 144; k += 64)
+        around[k] = light_bright(corner + int2(k % 12, k / 12));
+    GroupMemoryBarrierWithGroupSync();
     if (id.x >= (uint)job.size.x || id.y >= (uint)job.size.y) return;
     const uint2 px = id.xy;
     const uint now = job.step.x & 1, last = now ^ 1;
@@ -94,7 +109,24 @@ void gather(uint3 id : SV_DispatchThreadID) {
     float3 added = light;
     float2 m = float2(lb, lb * lb);
     if (total > 0.01) {
-        const float4 before = sum / total;
+        float4 before = sum / total;
+        // The history kept within what this frame shows around the pixel (its light's mean, give or take twice its spread
+        // there): where a shadow or a light moved, the old light is pulled in and the history shortened, so it follows
+        // within a frame or two instead of trailing (a running character's shadow smeared behind its feet).
+        float mean = 0, square = 0, count = 0;
+        for (int y = 0; y < 5; ++y)
+            for (int x = 0; x < 5; ++x) {
+                const float a = around[(in_group.y + y) * 12 + in_group.x + x];
+                if (a < 0) continue;
+                mean += a, square += a * a, ++count;
+            }
+        mean /= count;   // (count is at least 1: the pixel itself)
+        const float spread = sqrt(max(square / count - mean * mean, 0)), hb = bright(before.rgb);
+        const float lo = mean - CLAMP_SPREAD * spread, hi = mean + CLAMP_SPREAD * spread;
+        if (hb < lo || hb > hi) {
+            before.rgb = hb > 1e-4 ? before.rgb * (clamp(hb, lo, hi) / hb) : light;
+            before.a = min(before.a, CLAMPED_FRAMES);
+        }
         frames = min(before.a + 1, MOST_FRAMES);
         added = lerp(before.rgb, light, max(1 / frames, LEAST_SHARE));
         m = lerp(sum_m / total, m, max(1 / frames, LEAST_MOMENTS));
