@@ -512,7 +512,7 @@ local function effects(c)
             .. 'frames, armour plates, crests in the ground. 0%: outer shapes only.',
             { vr_why = CEL_VR, off = not c.on('cel') or not c.on('cel_outline') }),
         slider('cel_fade', 'Line Distance', 0, 200, '%.0f', 1, 'Beyond this distance lines thin out, so far trees '
-            .. 'and crowds are not covered in them. 0: lines keep their full weight at any distance.',
+            .. 'and crowds are not covered in them. Lower: they thin out nearer. 200: never.',
             { vr_why = CEL_VR, off = not c.on('cel') or not c.on('cel_outline'), step = 5 }),
         slider('cel_shade', 'Flat Shading', 0, 100, PCT, 100, 'Light and shade painted in a few flat tones, like a cel. '
             .. 'Textures and the sky are not affected. 0%: the normal shading.', { vr_why = CEL_VR, off = not c.on('cel') }),

@@ -27,7 +27,7 @@ struct LookOptions {
     // Outlines: inked lines where the depth breaks (a character against what is behind it, a roof against the sky), always
     // black. cel_outline: 0 none, to 1 (a bold line; lower is a finer, lighter one). cel_width: in pixels of a 1080-line
     // window, growing with the window. cel_detail: lines where a surface folds (ledges, armour plates), 0 to 1.
-    // cel_fade: the distance from which lines thin out (0: never).
+    // cel_fade: the distance from which lines thin out (200: never; 0: from a unit away, the most).
     // Flat tones: each surface's brightness smoothed (its texture's grain left out) and stepped into `cel_tones` tones;
     // the texture's own detail, the sky, the darkest darks and the brightest lights are kept. cel_shade: 0 none, to 1.
     uint32_t cel = 0;

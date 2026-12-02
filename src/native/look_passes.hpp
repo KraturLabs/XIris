@@ -21,7 +21,7 @@ public:
     };
     // Cel shading (outlines and flat tones): the world's depth as a texture, its size, the lines' weight (0 to 1), their width in
     // pixels of a 1080-line window, the fold lines' strength, the distance lines
-    // thin out from (0: never), and the camera projection's _43, _34 and _33 (zeros: not known, no thinning).
+    // thin out from (200: never), and the camera projection's _43, _34 and _33 (zeros: not known, no thinning).
     // cel, cel_bands: the flat tones' strength (0: none) and how many; it reads the same depth.
     struct Outline { D3D12_CPU_DESCRIPTOR_HANDLE depth; UINT depth_width, depth_height; float strength, width, detail, fade;
                      float depth_map[3]; float cel, cel_bands;

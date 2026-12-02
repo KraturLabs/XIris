@@ -187,7 +187,7 @@ float outline_ink(float2 pos) {
             over_plant = plant && abs(kind - 3) < 0.5;
         }
         const float away = view_distance(near_side);
-        if (outline_fade > 0 && away > outline_fade) weight *= max(0.35, outline_fade / away);
+        if (outline_fade < 200 && away > max(outline_fade, 1)) weight *= max(0.35, max(outline_fade, 1) / away);
         const float r = max(1.0, reach * weight);
         // Two reaches a pixel apart: the line's outer edge fades over that pixel.
         const float a1 = depth_at(pos + s * r), b1 = depth_at(pos - s * r);
@@ -198,9 +198,10 @@ float outline_ink(float2 pos) {
         if (!plant || abs(kind_at(fa > fb ? pos + s * fine : pos - s * fine) - 3) >= 0.5) broken = max(broken, outline_inner(c, fa, fb));
     }
     float ink = max(broken, fold * outline_detail) * (1 - (1 - outline) * (1 - outline));
-    // Far lines thin out, as a drawing leaves the leaves of a distant tree unlined.
+    // Far lines thin out, as a drawing leaves the leaves of a distant tree unlined. The slider's top (200) never thins
+    // them; its bottom thins them from a unit away.
     const float distance = view_distance(nearest);
-    if (outline_fade > 0 && distance > outline_fade) ink *= outline_fade / distance;
+    if (outline_fade < 200 && distance > max(outline_fade, 1)) ink *= max(outline_fade, 1) / distance;
     return ink;
 }
 // The lines in two passes before the window pass, which darkens by the result (ink_picture). The ink pass draws this
