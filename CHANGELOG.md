@@ -1,10 +1,13 @@
 # Changes
 
-## Unreleased
+## 1.0.5
 
 - Fixed: since XIris starts with the game's own lighting (1.0.1), a game started without the sun in `xiris.ini` never read
   the lamps themselves, so **Light at the Visible Flame**, **Add Missing Lamp Lights** and the lamps' own strength did nothing all
   session, even after a preset switched the sun on (Show Light Sources: dark rims only). The lamps are read at every start now.
+- Fixed: Nameplate 0.60 stopped at load with error -4 under XIris, and names fell back to the game's own font. XIris's timing
+  wrote a jump over the start of the game's two tick functions, which such tools find by their first bytes; the functions are
+  now left as the game has them, and the game's calls into them move instead. Reported in KraturLabs/XIris#7.
 - `xiris.log` names the XIris version at its start, and when `xiris-helper.exe` and `d3d8.dll` come from different versions
   (one of them not replaced in an update) the log says so, instead of only "exit code 4", and the helper is no longer started
   again every minute and at every setting that needs it: each try would be refused the same way until the game restarts.
@@ -26,6 +29,8 @@
 - **AMD Ray Regeneration** (Path Tracing tab, off at first): with FSR, AMD's own machine-learned grain remover in place of
   XIris's, on Radeon RX 9000 cards and newer (Windows 11). Elsewhere XIris's filter runs and the row says why. Not yet tested on
   such a card. The download has one more AMD file, the signed `amd_fidelityfx_denoiser_dx12.dll`.
+- Fixed: path tracing in the headset could crash the game at its first frame, reading a character's place that no longer
+  held one (seen with FSR; the same code runs with Ray Reconstruction).
 
 ## 1.0.4
 
