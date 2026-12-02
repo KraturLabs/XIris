@@ -3495,6 +3495,7 @@ void Helper::view_job(ID3D12GraphicsCommandList2 *list, Opened &g, const Slot *s
         if (asked && g.clean_heap && up && up->fits(g.desc)) {
             traced = traced_pass(list, g, *slot, width, height, r);
             cleaned = traced && clean_pass(list, g, *slot, slot->reset != 0 || viewed_before_[v] || clean_missed_[v]);
+            traced = cleaned;   // (traced but not filtered: today's light this frame, never Ray Reconstruction's branch)
         } else
             traced_said(!g.clean_heap ? "waiting: our own grain remover is not made for these pictures" :
                         !up || !up->fits(g.desc) ? "waiting: FSR is not made for these pictures" :
