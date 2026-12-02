@@ -52,6 +52,7 @@ public:
         const DirectX::XMFLOAT3 &eye, const ZoneLight *light, const DirectX::XMFLOAT4X4 &view, const DirectionalShadows *shadows = nullptr);
     void material_state(const D3D12_SAMPLER_DESC (&samplers)[2]) { memcpy(samplers_,samplers,sizeof samplers_); }
     void fog_state(bool enabled) { fog_enabled_=enabled; }
+    void fill_state(bool wireframe) { wireframe_=wireframe; }
     // A flat view that is not the game camera (detached inspection camera) takes the independent-view lamp inputs.
     void independent_view(bool enabled) { independent_view_=enabled; }
     unsigned last_surfaces() const { return last_surfaces_; }
@@ -276,7 +277,7 @@ private:
     uint64_t uploaded_surface_version_ = UINT64_MAX;
     bool pipeline_attempted_ = false;
     D3D12_SAMPLER_DESC samplers_[2]{};
-    bool fog_enabled_=false, independent_view_=false;
+    bool fog_enabled_=false, independent_view_=false, wireframe_=false;
     unsigned last_surfaces_=0;
     bool pipeline();
     // instanced: the depth pipeline with each caster's clip matrix in a per-instance stream (slot 2).

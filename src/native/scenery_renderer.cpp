@@ -452,7 +452,8 @@ ID3D12PipelineState *SceneryRenderer::state(DXGI_FORMAT color,DXGI_FORMAT depth,
     ours=ours && own;                 // this draw lit by our own light (not a cut-out)
     const bool lamps=own && sun_lamps_;   // lamps and torches as our own lights: the lamp surface as a fifth target
     const bool paint=lamps && sun_paint_;  // ... and the layered own colour as a sixth
-    const uint64_t key=unsigned(color)|(uint64_t(unsigned(depth))<<16)|(uint64_t(cull)<<32)|(uint64_t(surface.blend)<<36)|(uint64_t(bias)<<40)|(uint64_t(instanced)<<48)|(uint64_t(rigid)<<49)|(uint64_t(sun)<<50)|(uint64_t(own)<<51)|(uint64_t(ours)<<52)|(uint64_t(lamps)<<53)|(uint64_t(paint)<<54);
+    const bool wire=wireframe_ && !shadow;   // Ashita's /fillmode (shadow maps stay solid)
+    const uint64_t key=unsigned(color)|(uint64_t(unsigned(depth))<<16)|(uint64_t(cull)<<32)|(uint64_t(surface.blend)<<36)|(uint64_t(bias)<<40)|(uint64_t(instanced)<<48)|(uint64_t(rigid)<<49)|(uint64_t(sun)<<50)|(uint64_t(own)<<51)|(uint64_t(ours)<<52)|(uint64_t(lamps)<<53)|(uint64_t(paint)<<54)|(uint64_t(wire)<<55);
     auto found=pipelines_.find(key); if(found!=pipelines_.end()) return found->second.Get();
     D3D12_GRAPHICS_PIPELINE_STATE_DESC p{};
     p.pRootSignature=root_.Get(); p.VS={vs_->GetBufferPointer(),vs_->GetBufferSize()}; p.PS={ps_->GetBufferPointer(),ps_->GetBufferSize()};
@@ -468,7 +469,7 @@ ID3D12PipelineState *SceneryRenderer::state(DXGI_FORMAT color,DXGI_FORMAT depth,
         {"CLIP",2,DXGI_FORMAT_R32G32B32A32_FLOAT,2,32,D3D12_INPUT_CLASSIFICATION_PER_INSTANCE_DATA,1},
         {"CLIP",3,DXGI_FORMAT_R32G32B32A32_FLOAT,2,48,D3D12_INPUT_CLASSIFICATION_PER_INSTANCE_DATA,1}};
     p.InputLayout={input,instanced?9u:5u}; p.SampleMask=UINT_MAX; p.PrimitiveTopologyType=D3D12_PRIMITIVE_TOPOLOGY_TYPE_TRIANGLE;
-    p.RasterizerState.FillMode=D3D12_FILL_MODE_SOLID; p.RasterizerState.CullMode=D3D12_CULL_MODE(cull); p.RasterizerState.DepthClipEnable=TRUE;
+    p.RasterizerState.FillMode=wire?D3D12_FILL_MODE_WIREFRAME:D3D12_FILL_MODE_SOLID; p.RasterizerState.CullMode=D3D12_CULL_MODE(cull); p.RasterizerState.DepthClipEnable=TRUE;
     p.RasterizerState.DepthBias=shadow?0:-int(bias);
     p.RasterizerState.SlopeScaledDepthBias=shadow?(bias?3.f:1.f):0.f;
     auto &blend=p.BlendState.RenderTarget[0]; blend.RenderTargetWriteMask=D3D12_COLOR_WRITE_ENABLE_ALL;
