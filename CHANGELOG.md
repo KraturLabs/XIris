@@ -6,7 +6,9 @@
   the lamps themselves, so **Light at the Visible Flame**, **Add Missing Lamp Lights** and the lamps' own strength did nothing all
   session, even after a preset switched the sun on (Show Light Sources: dark rims only). The lamps are read at every start now.
 - `xiris.log` names the XIris version at its start, and when `xiris-helper.exe` and `d3d8.dll` come from different versions
-  (one of them not replaced in an update) the log says so, instead of only "exit code 4". Reported in KraturLabs/XIris#9.
+  (one of them not replaced in an update) the log says so, instead of only "exit code 4", and the helper is no longer started
+  again every minute and at every setting that needs it: each try would be refused the same way until the game restarts.
+  Reported in KraturLabs/XIris#9.
 
 ## 1.0.4
 

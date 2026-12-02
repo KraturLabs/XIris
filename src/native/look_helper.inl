@@ -1406,13 +1406,14 @@ void helper_frame_end(const LookOptions &want) {
     if (look_.helper_serial!=helper_serial_) { helper_serial_=look_.helper_serial; helper_rearm_=true; helper_auto_tries_=0; }
     // Stopped (it owed an answer for a second, or it ended): a new try by itself a minute later, three times at most
     // since the last one asked for, so one stall of the PC does not cost the lighting for the rest of the session.
+    // A helper of another XIris version refuses every start: no new try of either kind until the game restarts.
     if (link.state()!=LookLink::Dead) helper_dead_since_=0;
     else if (!helper_dead_since_) helper_dead_since_=GetTickCount64();
-    else if (!helper_rearm_ && helper_auto_tries_<3 && GetTickCount64()-helper_dead_since_>=60000) {
+    else if (!helper_rearm_ && helper_auto_tries_<3 && !link.other_version() && GetTickCount64()-helper_dead_since_>=60000) {
         helper_rearm_=true; helper_dead_since_=0;
         log("native: look helper: stopped for a minute; new try %u of 3 by itself",++helper_auto_tries_);
     }
-    if (helper_rearm_) {
+    if (helper_rearm_ && !link.other_version()) {
         if (link.state()!=LookLink::Dead) {
             helper_rearm_=false;
             long state=look::PartOff; unsigned result=0;
@@ -2153,7 +2154,8 @@ uint32_t framegen_maker_for(uint32_t choice) const {
 std::string helper_report() const {
     const LookLink &link=r_.look_link;
     if (!look_used_.helper) return {};
-    if (link.state()==LookLink::Dead) return std::string(" Helper: stopped after a failure (")+link.why()+"); /look helper on tries again.";
+    if (link.state()==LookLink::Dead) return std::string(" Helper: stopped after a failure (")+link.why()+(link.other_version() ?
+        "); not tried again until the game restarts." : "); /look helper on tries again.");
     if (link.state()==LookLink::Starting) return " Helper: starting.";
     if (look_used_.dlss && helper_sr_published_ && !strcmp(helper_gate_,"the helper is opening new pictures"))
         return std::string(" ")+upscaler_name(look_used_.upscaler)+": being made (a few seconds; the plain picture meanwhile).";

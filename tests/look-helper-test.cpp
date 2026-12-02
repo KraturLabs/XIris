@@ -4060,8 +4060,8 @@ int wmain(int argc, wchar_t **argv) {
     {
         const double t0 = now_ms();
         check(link.start(gpu.dev.Get(), gpu.fence.Get(), g_exe, 0, {}, look::version + 98), "wrong version: launched");
-        check(!wait_ready(link, 15000) && link.state() == LookLink::Dead && std::strstr(link.why(), "exit code 4"),
-              "wrong version: refused (exit code 4)");
+        check(!wait_ready(link, 15000) && link.state() == LookLink::Dead && std::strstr(link.why(), "exit code 4") &&
+              link.other_version(), "wrong version: refused (exit code 4), named as another version");
         check(now_ms() - t0 < 5000, "wrong version: refused fast");
         check(link.rearm(), "wrong version: re-arm");
     }
