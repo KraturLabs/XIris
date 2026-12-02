@@ -195,8 +195,9 @@ void effect_light_note(UINT primitives) {
     for(int i=0;i<3;++i) l.colour[i]=colour[i]*amount;
     effect_lights_.push_back(l);
 }
-// Into the hand-off's lamps, after the lamps and torches: each as a light of our own (kind 2), its colour kept and its
-// strength by what was drawn there (1 at the most), times the dial; its light reaches `spell_reach` units.
+// Into the hand-off's lamps, after the lamps and torches: each as a spell's light (kind 3: a ball of light on the
+// characters within it, look_lamps.hlsli's spell_ball), its colour kept and its strength by what was drawn there (1 at
+// the most), times the dial; its light reaches `spell_reach` units.
 void effect_lights_slot(look::Slot &slot) {
     if(effect_lights_frame_!=r_.frame || effect_lights_.empty() || !(slot.lamp_gain>0 || slot.lamp_direct>0) || !effect_lights_wanted()) return;
     uint32_t added=0;
@@ -208,7 +209,7 @@ void effect_lights_slot(look::Slot &slot) {
         const float power=3.f*look_used_.spell_light*(std::min)(1.f,l.weight*0.5f)/most;
         const uint32_t i=slot.lamp_count++;
         slot.lamp[i]={{l.at[0],l.at[1]-1.5f,l.at[2]},look_used_.spell_reach,{l.colour[0]*power,l.colour[1]*power,l.colour[2]*power},0.3f};
-        slot.lamp_kinds[i/16]|=2u<<(2*(i%16));
+        slot.lamp_kinds[i/16]|=3u<<(2*(i%16));
         ++added;
     }
     effect_light_most_=(std::max)(effect_light_most_,added);
