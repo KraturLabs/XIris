@@ -82,7 +82,7 @@ private:
     uintptr_t position_getter_ = 0;
     ActorServerHide server_hide_{};
     ZoneLight light_{};
-    uint64_t samples_ = 0, frames_without_light_ = 0;
+    uint64_t samples_ = 0, frames_without_light_ = 0, second_light_ = 0;
     bool fresh_ = false;
     const bool *inspection_active_ = nullptr;
 };
