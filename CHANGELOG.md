@@ -17,6 +17,9 @@
 - **AMD Ray Regeneration** (Path Tracing tab, off at first): with FSR, AMD's own machine-learned grain remover in place of
   XIris's, on Radeon RX 9000 cards and newer (Windows 11). Elsewhere XIris's filter runs and the row says why. Not yet tested on
   such a card. The download has one more AMD file, the signed `amd_fidelityfx_denoiser_dx12.dll`.
+- A crash on zone change is fixed (in `FFXiMain.dll`, seen zoning into San d'Oria with Windower): the game can set up a
+  character's model before the new zone has loaded, and a check missing from the game's own code then read a bad address.
+  XIris adds that check, as the game's twin of that code already has it. Reported in KraturLabs/XIris#1.
 
 ## 1.0.4
 
