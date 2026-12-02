@@ -163,7 +163,7 @@ void spread(uint3 id : SV_DispatchThreadID) {
                 total += w;
             }
         sm /= max(total, 1e-6);
-        grain = max(sm.y - sm.x * sm.x, 0) * 4 / h.a;   // (fewer frames: more grain than the neighbours show)
+        grain = max(sm.y - sm.x * sm.x, 0);
     }
     smoothed[0][px] = float4(h.rgb, grain);
 }
