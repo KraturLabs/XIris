@@ -675,6 +675,12 @@ namespace xi12::native
 		eye_commands = 0;
 		eye_refs_.clear();
 		queue->Signal(fence_, ++fence_value);
+		for (ID3D12Fence *f : signal_after_)
+		{
+			queue->Signal(f, 1);
+			f->Release();
+		}
+		signal_after_.clear();
 		alloc_fence_[alloc_index_] = fence_value;
 		ring_marks_.emplace_back(fence_value, ring_head_);
 		srv_marks_.emplace_back(fence_value, srv_head_);

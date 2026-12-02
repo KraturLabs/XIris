@@ -115,12 +115,15 @@ namespace xi12::native
 		size_t pso_count() const { return psos_.size(); }
 		double compile_ms = 0, pso_ms = 0;          // D3DCompile time, CreateGraphicsPipelineState time
 		uint64_t compiled = 0, from_disk = 0, psos_created = 0;
+		// A shader through the cache pack beside the DLL (shader-cache.bin): compiled once per install, not once per
+		// session. Null when it fails (logged). The blob stays the cache's. Our own passes' too, by Renderer::shaders.
+		ID3DBlob *compile(const std::string &src, const char *entry, const char *target, const wchar_t *dxil_target = nullptr,
+			UINT flags = D3DCOMPILE_OPTIMIZATION_LEVEL2);
 	private:
 		Renderer *r_ = nullptr;
 		bool eye_fog_ = true;   // fixed-function eye draws fog on the eye's depth (former switch native.vr_eye_fog)
 		std::unordered_map<uint64_t, ID3D12PipelineState *> psos_;
 		std::unordered_map<uint64_t, ID3DBlob *> blobs_;
-		ID3DBlob *compile(const std::string &src, const char *entry, const char *target, const wchar_t *dxil_target = nullptr);
 		HRESULT compile_dxil(const std::string &src, const wchar_t *entry, const wchar_t *target, ID3DBlob **code, ID3DBlob **errors);
 		std::string ff_vs_source(const DrawKey &k, const VertexDecl &decl);
 		std::string ff_ps_source(const DrawKey &k);

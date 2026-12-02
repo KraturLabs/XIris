@@ -376,6 +376,7 @@ float sun_visibility(float3 p) {
 	bool Pipeline::init(Renderer *r)
 	{
 		r_ = r;
+		r->shaders = this;
 		// Eye draws fog on the eye's own depth (the fix behind the former switch native.vr_eye_fog; eyes only, k.stereo).
 		eye_fog_ = true;
 		HMODULE m = LoadLibraryW(L"d3dcompiler_47.dll");
@@ -489,11 +490,13 @@ float sun_visibility(float3 p) {
 		return hr;
 	}
 
-	ID3DBlob *Pipeline::compile(const std::string &src, const char *entry, const char *target, const wchar_t *dxil_target)
+	ID3DBlob *Pipeline::compile(const std::string &src, const char *entry, const char *target, const wchar_t *dxil_target, UINT flags)
 	{
 		uint64_t h = fnv1a(src.data(), src.size());
 		h = fnv1a(entry, strlen(entry), h);
 		h = fnv1a(target, strlen(target), h);
+		if (flags != D3DCOMPILE_OPTIMIZATION_LEVEL2)   // (the game's shaders keep their keys)
+			h = fnv1a(&flags, sizeof flags, h);
 		auto it = blobs_.find(h);
 		if (it != blobs_.end())
 			return it->second;
@@ -515,7 +518,7 @@ float sun_visibility(float3 p) {
 		ID3DBlob *code = nullptr, *err = nullptr;
 		const HRESULT hr = dxil_target
 			? compile_dxil(src, entry[0] == 'v' ? L"vs_main" : L"ps_main", dxil_target, &code, &err)
-			: d3dcompile_(src.data(), src.size(), "xi12", nullptr, nullptr, entry, target, D3DCOMPILE_OPTIMIZATION_LEVEL2, 0, &code, &err);
+			: d3dcompile_(src.data(), src.size(), "xi12", nullptr, nullptr, entry, target, flags, 0, &code, &err);
 		QueryPerformanceCounter(&t1);
 		QueryPerformanceFrequency(&qf);
 		compile_ms += 1000.0 * static_cast<double>(t1.QuadPart - t0.QuadPart) / static_cast<double>(qf.QuadPart);

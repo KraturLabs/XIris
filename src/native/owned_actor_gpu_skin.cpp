@@ -1,4 +1,5 @@
 #include "owned_actor_gpu_skin.hpp"
+#include "pipeline.hpp"
 #include "xi.hpp"
 #include <d3dcompiler.h>
 #include <cmath>
@@ -66,10 +67,10 @@ bool OwnedActorGpuSkin::init(Renderer &renderer) {
     if(FAILED(r_->dev->CheckFeatureSupport(D3D12_FEATURE_D3D12_OPTIONS,&options,sizeof options)) || !options.DoublePrecisionFloatShaderOps) {
         log("native: owned GPU skin unavailable (double precision shader operations)");return false;
     }
-    ComPtr<ID3DBlob> shader,error,signature;
-    if(FAILED(D3DCompile(shader_source,sizeof(shader_source)-1,"owned_actor_gpu_skin",nullptr,nullptr,"main","cs_5_0",
-        D3DCOMPILE_ENABLE_STRICTNESS|D3DCOMPILE_OPTIMIZATION_LEVEL3,0,&shader,&error))) {
-        log("native: owned GPU skin compile failed: %s",error?static_cast<const char *>(error->GetBufferPointer()):"no diagnostic");return false;
+    ComPtr<ID3DBlob> shader,signature;   // (through the shader cache)
+    if(!(shader=r_->shaders->compile(std::string(shader_source,sizeof(shader_source)-1),"main","cs_5_0",nullptr,
+        D3DCOMPILE_ENABLE_STRICTNESS|D3DCOMPILE_OPTIMIZATION_LEVEL3))) {
+        log("native: owned GPU skin compile failed (the compile line before)");return false;
     }
     D3D12_ROOT_PARAMETER params[5]{};
     params[0].ParameterType=D3D12_ROOT_PARAMETER_TYPE_32BIT_CONSTANTS;params[0].Constants.Num32BitValues=1;

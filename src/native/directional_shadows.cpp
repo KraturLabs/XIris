@@ -95,10 +95,13 @@ bool DirectionalShadows::init(Device &device, Renderer &renderer, const WorldCas
         }
         return result;
     };
-    ComPtr<ID3DBlob> code, errors;
-    if (FAILED(D3DCompile(shader, sizeof(shader) - 1, "sun_moon_depth", nullptr, nullptr, "vs_main", "vs_5_0",
-            D3DCOMPILE_OPTIMIZATION_LEVEL3, 0, &code, &errors))) {
-        log("native: sun/moon depth shader failed (%s)", errors ? static_cast<const char *>(errors->GetBufferPointer()) : "");
+    const auto compile = [&](const char *entry, const char *target, ComPtr<ID3DBlob> &out) {   // through the shader cache
+        return (out = renderer.shaders->compile(std::string(shader, sizeof(shader) - 1), entry, target, nullptr,
+            D3DCOMPILE_OPTIMIZATION_LEVEL3)) != nullptr;
+    };
+    ComPtr<ID3DBlob> code;
+    if (!compile("vs_main", "vs_5_0", code)) {
+        log("native: sun/moon depth shader failed (the compile line before)");
         return false;
     }
     const D3D12_INPUT_ELEMENT_DESC position{"POSITION", 0, DXGI_FORMAT_R32G32B32_FLOAT, 0, 0,
@@ -127,15 +130,11 @@ bool DirectionalShadows::init(Device &device, Renderer &renderer, const WorldCas
     if (!ready_)
         log("native: sun/moon depth pipeline or resource creation failed");
     detail_requested_ = cfg_int("native.sun_moon_player_detail", 1) != 0 || near_requested;
-    const auto compile = [&](const char *entry, const char *target, ID3DBlob **out) {
-        return SUCCEEDED(D3DCompile(shader, sizeof(shader) - 1, "sun_moon_depth", nullptr, nullptr, entry, target,
-            D3DCOMPILE_OPTIMIZATION_LEVEL3, 0, out, nullptr));
-    };
     if (ready_ && actor_caster) {
         const D3D12_INPUT_ELEMENT_DESC actor_layout[]{position,
             {"TEXCOORD", 0, DXGI_FORMAT_R32G32_FLOAT, 1, 0, D3D12_INPUT_CLASSIFICATION_PER_VERTEX_DATA, 0}};
         ComPtr<ID3DBlob> vs, ps;
-        if (compile("actor_vs", "vs_5_0", &vs) && compile("actor_ps", "ps_5_0", &ps)) {
+        if (compile("actor_vs", "vs_5_0", vs) && compile("actor_ps", "ps_5_0", ps)) {
             desc.VS = {vs->GetBufferPointer(), vs->GetBufferSize()};
             desc.PS = {ps->GetBufferPointer(), ps->GetBufferSize()};
             desc.InputLayout = {actor_layout, UINT(std::size(actor_layout))};
@@ -159,7 +158,7 @@ bool DirectionalShadows::init(Device &device, Renderer &renderer, const WorldCas
             {"WORLD", 2, DXGI_FORMAT_R32G32B32A32_FLOAT, 2, 32, D3D12_INPUT_CLASSIFICATION_PER_INSTANCE_DATA, 1},
             {"WORLD", 3, DXGI_FORMAT_R32G32B32A32_FLOAT, 2, 48, D3D12_INPUT_CLASSIFICATION_PER_INSTANCE_DATA, 1}};
         ComPtr<ID3DBlob> vs, ps;
-        if (compile("cutout_vs", "vs_5_0", &vs) && compile("cutout_ps", "ps_5_0", &ps)) {
+        if (compile("cutout_vs", "vs_5_0", vs) && compile("cutout_ps", "ps_5_0", ps)) {
             desc.VS = {vs->GetBufferPointer(), vs->GetBufferSize()};
             desc.PS = {ps->GetBufferPointer(), ps->GetBufferSize()};
             desc.InputLayout = {cutout_layout, UINT(std::size(cutout_layout))};
@@ -167,7 +166,7 @@ bool DirectionalShadows::init(Device &device, Renderer &renderer, const WorldCas
             create_pipeline(desc, cutout_pso_, near_cutout_pso_);
             if (cutout_pso_ && cfg_int("native.sun_moon_cutout_pose_atlas", 1)) {
                 ComPtr<ID3DBlob> atlas_vs;
-                if (compile("cutout_atlas_vs", "vs_5_0", atlas_vs.GetAddressOf())) {
+                if (compile("cutout_atlas_vs", "vs_5_0", atlas_vs)) {
                     auto atlas_desc = desc;
                     std::array<D3D12_INPUT_ELEMENT_DESC, std::size(cutout_layout)> input;
                     std::copy(std::begin(cutout_layout) + 1, std::end(cutout_layout), input.begin());
