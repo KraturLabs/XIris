@@ -703,6 +703,8 @@ bool lamp_light(uint2 px, bool softly, bool trace, out float3 light, out float s
         float3 gives = lamp_colour[i].rgb * (window * window / (body ? max(max(lamp_colour[i].r, max(lamp_colour[i].g, lamp_colour[i].b)), 1e-4)
                                                                      : max(d2, 1e-2) / toward));
         gives /= max(1, max(gives.r, max(gives.g, gives.b)));
+        if (ball > 0)
+            gives *= spell_ball_share(i, ball, dot(n, way));
         if (trace && !body && ball < 1 && gap > 1.05 + lift) {
             if (marked)
                 ray.Origin = carded ? p + (dot(card, way) < 0 ? -card : card) * (0.02 + 1e-5 * w) : p + way * lift;

@@ -33,6 +33,17 @@ uint lamp_kind(uint i) { return (lamp_kinds[i / 64][(i / 16) & 3] >> (2 * (i % 1
 // within the ball takes the light whichever way it faces, as if lit from outside (1 within 1 unit, fading to 0 at 1.75:
 // the ordinary rule), and a blocker takes only the light beyond that share. 0: outside it, or not a spell's light.
 float spell_ball(uint i, float gap) { return lamp_kind(i) == 3 ? saturate((1.75 - gap) / 0.75) : 0; }
+// The share of that light (as any lamp gives it, capped) a character's point takes where the ball lights it: a coloured
+// light's whole, a light with little colour of its own by how much it has (none for a pure grey). Every white-magic spell
+// opens with about a second of pale light at full strength (Cure, Haste, Shell, Poisona alike) that, over the whole body,
+// washed the caster out in white; the coloured light after it is kept. `facing`: how squarely the point faces the light
+// (what faces it is lit as by any lamp).
+float spell_ball_share(uint i, float ball, float facing) {
+    const float3 c = lamp_colour[i].rgb;
+    const float most = max(c.r, max(c.g, c.b));
+    const float colourful = most > 0 ? saturate(2 * (1 - min(c.r, min(c.g, c.b)) / most)) : 1;
+    return lerp(1, colourful, saturate(ball - max(facing, 0)));
+}
 // The lamps that may reach world point `p`: the wide ones, then its column's. Walk k from 0 below `count` with lamp_of.
 struct LampWalk { uint first, count; };
 LampWalk lamp_walk(float3 p) {

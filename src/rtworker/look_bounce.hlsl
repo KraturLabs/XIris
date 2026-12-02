@@ -617,12 +617,13 @@ float3 truth_lamp_gives(uint i, float3 p, float3 n, float3 face, bool along, flo
     const float gap = sqrt(d2);
     const float3 way = to / max(gap, 1e-4);
     const bool body = truth_glass_body(i, gap);
-    const float toward = body ? 1 : max(dot(n, way), truth_spell_ball(i, gap));
+    const float ball = truth_spell_ball(i, gap);
+    const float toward = body ? 1 : max(dot(n, way), ball);
     if (toward <= 0 || (!body && !along && dot(face, way) <= 0)) return 0;
     const float edge = gap / reach, window = saturate(1 - edge * edge * edge * edge);
     const float3 gives = lamp_colour[i].rgb * (window * window / (body ? max(max(lamp_colour[i].r, max(lamp_colour[i].g, lamp_colour[i].b)), 1e-4)
                                                                      : max(d2, 1e-2) / toward));
-    return gives / max(1, max(gives.r, max(gives.g, gives.b)));
+    return gives / max(1, max(gives.r, max(gives.g, gives.b))) * (ball > 0 ? spell_ball_share(i, ball, dot(n, way)) : 1);
 }
 bool truth_lamp_blocked(uint i, float3 p, float3 face, float lift, bool along, float body_gap, inout uint rng, uint own = 0xFFFFFFFF) {
     const float3 to = lamp_at[i].xyz - p;
