@@ -20,7 +20,8 @@ local function has(list, item) for _, v in ipairs(list) do if v == item then ret
 
 -- The renderer: its start values and what this machine can do.
 local START = { ready = '1', look = '1', preset = '2', preset_keys = 'sun,detail,sun_cutouts,sun_soft,sun_bounce,lamps_own,lamps_all,ao,ao_bodies,shafts,traced_bounces,traced_lamps,lamp_size,lamps_far,vr_edge', world = '100', vsync = '0', fps_limit = '1', fps_background = '0', cutscene_speed = '1', framegen = '0', state_timing = 'on', state_smooth = '44 of 44',
-    detail = '1', aniso = '1', sharpen = '0.300', dlss = '1',
+    detail = '1', aniso = '1', sharpen = '0.300', dlss = '1', cel = '0', cel_outline = '0.800', cel_width = '2.500',
+    cel_detail = '0.700', cel_fade = '40.000', cel_shade = '0.500', cel_tones = '3.000',
     vr_dlss = '3', vr_edge = '35.000', sun = '1', sun_own = '1', sun_cutouts = '1', sun_characters = '1', sun_bounce = '1',
     bounce_ours = '1', lamps_own = '1', lamps_marked = '1', ao = '1', ao_strength = '0.600', shafts = '1', shaft_strength = '0.500',
     sun_darkness = '0.300', sun_characters_shade = '0.200', min_light = '0.750', sun_tilt = '15.000', night = '0.500',
@@ -39,7 +40,7 @@ local FLAGS = { vsync = 'vsync', spacewarp = 'vr_spacewarp', detail = 'detail', 
     ['lamps body'] = 'lamps_body', ['lamps single'] = 'lamps_single', ['lamps plants'] = 'lamps_plants',
     ['lamps crystals'] = 'lamps_crystals', ['lamps windows'] = 'lamps_windows', ['lamps all'] = 'lamps_all',
     ['lamps indoors'] = 'lamps_indoors', ['lamps characters'] = 'lamps_marked', ['traced dome'] = 'traced_dome',
-    ['traced surfaces'] = 'traced_surfaces', ['traced screen'] = 'traced_screen' }
+    ['traced surfaces'] = 'traced_surfaces', ['traced screen'] = 'traced_screen', cel = 'cel' }
 local NUMBERS = { ['bounce floor'] = { 'bounce_floor', 0, 1 }, ['sun strength'] = { 'sun_strength', 0, 1 },
     ['lamps indoorlight'] = { 'lamps_indoor_light', 0, 1 }, sharpen = { 'sharpen', 0, 1 }, night = { 'night', 0, 1 }, mist = { 'mist', 0, 1 }, ['vr edge'] = { 'vr_edge', 0, 60 },
     ['sun plantself'] = { 'plant_self', 0, 1 }, ['sun rocksoft'] = { 'rock_soft', 0, 1 }, ['sun size'] = { 'sun_size', 0.1, 2 },
@@ -56,7 +57,9 @@ local NUMBERS = { ['bounce floor'] = { 'bounce_floor', 0, 1 }, ['sun strength'] 
     ['traced sky'] = { 'traced_sky', 0, 1 }, ['traced shine'] = { 'traced_shine', 0, 1 }, ['traced rough'] = { 'traced_rough', 0.05, 1 },
     ['traced water'] = { 'traced_water', 0, 1 }, ['traced maps'] = { 'material_maps', 0, 3 },
     ['shafts strength'] = { 'shaft_strength', 0, 2 }, ['shafts fog'] = { 'air_fog', 0, 1 },
-    ['shafts streaks'] = { 'streaks', 0, 1 } }
+    ['shafts streaks'] = { 'streaks', 0, 1 }, ['cel outline'] = { 'cel_outline', 0, 1 }, ['cel width'] = { 'cel_width', 0.5, 4 },
+    ['cel detail'] = { 'cel_detail', 0, 1 }, ['cel fade'] = { 'cel_fade', 0, 200 }, ['cel shade'] = { 'cel_shade', 0, 1 },
+    ['cel tones'] = { 'cel_tones', 2, 8 } }
 local MODES = { off = 0, dlaa = 1, quality = 2, balanced = 3, performance = 4 }
 local WORDS = { dlss = { 'dlss', MODES }, ['dlss vr'] = { 'vr_dlss', MODES }, upscaler = { 'upscaler', { auto = 0, dlss = 1, fsr = 2 } }, ['framegen by'] = { 'framegen_by', { auto = 0, dlss = 1, fsr = 2 } }, framegen = { 'framegen', { off = 0, ['2x'] = 1, ['3x'] = 2, ['4x'] = 3 } },
     ['dlss traced'] = { 'traced_dlss', { same = 0, dlaa = 1, quality = 2, balanced = 3, performance = 4 } },

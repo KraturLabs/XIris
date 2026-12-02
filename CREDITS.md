@@ -19,6 +19,12 @@ wrote its own code.
 Two of the findings XIris uses through TrueFPS are ones TrueFPS credits to others: the signature of the game's frame-limit
 setter from atom0s's fps add-on for Ashita (GPL-3.0-or-later), and the cutscene detection from Spiken's and atom0s's fastcs.
 
+## Contributed
+
+| Who | What |
+|---|---|
+| [AssortedGoods](https://github.com/AssortedGoods) | Cel Shading: the outlines and flat tones, sent as a patch in [issue #4](https://github.com/KraturLabs/XIris/issues/4) |
+
 ## Libraries
 
 - **NVIDIA DLSS SDK** (NVIDIA): DLSS Super Resolution and DLAA, DLSS Ray Reconstruction and DLSS Frame Generation, called

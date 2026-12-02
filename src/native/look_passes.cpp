@@ -7,15 +7,16 @@
 namespace xi12::native {
 namespace {
 using Microsoft::WRL::ComPtr;
-constexpr UINT kConstants = 24;   // the passes' root constants (cbuffer C)
+constexpr UINT kConstants = 28;   // the passes' root constants (cbuffer C)
 // One full-screen triangle; constants: source size, target size, mode (0 bilinear, 1 sharp), names present, and a
 // colour the result is multiplied by (VR's eyes: the game's screen tint, fades; 1 everywhere else).
 constexpr char shader[] = R"(
 cbuffer C : register(b0) { float2 src_size; float2 dst_size; float sharp; float names; float sharpen; float layers; float3 tint;
                            float names_moved;
-                           float outline; float outline_width; float2 depth_size;      // toon outlines (0: none)
-                           float outline_detail; float kinds_on; float outline_fade; float cel;   // cel: toon shading
-                           float3 depth_map; float cel_bands; };   // the projection's _43, _34, _33 (0: unknown)
+                           float outline; float outline_width; float2 depth_size;      // Cel Shading's outlines (0: none)
+                           float outline_detail; float kinds_on; float outline_fade; float cel;   // cel: its flat tones
+                           float3 depth_map; float cel_bands;   // the projection's _43, _34, _33 (0: unknown)
+                           float2 depth_shift; };   // the camera shift the depth was drawn with, in its pixels
 // Frame generation's names (names_moved of them): each name's window rectangle in the names layer and where a made frame
 // moves it (xy).
 cbuffer Moved : register(b1) { float4 name_rect[64]; float4 name_shift[64]; };
@@ -24,7 +25,7 @@ Texture2D<float4> layer : register(t1);
 Texture2D<float4> on_black : register(t2);   // frame generation's interface: the window image black under it ...
 Texture2D<float4> on_white : register(t3);   // ... and white (times the copy's tint)
 Texture2D<float> kinds : register(t5);   // the motion pass's kind of each pixel over 255 (1: a character), where kinds_on
-Texture2D<float> world_depth : register(t4);   // toon outlines: the world's depth (the world picture's size before DLSS)
+Texture2D<float> world_depth : register(t4);   // Cel Shading: the world's depth (the world picture's size before DLSS)
 SamplerState lin : register(s0);
 float4 vs_main(uint id : SV_VertexID) : SV_Position {
     float2 p = float2((id << 1) & 2, id & 2);
@@ -74,19 +75,19 @@ int owner(float2 q, uint count) {
     }
     return best;
 }
-// Toon outlines. The depth buffer's value is linear across the screen on any flat surface, so its second difference
+// Cel Shading's outlines. The depth buffer's value is linear across the screen on any flat surface, so its second difference
 // (a + b - 2c over a pixel and the two either side of it) is zero on floors and walls however steeply they are seen. It is
 // measured against 1 - depth (in proportion to 1 / distance), so a break counts by its share of the distance: the same
 // line near and far.
-float depth_at(float2 pos) { return world_depth.Load(int3(clamp(int2(pos / dst_size * depth_size), 0, int2(depth_size) - 1), 0)); }
+// The depth under a window position. DLSS's picture has no camera shift and the depth has this frame's, under a pixel:
+// read between the depth's pixels where the shift put that place, so a line stays where its edge is from frame to frame.
+// (A flat surface's depth is linear across the screen, so reading between pixels keeps its second difference zero.)
+float depth_at(float2 pos) { return world_depth.SampleLevel(lin, (pos / dst_size * depth_size + depth_shift) / depth_size, 0); }
 float view_distance(float d) {
     const float q = d * depth_map.y - depth_map.z;
     return depth_map.x != 0 && q != 0 ? abs(depth_map.x / q) : 0;   // (0: the camera is not known this frame)
 }
-// One direction: x, a break in depth with this pixel on its far side (the line lies on the background, around the nearer
-// shape); y, a fold in one surface (a ledge, a plate's edge, a crest in the ground).
-float2 outline_pair(float c, float a, float b);
-// Toon shading: this pixel's colour brought to one of a few flat tones. The brightness is first smoothed over the surface
+// Cel Shading's flat tones: this pixel's colour brought to one of a few flat tones. The brightness is first smoothed over the surface
 // the pixel lies on (neighbours at another depth, or much lighter or darker, count for little: the next object and a
 // texture's hard edges stay out of it), so the tone follows the light and shade and not the texture's grain; that is
 // stepped into `cel_bands` tones with a narrow blend between two, and the colour scaled by tone over brightness, which
@@ -115,6 +116,8 @@ float3 toned(float2 pos, float3 colour) {
     }
     return saturate(colour * lerp(1.0, clamp(tone / max(smooth, 1e-3), 0.25, 4.0), cel));
 }
+// One direction: x, a break in depth with this pixel on its far side (the line lies on the background, around the nearer
+// shape); y, a fold in one surface (a ledge, a plate's edge, a crest in the ground).
 float2 outline_pair(float c, float a, float b) {
     const float nearest = max(1 - min(c, min(a, b)), 1e-7);
     const float second = abs(a + b - 2 * c), bend = second / nearest;
@@ -160,7 +163,7 @@ float3 outlined(float2 pos, float3 colour) {
         // ground a little behind it all round, and by the gap alone its line would be finer than a rock's.
         if (kinds_on > 0 && near_side < c) {
             const float2 at = a < b ? pos + s * reach : pos - s * reach;
-            const float kind = kinds.Load(int3(clamp(int2(at / dst_size * depth_size), 0, int2(depth_size) - 1), 0)) * 255;
+            const float kind = kinds.Load(int3(clamp(int2(at / dst_size * depth_size + depth_shift), 0, int2(depth_size) - 1), 0)) * 255;
             if (abs(kind - 1) < 0.5) weight = 1;
         }
         const float away = view_distance(near_side);
@@ -363,7 +366,7 @@ void LookPasses::window(D3D12_CPU_DESCRIPTOR_HANDLE target, UINT width, UINT hei
                       outline ? outline->detail : 0.f, outline && outline->has_kind ? 1.f : 0.f, outline ? outline->fade : 0.f,
                       outline ? outline->cel : 0.f,
                       outline ? outline->depth_map[0] : 0.f, outline ? outline->depth_map[1] : 0.f, outline ? outline->depth_map[2] : 0.f,
-                      outline ? outline->cel_bands : 0.f};
+                      outline ? outline->cel_bands : 0.f, outline ? outline->shift[0] : 0.f, outline ? outline->shift[1] : 0.f};
     r_->list->OMSetRenderTargets(1, &target, FALSE, nullptr);
     bind(width, height, world, names ? *names : r_->null_srv_2d, c, layers, move ? moved : nullptr, outline ? &outline->depth : nullptr,
          outline && outline->has_kind ? &outline->kind : nullptr);

@@ -192,6 +192,10 @@ int main() {
         r = look_start();
         look_read_ini(r, get, complain);
         CHECK(r.min_light == 0.25f && told.empty());
+        ini = {{"native.cel", "on"}, {"native.cel_outline", "0.5"}, {"native.cel_tones", "4"}};
+        r = look_start();
+        look_read_ini(r, get, complain);
+        CHECK(r.cel == 1 && r.cel_outline == 0.5f && r.cel_tones == 4.f && r.cel_width == 2.5f && told.empty());
         // Glowing bodies' own light: 0 with the look off, a live control, in the values and the ini.
         CHECK(LookOptions{}.glow_light == 0.f);
         LookOptions gb = lit_start();
@@ -1189,22 +1193,32 @@ int main() {
               v.find("\nao_bodies=0\n") != std::string::npos);
         CHECK(look_describe(w).find("16x texture filtering") != std::string::npos && look_describe(w).find("sharpened 50 %") != std::string::npos);
         CHECK(look_describe(w).find("the sun's path turned 20 degrees toward the north") != std::string::npos);
-        // Cel shading: off at start with its strengths kept; its switch, its commands and their ranges, the values list;
-        // neither the outlines nor the tones while the switch or the master is off.
-        CHECK(start.cel_on == 0 && start.outline == 0.8f && start.outline_width == 2.5f && start.cel == 0.5f && start.cel_bands == 3.f);
-        CHECK(look_effective(start).outline == 0.f && look_effective(start).cel == 0.f);
+        // Cel Shading: off at start with its values kept; its switch, its commands and their ranges, the values list;
+        // neither the outlines nor the tones while the switch or the master is off, or under a diagnostics view.
+        CHECK(start.cel == 0 && start.cel_outline == 0.8f && start.cel_width == 2.5f && start.cel_shade == 0.5f && start.cel_tones == 3.f);
+        CHECK(look_effective(start).cel_outline == 0.f && look_effective(start).cel_shade == 0.f);
         LookOptions cs = start;
-        CHECK(look_apply_command(cs, "cel_shading on") && cs.cel_on == 1 && look_effective(cs).outline == 0.8f && look_effective(cs).cel == 0.5f);
-        CHECK(look_apply_command(cs, "outline 0.6") && cs.outline == 0.6f && !look_apply_command(cs, "outline 1.5") && cs.outline == 0.6f);
-        CHECK(look_apply_command(cs, "outline_width 3") && cs.outline_width == 3.f && !look_apply_command(cs, "outline_width 0.2") &&
-              look_apply_command(cs, "outline_detail 0.25") && cs.outline_detail == 0.25f && look_apply_command(cs, "outline_fade 0") && cs.outline_fade == 0.f);
-        CHECK(look_apply_command(cs, "cel 1") && cs.cel == 1.f && look_apply_command(cs, "cel_bands 5") && cs.cel_bands == 5.f &&
-              !look_apply_command(cs, "cel_bands 1") && cs.cel_bands == 5.f);
-        CHECK(look_values(cs).find("\noutline=0.600\noutline_width=3.000\noutline_detail=0.250\noutline_fade=0.000\ncel=1.000\ncel_bands=5.000\ncel_on=1\n") != std::string::npos);
+        CHECK(look_apply_command(cs, "cel on") && cs.cel == 1 && look_effective(cs).cel_outline == 0.8f && look_effective(cs).cel_shade == 0.5f);
+        CHECK(look_apply_command(cs, "cel outline 0.6") && cs.cel_outline == 0.6f && !look_apply_command(cs, "cel outline 1.5") && cs.cel_outline == 0.6f);
+        CHECK(look_apply_command(cs, "cel width 3") && cs.cel_width == 3.f && !look_apply_command(cs, "cel width 0.2") &&
+              look_apply_command(cs, "cel detail 0.25") && cs.cel_detail == 0.25f && look_apply_command(cs, "cel fade 0") && cs.cel_fade == 0.f);
+        CHECK(look_apply_command(cs, "cel shade 1") && cs.cel_shade == 1.f && look_apply_command(cs, "cel tones 5") && cs.cel_tones == 5.f &&
+              !look_apply_command(cs, "cel tones 1") && cs.cel_tones == 5.f && !look_apply_command(cs, "cel bands 4"));
+        CHECK(!look_apply_command(cs, "cel_shading on") && !look_apply_command(cs, "outline 0.5") && !look_apply_command(cs, "cel 0.5"));
+        CHECK(look_values(cs).find("\ncel=1\ncel_outline=0.600\ncel_width=3.000\ncel_detail=0.250\ncel_fade=0.000\ncel_shade=1.000\ncel_tones=5.000\n") != std::string::npos);
         CHECK(look_describe(cs).find("cel shading outlines 60 %") != std::string::npos && look_describe(cs).find("cel shading tones 100 % (5)") != std::string::npos);
-        CHECK(look_apply_command(cs, "cel_shading off") && cs.outline == 0.6f && look_effective(cs).outline == 0.f && look_effective(cs).cel == 0.f &&
+        LookOptions viewed = cs;
+        viewed.view = ViewDepth;
+        CHECK(look_effective(viewed).cel_outline == 0.f && look_effective(viewed).cel_shade == 0.f);
+        viewed = cs;   // path tracing's own views (it runs with DLSS and our own light)
+        viewed.sun = viewed.sun_own = viewed.sun_bounce = viewed.bounce_ours = viewed.lamps_own = 1;
+        viewed.dlss = DlssDlaa; viewed.upscaler = UpscalerDlss; viewed.traced = 1; viewed.traced_view = 1;
+        CHECK(look_effective(viewed).traced_view == 1 && look_effective(viewed).cel_outline == 0.f && look_effective(viewed).cel_shade == 0.f);
+        viewed.traced_view = 0;
+        CHECK(look_effective(viewed).cel_outline == 0.6f && look_effective(viewed).cel_shade == 1.f);
+        CHECK(look_apply_command(cs, "cel off") && cs.cel_outline == 0.6f && look_effective(cs).cel_outline == 0.f && look_effective(cs).cel_shade == 0.f &&
               look_describe(cs).find("cel shading") == std::string::npos);
-        CHECK(look_apply_command(cs, "cel_shading on") && look_apply_command(cs, "off") && look_effective(cs).cel_on == 0 && look_effective(cs).outline == 0.f);
+        CHECK(look_apply_command(cs, "cel on") && look_apply_command(cs, "off") && look_effective(cs).cel == 0 && look_effective(cs).cel_outline == 0.f);
         // Darker nights: 0.5 at start, a command, the values list, nothing without our own light; the share by the clock.
         CHECK(start.night == 0.5f && LookOptions{}.night == 0.f && look_apply_command(w, "night 0.8") && w.night == 0.8f &&
               !look_apply_command(w, "night 2") && look_values(w).find("\nnight=0.800\n") != std::string::npos);

@@ -1978,7 +1978,7 @@ void framegen_present(Image *bb, VrProducer *producer) {
             const float share=float(count-i)/float(count+1);   // (the i-th of `count` made frames: (i + 1) / (count + 1) of the way)
             for (unsigned j=0;moving && j<steps.count;++j) { moved.shift[j][0]=share*steps.shift[j][0]; moved.shift[j][1]=share*steps.shift[j][1]; }
             LookPasses::Outline outline{};   // (a made frame: the real frame's depth, the nearest there is)
-            const bool outlined=toon_outline(outline);
+            const bool outlined=cel_inputs(outline);
             look_passes_.window(made.rtv_handle(this,0),w,h,r_.srv_cpu.at(between_srv[i]),helper_result_[0],helper_result_[1],
                 layer ? &names : nullptr,look_used_.resize!=0,nullptr,look_used_.sharpen,layers ? over : nullptr,moving ? &moved : nullptr,
                 outlined ? &outline : nullptr);
