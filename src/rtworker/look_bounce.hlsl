@@ -462,7 +462,7 @@ bool lamp_ball(uint2 px, out float3 colour) {
         const float facing = saturate(dot(normalize(eye + way * t - lamp_at[i].xyz), -way));
         const float3 own = lamp_colour[i].rgb / max(max(lamp_colour[i].r, max(lamp_colour[i].g, lamp_colour[i].b)), 1e-4);
         const uint kind = lamp_kind(i);
-        const float3 c = facing < 0.45 ? (kind == 2 ? float3(0.15, 1, 0.25) : kind == 1 ? float3(1, 1, 1) : float3(0.03, 0.03, 0.03)) : own * (0.5 + 0.5 * facing);
+        const float3 c = facing < 0.45 ? (kind >= 2 ? float3(0.15, 1, 0.25) : kind == 1 ? float3(1, 1, 1) : float3(0.03, 0.03, 0.03)) : own * (0.5 + 0.5 * facing);
         colour = t > scene ? c * 0.45 : c;
     }
     return nearest_ball < 1e9;
@@ -606,6 +606,10 @@ float3 truth_off(float3 face, float3 l, bool along) {
     return any(truth_card != 0) ? (dot(truth_card, l) < 0 ? -truth_card : truth_card) : along ? l : face;
 }
 bool truth_glass_body(uint i, float gap) { return truth_glass && lamp_more.w != 0 && gap <= asfloat(lamp_more.w); }
+// A spell's ball of light (look_lamps.hlsli's spell_ball) on a character's pixel (truth_character, set by truth_pixel for
+// its own point; a bounce's point never): lit whichever way it faces, and a ray answers only for the share beyond it.
+static bool truth_character = false;
+float truth_spell_ball(uint i, float gap) { return truth_character ? spell_ball(i, gap) : 0; }
 float3 truth_lamp_gives(uint i, float3 p, float3 n, float3 face, bool along, float lift = 0) {
     const float3 to = lamp_at[i].xyz - p;
     const float d2 = dot(to, to), reach = lamp_at[i].w;
@@ -613,16 +617,21 @@ float3 truth_lamp_gives(uint i, float3 p, float3 n, float3 face, bool along, flo
     const float gap = sqrt(d2);
     const float3 way = to / max(gap, 1e-4);
     const bool body = truth_glass_body(i, gap);
-    const float toward = body ? 1 : dot(n, way);
+    const float ball = truth_spell_ball(i, gap);
+    const float toward = body ? 1 : max(dot(n, way), ball);
     if (toward <= 0 || (!body && !along && dot(face, way) <= 0)) return 0;
     const float edge = gap / reach, window = saturate(1 - edge * edge * edge * edge);
     const float3 gives = lamp_colour[i].rgb * (window * window / (body ? max(max(lamp_colour[i].r, max(lamp_colour[i].g, lamp_colour[i].b)), 1e-4)
                                                                      : max(d2, 1e-2) / toward));
-    return gives / max(1, max(gives.r, max(gives.g, gives.b)));
+    return gives / max(1, max(gives.r, max(gives.g, gives.b))) * (ball > 0 ? spell_ball_share(i, ball, dot(n, way)) : 1);
 }
 bool truth_lamp_blocked(uint i, float3 p, float3 face, float lift, bool along, float body_gap, inout uint rng, uint own = 0xFFFFFFFF) {
     const float3 to = lamp_at[i].xyz - p;
     if (length(to) <= 1.05 + lift || truth_glass_body(i, length(to))) return false;
+    // (inside a spell's ball, free by its share: on the mean, the ball's share plus the rest as the ray finds it)
+    const float ball = truth_spell_ball(i, length(to));
+    if (ball > 0)
+        if (ball > truth_random(rng)) return false;
     const float3 target = to + truth_ball(0.5 * lamp_colour[i].w, rng);
     const float far = length(target);
     const float3 aim = target / max(far, 1e-4);
@@ -988,8 +997,9 @@ bool truth_pixel(uint2 px, inout uint rng, uint bounces, bool cached, out float3
     float3 by_lamps;
     truth_glass = !marked && ((l.y >> 1) & 1) != 0;   // a lamp's glass (our scenery's mark), for this point's own lamps only
     truth_card = card;
+    truth_character = character;
     const float3 direct = truth_direct(p, n, face, lift, marked, marked ? 0.25 : 0, true, rng, plant, by_lamps);
-    truth_glass = false;
+    truth_glass = truth_character = false;
     // The sun or moon on the pixel itself: the share the renderer wrote for it (today's own: the game's rounded light
     // and bump maps, each piece's rule for taking it, closed-in places' part of it, the horizon's fade), kept where a
     // ray to a random point of the light is free (the sun pass's own ray; our scenery's turned faces take none).

@@ -628,7 +628,7 @@ bool lamp_ball(uint2 px, out float3 colour) {
         const float facing = saturate(dot(normalize(eye + way * t - lamp_at[i].xyz), -way));
         const float3 own = lamp_colour[i].rgb / max(max(lamp_colour[i].r, max(lamp_colour[i].g, lamp_colour[i].b)), 1e-4);
         const uint kind = lamp_kind(i);
-        const float3 c = facing < 0.45 ? (kind == 2 ? float3(0.15, 1, 0.25) : kind == 1 ? float3(1, 1, 1) : float3(0.03, 0.03, 0.03)) : own * (0.5 + 0.5 * facing);
+        const float3 c = facing < 0.45 ? (kind >= 2 ? float3(0.15, 1, 0.25) : kind == 1 ? float3(1, 1, 1) : float3(0.03, 0.03, 0.03)) : own * (0.5 + 0.5 * facing);
         colour = t > scene ? c * 0.45 : c;
     }
     return nearest_ball < 1e9;
@@ -693,15 +693,19 @@ bool lamp_light(uint2 px, bool softly, bool trace, out float3 light, out float s
         // evenly at the lamp's full colour, whichever way it faces, as by the flame inside it, with no ray (the lantern's
         // own hood or housing stands between). Its hood is not glass: ordinary light, so no bright patch on it.
         const bool body = glass && lamp_more.w != 0 && gap <= asfloat(lamp_more.w);
-        const float toward = body ? 1 : dot(n, way);
-        if (toward <= 0 || (!body && dot(face, way) <= 0))
+        // A spell's ball of light on a character's point (look_lamps.hlsli's spell_ball): lit whichever way it faces.
+        const float ball = marked && !carded ? spell_ball(i, gap) : 0;
+        const float toward = body ? 1 : max(dot(n, way), ball);
+        if (toward <= 0 || (!body && ball <= 0 && dot(face, way) <= 0))
             continue;
         const float edge = gap / reach, window = saturate(1 - edge * edge * edge * edge);
         // (Never more than 1 of its brightest colour, and its own colour kept: the whole light is scaled down.)
         float3 gives = lamp_colour[i].rgb * (window * window / (body ? max(max(lamp_colour[i].r, max(lamp_colour[i].g, lamp_colour[i].b)), 1e-4)
                                                                      : max(d2, 1e-2) / toward));
         gives /= max(1, max(gives.r, max(gives.g, gives.b)));
-        if (trace && !body && gap > 1.05 + lift) {
+        if (ball > 0)
+            gives *= spell_ball_share(i, ball, dot(n, way));
+        if (trace && !body && ball < 1 && gap > 1.05 + lift) {
             if (marked)
                 ray.Origin = carded ? p + (dot(card, way) < 0 ? -card : card) * (0.02 + 1e-5 * w) : p + way * lift;
             ray.Direction = way;
@@ -709,12 +713,12 @@ bool lamp_light(uint2 px, bool softly, bool trace, out float3 light, out float s
             if (softly) {
                 float t;
                 if (nearest(ray, footprint, px, candidates, body_rays, t, marked ? 0.25 : 0, own)) {
-                    const float amount = gives.r + gives.g + gives.b, from = t + lift;
+                    const float amount = (gives.r + gives.g + gives.b) * (1 - ball), from = t + lift;
                     taken += amount;
                     wide += amount * lamp_colour[i].w * from / max(gap - from, 0.05);
                 }
             } else if (blocked(ray, footprint, px, candidates, body_rays, marked ? 0.25 : 0, own))
-                continue;
+                gives *= ball;   // (a spell's ball keeps its share; any other light: none)
         }
         sum += gives;
     }

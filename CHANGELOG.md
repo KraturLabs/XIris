@@ -21,6 +21,16 @@
   sway the game moves such a piece a hair past its last pose; XIris took that as a piece it could not draw and showed the
   game's own picture for the whole frame. Such a piece now keeps its last pose, and stays in the shadows and bounce light
   that frame too. Reported in KraturLabs/XIris#15.
+- A spell's light on its caster no longer seems to come from inside the body. The light sits in the middle of the spell,
+  often inside the character, so only the inner sides (inner arms, under the chin) were lit, and parts flickered between
+  lit and dark as it moved. Within about a body's size of a spell's light, a character now takes its light whichever way
+  it faces, like a ball of light round them; scenery is lit as before. A pale or grey spell light (the second-long opening
+  every white-magic spell shares) lights the body only gently that way, so it no longer washes the caster out in white;
+  coloured ones, such as Cure's purple, light it fully.
+- Spells made of a few large glowing pieces light what is around them. A spell's light grows with how much of it glows,
+  and each glowing piece counted the same whatever its size, so such spells lit almost nothing: Aero and Water about a
+  twentieth of Fire, Silence, Stun, Blind and Sleep a sixth to a tenth. Each piece now also counts by how much it covers,
+  where that is more, so those light too (Aero about half of Fire, Water a third), and no spell lights less than before.
 
 ## 1.0.6
 
