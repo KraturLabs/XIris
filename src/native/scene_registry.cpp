@@ -246,13 +246,13 @@ bool discover_scene_actor_clock(ClientText t, SceneActorClock &out) {
     const auto caller = t.find("8B 0D ?? ?? ?? ?? 83 C4 10 E8 ?? ?? ?? ?? 68 1F 00 08 00 56 84 C0");
     const auto advance = t.find("E8 ?? ?? ?? ?? D8 4C 24 10 D8 46 24 D9 5E 24 D9 46 24 D8 5C 24 08");
     if (!boundary || !caller || !advance || t.branch(caller + 9) != boundary) return false;
-    const auto delta = t.branch(advance);
-    if (!tick_function(t, delta) ||
-        rd<uintptr_t>(delta + 2) != rd<uintptr_t>(caller + 2) ||
-        rd<uintptr_t>(delta + 11) != rd<uintptr_t>(delta + 24) || rd<float>(rd<uintptr_t>(delta + 11)) != 1.f) return false;
+    const auto delta = t.branch(advance), tick = tick_function(t, delta);   // (delta: where the call goes, what XIris calls)
+    if (!tick ||
+        rd<uintptr_t>(tick + 2) != rd<uintptr_t>(caller + 2) ||
+        rd<uintptr_t>(tick + 11) != rd<uintptr_t>(tick + 24) || rd<float>(rd<uintptr_t>(tick + 11)) != 1.f) return false;
     auto body = t; body.start = boundary; body.size = (std::min)(size_t(0x1800), t.size - (boundary - t.start));
     if (!body.find("8B 46 34 40 89 46 34 75 03 89 7E 34")) return false;
-    out = {boundary, rd<uintptr_t>(delta + 2), delta}; return true;
+    out = {boundary, rd<uintptr_t>(tick + 2), delta}; return true;
 }
 const char *SceneRegistry::init_actors(ClientText text) {
     actor_text = text; actor_position_offsets.clear();

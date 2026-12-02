@@ -92,15 +92,18 @@ int main(int argc,char **argv) {
   pad[0]=0x90;CHECK(!discover_game_clock(text,taken) && taken.tick[0]==clock.tick[0]);
   CHECK(VirtualProtect(reinterpret_cast<void *>(clock.tick[1]+33),5,was,&was));
   // The searches that check a call into the tick (the characters' clock, head-look, the aura, the head fade) take the tick
-  // function as the game has it and with XIris's own two-byte jump at its start, nothing else (character shadows were lost
-  // to that jump).
-  CHECK(tick_function(text,clock.tick[0]) && tick_function(text,clock.tick[1]) && !tick_function(text,clock.tick[0]+1) && !tick_function(text,0));
-  CHECK(VirtualProtect(reinterpret_cast<void *>(clock.tick[0]),2,PAGE_READWRITE,&was));
-  auto *start=reinterpret_cast<uint8_t *>(clock.tick[0]);const uint8_t stock[2]={start[0],start[1]};
-  start[0]=0xEB;start[1]=0x1F;CHECK(tick_function(text,clock.tick[0]));
-  start[1]=0x10;CHECK(!tick_function(text,clock.tick[0]));
-  start[0]=stock[0];start[1]=stock[1];CHECK(tick_function(text,clock.tick[0]));
-  CHECK(VirtualProtect(reinterpret_cast<void *>(clock.tick[0]),2,was,&was));
+  // function as the game has it, and the jump in its padding that the game's calls lead to under XIris's timing, each as the
+  // function; nothing else (character shadows were once lost to XIris's own patch).
+  CHECK(tick_function(text,clock.tick[0])==clock.tick[0] && tick_function(text,clock.tick[1])==clock.tick[1]);
+  CHECK(!tick_function(text,clock.tick[0]+1) && !tick_function(text,0) && !tick_function(text,clock.tick[0]+33));
+  CHECK(VirtualProtect(reinterpret_cast<void *>(clock.tick[0]+33),1,PAGE_READWRITE,&was));
+  auto *entry=reinterpret_cast<uint8_t *>(clock.tick[0]+33);entry[0]=0xE9;
+  CHECK(tick_function(text,clock.tick[0]+33)==clock.tick[0] && !tick_function(text,clock.tick[0]+34));
+  entry[0]=0x90;CHECK(VirtualProtect(reinterpret_cast<void *>(clock.tick[0]+33),1,was,&was));
+  // The game's calls into them: every one a `call` into one of the two (218 in the two builds checked, the game's only way in)
+  const auto calls=tick_calls(text,clock.tick);printf("tick calls: %zu\n",calls.size());
+  CHECK(calls.size()>=200);
+  for(const auto c:calls)CHECK(text.branch(c)==clock.tick[0] || text.branch(c)==clock.tick[1]);
   // Smooth motion: every routine this client has found, each site and each tick reader checked (nothing written)
   unsigned present=0;std::string left;const unsigned found=smooth_find(text,clock.tick,present,left);
   if(found!=present)printf("smooth motion: %u of %u (%s)\n",found,present,left.c_str());

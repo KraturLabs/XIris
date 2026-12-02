@@ -467,6 +467,7 @@ float __cdecl smooth_tick(uintptr_t ret, uintptr_t esi) {
     return kind == W ? whole : kind == S ? float(g_frame.s) : kind == N ? float(g_frame.n) : special(kind, esi);
 }
 bool smooth_move_real() { return g_move_real; }
+void smooth_tick_entry(uintptr_t tick, uintptr_t entry) { if (g_accessor == tick) g_accessor = entry; }
 
 namespace {
 // ---- Stubs: each keeps what the code it replaced kept ----------------------------------------------------------------

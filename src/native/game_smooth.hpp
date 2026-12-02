@@ -19,6 +19,9 @@ unsigned smooth_find(ClientText text, const uintptr_t (&ticks)[2], unsigned &pre
 void smooth_frame(double s, double whole, double carry_before, double real, bool on, long player);
 // What a reader of the tick gets, by its return address (`esi`: its ESI, which some routines' answers depend on).
 float __cdecl smooth_tick(uintptr_t ret, uintptr_t esi);
+// The game's calls of the tick function at `tick` go to `entry` from now on (game_time.cpp's jump after it, the function left
+// as the game has it): the stubs that end in the game's tick go there too.
+void smooth_tick_entry(uintptr_t tick, uintptr_t entry);
 // Your character's movement on the frame's own step (only while the camera follows smoothly too), else whole 60ths.
 bool smooth_move_real();
 // The routines in and on now, of those found.

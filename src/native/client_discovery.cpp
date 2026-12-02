@@ -286,10 +286,18 @@ const char *discover_pad_search(ClientText text, PadSearchCall &out) {
     return nullptr;
 }
 
-bool tick_function(ClientText text, uintptr_t at) {
-    // (EB 1F: game_time.cpp's short jump over the function's 33 bytes to its jump in the padding.)
-    return at && (text.matches(at, "8B 0D") || text.matches(at, "EB 1F")) &&
-           text.matches(at + 2, "?? ?? ?? ?? D9 41 28 D8 1D ?? ?? ?? ?? DF E0 F6 C4 05 7A 07 D9 05 ?? ?? ?? ?? C3 D9 41 28 C3");
+uintptr_t tick_function(ClientText text, uintptr_t at) {
+    if (text.matches(at, "E9")) at -= 33;   // game_time.cpp's jump in the padding after the function's 33 bytes
+    return text.matches(at, "8B 0D ?? ?? ?? ?? D9 41 28 D8 1D ?? ?? ?? ?? DF E0 F6 C4 05 7A 07 D9 05 ?? ?? ?? ?? C3 D9 41 28 C3") ? at : 0;
+}
+
+std::vector<uintptr_t> tick_calls(ClientText text, const uintptr_t (&ticks)[2]) {
+    // shortcut: an E8 byte inside another instruction whose next four bytes happen to lead into a tick function would be taken
+    // for a call; none in the two builds checked (all 218 there are calls). A length disassembler would rule it out.
+    std::vector<uintptr_t> calls;
+    for (uintptr_t at = text.start; at + 5 <= text.start + text.size; ++at)
+        if (const auto to = text.branch(at); to && (to == ticks[0] || to == ticks[1])) calls.push_back(at);
+    return calls;
 }
 
 const char *discover_game_clock(ClientText text, GameClockSites &out) {
