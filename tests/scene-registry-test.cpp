@@ -860,7 +860,9 @@ int main(int argc,char **argv) {
     SceneGeometry invalid; const uint16_t bad[]{0,1,99}; scene_add_triangles(invalid,vertices,12,4,bad,false,0,3,false); CHECK(invalid.triangles.empty());
     CHECK(scenery_pose(1,1)==0); CHECK(scenery_pose(5,.249f)==0); CHECK(scenery_pose(5,.25f)==1);
     CHECK(scenery_pose(5,1)==4); CHECK(scenery_pose(3,.5f)==1); CHECK(scenery_pose(5,.5f)==2);
-    CHECK(scenery_pose(0,0)==UINT_MAX); CHECK(scenery_pose(5,-.01f)==UINT_MAX); CHECK(scenery_pose(5,1.01f)==UINT_MAX); CHECK(scenery_pose(5,NAN)==UINT_MAX);
+    CHECK(scenery_pose(0,0)==UINT_MAX); CHECK(scenery_pose(5,NAN)==UINT_MAX); CHECK(scenery_pose(5,INFINITY)==UINT_MAX);
+    // (the game's phase past the end of a sway, as measured in La Theine: the last pose; below 0, the first)
+    CHECK(scenery_pose(32,1.0019f)==31); CHECK(scenery_pose(5,1.01f)==4); CHECK(scenery_pose(5,-.01f)==0);
     const float lod_distances[]{100,400}; const DirectX::XMFLOAT3 origin{};
     CHECK(scenery_lod(lod_distances,{10,0,0},origin)==2); CHECK(scenery_lod(lod_distances,{10.01f,0,0},origin)==1);
     CHECK(scenery_lod(lod_distances,{20,0,0},origin)==1); CHECK(scenery_lod(lod_distances,{20.01f,0,0},origin)==0);
