@@ -1,6 +1,7 @@
 // XIris native back end: the D3D12 side (device, queue, command lists, upload ring, descriptor rings, swapchain).
 
 #include "native.hpp"
+#include "driver_keys.hpp"
 #include "vr_producer.hpp"
 #include "xi.hpp"
 #include <algorithm>
@@ -225,6 +226,7 @@ namespace xi12::native
 		}
 		factory->Release();
 		log("native: swapchain %ux%u on hwnd %p -> 0x%08X (tearing %d, vsync %d)", width, height, hwnd, hr, tearing, vsync);
+		driver_keys::direct();   // the drivers are loaded by now
 		if (!swap)
 			return false;
 
@@ -1190,6 +1192,7 @@ namespace xi12::native
 			factory->Release();
 		log("native: swapchain made again on %s -> 0x%08X%s", onto == queue ? "our own queue" : "frame generation's queue", hr,
 			FAILED(hr) ? (SUCCEEDED(back) && swap ? " (kept on our own queue)" : " (none: the device reports itself lost)") : "");
+		driver_keys::direct();   // (any driver file loaded since the first swapchain)
 		return SUCCEEDED(hr) && swap;
 	}
 }

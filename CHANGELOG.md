@@ -2,21 +2,6 @@
 
 ## Unreleased
 
-- Fixed: since XIris starts with the game's own lighting (1.0.1), a game started without the sun in `xiris.ini` never read
-  the lamps themselves, so **Light at the Visible Flame**, **Add Missing Lamp Lights** and the lamps' own strength did nothing all
-  session, even after a preset switched the sun on (Show Light Sources: dark rims only). The lamps are read at every start now.
-- `xiris.log` names the XIris version at its start, and when `xiris-helper.exe` and `d3d8.dll` come from different versions
-  (one of them not replaced in an update) the log says so, instead of only "exit code 4", and the helper is no longer started
-  again every minute and at every setting that needs it: each try would be refused the same way until the game restarts.
-  Reported in KraturLabs/XIris#9.
-- **Path tracing with FSR**, so on AMD and Intel graphics cards too: with FSR as the upscaler, XIris's own grain filter
-  removes path tracing's grain (each pixel's light added up over the frames it stays in view, then smoothed among its
-  neighbours on the same surface, never across a texture's detail), and FSR upscales the picture as it does the game's.
-  With DLSS, NVIDIA Ray Reconstruction does it as before. The Path Tracing tab's mode row is now **Path Tracing Upscaling
-  Mode**. Tested so far on an NVIDIA card with FSR chosen; not yet on AMD or Intel cards.
-- **AMD Ray Regeneration** (Path Tracing tab, off at first): with FSR, AMD's own machine-learned grain remover in place of
-  XIris's, on Radeon RX 9000 cards and newer (Windows 11). Elsewhere XIris's filter runs and the row says why. Not yet tested on
-  such a card. The download has one more AMD file, the signed `amd_fidelityfx_denoiser_dx12.dll`.
 - A crash on zone change is fixed (in `FFXiMain.dll`, seen zoning into San d'Oria with Windower): the game can set up a
   character's model before the new zone has loaded, and a check missing from the game's own code then read a bad address.
   XIris adds that check, as the game's twin of that code already has it. Reported in KraturLabs/XIris#1.
@@ -25,6 +10,38 @@
   only from far away; XIris's ray-traced light met them where the detailed ones stand, so the sun, the moon and the
   ambient light did not reach those walls. The stand-ins are now left out of the light where you stand. Reported in
   KraturLabs/XIris#1.
+
+## 1.0.5
+
+- Fixed: since XIris starts with the game's own lighting (1.0.1), a game started without the sun in `xiris.ini` never read
+  the lamps themselves, so **Light at the Visible Flame**, **Add Missing Lamp Lights** and the lamps' own strength did nothing all
+  session, even after a preset switched the sun on (Show Light Sources: dark rims only). The lamps are read at every start now.
+- Fixed: Nameplate 0.60 stopped at load with error -4 under XIris, and names fell back to the game's own font. XIris's timing
+  wrote a jump over the start of the game's two tick functions, which such tools find by their first bytes; the functions are
+  now left as the game has them, and the game's calls into them move instead. Reported in KraturLabs/XIris#7.
+- `xiris.log` names the XIris version at its start, and when `xiris-helper.exe` and `d3d8.dll` come from different versions
+  (one of them not replaced in an update) the log says so, instead of only "exit code 4", and the helper is no longer started
+  again every minute and at every setting that needs it: each try would be refused the same way until the game restarts.
+  Reported in KraturLabs/XIris#9.
+- Fixed: under Windower the game could crash a few minutes into play, inside Windower's `Hook.dll` (on an AMD Radeon
+  RX 9070). Windower answers every key check in the game from the game's keyboard device, and frees it before storing its
+  replacement whenever the game rebuilds the device; the graphics driver checks keys from a thread of its own, and one
+  check in between read the freed device. The graphics driver's key checks now go straight to Windows. The log names
+  each driver file this changed. Reported in KraturLabs/XIris#9.
+- A crash's line in `xiris.log` says which thread crashed (the game's, or where another one started, such as a graphics
+  driver's) and lists twice as many return addresses, so it reaches past another program's own calls.
+- `xiris-helper.log` no longer grows by a line almost every frame while the camera moves among lamps (one long session wrote
+  200 000 lines, 25 MB): a change in the lamps' count is written at most once every 600 frames.
+- **Path tracing with FSR**, so on AMD and Intel graphics cards too: with FSR as the upscaler, XIris's own grain filter
+  removes path tracing's grain (each pixel's light added up over the frames it stays in view, then smoothed among its
+  neighbours on the same surface, never across a texture's detail), and FSR upscales the picture as it does the game's.
+  With DLSS, NVIDIA Ray Reconstruction does it as before. The Path Tracing tab's mode row is now **Path Tracing Upscaling
+  Mode**. Tested so far on an NVIDIA card with FSR chosen; not yet on AMD or Intel cards.
+- **AMD Ray Regeneration** (Path Tracing tab, off at first): with FSR, AMD's own machine-learned grain remover in place of
+  XIris's, on Radeon RX 9000 cards and newer (Windows 11). Elsewhere XIris's filter runs and the row says why. Not yet tested on
+  such a card. The download has one more AMD file, the signed `amd_fidelityfx_denoiser_dx12.dll`.
+- Fixed: path tracing in the headset could crash the game at its first frame, reading a character's place that no longer
+  held one (seen with FSR; the same code runs with Ray Reconstruction).
 
 ## 1.0.4
 

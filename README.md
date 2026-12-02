@@ -46,7 +46,7 @@ Indoor zones can retain their original lighting style.
 
 XIris's ray-traced lighting checks whether light from the sun, moon and local light sources reaches a surface, producing accurate shadows. Indirect light bouncing between surfaces is estimated.
 
-**Path tracing** goes further by tracing light bounce by bounce, producing more detailed indirect lighting and reflections. It is the most demanding lighting mode. With DLSS, NVIDIA Ray Reconstruction removes its grain; with FSR, XIris's own grain filter does, so path tracing is not limited to NVIDIA (on Radeon RX 9000 cards AMD's FSR Ray Regeneration can do it instead, as an option). Surface reflections and water reflections (in supported areas) are optional. Path tracing needs an upscaling mode.
+**Path tracing** goes further by tracing light bounce by bounce, producing more detailed indirect lighting and reflections. It is the most demanding lighting mode, and it works with either upscaler: with DLSS, NVIDIA Ray Reconstruction removes its grain; with FSR, XIris's own grain filter does, so path tracing is not limited to NVIDIA. On Radeon RX 9000 cards and newer, AMD's FSR Ray Regeneration can remove the grain instead (an option, off by default). Path tracing needs an upscaling mode: the Upscaling tab's, or its own **Path Tracing Upscaling Mode**, which works with the Upscaling tab off. Surface reflections and water reflections (in supported areas) are optional.
 
 ### Why XIris uses its own renderer
 
@@ -59,9 +59,9 @@ XIris supports both NVIDIA DLSS and AMD FSR. By default it uses DLSS where your 
 - **Anti-aliasing at full resolution:** DLAA (DLSS) or Native AA (FSR) smooths edges without lowering the resolution.
 - **Upscaling:** Quality, Balanced and Performance modes render the world at a lower resolution and reconstruct it at full size to improve performance. FSR works on any Direct3D 12 graphics card, including NVIDIA, AMD and Intel.
 - **Frame Generation:** Creates additional frames between rendered frames. NVIDIA's supports 2x on the 40-series and newer, and 3x and 4x on the 50-series, with NVIDIA Reflex enabled to reduce latency. AMD's FSR Frame Generation supports 2x on any graphics card, so older NVIDIA cards and AMD and Intel cards can use frame generation too. The upscaler and the frame generator are chosen separately.
-- **Reduced particle ghosting:** Helps prevent moving spells, glows and particles from leaving trails.
+- **Reduced particle ghosting:** Helps prevent moving spells, glows and particles from leaving trails. Not used while Ray Reconstruction is removing path tracing's grain.
 
-Names and menus remain crisp because they are drawn separately from the reconstructed world. Upscaling and Frame Generation are off by default. Path tracing requires DLSS.
+Names and menus remain crisp because they are drawn separately from the reconstructed world. Upscaling and Frame Generation are off by default.
 
 ## In-game settings
 
