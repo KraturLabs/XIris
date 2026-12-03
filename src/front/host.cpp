@@ -43,9 +43,11 @@ namespace xi12
 			std::to_string(HIWORD(f->dwProductVersionLS));
 	}
 
-	// The Windower panel's way to its own game's command file (look-command-<id>.txt, look_settings.cpp): Windower's Lua has
-	// no call for the process id, but its os.getenv reads the environment, copied when Windower's Lua loads, after this.
+	// The Windower panel's way to its own game's command file (look-command-<id>.txt beside d3d8.dll, look_settings.cpp):
+	// Windower's Lua has no call for the process id or for where the game loaded d3d8.dll from (beside pol.exe, a server's
+	// loader, anywhere), but its os.getenv reads the environment, copied when Windower's Lua loads, after this.
 	static const BOOL g_game_id = SetEnvironmentVariableW(L"XIRIS_GAME", std::to_wstring(GetCurrentProcessId()).c_str());
+	static const BOOL g_game_dir = SetEnvironmentVariableW(L"XIRIS_DIR", (dll_dir() + L"\\").c_str());
 
 	static FILE *g_log = nullptr;
 	static wchar_t g_log_name[16];   // xiris, or xiris-2 ... (a plain array: ready before any constructor runs)

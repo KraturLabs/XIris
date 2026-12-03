@@ -1,6 +1,6 @@
 -- Offline test of addons/windower/xiris (no game, no Windower): luajit tests\xiris-windower-addon-test.lua
--- A stand-in Windower (events, one text box, its paths) and a stand-in renderer behind look-command.txt as
--- src/native/command_file.hpp and look_settings.cpp answer it (its grammar is look_apply_command's, for what the panel
+-- A stand-in Windower (events, one text box, its paths) and a stand-in renderer behind look-command.txt in its own folder
+-- (XIRIS_DIR), as src/native/command_file.hpp and look_settings.cpp answer it (its grammar is look_apply_command's, for what the panel
 -- sends). Checks the tabs, every kind of row, greyed rows and notes, checks that are never saved, what this machine
 -- cannot do, sending one command at a time, saving and the next start, the mouse kept from the game over the panel, and
 -- that nothing is ever written to the chat.
@@ -9,8 +9,9 @@ local tests = 0
 local function check(ok, what) tests = tests + 1; if not ok then error('FAIL: ' .. what, 2) end end
 local tmp = (os.getenv('TEMP') or '.') .. '\\xiris-windower-test-' .. tostring(os.time()) .. '-' .. tostring(math.random(100000))
 os.execute('rmdir /s /q "' .. tmp .. '" >nul 2>nul')   -- (the name can repeat within a second; a failed run leaves its folder)
-for _, d in ipairs({ '\\addon', '\\windower' }) do os.execute('mkdir "' .. tmp .. d .. '" >nul 2>nul') end
+for _, d in ipairs({ '\\addon', '\\windower', '\\renderer' }) do os.execute('mkdir "' .. tmp .. d .. '" >nul 2>nul') end
 local WINDOWER = tmp .. '\\windower\\'   -- (Windower's own paths end in a backslash)
+local RENDERER = tmp .. '\\renderer\\'   -- d3d8.dll's folder (beside pol.exe, a server's loader): XIRIS_DIR
 local ROWS = root .. '/addons/windower/xiris/xiris_rows.lua'
 local R = dofile(ROWS)
 local function exists(path) local f = io.open(path, 'r'); if f then f:close(); return true end return false end
@@ -102,10 +103,10 @@ local function model_send(m, line)
     end
     return 0
 end
--- One look at the game's own look-command-<game>.txt (look-command.txt for a renderer that gives no id), as the renderer's
--- 250 ms poll: claim, apply, the values, then the answer.
-local function renderer(m, sent, game)
-    local cmd = WINDOWER .. (game and 'look-command-' .. game .. '.txt' or 'look-command.txt')
+-- One look at the game's own look-command-<game>.txt (look-command.txt for a renderer that gives no id) in its folder
+-- (Windower's for a renderer that gives none), as the renderer's 250 ms poll: claim, apply, the values, then the answer.
+local function renderer(m, sent, game, dir)
+    local cmd = (dir or WINDOWER) .. (game and 'look-command-' .. game .. '.txt' or 'look-command.txt')
     if not m or not exists(cmd) then return end
     local line = read(cmd):gsub('[\r\n]+$', '')
     os.remove(cmd)
@@ -119,12 +120,14 @@ local function renderer(m, sent, game)
 end
 
 -- A fresh copy of the add-on on the stand-in renderer `m` (nil: a game without XIris), in the game `game` (the renderer's
--- XIRIS_GAME; false: none) with `name` logged in (false: nobody yet; h.name can change later).
+-- XIRIS_GAME; false: none), the renderer's folder `dir` (XIRIS_DIR; false: none, a renderer from 1.0.7 or before) with `name`
+-- logged in (false: nobody yet; h.name can change later).
 local chat = {}
-local function start(m, name, game)
+local function start(m, name, game, dir)
     local h = { m = m, sent = {}, cb = {}, t = 100 }
     if name == nil then h.name = 'Zulu' elseif name then h.name = name end
     if game == nil then h.game = '1111' elseif game then h.game = game end
+    if dir == nil then h.dir = RENDERER elseif dir then h.dir = dir end
     if m and not STARTS[m] then local s = {} for k, v in pairs(m) do s[k] = v end STARTS[m] = s end
     -- The panel's box first, then the frame rate's.
     local function new_box()
@@ -169,7 +172,7 @@ local function start(m, name, game)
             return require(name)
         end,
         os = setmetatable({ clock = function() return h.t end,
-            getenv = function(k) if k == 'XIRIS_GAME' then return h.game end return os.getenv(k) end }, { __index = os }),
+            getenv = function(k) if k == 'XIRIS_GAME' then return h.game elseif k == 'XIRIS_DIR' then return h.dir end return os.getenv(k) end }, { __index = os }),
     }, { __index = _G })
     local chunk = assert(loadfile(root .. '/addons/windower/xiris/xiris.lua'))
     setfenv(chunk, env)
@@ -178,7 +181,7 @@ local function start(m, name, game)
     return h
 end
 -- Frames of 60 ms; the renderer looks at its file every frame here.
-local function frames(h, n) for _ = 1, n or 1 do h.t = h.t + 0.06; h.cb.prerender(); renderer(h.m, h.sent, h.game) end end
+local function frames(h, n) for _ = 1, n or 1 do h.t = h.t + 0.06; h.cb.prerender(); renderer(h.m, h.sent, h.game, h.dir) end end
 local function lines(h) local l = {} for s in (h.box.content .. '\n'):gmatch('(.-)\n') do l[#l + 1] = s end return l end
 local function plain(s) return (s:gsub('\\cs%([%d, ]+%)', ''):gsub('\\cr', '')) end
 local function shown(h, text) return h.box.shown and plain(h.box.content):find(text, 1, true) ~= nil end
@@ -205,7 +208,7 @@ local function copy(t) local c = {}; for k, v in pairs(t) do c[k] = v end return
 local m = copy(START)
 local h = start(m)
 frames(h, 30)
-check(#h.sent == 0 and not exists(WINDOWER .. 'look-command-1111.txt') and not exists(WINDOWER .. 'look-command.txt'), 'nothing saved: nothing at start')
+check(#h.sent == 0 and not exists(RENDERER .. 'look-command-1111.txt') and not exists(RENDERER .. 'look-command.txt'), 'nothing saved: nothing at start')
 check(not h.box.shown, 'the panel starts closed')
 command(h)
 frames(h, 10)
@@ -581,6 +584,18 @@ do
     click(hs, 'V-Sync')
     check(ms.vsync == '1' and hs.sent[#hs.sent] == 'vsync on' and saved('Hotel'):find('vsync=1', 1, true), 'without a game id: look-command.txt')
     hs.cb.unload()
+end
+-- 21. The files beside d3d8.dll, wherever it is (XIRIS_DIR), never in Windower's folder (KraturLabs/XIris#22); a renderer from
+-- 1.0.7 or before gives no folder and serves them in Windower's.
+check(exists(RENDERER .. 'look-command-1111.txt.values') and not exists(WINDOWER .. 'look-command-1111.txt.values'), 'beside d3d8.dll, not in Windower' .. "'" .. 's folder')
+do
+    local mo = copy(START)
+    local ho = start(mo, 'India', '6001', false)
+    command(ho, 'display'); frames(ho, 20)
+    click(ho, 'V-Sync')
+    check(mo.vsync == '1' and exists(WINDOWER .. 'look-command-6001.txt.values') and not exists(RENDERER .. 'look-command-6001.txt.values'),
+        'a renderer from 1.0.7 or before: Windower' .. "'" .. 's folder')
+    ho.cb.unload()
 end
 check(#chat == 0, 'nothing is ever written to the chat')
 os.execute('rmdir /s /q "' .. tmp .. '" >nul 2>nul')
