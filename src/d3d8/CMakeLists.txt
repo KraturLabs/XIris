@@ -40,6 +40,12 @@ set(D3D8TO9_SOURCE
   ../native/vr/vr_cursor.cpp
   ../native/vr/vr_settings.cpp
   ../native/look_settings.cpp
+  ../native/panel/panel.cpp
+  ../native/panel/panel_rows.cpp
+  ../../third_party/imgui/imgui.cpp
+  ../../third_party/imgui/imgui_draw.cpp
+  ../../third_party/imgui/imgui_tables.cpp
+  ../../third_party/imgui/imgui_widgets.cpp
   ../native/look_passes.cpp
   ../native/frame_presenter.cpp
   ../native/screen_vrr.cpp
@@ -101,7 +107,7 @@ else()
 endif()
 
 # XIris: no static d3d9 import; the host loads the system's d3d9.dll by path
-target_include_directories(d3d8to9 PRIVATE source ../front ../native ../native/vr)
+target_include_directories(d3d8to9 PRIVATE source ../front ../native ../native/vr ../../third_party/imgui)
 # Bounce light's reading of the light meters is one text for both programs (src/rtworker/look_bounce_read.hlsli): the
 # helper's dxc includes the file; our scenery's shader, compiled at run time, takes it as a string literal written here.
 file(READ "${CMAKE_CURRENT_SOURCE_DIR}/../rtworker/look_bounce_read.hlsli" XI12_BOUNCE_READ)
@@ -133,7 +139,7 @@ foreach(program "look_motion vs_full vs_5_0 kMotionVsFull /O3" "look_motion ps_c
 endforeach()
 target_sources(d3d8to9 PRIVATE ${XI12_FXC_HEADERS})
 target_compile_definitions(d3d8to9 PRIVATE _CRT_SECURE_NO_WARNINGS XI12_SCENE_INSPECTOR)
-target_link_libraries(d3d8to9 d3d12 dxgi d3dcompiler psapi dxguid version)
+target_link_libraries(d3d8to9 d3d12 dxgi d3dcompiler psapi dxguid version comctl32)
 
 option(XI12_SCENE_DEBUG "Build M1 registry inspection and detached flat camera" OFF)
 if(XI12_SCENE_DEBUG)
@@ -154,6 +160,12 @@ if(XI12_SCENE_DEBUG)
   add_executable(vr-settings-tests ../../tests/vr-settings-test.cpp ../native/vr/vr_settings.cpp)
   target_include_directories(vr-settings-tests PRIVATE ../native ../native/vr)
   target_compile_definitions(vr-settings-tests PRIVATE _CRT_SECURE_NO_WARNINGS)
+  #: the settings panel: its tabs and rows, and what it saves, sends at login and brings over, on a stand-in renderer, offline.
+  add_executable(panel-tests ../../tests/panel-test.cpp ../native/panel/panel.cpp ../native/panel/panel_rows.cpp ../../third_party/imgui/imgui.cpp
+    ../../third_party/imgui/imgui_draw.cpp ../../third_party/imgui/imgui_tables.cpp ../../third_party/imgui/imgui_widgets.cpp)
+  target_include_directories(panel-tests PRIVATE source ../front ../native ../../third_party/imgui)
+  target_compile_definitions(panel-tests PRIVATE _CRT_SECURE_NO_WARNINGS)
+  target_link_libraries(panel-tests comctl32 dxguid)
   #: the real look helper driven by the renderer's own link code (run with the helper's path).
   add_executable(look-helper-tests ../../tests/look-helper-test.cpp ../native/look_link.cpp)
   target_include_directories(look-helper-tests PRIVATE ../native)

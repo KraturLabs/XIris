@@ -18,6 +18,8 @@
 #include "vr_cursor.hpp"
 #include "vr_settings.hpp"
 #include "look_settings.hpp"
+#include "panel/panel.hpp"
+#include "imgui.h"
 #include "look_passes.hpp"
 #include "glow_pass.hpp"
 #include "look_motion.hpp"
@@ -288,6 +290,9 @@ namespace xi12::native
 			shutdown_diagnostics::checkpoint("gpu-idle");
 			shadows_.shutdown();
 			pointer_image_.destroy(this);
+			xi12::panel::shutdown();
+			for (auto *t : panel_textures_) t->Release();
+			panel_textures_.clear();
 			if(mouse_confined_){ClipCursor(nullptr);mouse_confined_=false;}
 			stereo_.reset();
 			shutdown_diagnostics::checkpoint("stereo-reset");
@@ -402,6 +407,7 @@ namespace xi12::native
                               [](const std::string &line) { log("native: %s",line.c_str()); });
                 look_settings_init(defaults,dll_dir()+L"\\look-command.txt");
                 log("native: look: %s",look_describe(defaults).c_str());
+                xi12::panel::init(r_.hwnd,dll_dir());   // the settings panel (panel/panel.cpp), drawn at Present (draw_panel)
             }
 #ifdef XI12_SCENE_DEBUG
             // Observe the validated native camera calls without a presenter or head-following state.
@@ -748,6 +754,7 @@ namespace xi12::native
 #endif
 			if (!backbuffer_)
 				return D3DERR_DEVICELOST;   // a Reset that failed
+			draw_panel();
 			flush_ui();
 			Image *bb = backbuffer_->img;
 			confine_mouse();
@@ -4288,6 +4295,98 @@ namespace xi12::native
             } else if(mouse_confined_) {
                 ClipCursor(nullptr);mouse_confined_=false;
             }
+        }
+
+        // The settings panel (panel/panel.cpp) over all the game and its add-ons drew: ImGui's triangles through this
+        // device's own Direct3D 8 calls, as an overlay draws, so the headset's menu panel takes them too. Each clip rectangle
+        // is a viewport (pre-transformed vertices keep their place; the viewport only cuts).
+        std::vector<IDirect3DTexture8 *> panel_textures_;
+        struct PanelVertex { float x, y, z, rhw; DWORD colour; float u, v; };
+        std::vector<PanelVertex> panel_vertices_;
+        static DWORD panel_argb(ImU32 c) { return (c & 0xff00ff00u) | (c & 0xffu) << 16 | (c >> 16 & 0xffu); }   // (ImGui's ABGR)
+        void panel_texture(ImTextureData *t)
+        {
+            auto *texture = reinterpret_cast<IDirect3DTexture8 *>(static_cast<uintptr_t>(t->GetTexID()));
+            if (t->Status == ImTextureStatus_WantDestroy && t->UnusedFrames > 0) {
+                if (texture) {
+                    panel_textures_.erase(std::remove(panel_textures_.begin(), panel_textures_.end(), texture), panel_textures_.end());
+                    texture->Release();
+                }
+                t->SetTexID(ImTextureID_Invalid);
+                t->SetStatus(ImTextureStatus_Destroyed);
+                return;
+            }
+            if (t->Status != ImTextureStatus_WantCreate && t->Status != ImTextureStatus_WantUpdates) return;
+            if (!texture) {
+                if (FAILED(CreateTexture(t->Width, t->Height, 1, 0, D3DFMT_A8R8G8B8, D3DPOOL_MANAGED, &texture))) return;
+                panel_textures_.push_back(texture);
+                t->SetTexID(static_cast<ImTextureID>(reinterpret_cast<uintptr_t>(texture)));
+            }
+            // shortcut: an update sends the whole picture again; glyphs are added rarely (a new size), so it stays cheap
+            D3DLOCKED_RECT lock{};
+            if (FAILED(texture->LockRect(0, &lock, nullptr, 0))) return;
+            for (int y = 0; y < t->Height; ++y) {
+                const auto *from = static_cast<const ImU32 *>(t->GetPixelsAt(0, y));
+                auto *to = reinterpret_cast<DWORD *>(static_cast<uint8_t *>(lock.pBits) + size_t(y) * lock.Pitch);
+                for (int x = 0; x < t->Width; ++x) to[x] = panel_argb(from[x]);
+            }
+            texture->UnlockRect(0);
+            t->SetStatus(ImTextureStatus_OK);
+        }
+        void draw_panel()
+        {
+            ImDrawData *d = xi12::panel::frame(backbuffer_->width(), backbuffer_->height());
+            if (!d) return;
+            if (d->Textures)
+                for (ImTextureData *t : *d->Textures) if (t->Status != ImTextureStatus_OK) panel_texture(t);
+            if (d->TotalVtxCount == 0) return;
+            DWORD block = 0;
+            if (FAILED(CreateStateBlock(D3DSBT_ALL, &block))) return;
+            IDirect3DSurface8 *rt = nullptr, *ds = nullptr;
+            GetRenderTarget(&rt);
+            GetDepthStencilSurface(&ds);
+            SetRenderTarget(backbuffer_, nullptr);
+            SetVertexShader(D3DFVF_XYZRHW | D3DFVF_DIFFUSE | D3DFVF_TEX1);
+            SetPixelShader(0);
+            static const DWORD render_states[][2] = {
+                {D3DRS_ZENABLE, FALSE}, {D3DRS_ZWRITEENABLE, FALSE}, {D3DRS_ALPHATESTENABLE, FALSE}, {D3DRS_CULLMODE, D3DCULL_NONE},
+                {D3DRS_LIGHTING, FALSE}, {D3DRS_FOGENABLE, FALSE}, {D3DRS_STENCILENABLE, FALSE}, {D3DRS_FILLMODE, D3DFILL_SOLID},
+                {D3DRS_SHADEMODE, D3DSHADE_GOURAUD}, {D3DRS_ALPHABLENDENABLE, TRUE}, {D3DRS_BLENDOP, D3DBLENDOP_ADD},
+                {D3DRS_SRCBLEND, D3DBLEND_SRCALPHA}, {D3DRS_DESTBLEND, D3DBLEND_INVSRCALPHA}, {D3DRS_COLORWRITEENABLE, 0xf}};
+            for (const auto &s : render_states) SetRenderState(D3DRENDERSTATETYPE(s[0]), s[1]);
+            static const DWORD stage_states[][2] = {
+                {D3DTSS_COLOROP, D3DTOP_MODULATE}, {D3DTSS_COLORARG1, D3DTA_TEXTURE}, {D3DTSS_COLORARG2, D3DTA_DIFFUSE},
+                {D3DTSS_ALPHAOP, D3DTOP_MODULATE}, {D3DTSS_ALPHAARG1, D3DTA_TEXTURE}, {D3DTSS_ALPHAARG2, D3DTA_DIFFUSE},
+                {D3DTSS_MINFILTER, D3DTEXF_LINEAR}, {D3DTSS_MAGFILTER, D3DTEXF_LINEAR}, {D3DTSS_MIPFILTER, D3DTEXF_NONE},
+                {D3DTSS_ADDRESSU, D3DTADDRESS_CLAMP}, {D3DTSS_ADDRESSV, D3DTADDRESS_CLAMP}, {D3DTSS_TEXCOORDINDEX, 0},
+                {D3DTSS_TEXTURETRANSFORMFLAGS, D3DTTFF_DISABLE}};
+            for (const auto &s : stage_states) SetTextureStageState(0, D3DTEXTURESTAGESTATETYPE(s[0]), s[1]);
+            SetTextureStageState(1, D3DTSS_COLOROP, D3DTOP_DISABLE);
+            SetTextureStageState(1, D3DTSS_ALPHAOP, D3DTOP_DISABLE);
+            const float width = float(backbuffer_->width()), height = float(backbuffer_->height());
+            for (const ImDrawList *list : d->CmdLists) {
+                panel_vertices_.resize(list->VtxBuffer.Size);
+                for (int i = 0; i < list->VtxBuffer.Size; ++i) {
+                    const ImDrawVert &v = list->VtxBuffer[i];   // (half a pixel back: Direct3D 8's pixel centres)
+                    panel_vertices_[i] = {v.pos.x - d->DisplayPos.x - 0.5f, v.pos.y - d->DisplayPos.y - 0.5f, 0, 1, panel_argb(v.col), v.uv.x, v.uv.y};
+                }
+                for (const ImDrawCmd &c : list->CmdBuffer) {
+                    if (c.UserCallback || !c.ElemCount) continue;   // (the panel sets no callbacks)
+                    const float x0 = (std::max)(0.0f, std::floor(c.ClipRect.x - d->DisplayPos.x)), y0 = (std::max)(0.0f, std::floor(c.ClipRect.y - d->DisplayPos.y));
+                    const float x1 = (std::min)(width, std::ceil(c.ClipRect.z - d->DisplayPos.x)), y1 = (std::min)(height, std::ceil(c.ClipRect.w - d->DisplayPos.y));
+                    if (x1 <= x0 || y1 <= y0) continue;
+                    const D3DVIEWPORT8 clip{DWORD(x0), DWORD(y0), DWORD(x1 - x0), DWORD(y1 - y0), 0.0f, 1.0f};
+                    SetViewport(&clip);
+                    SetTexture(0, reinterpret_cast<IDirect3DTexture8 *>(static_cast<uintptr_t>(c.GetTexID())));
+                    DrawIndexedPrimitiveUP(D3DPT_TRIANGLELIST, 0, UINT(panel_vertices_.size()), c.ElemCount / 3, list->IdxBuffer.Data + c.IdxOffset,
+                        sizeof(ImDrawIdx) == 2 ? D3DFMT_INDEX16 : D3DFMT_INDEX32, panel_vertices_.data(), sizeof(PanelVertex));
+                }
+            }
+            SetRenderTarget(rt, ds);
+            if (rt) rt->Release();
+            if (ds) ds->Release();
+            ApplyStateBlock(block);
+            DeleteStateBlock(block);
         }
 
         void draw_mouse_pointer()
