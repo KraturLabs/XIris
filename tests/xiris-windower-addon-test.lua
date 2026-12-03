@@ -372,6 +372,15 @@ frames(h, 30)
 check(shown(h, 'have stopped') and row(h, 'Restart Lighting & Upscaling') < row(h, 'Tab'), 'a stopped helper is shown at the top')
 click(h, 'Restart Lighting & Upscaling')
 check(h.sent[#h.sent] == 'helper on', 'the button asks for the helper at once')
+-- Its file missing: where it belongs, and the button (a copied file starts). Another version's: what to do, no button.
+m.state_helper, m.state_helper_why = 'stopped', 'missing'
+frames(h, 30)
+check(shown(h, 'xiris-helper.exe is not beside d3d8.dll') and row(h, 'Restart Lighting & Upscaling'), 'a missing helper: said where it belongs, and the button')
+m.state_helper, m.state_helper_why = 'stopped', 'other version'
+frames(h, 30)
+check(shown(h, 'from different XIris') and not shown(h, 'restart by themselves') and not row(h, 'Restart Lighting & Upscaling'),
+    'another version\'s helper: said, and no button')
+m.state_helper, m.state_helper_why = 'starting', ''
 -- 13. What this machine cannot do, each with its reason. In VR the headset's rows.
 m.state_dlss_available, m.state_dlss_why = 'no', 'not an NVIDIA graphics card'
 m.state_rt, m.state_rt_why = 'no', 'this graphics card or its driver cannot ray trace'

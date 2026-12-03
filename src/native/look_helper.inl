@@ -2336,7 +2336,9 @@ std::string look_values_state(const LookOptions &want) const {
     const long regen=link.regen_state();
     const char *regen_state=!(want.traced && want.traced_regen && want.upscaler==UpscalerFsr) ? "off" : regen==look::PartReady ? "on" :
         regen==look::PartFailed ? "unavailable" : "starting";
-    return std::string(s)+fg+shown+"state_regen="+regen_state+"\n"+"state_materials="+(scenery_ ? scenery_->color.material_state() : std::string("off"))+"\n"+
+    // A stopped helper that will not come back by itself: its file missing (back once copied there), or another version's.
+    const char *helper_why=link.state()!=LookLink::Dead ? "" : link.missing() ? "missing" : link.other_version() ? "other version" : "";
+    return std::string(s)+fg+shown+"state_helper_why="+helper_why+"\n"+"state_regen="+regen_state+"\n"+"state_materials="+(scenery_ ? scenery_->color.material_state() : std::string("off"))+"\n"+
         "state_timing="+(timing_why ? "off" : "on")+"\nstate_timing_why="+(timing_why ? timing_why : "")+"\n"+
         "state_smooth="+std::to_string(GameTime::routines_on())+" of "+std::to_string(GameTime::routines_present())+"\n"+
         // (this zone's light is the sun or moon: Original Lighting in Indoor Zones does nothing here)

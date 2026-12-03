@@ -79,6 +79,18 @@ function M.headset_line(key, v)
     local h, n = M.HEADSET[key], tonumber(v) or 0
     return h[1] .. ' ' .. (h[2] and ('%d'):format(math.floor(n + 0.5)) or ('%.4g'):format(n))
 end
+-- The line over the tabs when the renderer's second program (lighting and upscaling) stopped, and whether its Restart
+-- button can help: a missing file can be copied in and restarted; another version's refuses until the game restarts.
+function M.helper_stopped(v)
+    if v.state_helper_why == 'missing' then
+        return 'Ray-traced lighting and upscaling have stopped: xiris-helper.exe is not beside d3d8.dll. Copy it there from '
+            .. 'the XIris download (or restore it if your antivirus removed it), then press Restart Lighting & Upscaling.', true
+    elseif v.state_helper_why == 'other version' then
+        return 'Ray-traced lighting and upscaling have stopped: xiris-helper.exe and d3d8.dll are from different XIris '
+            .. 'versions. Close the game, copy both from one download, and start it again.', false
+    end
+    return 'Ray-traced lighting and upscaling have stopped. They restart by themselves within a minute.', true
+end
 -- A quality preset picked: the panel's own saved copies of what it sets (the renderer's preset_keys) are forgotten, so
 -- the next start gives the preset, then only what is changed after it.
 function M.after_preset(saved, values)

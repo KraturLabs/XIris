@@ -400,6 +400,14 @@ m.state_dlss_available, m.state_rt = 'yes', 'yes';
 -- 12. The second program stopped: a button asks it to start again.
 m.state_helper = 'stopped'; settle(h);
 check(shown(h, 'Ray-traced lighting and upscaling have stopped.') and clicked(h, 'Restart Lighting & Upscaling') == 'helper on', 'start them again');
+-- Its file missing: where it belongs, and the button (a copied file starts). Another version's: what to do, no button.
+m.state_helper, m.state_helper_why = 'stopped', 'missing'; settle(h);
+check(shown(h, 'xiris-helper.exe is not beside d3d8.dll') and clicked(h, 'Restart Lighting & Upscaling') == 'helper on',
+    'a missing helper: said where it belongs, and the button');
+m.state_helper, m.state_helper_why = 'stopped', 'other version'; settle(h);
+check(shown(h, 'from different XIris versions') and not shown(h, 'restart by themselves') and clicked(h, 'Restart Lighting & Upscaling') == nil,
+    'another version\'s helper: said, and no button');
+m.state_helper, m.state_helper_why = 'starting', '';
 -- 13. /xiris <tab> opens the panel on that tab, once.
 command(h, '/xiris'); frame(h);
 check(command(h, '/xiris lamps'), '/xiris lamps is taken');

@@ -11,6 +11,11 @@
   that light only after its rays had bounced off the walls, and most of it was lost. Its rays now take the game's own
   light from each wall they reach, and the game's light from above on floors, as the meters do, so these places are lit
   about as they are with path tracing off. Reported in KraturLabs/XIris#25.
+- Fixed: with `xiris-helper.exe` missing beside `d3d8.dll`, the panel said ray-traced lighting and upscaling would restart
+  by themselves within a minute, which never happened. It now says the file is missing and where it belongs (copy it from
+  the download, or restore it if an antivirus removed it), and `xiris.log` names the path XIris looked in. With
+  `xiris-helper.exe` and `d3d8.dll` from different versions, the panel now says so and no longer offers a restart button
+  that cannot work. Copy the panel's addon folder along with `d3d8.dll`. Reported in KraturLabs/XIris#31.
 
 ## 1.0.8
 

@@ -43,7 +43,7 @@ bool LookLink::start(ID3D12Device *dev, ID3D12Fence *own, const std::wstring &ex
                      uint32_t test_version) {
     if (state_ != Off)
         return state_ == Starting || state_ == Ready;
-    other_version_ = false;
+    other_version_ = missing_ = false;
     dev_ = dev;
     own_ = own;
     static LONG serial = 0;
@@ -184,6 +184,7 @@ bool LookLink::start(ID3D12Device *dev, ID3D12Fence *own, const std::wstring &ex
         SetEnvironmentVariableW(L"XI12_LOOK_TIMES", nullptr);
         if (!created) {
             hr = HRESULT_FROM_WIN32(error);
+            missing_ = error == ERROR_FILE_NOT_FOUND || error == ERROR_PATH_NOT_FOUND;
         } else {
             process_ = process.hProcess;
             pid_ = process.dwProcessId;
@@ -196,7 +197,9 @@ bool LookLink::start(ID3D12Device *dev, ID3D12Fence *own, const std::wstring &ex
     }
     if (FAILED(hr)) {
         state_ = Starting;   // fail() latches from any live state
-        fail("could not start it (%s: 0x%08X)", step, unsigned(hr));
+        if (missing_)
+            log("native: look helper: %ls is not there", exe.c_str());
+        fail("could not start it (%s: 0x%08X)%s", step, unsigned(hr), missing_ ? ": xiris-helper.exe is not beside d3d8.dll" : "");
         return false;
     }
     control_->helper_pid = pid_;
