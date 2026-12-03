@@ -29,7 +29,7 @@ local START = { ready = '1', look = '1', preset = '2', preset_keys = 'sun,detail
     bounce_ours = '1', lamps_own = '1', lamps_marked = '1', ao = '1', ao_strength = '0.600', shafts = '1', shaft_strength = '0.500',
     sun_darkness = '0.300', sun_characters_shade = '0.200', min_light = '0.750', sun_tilt = '15.000', night = '0.500',
     mist = '0.000', traced = '0', traced_bounces = '1', traced_shine = '0.000', traced_rough = '0.350', spell_light = '1.000',
-    sun_tuning = '1', scenery_paint = '1', characters_ambient = '1', sun_stage = '0', sun_hour = '12.000', view = '0', eyes = '0', state_vr = '0', state_rt = 'yes',
+    sun_tuning = '1', scenery_paint = '1', characters_ambient = '1', sun_stage = '0', sun_hour = '12.000', sun_run = '0', sun_day_minutes = '1.000', view = '0', eyes = '0', state_vr = '0', state_rt = 'yes',
     state_dlss_available = 'yes', state_dlss = 'on' }
 -- look_apply_command's grammar for what the panel sends; anything else is refused (0).
 local FLAGS = { vsync = 'vsync', spacewarp = 'vr_spacewarp', detail = 'detail', aniso = 'aniso', sun = 'sun', traced = 'traced', lamps = 'lamps_own', ao = 'ao',
@@ -37,7 +37,7 @@ local FLAGS = { vsync = 'vsync', spacewarp = 'vr_spacewarp', detail = 'detail', 
     ['sun characters'] = 'sun_characters', ['sun pixel'] = 'bodies_pixel', ['sun own'] = 'sun_own', ['sun layers'] = 'sun_layers',
     ['sun everything'] = 'sun_all', ['sun soft'] = 'sun_soft', ['sun horizon'] = 'sun_horizon', ['sun bounce'] = 'sun_bounce',
     ['sun tuning'] = 'sun_tuning', ['sun paint'] = 'scenery_paint', ['sun charambient'] = 'characters_ambient',
-    ['sun gearshine'] = 'gear_shine', ['sun stage'] = 'sun_stage', ['bounce lamps'] = 'bounce_lamps', ['bounce ours'] = 'bounce_ours', ['ao bodies'] = 'ao_bodies',
+    ['sun gearshine'] = 'gear_shine', ['sun stage'] = 'sun_stage', ['sun run'] = 'sun_run', ['bounce lamps'] = 'bounce_lamps', ['bounce ours'] = 'bounce_ours', ['ao bodies'] = 'ao_bodies',
     ['ao view'] = 'ao_view', ['lamps place'] = 'lamps_place', ['lamps add'] = 'lamps_add', ['lamps balls'] = 'lamps_balls',
     ['traced mapscheck'] = 'material_check', ['bounce caves'] = 'bounce_caves', glows = 'glows', ['glows still'] = 'glows_still', ['glows lamps'] = 'lamp_halos',
     ['lamps body'] = 'lamps_body', ['lamps single'] = 'lamps_single', ['lamps plants'] = 'lamps_plants',
@@ -47,7 +47,7 @@ local FLAGS = { vsync = 'vsync', spacewarp = 'vr_spacewarp', detail = 'detail', 
 local NUMBERS = { ['bounce floor'] = { 'bounce_floor', 0, 1 }, ['sun strength'] = { 'sun_strength', 0, 1 },
     ['lamps indoorlight'] = { 'lamps_indoor_light', 0, 1 }, sharpen = { 'sharpen', 0, 1 }, night = { 'night', 0, 1 }, mist = { 'mist', 0, 1 }, ['vr edge'] = { 'vr_edge', 0, 60 },
     ['sun plantself'] = { 'plant_self', 0, 1 }, ['sun rocksoft'] = { 'rock_soft', 0, 1 }, ['sun size'] = { 'sun_size', 0.1, 2 },
-    ['sun fadeheight'] = { 'sun_horizon_height', 2, 30 }, ['sun tilt'] = { 'sun_tilt', -45, 45 }, ['sun hour'] = { 'sun_hour', 0, 24 },
+    ['sun fadeheight'] = { 'sun_horizon_height', 2, 30 }, ['sun tilt'] = { 'sun_tilt', -45, 45 }, ['sun hour'] = { 'sun_hour', 0, 24 }, ['sun daylength'] = { 'sun_day_minutes', 0.25, 10 },
     ['sun darkness'] = { 'sun_darkness', -1, 1 }, ['sun characters shade'] = { 'sun_characters_shade', 0, 1 },
     ['sun paintshade'] = { 'paint_shade', 0, 1 }, ['bounce strength'] = { 'bounce_strength', 0, 3 }, ['bounce sky'] = { 'bounce_sky', 0, 3 },
     ['bounce back'] = { 'bounce_back', 0, 1 }, ['bounce colour'] = { 'bounce_colour', 0, 1 }, ['bounce speed'] = { 'bounce_speed', 0.05, 1 },
@@ -340,14 +340,14 @@ click(h, 'Reset Shadow Darkness (0%, 0%)')
 check(h.sent[#h.sent - 1] == 'sun darkness 0.000' and h.sent[#h.sent] == 'sun characters shade 0.000'
     and value(h, 'Shadow Darkness') == '< +0% >', 'a button: its commands sent')
 check(saved():find('sun_darkness=0.000\n', 1, true) and saved():find('sun_characters_shade=0.000\n', 1, true), 'its settings saved')
-command(h, 'checks'); m.sun_tuning = '0'
+command(h, 'checks'); m.sun_tuning, m.sun_run = '0', '1'
 frames(h, 30)
 before = #h.sent
 click(h, 'Turn All Diagnostics Off')
 local sent_off = {}
 for k = before + 1, #h.sent do sent_off[#sent_off + 1] = h.sent[k] end
-check(#sent_off == 3 and has(sent_off, 'view off') and has(sent_off, 'lamps balls off') and has(sent_off, 'sun tuning on')
-    and m.sun_tuning == '1' and m.lamps_balls == '0', 'the diagnostics off: sent')
+check(#sent_off == 4 and has(sent_off, 'view off') and has(sent_off, 'lamps balls off') and has(sent_off, 'sun tuning on') and has(sent_off, 'sun run off')
+    and m.sun_tuning == '1' and m.lamps_balls == '0' and m.sun_run == '0', 'the diagnostics off: sent')
 check(not saved():find('sun_tuning', 1, true), 'its checks not saved')
 command(h, 'shade'); frames(h)
 -- 10. Every row's help shows whole under the mouse, and every row's commands are ones the renderer takes.

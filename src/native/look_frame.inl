@@ -10,6 +10,8 @@ const char *look_unavailable_=nullptr;          // why the cut could not be inst
 std::string look_report_;                       // the status last published (only republished when it changes)
 std::string look_state_;                        // what took effect, as key=value lines (the options window's)
 uint64_t look_live_since_=0;                    // the frame a live control last changed (logged once it settles)
+LONGLONG sun_run_last_=0;                       // the sped-up day: its last frame (QueryPerformanceCounter; 0: not running) ...
+double sun_run_ticks_=0;                        // ... and how far it has come from the held hour, in the arc's ticks
 const char *look_fallback_=nullptr;             // latched: the size went back to the game's, and why
 Image *world_picture_=nullptr, *world_depth_=nullptr;   // learned from the game's final copy; cleared by look_forget
 std::vector<Image *> world_group_;              // every image re-backed at our size at least once (Image::look_tracked)
@@ -414,13 +416,21 @@ void look_frame_end() {
         }
         // the held time of day (a check, so the look's master switch leaves it: on and off compare at the same hour), in
         // the arc's ticks: 216000 a Vana'diel hour
-        const int staged=want.sun_stage ? int(want.sun_hour*216000.f)%5184000 : -1;
+        int staged=want.sun_stage||want.sun_run ? int(want.sun_hour*216000.f)%5184000 : -1;
+        if (want.sun_run) {   // a whole day in sun_day_minutes from the hour, round and round; a new length goes on from here
+            LARGE_INTEGER now,f; QueryPerformanceCounter(&now); QueryPerformanceFrequency(&f);
+            if (sun_run_last_)
+                sun_run_ticks_=fmod(sun_run_ticks_+double(now.QuadPart-sun_run_last_)/double(f.QuadPart)*5184000.0/(60.0*want.sun_day_minutes),5184000.0);
+            sun_run_last_=now.QuadPart;
+            staged=int((staged+llround(sun_run_ticks_))%5184000);
+        } else { sun_run_last_=0; sun_run_ticks_=0; }
         if (staged!=environment_.staged_wanted()) {
             const bool was=environment_.staged_wanted()>=0;   // (a new hour while held: the look's own line says it)
             environment_.set_staged_time(staged);
             if (staged<0) log("native: look: sun and moon back on the game's clock at frame %llu",static_cast<unsigned long long>(r_.frame));
             else if (const char *why=environment_.staged_unavailable()) { if (!was) log("native: look: held time of day unavailable (%s)",why); }
-            else if (!was) log("native: look: sun and moon held at %02d:%02d from frame %llu",staged/216000,staged/3600%60,
+            else if (!was) log(want.sun_run ? "native: look: the day sped up from %02d:%02d, from frame %llu"
+                                            : "native: look: sun and moon held at %02d:%02d from frame %llu",staged/216000,staged/3600%60,
                                static_cast<unsigned long long>(r_.frame));
         }
         bool smooth_on=false;

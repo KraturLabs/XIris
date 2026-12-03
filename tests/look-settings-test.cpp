@@ -537,6 +537,21 @@ int main() {
             LookOptions before = held; CHECK(!look_apply_command(held, bad) && held == before);
         }
         CHECK(look_apply_command(held, "sun stage off") && held.sun_stage == 0 && look_describe(held).find("held at") == std::string::npos);
+        // ... or the day sped up from the hour, a whole day in 1 minute by default (0.25 to 10): a check the same way,
+        // holding the time of day by itself
+        CHECK(LookOptions{}.sun_run == 0 && LookOptions{}.sun_day_minutes == 1.f);
+        LookOptions run = s;
+        CHECK(look_apply_command(run, "sun run on") && run.sun_run == 1 && look_same_picture(run, s) && !(run == s));
+        CHECK(look_describe(run).find("a whole day in 1.00 minutes from 12:00") != std::string::npos);
+        CHECK(look_apply_command(run, "sun daylength 2.5") && run.sun_day_minutes == 2.5f && look_same_picture(run, s) &&
+              look_describe(run).find("a whole day in 2.50 minutes") != std::string::npos);
+        CHECK(look_values(run).find("sun_run=1\nsun_day_minutes=2.500\n") != std::string::npos);
+        LookOptions run_off = run; run_off.look = 0;
+        CHECK(look_effective(run_off).sun_run == 1 && look_effective(run_off).sun_day_minutes == 2.5f);
+        for (auto bad : {"sun daylength 0.2", "sun daylength 11", "sun daylength", "sun run"}) {
+            LookOptions before = run; CHECK(!look_apply_command(run, bad) && run == before);
+        }
+        CHECK(look_apply_command(run, "sun run off") && run.sun_run == 0 && look_describe(run).find("a whole day") == std::string::npos);
         // faces turned from the sun take other objects' shadows (on by default, the gate 2 units), live, the
         // same way as the cut-outs and the characters: not a new picture for the motion or DLSS, its own switch, nothing
         // with the sun or the master off (kept for when they are on); the gate 0.25 to 20 units, live too.
@@ -1102,6 +1117,7 @@ int main() {
             {"sun cutouts on", "sun_cutouts=1\n"}, {"sun characters off", "sun_characters=0\n"},
             {"sun characters on", "sun_characters=1\n"}, {"sun smooth off", "sun_smooth=0\n"}, {"sun smooth on", "sun_smooth=1\n"},
             {"sun stage on", "sun_stage=1\n"}, {"sun stage off", "sun_stage=0\n"}, {"sun hour 18.500", "sun_hour=18.500\n"},
+            {"sun run on", "sun_run=1\n"}, {"sun run off", "sun_run=0\n"}, {"sun daylength 2.500", "sun_day_minutes=2.500\n"},
             {"sun turned off", "sun_turned=0\n"}, {"sun turned on", "sun_turned=1\n"}, {"sun turned gate 4.500", "sun_turned_gate=4.500\n"},
             {"sun layers off", "sun_layers=0\n"}, {"sun layers on", "sun_layers=1\n"},
             {"sun everything off", "sun_all=0\n"}, {"sun everything on", "sun_all=1\n"},
