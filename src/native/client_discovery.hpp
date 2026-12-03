@@ -79,11 +79,13 @@ const char *discover_environment_hooks(ClientText text, EnvironmentHooks &out);
 
 // The game's one ordinary arc call (MOV EAX,[clock]; PUSH EAX; CALL arc) and what its clock is made from: the timer's
 // seconds and milliseconds and the server offset. `zone` and `fixed`: the zone global the arc routine itself reads
-// first and its fixed-time field (the routine uses that instead of its argument when it is 0 or more).
+// first and its fixed-time field (the routine uses that instead of its argument when it is 0 or more). `producer`: the
+// routine that makes the clock each frame (its entry a whole 5-byte instruction, A0 and its address).
 struct CelestialClockHooks {
     uintptr_t call, update, timer, server_offset, zone;
     uint32_t fixed;
     uint8_t seconds, milliseconds;
+    uintptr_t producer;
 };
 const char *discover_celestial_clock(ClientText text, CelestialClockHooks &out);
 
@@ -92,6 +94,10 @@ const char *discover_celestial_clock(ClientText text, CelestialClockHooks &out);
 // the camera load (A1 and its address: 5 bytes, a whole instruction); ret 4, its one argument where the answer goes.
 struct ZoneClockReader { uintptr_t entry, camera, zone, clock; uint32_t fixed; };
 const char *discover_zone_clock_reader(ClientText text, const CelestialClockHooks &arc, ZoneClockReader &out);
+
+// The effects' time of day: a float share of the day (0 to 1) that the clock's producer writes each frame, from the timer
+// or from the clock, and the effect programs read (the lamps' clock tracks among them: lit at night, out by day).
+const char *discover_effect_day(ClientText text, const CelestialClockHooks &arc, uintptr_t &share);
 
 struct PlayerPresence {
     uintptr_t user_handle, control_handle, entries;

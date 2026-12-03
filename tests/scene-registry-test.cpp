@@ -1443,6 +1443,14 @@ int main(int argc,char **argv) {
             auto *entry=reinterpret_cast<uint8_t *>(reader.entry); const auto saved_entry=*entry; *entry=0xe9;
             CHECK(discover_zone_clock_reader(t,clock,refused)!=nullptr); *entry=saved_entry;
             CHECK(discover_zone_clock_reader(ambiguous,clock,refused)!=nullptr);
+            // The effects' share of the day (the lamps' clock tracks): both of the producer's writes, read by the effects'
+            // own reader; the producer's entry a whole instruction for the detour. A changed scale is refused.
+            uintptr_t share=0; reason=discover_effect_day(t,clock,share); if(reason) printf("effects' time of day: %s\n",reason);
+            CHECK(!reason && share && *reinterpret_cast<const uint8_t *>(clock.producer)==0xa0 &&
+                  t.data_operand(clock.producer+0x16b,4)==share && t.data_operand(clock.producer+0x1ea,4)==share);
+            printf("effects' time of day: producer +0x%X\n",unsigned(clock.producer-uintptr_t(image)));
+            auto *scale=reinterpret_cast<uint8_t *>(clock.producer+0x1e2); const auto saved_scale=*scale; *scale=0xd9;
+            uintptr_t none=1; CHECK(discover_effect_day(t,clock,none)!=nullptr && !none); *scale=saved_scale;
         }
         {
             // R2's contract: the only writers of a placement's state are the state pass and the marker toggle.
