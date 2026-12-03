@@ -60,8 +60,33 @@ local function follow_character()
     send('panel character ' .. name)
 end
 
+-- Clicks and the wheel on the panel are kept from the game here: under Windower they reach the game ahead of the
+-- renderer's own filters. The renderer says whether the panel has the mouse in a file beside the game's command file
+-- ("1" or "0"), once asked ('panel mouse-file'). A release is kept from the game when its press was.
+local MOUSE = GAME and CMD .. '.mouse'
+local BUTTON = { [1] = 1, [2] = 1, [3] = 1, [4] = 2, [5] = 2, [6] = 2, [7] = 3, [8] = 3, [9] = 3 }   -- (Windower's types: the window messages from WM_MOUSEMOVE on)
+local PRESS = { [1] = true, [3] = true, [4] = true, [6] = true, [7] = true, [9] = true }
+local kept = {}
+local function panel_has_mouse()
+    local f = MOUSE and io.open(MOUSE, 'r')
+    if not f then return false end
+    local taken = f:read(1) == '1'
+    f:close()
+    return taken
+end
+windower.register_event('mouse', function(type)
+    if type == 10 then return panel_has_mouse() end
+    local button = BUTTON[type]
+    if not button then return end
+    if PRESS[type] then kept[button] = panel_has_mouse(); return kept[button] end
+    if kept[button] then kept[button] = false; return true end
+end)
+
 windower.register_event('addon command', function(...)
     send(('panel ' .. table.concat({ ... }, ' ')):lower():gsub('%s+$', ''))
 end)
 windower.register_event('prerender', function() follow_character(); poll() end)
-windower.register_event('load', function() send('panel import ' .. windower.addon_path .. 'data') end)
+windower.register_event('load', function()
+    send('panel import ' .. windower.addon_path .. 'data')
+    send('panel mouse-file')
+end)

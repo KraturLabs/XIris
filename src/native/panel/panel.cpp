@@ -57,6 +57,18 @@ struct Event { int button; bool down; float wheel; };
 std::mutex event_mutex;
 std::vector<Event> events;
 bool swallowed[3] = {};   // a button whose press the game never saw: its release is kept from it too
+// Under Windower the game gets its clicks ahead of both filters here: Windower's add-on keeps them from it instead, by
+// this file beside the game's command file ("1" while the panel has the mouse), once it asks for it ("mouse-file").
+std::wstring mouse_file_name, mouse_file;
+int mouse_written = -1;
+void tell_mouse(bool taken) {
+    if (mouse_file.empty() || int(taken) == mouse_written) return;
+    HANDLE f = CreateFileW(mouse_file.c_str(), GENERIC_WRITE, FILE_SHARE_READ | FILE_SHARE_WRITE | FILE_SHARE_DELETE, nullptr, CREATE_ALWAYS, 0, nullptr);
+    if (f == INVALID_HANDLE_VALUE) return;
+    DWORD n = 0;
+    if (WriteFile(f, taken ? "1" : "0", 1, &n, nullptr) && n == 1) mouse_written = taken;
+    CloseHandle(f);
+}
 
 const char *const DLSS_NAMES[] = {"Off", "DLAA", "Quality", "Balanced", "Performance"};
 
@@ -247,6 +259,8 @@ void run(const std::string &words) {
         set("show_fps", it != saved.end() && it->second == "1" ? "0" : "1");
     } else if (words == "recenter") {
         send("headset recenter");
+    } else if (words == "mouse-file") {
+        mouse_file = mouse_file_name, mouse_written = -1;
     } else if (!words.compare(0, 10, "character ")) {
         set_character(words.substr(10));
     } else if (!words.compare(0, 7, "import ")) {
@@ -423,9 +437,21 @@ void mouse_in(unsigned width, unsigned height) {
         io.AddMousePosEvent(-FLT_MAX, -FLT_MAX);
     std::vector<Event> now;
     { std::lock_guard<std::mutex> lock(event_mutex); now.swap(events); }
+    // Under Windower its add-on keeps clicks on the panel from the game, and so from the window procedure here too (Windower
+    // sees them first): the buttons are read as they are instead, a press and release between two frames included.
+    const bool read_buttons = !mouse_file.empty();
     for (const Event &e : now) {
-        if (e.button >= 0) io.AddMouseButtonEvent(e.button, e.down);
-        else io.AddMouseWheelEvent(0, e.wheel);
+        if (e.button < 0) io.AddMouseWheelEvent(0, e.wheel);
+        else if (!read_buttons) io.AddMouseButtonEvent(e.button, e.down);
+    }
+    if (read_buttons) {
+        const bool swapped = GetSystemMetrics(SM_SWAPBUTTON) != 0;   // (the keys are the physical buttons)
+        const int keys[3] = {swapped ? VK_RBUTTON : VK_LBUTTON, swapped ? VK_LBUTTON : VK_RBUTTON, VK_MBUTTON};
+        for (int b = 0; b < 3; ++b) {
+            const SHORT state = GetAsyncKeyState(keys[b]);
+            if ((state & 1) && !(state & 0x8000)) io.AddMouseButtonEvent(b, true);
+            io.AddMouseButtonEvent(b, (state & 0x8000) != 0);
+        }
     }
 }
 
@@ -622,6 +648,7 @@ void init(HWND w, const std::wstring &dll_folder) {
     CreateDirectoryW((dll_folder + L"\\xiris").c_str(), nullptr);
     CreateDirectoryW(folder.c_str(), nullptr);
     CreateDirectoryW((folder + L"characters").c_str(), nullptr);
+    mouse_file_name = dll_folder + L"\\look-command-" + std::to_wstring(GetCurrentProcessId()) + L".txt.mouse";   // (look_settings.cpp's own_file)
     if (!window || !SetWindowSubclass(window, window_messages, 1, 0))
         xi12::log("native: panel: the game window's mouse could not be followed: clicks on the panel reach the game too");
     xi12::native::look_settings_panel(&command);
@@ -632,6 +659,8 @@ void shutdown() {
     active = false, mouse_taken = false;
     if (window) RemoveWindowSubclass(window, window_messages, 1);
     unfilter_game_mouse();
+    if (!mouse_file.empty()) DeleteFileW(mouse_file.c_str());
+    mouse_file.clear(), mouse_written = -1;
     if (context) ImGui::DestroyContext(context);
     context = nullptr, scale_now = 0, window = nullptr;
 }
@@ -659,6 +688,7 @@ ImDrawData *frame(unsigned width, unsigned height) {
     active = shows;
     if (!shows || !width || !height) {
         mouse_taken = false, fps_since = -1;
+        tell_mouse(false);
         return nullptr;
     }
     if (!context) make_context();
@@ -679,6 +709,7 @@ ImDrawData *frame(unsigned width, unsigned height) {
     if (!notice.empty()) notice_window(notice);
     ImGui::Render();
     mouse_taken = io.WantCaptureMouse;
+    tell_mouse(mouse_taken);
     return ImGui::GetDrawData();
 }
 }
