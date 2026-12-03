@@ -108,6 +108,30 @@ file(READ "${CMAKE_CURRENT_SOURCE_DIR}/../rtworker/look_bounce_read.hlsli" XI12_
 set_property(DIRECTORY APPEND PROPERTY CMAKE_CONFIGURE_DEPENDS "${CMAKE_CURRENT_SOURCE_DIR}/../rtworker/look_bounce_read.hlsli")
 file(CONFIGURE OUTPUT "${CMAKE_CURRENT_BINARY_DIR}/generated/look_bounce_read.inc" CONTENT "R\"xi12hlsl(${XI12_BOUNCE_READ})xi12hlsl\"\n" @ONLY)
 target_include_directories(d3d8to9 PRIVATE "${CMAKE_CURRENT_BINARY_DIR}/generated")
+# The motion picture's programs and our characters' skinning are compiled here with the Windows SDK's fxc and embedded:
+# Wine's own compiler cannot compile them (the statistics' buffer atomics, the skinning's doubles), and fxc makes the
+# same code Windows' d3dcompiler_47 makes at run time. The flags match the ones these programs had at run time.
+file(GLOB XI12_SDK_BINS LIST_DIRECTORIES true "C:/Program Files (x86)/Windows Kits/10/bin/10.*")
+list(SORT XI12_SDK_BINS ORDER DESCENDING)
+list(TRANSFORM XI12_SDK_BINS APPEND "/x64")
+find_program(XI12_FXC fxc HINTS ${XI12_SDK_BINS} NO_DEFAULT_PATH)
+if(NOT XI12_FXC)
+  message(FATAL_ERROR "fxc not found in the Windows SDK")
+endif()
+set(XI12_FXC_HEADERS)
+foreach(program "look_motion vs_full vs_5_0 kMotionVsFull /O3" "look_motion ps_camera ps_5_0 kMotionPsCamera /O3"
+    "look_motion vs_replay vs_5_0 kMotionVsReplay /O3" "look_motion ps_replay ps_5_0 kMotionPsReplay /O3"
+    "look_motion ps_view ps_5_0 kMotionPsView /O3" "look_motion cs_stats cs_5_0 kMotionCsStats /O3"
+    "owned_actor_gpu_skin main cs_5_0 kGpuSkinCs /O3 /Ges")
+  separate_arguments(program)
+  list(POP_FRONT program file entry profile name)
+  set(header "${CMAKE_CURRENT_BINARY_DIR}/generated/${name}.h")
+  add_custom_command(OUTPUT "${header}"
+    COMMAND "${XI12_FXC}" /nologo /T ${profile} /E ${entry} ${program} /Fh "${header}" /Vn ${name} "${CMAKE_CURRENT_SOURCE_DIR}/../native/${file}.hlsl"
+    DEPENDS ../native/${file}.hlsl VERBATIM)
+  list(APPEND XI12_FXC_HEADERS "${header}")
+endforeach()
+target_sources(d3d8to9 PRIVATE ${XI12_FXC_HEADERS})
 target_compile_definitions(d3d8to9 PRIVATE _CRT_SECURE_NO_WARNINGS XI12_SCENE_INSPECTOR)
 target_link_libraries(d3d8to9 d3d12 dxgi d3dcompiler psapi dxguid version)
 
