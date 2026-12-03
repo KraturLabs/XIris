@@ -10,6 +10,7 @@
 // that stops on a surface can read its corners; `parts()` says where each of its parts is in that buffer.
 #include "protocol.hpp"
 #include <d3d12.h>
+#include <string>
 #include <unordered_map>
 #include <vector>
 #include <wrl/client.h>
@@ -49,6 +50,13 @@ class LookScene {
     unsigned assets() const { return unsigned(shapes_.size()); }
     const char *why() const { return why_; }
     unsigned result() const { return result_; }
+    // The shapes and scenes that failed since the last call, each in words with its result, for the helper's log (the
+    // first kSaid of a run; the ring's counts have every one).
+    std::vector<std::string> failures() {
+        std::vector<std::string> out;
+        out.swap(failures_);
+        return out;
+    }
     void close();
 
   private:
@@ -102,6 +110,8 @@ class LookScene {
     // traces the GPU may not be past yet.
     static constexpr unsigned kRing = unsigned(kFramesKept) + 2 * rt::frame_slots;
     bool fail(const char *what, HRESULT hr);
+    static constexpr unsigned kSaid = 20;
+    HRESULT failed(HRESULT hr, const char *format, ...);   // a shape's or scene's failure put in words for failures()
     HRESULT build_asset(Pending &asset);
     HRESULT build_tlas(const rt::FrameSlot &frame, uint64_t completed);
     HRESULT make_top(Top &top);
@@ -141,5 +151,7 @@ class LookScene {
     uint64_t epoch_ = UINT64_MAX;
     unsigned instances_ = 0, result_ = 0;
     const char *why_ = "not open";
+    std::vector<std::string> failures_;
+    unsigned failures_said_ = 0;
 };
 }

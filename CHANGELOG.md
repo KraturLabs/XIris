@@ -26,6 +26,9 @@
   need it) and the characters' skinning. Both now come built inside `d3d8.dll`, by Microsoft's compiler when XIris is
   made, so Microsoft's `d3dcompiler_47` no longer has to be installed into Wine for them. On Windows they are the same
   programs as before. Not tested on Linux here. Reported in KraturLabs/XIris#13.
+- When the helper cannot take a shape of the scenery for the sun's rays, `xiris-helper.log` now says why: which shared
+  buffer, fence or texture could not be opened, or what was wrong with the shape, with the error code (the first 20 of
+  a run; `xiris.log` keeps counting them all). Before, `xiris.log` only gave the count. For KraturLabs/XIris#13.
 
 ## 1.0.8
 
