@@ -295,10 +295,12 @@ local function row(r)
 end
 
 local function panel()
-    -- The renderer's second program (lighting and upscaling) stopped: it starts again by itself, three times at most.
+    -- The renderer's second program (lighting and upscaling) stopped: it starts again by itself, three times at most,
+    -- unless its file is missing or another version's (R.helper_stopped).
     if values.state_helper == 'stopped' then
-        imgui.TextDisabled('Ray-traced lighting and upscaling have stopped. They restart by themselves within a minute.');
-        if imgui.Button('Restart Lighting & Upscaling') then send('helper on'); end
+        local text, restart = R.helper_stopped(values);
+        imgui.TextWrapped(text);
+        if restart and imgui.Button('Restart Lighting & Upscaling') then send('helper on'); end
     end
     if imgui.BeginTabBar('##xiris_tabs', 0) then
         for _, tab in ipairs(R.TABS) do

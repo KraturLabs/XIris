@@ -67,6 +67,8 @@ class LookLink {
     const char *why() const { return why_; }
     // Dead because the helper is another XIris version's (look::exit_other_version): every new try would be refused too.
     bool other_version() const { return other_version_; }
+    // Dead because the helper's file is not where it was looked for (a new try works once it is copied there).
+    bool missing() const { return missing_; }
     DWORD pid() const { return pid_; }
     HANDLE process() const { return process_; }
 
@@ -152,7 +154,7 @@ class LookLink {
     ID3D12Device *dev_ = nullptr;
     ID3D12Fence *own_ = nullptr;
     State state_ = Off;
-    bool other_version_ = false;
+    bool other_version_ = false, missing_ = false;
     const char *why_ = "off";
     char why_text_[200]{};
     wchar_t name_[96]{};

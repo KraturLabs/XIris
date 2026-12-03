@@ -1,5 +1,13 @@
 # Changes
 
+## Unreleased
+
+- Fixed: with `xiris-helper.exe` missing beside `d3d8.dll`, the panel said ray-traced lighting and upscaling would restart
+  by themselves within a minute, which never happened. It now says the file is missing and where it belongs (copy it from
+  the download, or restore it if an antivirus removed it), and `xiris.log` names the path XIris looked in. With
+  `xiris-helper.exe` and `d3d8.dll` from different versions, the panel now says so and no longer offers a restart button
+  that cannot work. Copy the panel's addon folder along with `d3d8.dll`. Reported in KraturLabs/XIris#31.
+
 ## 1.0.8
 
 - **Cel Shading** (Effects tab, off at start): a drawn look for the world. Inked outlines around characters, buildings and

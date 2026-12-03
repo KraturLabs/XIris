@@ -241,8 +241,9 @@ local function build()
     end
     add({ text = 'XIris' .. colour(160, 160, 160, '   drag here to move, //xiris to close'), title = true })
     if values.state_helper == 'stopped' then
-        note('Ray-traced lighting and upscaling have stopped. They restart by themselves within a minute.')
-        add({ label = 'Restart Lighting & Upscaling', show = function() return '' end, act = function() send('helper on') end })
+        local text, restart = R.helper_stopped(values)
+        note(text)
+        if restart then add({ label = 'Restart Lighting & Upscaling', show = function() return '' end, act = function() send('helper on') end }) end
     end
     add({ label = 'Tab', show = function() return ('< %s >  (%d of %d)'):format(R.TABS[tab][2], tab, #R.TABS) end,
         act = function(dir) tab = (tab - 1 + dir) % #R.TABS + 1 end })
