@@ -8,6 +8,8 @@ XIris works directly with Ashita and Windower, with no separate launcher or cust
 
 **By default, XIris keeps FFXI's original lighting.** Modern lighting, ray tracing, path tracing, DLSS and FSR are optional, and can be enabled through the in-game settings addon.
 
+https://github.com/user-attachments/assets/87198953-4ee7-4923-b700-89a013d892e6
+
 **[Download XIris](https://github.com/KraturLabs/XIris/releases)** (`XIris-<version>.zip`)
 
 For virtual reality, download [XIris VR](https://github.com/KraturLabs/XIris-VR) instead. It includes XIris.
@@ -99,6 +101,12 @@ Updating from 1.0.8 or before: the helper and NVIDIA's and AMD's files used to s
 | Load in-game | `/addon load xiris` | `//lua load xiris` |
 | Open settings | `/xiris` | `//xiris` |
 | Load automatically | Add `/addon load xiris` to your startup script | Add `lua load xiris` to `scripts\init.txt` |
+
+XIris draws the settings panel itself, the same under Ashita and Windower; the add-on opens it and says which character is
+logged in, so each character keeps their own settings (in the `xiris\settings` folder beside `d3d8.dll`). Updating from
+1.0.x: copy the new `xiris.lua` over the old one and keep the folder (under Windower, the settings the old panel saved
+are in its `data` folder); `xiris_rows.lua` is no longer used and can go. The old panel's settings come over by themselves
+the first time the new add-on loads.
 
 If something goes wrong, check `xiris.log` beside `d3d8.dll` (with several games open from one folder, the second writes
 `xiris-2.log`, the third `xiris-3.log`, and so on). XIris locates the game code it needs at startup rather than relying on a specific client version. If a required part cannot be found, the affected feature may be unavailable.

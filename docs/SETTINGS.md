@@ -1,20 +1,24 @@
 # Settings
 
-Use the panel: `/xiris` opens and closes it, `/xiris <tab>` opens it on a tab (`/xiris dlss`, `/xiris vr`). It shows what
-your PC can use; a row that cannot act is greyed with the reason beside it. What you change is remembered **for each
-character**, in Ashita's `config\addons\xiris\characters\<name>.txt`, and applied whenever that character logs in (before
-you log in, changes apply but are not saved). Each row's help (hover over it) says what it does. Right-click a setting to
-put it back to its default. **Reset to Defaults**, at the bottom, puts every setting back at once (it asks first); the VR
-tab's headset placement settings are kept. **Copy From**, beside it, gives this character another character's settings.
+Use the panel: `/xiris` in Ashita or `//xiris` in Windower opens and closes it, `/xiris <tab>` opens it on a tab
+(`/xiris dlss`, `/xiris vr`), `/xiris fps` shows the FPS counter. XIris draws the panel itself, so it is the same under
+Ashita and Windower; the small `xiris` add-on only passes the command on and says which character is logged in. The
+panel shows what your PC can use; a row that cannot act is greyed with the reason beside it. What you change is
+remembered **for each character**, in `xiris\settings\characters\<name>.txt` beside `d3d8.dll`, and applied whenever that
+character logs in (before you log in, changes apply but are not saved). Each row's help (hover over its `(?)`) says what
+it does. Right-click a setting to put it back to its default. **Reset to Defaults**, at the bottom, puts every setting
+back at once (it asks first); the VR tab's headset placement settings are kept. **Copy From**, beside it, gives this
+character another character's settings. While the mouse is over the panel, its clicks and wheel stay with the panel and
+never reach the game. Where you drag the panel is kept in `xiris\settings\panel-layout.ini`.
 
 Several games at once (multiboxing) each keep their own settings: a change in one game never reaches another, even when
 they all start from the same folder. A character who has no saved settings yet starts from the ones saved before XIris
-saved per character (`settings.txt`).
+saved per character (`settings.txt`, in the same folder).
 
-Under Windower the panel is `//xiris`, with the same tabs and rows. Click a row to switch it or raise it, right-click it or
-turn the wheel down to lower it, middle-click it for its default, and drag its title to move it. **Reset to Defaults**
-takes a second click to confirm. What you change is remembered for each character, in Windower's
-`addons\xiris\data\characters\<name>.txt`; **Copy From** and the row under it give this character another's settings.
+Updating from 1.0.x, where the add-ons drew the panel: the settings they saved (Ashita's `config\addons\xiris`,
+Windower's `addons\xiris\data`) come over by themselves the first time the new add-on loads; nothing already in
+`xiris\settings` is replaced. With neither add-on, `panel` lines in `look-command.txt` reach the panel too (`panel`,
+`panel sun`, `panel character <name>`).
 
 ## Quality presets
 
@@ -38,7 +42,7 @@ settings afterwards and the row says Custom; that change is kept at the next sta
 
 | Tab | What is there |
 |---|---|
-| Display | XIris Graphics (off: the game's original look, to compare), Quality Preset, V-Sync, Max FPS (Match Display at start; the game keeps its normal speed at any rate), Background FPS, FPS Counter (`/xiris fps`), Cutscene Speed, Render Scale, Maximum Level of Detail (LOD), Anisotropic Filtering, Sharpening |
+| Display | XIris Graphics (off: the game's original look, to compare), Quality Preset, V-Sync, Max FPS (Match Display at start; the game keeps its normal speed at any rate), Background FPS, FPS Counter (`/xiris fps`), Panel Size (100%: as big as Windows' display scaling makes other programs), Cutscene Speed, Render Scale, Maximum Level of Detail (LOD), Anisotropic Filtering, Sharpening |
 | Upscaling | Upscaler: Automatic (DLSS where it runs, else FSR), NVIDIA DLSS or AMD FSR; its modes: Off (at first start), DLAA (FSR: Native AA), Quality, Balanced, Performance; Reduce Particle Ghosting; Frame Generation and its Frame Generator: NVIDIA's (2x on RTX 40 and newer, 3x and 4x on RTX 50, with NVIDIA Reflex on while it runs) or AMD's FSR (2x, on any card) |
 | Sun & Moon | Ray-Traced Sun & Moon Shadows, foliage and character shadows, Enhanced Sun & Moon Lighting, terrain shading, sunlight in covered areas, path tilt, night darkness, soft shadows, sunrise and sunset, Material Maps |
 | GI | Global Illumination: its intensity, skylight, secondary bounces, color bleeding, lamps in GI; Ambient Light Through GI and Minimum Brightness; character self-glow |

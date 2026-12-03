@@ -2,6 +2,13 @@
 
 ## Unreleased
 
+- One settings panel for Ashita and Windower, drawn by XIris itself: the same tabs, sliders, lists, help and Reset to
+  Defaults under both, and Windower's text-box panel is gone. The `xiris` add-ons only open it (`/xiris`, `//xiris`) and
+  say which character is logged in, so a new setting no longer needs a new add-on. While the mouse is over the panel, its
+  clicks and wheel stay with the panel instead of moving the game's camera or targeting. Settings are kept per character
+  in `xiris\settings` beside `d3d8.dll`; what the old panels saved comes over the first time the new add-on loads. The
+  panel and the FPS counter are as big as Windows' display scaling makes other programs on that screen; Panel Size on the
+  Display tab makes them smaller or bigger (50% to 200%). Built with Dear ImGui (MIT).
 - Fixed: on the flat screen, Distant Glows and Stabilize Distant Glows did nothing: the big orange glow cards around
   Lower Jeuno's far houses at night were drawn as the game turns them whatever the panel said. XIris found those cards
   only when `xiris.ini` had a `native.look = on` line, and the look starts on without one. In the headset they were

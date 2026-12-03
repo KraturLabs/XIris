@@ -8,8 +8,6 @@ $ErrorActionPreference = 'Stop'
 $repo = Split-Path $PSScriptRoot -Parent
 & (Join-Path $PSScriptRoot 'Build.ps1') -Tests
 $bin = Join-Path $repo 'build\renderer-tests\RelWithDebInfo'
-$luajit = (Get-Command luajit.exe -ErrorAction SilentlyContinue).Source
-if (-not $luajit) { $luajit = Join-Path $env:LOCALAPPDATA 'Programs\LuaJIT\bin\luajit.exe' }
 $tests = @(
     @{ Name = 'look settings'; Run = "$bin\look-settings-tests.exe" },
     @{ Name = 'VR settings'; Run = "$bin\vr-settings-tests.exe" },
@@ -23,9 +21,8 @@ $tests = @(
     @{ Name = 'sun casters'; Run = "$bin\sun-casters-tests.exe" },
     @{ Name = 'sun bodies'; Run = "$bin\sun-bodies-tests.exe" },
     @{ Name = 'model pack'; Run = "$bin\rt-pack-tests.exe" },
-@{ Name = 'material maps'; Run = "$bin\material-maps-tests.exe" },
-    @{ Name = 'settings panel'; Run = $luajit; With = , (Join-Path $repo 'tests\xiris-addon-test.lua') },
-    @{ Name = 'Windower settings panel'; Run = $luajit; With = , (Join-Path $repo 'tests\xiris-windower-addon-test.lua') }
+    @{ Name = 'material maps'; Run = "$bin\material-maps-tests.exe" },
+    @{ Name = 'settings panel'; Run = "$bin\panel-tests.exe" }
 )
 if ($ClientImages) {
     $tests += @{ Name = 'scene registry'; Run = "$bin\m1-scene-registry-tests.exe"; With = $ClientImages },
@@ -36,7 +33,7 @@ if (-not $NoHelper) {
     $tests += @{ Name = 'helper'; Run = "$bin\look-helper-tests.exe"; With = "$bin\xiris-helper.exe", '--debug' }
 }
 $failed = @()
-Push-Location $repo   # (the add-ons' tests read addons\ from here)
+Push-Location $repo
 try {
     foreach ($t in $tests) {
         $with = @($t.With | Where-Object { $_ })
