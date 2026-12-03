@@ -85,8 +85,10 @@ See [Settings](docs/SETTINGS.md) for more details.
 **Renderer compatibility:** XIris replaces dgVoodoo rather than running alongside it. It is not compatible with other graphics wrappers or renderers that replace FFXI's Direct3D 8 renderer. Back up and remove any existing renderer before installing XIris.
 
 1. Close FFXI and extract the [release archive](https://github.com/KraturLabs/XIris/releases).
-2. Copy `d3d8.dll`, `xiris-helper.exe`, `nvngx_dlss.dll`, `nvngx_dlssd.dll`, `nvngx_dlssg.dll`, `amd_fidelityfx_loader_dx12.dll`, `amd_fidelityfx_upscaler_dx12.dll`, `amd_fidelityfx_framegeneration_dx12.dll` and `amd_fidelityfx_denoiser_dx12.dll` into the folder containing `pol.exe` or your usual game loader, such as `xiloader.exe`.
+2. Copy `d3d8.dll` and the `xiris` folder into the folder containing `pol.exe` or your usual game loader, such as `xiloader.exe`. The `xiris` folder holds XIris's helper and NVIDIA's and AMD's upscaling and frame generation files.
 3. Launch the game as usual.
+
+Updating from 1.0.8 or before: the helper and NVIDIA's and AMD's files used to sit beside `d3d8.dll`. Once the `xiris` folder is there, you can delete the old `xiris-helper.exe`, `nvngx_*.dll` and `amd_fidelityfx_*.dll` beside `d3d8.dll`.
 
 ### Optional settings addon
 
@@ -101,7 +103,7 @@ See [Settings](docs/SETTINGS.md) for more details.
 If something goes wrong, check `xiris.log` beside `d3d8.dll` (with several games open from one folder, the second writes
 `xiris-2.log`, the third `xiris-3.log`, and so on). XIris locates the game code it needs at startup rather than relying on a specific client version. If a required part cannot be found, the affected feature may be unavailable.
 
-To uninstall, close the game, remove XIris's installed files and optional addon, and restore your previous renderer if needed.
+To uninstall, close the game, remove `d3d8.dll`, the `xiris` folder and the optional addon, and restore your previous renderer if needed.
 
 ## Documentation
 
@@ -113,10 +115,10 @@ To uninstall, close the game, remove XIris's installed files and optional addon,
 
 ## License and credits
 
-XIris is developed by KraturLabs, together with Claude (Anthropic's AI model) in Claude Code, and is free and open-source software under the [GNU General Public License, version 3 or later](LICENSE), with the additional permissions described in [LICENSING.md](LICENSING.md).
+XIris is developed by KraturLabs, together with Claude (Anthropic's AI model) in Claude Code, and is free and open-source software under the [GNU General Public License, version 3 or later](LICENSE), with the additional permissions described in [THIRD_PARTY_NOTICES.md](THIRD_PARTY_NOTICES.md#xiriss-licence).
 
 **If you use XIris in your own project, please credit XIris by KraturLabs and link back to this repository.**
 
-See [CREDITS.md](CREDITS.md) for the projects and contributors whose work helped make XIris possible, and [THIRD_PARTY_NOTICES.md](THIRD_PARTY_NOTICES.md) for third-party licenses and notices.
+See [THIRD_PARTY_NOTICES.md](THIRD_PARTY_NOTICES.md) for the projects and contributors whose work helped make XIris possible, and for third-party licenses and notices.
 
 XIris contains no game files and is not affiliated with Square Enix, NVIDIA or AMD. Check your server's rules before using it.

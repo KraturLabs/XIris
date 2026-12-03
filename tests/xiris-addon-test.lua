@@ -402,7 +402,7 @@ m.state_helper = 'stopped'; settle(h);
 check(shown(h, 'Ray-traced lighting and upscaling have stopped.') and clicked(h, 'Restart Lighting & Upscaling') == 'helper on', 'start them again');
 -- Its file missing: where it belongs, and the button (a copied file starts). Another version's: what to do, no button.
 m.state_helper, m.state_helper_why = 'stopped', 'missing'; settle(h);
-check(shown(h, 'xiris-helper.exe is not beside d3d8.dll') and clicked(h, 'Restart Lighting & Upscaling') == 'helper on',
+check(shown(h, 'xiris-helper.exe is not in the xiris folder') and clicked(h, 'Restart Lighting & Upscaling') == 'helper on',
     'a missing helper: said where it belongs, and the button');
 m.state_helper, m.state_helper_why = 'stopped', 'other version'; settle(h);
 check(shown(h, 'from different XIris versions') and not shown(h, 'restart by themselves') and clicked(h, 'Restart Lighting & Upscaling') == nil,

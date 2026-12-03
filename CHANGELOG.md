@@ -16,6 +16,11 @@
   the download, or restore it if an antivirus removed it), and `xiris.log` names the path XIris looked in. With
   `xiris-helper.exe` and `d3d8.dll` from different versions, the panel now says so and no longer offers a restart button
   that cannot work. Copy the panel's addon folder along with `d3d8.dll`. Reported in KraturLabs/XIris#31.
+- A tidier download: `xiris-helper.exe` and NVIDIA's and AMD's files (`nvngx_*.dll`, `amd_fidelityfx_*.dll`) are in an
+  `xiris` folder, so the game's folder gets `d3d8.dll` and that one folder instead of nine files. Updating: copy both, then
+  delete the old helper and DLLs beside `d3d8.dll` if you like; XIris uses the `xiris` folder whenever it holds the helper.
+  The helper's log, `xiris-helper.log`, is now written beside `xiris.log`. `CREDITS.md` and `LICENSING.md` are folded
+  into `THIRD_PARTY_NOTICES.md`.
 
 ## 1.0.8
 

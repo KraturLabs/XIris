@@ -31,7 +31,7 @@ $amd = foreach ($name in 'amd_fidelityfx_loader_dx12.dll', 'amd_fidelityfx_upsca
 $library = Join-Path $dlss 'lib\Windows_x86_64\rel\nvngx_dlss.dll'
 $signature = Get-AuthenticodeSignature -LiteralPath $library
 if ($signature.Status -ne 'Valid' -or $signature.SignerCertificate.Subject -notmatch 'O=NVIDIA Corporation') { throw "NVIDIA's signature on $library is not valid" }
-New-Item -ItemType Directory -Force "$out\addons\xiris", "$out\windower\xiris", "$out\licenses" | Out-Null
+New-Item -ItemType Directory -Force "$out\xiris", "$out\addons\xiris", "$out\windower\xiris", "$out\licenses" | Out-Null
 # Ray Reconstruction's library (path tracing), beside DLSS's, under the same signature check.
 $denoiser = Join-Path $dlss 'lib\Windows_x86_64\rel\nvngx_dlssd.dll'
 $signature = Get-AuthenticodeSignature -LiteralPath $denoiser
@@ -40,12 +40,13 @@ if ($signature.Status -ne 'Valid' -or $signature.SignerCertificate.Subject -notm
 $framegen = Join-Path $dlss 'lib\Windows_x86_64\rel\nvngx_dlssg.dll'
 $signature = Get-AuthenticodeSignature -LiteralPath $framegen
 if ($signature.Status -ne 'Valid' -or $signature.SignerCertificate.Subject -notmatch 'O=NVIDIA Corporation') { throw "NVIDIA's signature on $framegen is not valid" }
-Copy-Item -LiteralPath (@("$built\d3d8.dll", "$built\xiris-helper.exe", $library, $denoiser, $framegen) + $amd) -Destination $out
+Copy-Item -LiteralPath "$built\d3d8.dll" -Destination $out
+# The helper with NVIDIA's and AMD's DLLs, in the xiris folder that goes beside d3d8.dll (look_helper.inl's helper_dir).
+Copy-Item -LiteralPath (@("$built\xiris-helper.exe", $library, $denoiser, $framegen) + $amd) -Destination "$out\xiris"
 Copy-Item -LiteralPath (Join-Path $repo 'addons\xiris\xiris.lua'), (Join-Path $repo 'addons\xiris\xiris_rows.lua') -Destination "$out\addons\xiris"
 Copy-Item -LiteralPath (Join-Path $repo 'addons\windower\xiris\xiris.lua'), (Join-Path $repo 'addons\windower\xiris\xiris_rows.lua') -Destination "$out\windower\xiris"
-Copy-Item -LiteralPath (Join-Path $repo 'README.md'), (Join-Path $repo 'CHANGELOG.md'), (Join-Path $repo 'CREDITS.md') -Destination $out
+Copy-Item -LiteralPath (Join-Path $repo 'README.md'), (Join-Path $repo 'CHANGELOG.md') -Destination $out
 Copy-Item -LiteralPath (Join-Path $repo 'LICENSE') -Destination "$out\licenses\XIris.txt"
-Copy-Item -LiteralPath (Join-Path $repo 'LICENSING.md') -Destination "$out\licenses"
 Copy-Item -LiteralPath (Join-Path $repo 'THIRD_PARTY_NOTICES.md') -Destination "$out\licenses"
 Copy-Item -LiteralPath (Join-Path $repo 'licenses\DLSS-third-party.txt') -Destination "$out\licenses"
 Copy-Item -LiteralPath (Join-Path $dlss 'LICENSE.txt') -Destination "$out\licenses\NVIDIA-RTX-SDKs-License.txt"

@@ -375,7 +375,7 @@ check(h.sent[#h.sent] == 'helper on', 'the button asks for the helper at once')
 -- Its file missing: where it belongs, and the button (a copied file starts). Another version's: what to do, no button.
 m.state_helper, m.state_helper_why = 'stopped', 'missing'
 frames(h, 30)
-check(shown(h, 'xiris-helper.exe is not beside d3d8.dll') and row(h, 'Restart Lighting & Upscaling'), 'a missing helper: said where it belongs, and the button')
+check(shown(h, 'xiris-helper.exe is not in the xiris folder') and row(h, 'Restart Lighting & Upscaling'), 'a missing helper: said where it belongs, and the button')
 m.state_helper, m.state_helper_why = 'stopped', 'other version'
 frames(h, 30)
 check(shown(h, 'from different XIris') and not shown(h, 'restart by themselves') and not row(h, 'Restart Lighting & Upscaling'),

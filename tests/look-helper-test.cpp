@@ -4085,7 +4085,7 @@ int wmain(int argc, wchar_t **argv) {
     {
         const int before = xi12::g_stopped_lines;
         check(!link.start(gpu.dev.Get(), gpu.fence.Get(), g_exe + L".missing", 0), "missing file: start fails");
-        check(link.state() == LookLink::Dead && link.missing() && std::strstr(link.why(), "not beside"), "missing file: stopped, named as missing");
+        check(link.state() == LookLink::Dead && link.missing() && std::strstr(link.why(), "not in the xiris folder"), "missing file: stopped, named as missing");
         for (int i = 0; i < 20; ++i)
             link.poll();
         check(xi12::g_stopped_lines == before + 1, "missing file: one log line, no retries");

@@ -199,7 +199,7 @@ bool LookLink::start(ID3D12Device *dev, ID3D12Fence *own, const std::wstring &ex
         state_ = Starting;   // fail() latches from any live state
         if (missing_)
             log("native: look helper: %ls is not there", exe.c_str());
-        fail("could not start it (%s: 0x%08X)%s", step, unsigned(hr), missing_ ? ": xiris-helper.exe is not beside d3d8.dll" : "");
+        fail("could not start it (%s: 0x%08X)%s", step, unsigned(hr), missing_ ? ": xiris-helper.exe is not in the xiris folder beside d3d8.dll" : "");
         return false;
     }
     control_->helper_pid = pid_;

@@ -83,8 +83,9 @@ end
 -- button can help: a missing file can be copied in and restarted; another version's refuses until the game restarts.
 function M.helper_stopped(v)
     if v.state_helper_why == 'missing' then
-        return 'Ray-traced lighting and upscaling have stopped: xiris-helper.exe is not beside d3d8.dll. Copy it there from '
-            .. 'the XIris download (or restore it if your antivirus removed it), then press Restart Lighting & Upscaling.', true
+        return 'Ray-traced lighting and upscaling have stopped: xiris-helper.exe is not in the xiris folder beside d3d8.dll. '
+            .. 'Copy that folder there from the XIris download (or restore the file if your antivirus removed it), then press '
+            .. 'Restart Lighting & Upscaling.', true
     elseif v.state_helper_why == 'other version' then
         return 'Ray-traced lighting and upscaling have stopped: xiris-helper.exe and d3d8.dll are from different XIris '
             .. 'versions. Close the game, copy both from one download, and start it again.', false
