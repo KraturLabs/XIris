@@ -12,6 +12,9 @@ namespace {
 // shut down (a patch chained over ours) still runs the game's routine.
 ZoneClockReader reader{};
 game::Detour reader_detour;
+// The effects' share of the day and the clock producer's detour, the same way: the lamps' clock tracks.
+uintptr_t effect_day = 0;
+game::Detour producer_detour;
 }
 
 bool ZoneEnvironment::init(IDirect3DDevice8 &device, PublishLight publish, WorldCasterLayout &casters,
@@ -69,6 +72,8 @@ bool ZoneEnvironment::init(IDirect3DDevice8 &device, PublishLight publish, World
     else {
         reader = found;
         log("native: time-of-day reader found at +0x%X (a held time of day: patched when first wanted)", unsigned(found.entry - base));
+        if (const char *why = discover_effect_day(text, celestial_, effect_day))
+            log("native: the effects' time of day unavailable (%s); the lamps keep the game's clock", why);
     }
     return true;
 }
@@ -127,6 +132,12 @@ void ZoneEnvironment::set_staged_time(int ticks) {
             return;
         }
         log("native: held time of day: the time-of-day reader goes through ours; the game's clock itself is untouched");
+        // The lamps that go by the hour too, where the producer is still stock (its first instruction).
+        if (effect_day && (producer_detour.installed || *reinterpret_cast<const uint8_t *>(celestial_.producer) == 0xa0) &&
+            game::install(producer_detour, celestial_.producer, reinterpret_cast<void *>(&producer_hook)))
+            log("native: held time of day: the effects' share of the day follows it (the lamps that go by the hour)");
+        else if (effect_day)
+            log("native: held time of day: the clock producer could not be patched; the lamps keep the game's clock");
     }
     staged_ = ticks;
 }
@@ -178,6 +189,7 @@ void ZoneEnvironment::shutdown() {
     }
     celestial_want_ = celestial_on_ = celestial_switched_ = false;
     game::remove(reader_detour);   // (left as a pass-through when another tool hooked on top)
+    game::remove(producer_detour);
     staged_want_ = staged_ = -1;
     const uint32_t original = uint32_t(hooks_.set_transform - hooks_.projection_call - 5);
     game::write_code(hooks_.projection_call + 1, &original, sizeof original);
@@ -238,6 +250,18 @@ void __fastcall ZoneEnvironment::clock_reader_hook(uintptr_t self, void *, int *
     const auto zone = *reinterpret_cast<const uintptr_t *>(reader.zone);
     if (zone && *reinterpret_cast<const int32_t *>(zone + reader.fixed) < 0)
         *out = env->staged_;
+}
+
+void ZoneEnvironment::producer_hook() {
+    // The game's clock and share of the day first; then, as the reader, the held hour's share in place of the clock's,
+    // never a cutscene's or a zone's fixed time.
+    reinterpret_cast<void (*)()>(producer_detour.trampoline)();
+    const auto *env = active_;
+    if (!env || env->staged_ < 0)
+        return;
+    const auto zone = *reinterpret_cast<const uintptr_t *>(reader.zone);
+    if (zone && *reinterpret_cast<const int32_t *>(zone + reader.fixed) < 0)
+        *reinterpret_cast<float *>(effect_day) = float(env->staged_) * (1.f / 5184000.f);
 }
 
 HRESULT __fastcall ZoneEnvironment::inspection_projection_hook(uintptr_t wrapper, void *, DWORD state, const D3DMATRIX *matrix) {

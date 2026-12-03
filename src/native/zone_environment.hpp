@@ -49,8 +49,10 @@ public:
     bool take_continuous_switch(bool &on);
     // A held time of day, for staging and tests: `ticks` in the arc's units (216000 an hour, 0 to 5183999; -1 the game's
     // clock). The sun and moon (the arc call) and the zone's light colours, fog, sky and weather look (the time-of-day
-    // reader) take it in place of the game's clock, at once; the shared clock, a cutscene's time and a zone's fixed time
-    // are untouched. The first wish patches both; afterwards only the wish changes.
+    // reader) take it in place of the game's clock, at once, and so do the lamps that go by the hour (the effects' share
+    // of the day, written after the clock's producer: their clock tracks, lit at night, out by day); the shared clock, a
+    // cutscene's time and a zone's fixed time are untouched. The first wish patches all three; afterwards only the wish
+    // changes.
     void set_staged_time(int ticks);
     int staged_wanted() const { return staged_want_; }
     int staged_time() const { return staged_; }
@@ -73,6 +75,7 @@ private:
     static HRESULT __fastcall inspection_projection_hook(uintptr_t wrapper, void *, DWORD state, const D3DMATRIX *matrix);
     static void __fastcall celestial_hook(uintptr_t self, void *, int clock);
     static void __fastcall clock_reader_hook(uintptr_t self, void *, int *out);
+    static void producer_hook();
 
     uint32_t celestial_relative() const;   // our hook as the arc call's rel32
     bool install_arc();                    // the arc call through ours (smoothing and staging both need it)

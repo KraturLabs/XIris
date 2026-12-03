@@ -592,14 +592,15 @@ local function checks(c)
             .. 'pack has none for it (an HD pack\'s texture without a names file, or one the pack never had). Works with '
             .. 'Material Maps at 0% too.', { check = true }),
         heading('Time of Day'),
-        toggle('sun_stage', 'Hold Sun & Moon at an Hour', 'The sun and moon, the light\'s color, the fog and the sky as at the '
-            .. 'hour below, whatever the game\'s clock says. Lamps, NPCs and everything else keep the game\'s time.',
+        toggle('sun_stage', 'Hold Sun & Moon at an Hour', 'The sun and moon, the light\'s color, the fog, the sky and the '
+            .. 'lamps that light at night as at the hour below, whatever the game\'s clock says. NPCs and everything else keep '
+            .. 'the game\'s time.',
             { check = true }),
         slider('sun_hour', 'Hour', 0, 24, '%.2f h', 1, 'The hour held, or the one a running day starts from: 0 to 24 (18.5 is '
             .. '18:30). Dawn is near 6, dusk near 18.',
             { indent = 1, off = not (c.on('sun_stage') or c.on('sun_run')), step = 0.25, check = true }),
-        toggle('sun_run', 'Speed Up the Day', 'From the hour above, the sun and moon, the light\'s color, the fog and the '
-            .. 'sky go through a whole day in the minutes below, round and round until turned off. For filming; the '
+        toggle('sun_run', 'Speed Up the Day', 'From the hour above, the sun and moon, the light\'s color, the fog, the '
+            .. 'sky and the lamps that light at night go through a whole day in the minutes below, round and round until turned off. For filming; the '
             .. 'game\'s clock is untouched.', { check = true }),
         slider('sun_day_minutes', 'Minutes for a Whole Day', 0.25, 10, '%.2f min', 1, 'How many real minutes a whole day '
             .. 'takes: 1 is a day each minute. Can be changed while it runs. (The game\'s own day is 57.6 minutes.)',

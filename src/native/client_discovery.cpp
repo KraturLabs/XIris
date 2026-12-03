@@ -380,7 +380,28 @@ const char *discover_celestial_clock(ClientText text, CelestialClockHooks &out) 
         !text.matches(producer + 0x186, "B9 ?? ?? ?? ?? E8") ||
         word(producer + 0x187) != word(caller + 1))
         return "stock celestial clock conversion and publication";
-    out = {caller + 6, update, timer, offset, zone, word(update + 13), 12, 16};
+    out = {caller + 6, update, timer, offset, zone, word(update + 13), 12, 16, producer};
+    return nullptr;
+}
+
+const char *discover_effect_day(ClientText text, const CelestialClockHooks &arc, uintptr_t &share) {
+    share = 0;
+    // The producer's two writes of it: the timer's share (x 1/86400) and the clock's (x 1/5184000), to one float ...
+    const auto p = arc.producer;
+    if (!p || !text.matches(p + 0x163, "D8 0D ?? ?? ?? ?? D9 1D") || !text.matches(p + 0x1e2, "D8 0D ?? ?? ?? ?? D9 1D"))
+        return "the clock producer's share of the day";
+    const auto timer_scale = text.data_operand(p + 0x165, sizeof(float)), clock_scale = text.data_operand(p + 0x1e4, sizeof(float));
+    const auto found = text.data_operand(p + 0x16b, sizeof(float));
+    if (!timer_scale || word(timer_scale) != 0x37422e45 || !clock_scale || word(clock_scale) != 0x344f204a || !found ||
+        text.data_operand(p + 0x1ea, sizeof(float)) != found)
+        return "the clock producer's share of the day";
+    // ... which the effect programs' own reader loads (FLD [share]; RET).
+    char pattern[32];
+    std::snprintf(pattern, sizeof pattern, "D9 05 %02X %02X %02X %02X C3", unsigned(found & 255), unsigned(found >> 8 & 255),
+        unsigned(found >> 16 & 255), unsigned(found >> 24 & 255));
+    if (!text.find(pattern))
+        return "the effects' reader of the share of the day";
+    share = found;
     return nullptr;
 }
 

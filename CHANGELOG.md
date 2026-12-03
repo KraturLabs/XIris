@@ -8,9 +8,10 @@
   panel has the switch, Game's Daylight Layers: off at first start, on to draw them as before. No Fake Sunlight Under
   Roofs (Sun & Moon tab) acts on them only while they are drawn. For KraturLabs/XIris#25.
 - A held time of day, for staging a scene or looking at dusk or night without waiting for it: the panel's Diagnostics
-  tab, "Hold Sun & Moon at an Hour" and its Hour slider. The sun and moon, the light's color, the fog and the sky are as
-  at the chosen hour, whatever the game's clock says; the game's own clock is untouched, so lamps, NPCs and everything
-  else keep it. Beside them, "Speed Up the Day" (for filming): from the Hour slider's hour, a whole day's light in the
+  tab, "Hold Sun & Moon at an Hour" and its Hour slider. The sun and moon, the light's color, the fog, the sky and the
+  lamps that light at night (Bastok Markets' street lamps, for one; lamps that burn all day stay lit) are as at the
+  chosen hour, whatever the game's clock says; the game's own clock is untouched, so NPCs and everything else keep it.
+  Beside them, "Speed Up the Day" (for filming): from the Hour slider's hour, a whole day's light in the
   minutes you choose (0.25 to 10, 1 by default), round and round until turned off. Not saved: back on the game's clock
   at every start.
 - A new Lighting View in the panel's Diagnostics tab, "Where No Sky Is Seen": the scenery turns violet where XIris counts
