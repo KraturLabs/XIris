@@ -905,9 +905,11 @@ void look_settings_init(const LookOptions &defaults, const std::wstring &command
     ready = true;
 }
 
-// Windower's panel can only look in Windower's own folder (its Lua cannot learn where the game loaded d3d8.dll from: beside
-// pol.exe, a server's loader, anywhere). Where Windower runs in this game (its Hook.dll beside Windower.exe), the command
-// file is served there too. Looked for every 2 s until Windower is found or known not to be there.
+// The Windower panel finds the command file beside d3d8.dll by XIRIS_DIR (host.cpp); panels from 1.0.7 and before look only
+// in Windower's own folder. Where Windower runs in this game (its Hook.dll beside Windower.exe), the command file is served
+// there too. Looked for every 2 s until Windower is found or known not to be there.
+// shortcut: misses where another Hook.dll comes first or Windower.exe is renamed (KraturLabs/XIris#22); delete once
+// panels from 1.0.7 and before are gone.
 CommandFile windower_commands, windower_game_commands;
 ULONGLONG windower_next_look = 0;
 bool windower_looked = false;

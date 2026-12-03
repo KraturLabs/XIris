@@ -8,6 +8,12 @@
   and on frame generation's frames, whose lines move with the shapes they outline; flat screen only, not in VR. The lines
   are held steady from frame to frame, so edges don't shimmer under DLSS's camera shift. Written and sent by
   [AssortedGoods](https://github.com/AssortedGoods) ([#4](https://github.com/KraturLabs/XIris/issues/4)).
+- Fixed: under Windower, the `//xiris` panel could say "XIris is not running in this game." while XIris was drawing the
+  game, with XIris beside `pol.exe` or in any other folder than Windower's. The panel looked for XIris's command files
+  only in Windower's folder, and XIris served them there only once it found Windower in the game, which on some setups
+  never happened. XIris now tells the panel which folder it is in, and the panel looks there. Copy the Windower addon
+  (`windower\xiris`) along with `d3d8.dll`; an older panel still works wherever it did before. Reported in
+  KraturLabs/XIris#22.
 
 ## 1.0.7
 
