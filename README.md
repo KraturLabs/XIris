@@ -102,8 +102,9 @@ Updating from 1.0.8 or before: the helper and NVIDIA's and AMD's files used to s
 
 XIris draws the settings panel itself, the same under Ashita and Windower; the add-on opens it and says which character is
 logged in, so each character keeps their own settings (in the `xiris\settings` folder beside `d3d8.dll`). Updating from
-1.0.x: replace the add-on's folder with the new one (`xiris_rows.lua` is no longer used); the settings the old panel saved
-come over by themselves.
+1.0.x: copy the new `xiris.lua` over the old one and keep the folder (under Windower, the settings the old panel saved
+are in its `data` folder); `xiris_rows.lua` is no longer used and can go. The old panel's settings come over by themselves
+the first time the new add-on loads.
 
 If something goes wrong, check `xiris.log` beside `d3d8.dll` (with several games open from one folder, the second writes
 `xiris-2.log`, the third `xiris-3.log`, and so on). XIris locates the game code it needs at startup rather than relying on a specific client version. If a required part cannot be found, the affected feature may be unavailable.
