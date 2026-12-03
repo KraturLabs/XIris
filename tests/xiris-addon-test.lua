@@ -6,6 +6,7 @@
 local ffi = require('ffi');
 local root = (arg and arg[0] or ''):match('^(.*)[\\/]tests[\\/]') or '.';
 package.path = root .. '/addons/xiris/?.lua;' .. package.path;
+local R = require('xiris_rows');
 local tests = 0;
 local function check(ok, what) tests = tests + 1; if not ok then error('FAIL: ' .. what, 2); end end
 local function has(list, item) for _, v in ipairs(list) do if v == item then return true; end end return false; end
@@ -82,9 +83,10 @@ local WORDS = { dlss = { 'dlss', MODES }, ['dlss vr'] = { 'vr_dlss', MODES }, up
     ['traced view'] = { 'traced_view', { off = 0, direct = 1, bounced = 2, least = 3, meters = 4, albedo = 5, normal = 6 } },
     ['sun rock'] = { 'sun_rock', { round = 0, flat = 1 } },
     preset = { 'preset', { low = 1, medium = 2, high = 3, ultra = 4, off = 5 } },
-    view = { 'view', { off = 0, sunonly = 6, nosun = 7, bounce = 8, meters = 9, rays = 10, truth = 12 } } };
+    view = { 'view', { off = 0, motion = 1, error = 2, depth = 3, kind = 4, sun = 5, sunonly = 6, nosun = 7, bounce = 8, meters = 9,
+        rays = 10, closed = 11, truth = 12, between = 13 } } };
 local STARTS = setmetatable({}, { __mode = 'k' });   -- each stand-in renderer's start values (for "defaults", default_<key>)
-local function model_send(m, line)
+local function model_take(m, line)
     if line == 'defaults' then for k, v in pairs(STARTS[m] or {}) do m[k] = v; end return 1; end
     if line == 'helper on' then m.state_helper = 'starting'; return 1; end
     if line == 'on' or line == 'off' then m.look = line == 'on' and '1' or '0'; return 1; end
@@ -100,6 +102,14 @@ local function model_send(m, line)
         if size and size >= 0 and size <= 200 then m.world = tostring(size); return 1; end
     end
     return 0;
+end
+-- One view at a time (look_settings.cpp): a view, a Path Tracing View or AO Only sets the others back.
+local function model_send(m, line)
+    if model_take(m, line) ~= 1 then return 0; end
+    if line:find('^view ') then m.traced_view, m.ao_view = '0', '0';
+    elseif line:find('^traced view ') and line ~= 'traced view off' then m.view, m.ao_view = '0', '0';
+    elseif line == 'ao view on' then m.view, m.traced_view = '0', '0'; end
+    return 1;
 end
 
 -- A fresh copy of xiris on the stand-in renderer `m`, with `name` logged in (false: nobody yet; h.name can change later).
@@ -343,7 +353,33 @@ check(not shown(h, 'The two above don\'t work here'), 'in an indoor zone: no suc
 check(clicked(h, 'Show Light Sources') == 'lamps balls on' and not saved():find('lamps_balls', 1, true), 'a check: sent, not saved');
 check(clicked(h, 'GI Light Probes##view') == 'view meters' and not saved():find('view', 1, true), 'the view row: "view meters", not saved');
 settle(h);
-check(clicked(h, 'Normal##view') == 'view off', 'and the picture again');
+check(shown(h, 'GI Light Probes: each probe as a dot'), 'the chosen view\'s colors are said under the list');
+check(shown(h, 'Global Illumination') and shown(h, 'Motion & Depth'), 'the views in groups, each under its name');
+for _, it in ipairs(R.VIEWS) do   -- every view the renderer has is in the list, and says what it shows
+    check(it[1] == 0 or R.VIEW_KEYS[it[1]] ~= nil, 'a key for ' .. it[2]);
+end
+check(#R.VIEWS == 14, 'all 14 views listed');
+check(clicked(h, 'Shadow Check##view') == 'view sun', 'the sun check view');
+check(clicked(h, 'Motion Error##view') == 'view error', 'a motion pass view');
+-- One view at a time: a Path Tracing View or AO Only puts the Lighting View back (the renderer does; the panel shows it).
+settle(h);
+check(clicked(h, 'Direct Light') == 'traced view direct' and m.view == '0', 'a Path Tracing View: the Lighting View back to Normal');
+check(clicked(h, 'AO Only') == 'ao view on' and m.traced_view == '0', 'AO Only: the Path Tracing View back');
+-- What a check turns on or off while it shows, as the renderer reports it.
+m.check_on, m.check_off = 'Global Illumination (GI)', 'Path Tracing'; settle(h);
+check(shown(h, 'Turned on while it shows: Global Illumination (GI).') and shown(h, 'Turned off while it shows: Path Tracing.'),
+    'what the check holds is said');
+m.check_on, m.check_off = '', ''; settle(h);
+check(not shown(h, 'Turned on while it shows') and not shown(h, 'Turned off while it shows'), 'nothing held: nothing said');
+-- One button turns every diagnostic off: the views (one word), the overlays and the comparison switches, none saved.
+m.lamps_balls, m.sun_tuning = '1', '0'; settle(h);
+local before_off = #h.sent;
+frame(h, { ['Turn All Diagnostics Off'] = true });
+local sent_off = {};
+for i = before_off + 1, #h.sent do sent_off[#sent_off + 1] = h.sent[i]; end
+check(#sent_off == 3 and has(sent_off, 'view off') and has(sent_off, 'lamps balls off') and has(sent_off, 'sun tuning on')
+    and m.ao_view == '0' and not saved():find('sun_tuning', 1, true), 'Turn All Diagnostics Off: every check back, nothing saved');
+settle(h);
 -- 8. Path tracing's own rows wait while it is off; with it on they work, each by what it needs.
 check(clicked(h, 'Performance') == nil and clicked(h, 'Preset D') == nil, 'path tracing\'s rows are greyed while it is off');
 check(clicked(h, 'Path Tracing') == 'traced on' and saved_has('traced=1'), 'path tracing on: sent and saved');
@@ -381,12 +417,16 @@ check(clicked(h, 'Character AO') == 'ao bodies off', 'and nothing is greyed for 
 check(clicked(h, 'Character AO') == 'ao bodies on', 'on again');
 m.state_traced = 'off';
 check(clicked(h, 'Path Tracing') == 'traced off', 'path tracing off again');
--- 10. The Shade tab's reset puts the shade and the checks back.
+-- 10. The Shade tab's reset puts the shade back; the diagnostics stay on their own tab.
 check(clicked(h, 'Apply My Shadow Darkness') == 'sun tuning off' and not saved():find('sun_tuning', 1, true), 'use my tuning off: sent, not saved');
 settle(h);
+local before_reset = #h.sent;
 frame(h, { ['Reset Shadow Darkness (0%, 0%)'] = true });
-check(has(h.sent, 'sun darkness 0.000') and has(h.sent, 'sun characters shade 0.000') and has(h.sent, 'sun tuning on')
-    and saved_num('sun_darkness') == 0, 'the reset sends the start, saves it, and turns the checks back on');
+local sent_reset = {};
+for i = before_reset + 1, #h.sent do sent_reset[#sent_reset + 1] = h.sent[i]; end
+check(#sent_reset == 2 and has(sent_reset, 'sun darkness 0.000') and has(sent_reset, 'sun characters shade 0.000')
+    and saved_num('sun_darkness') == 0, 'the reset sends the start and saves it, the check left as it is');
+check(clicked(h, 'Apply My Shadow Darkness') == 'sun tuning on', 'the check back on, on its own tab');
 -- 11. What this machine cannot do: no DLSS modes, no ray tracing, each with its reason.
 m.state_dlss_available, m.state_dlss_why = 'no', 'not an NVIDIA graphics card';
 m.state_rt, m.state_rt_why = 'no', 'this graphics card or its driver cannot ray trace'; settle(h);

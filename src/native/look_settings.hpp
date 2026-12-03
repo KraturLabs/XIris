@@ -436,9 +436,31 @@ enum LookDlss : uint32_t { DlssOff = 0, DlssDlaa, DlssQuality, DlssBalanced, Dls
 // The upscaler for those modes: chosen automatically, NVIDIA's DLSS or AMD's FSR.
 enum LookUpscaler : uint32_t { UpscalerAuto = 0, UpscalerDlss, UpscalerFsr, Upscalers };
 inline bool look_dlss_upscales(uint32_t mode) { return mode >= DlssQuality && mode < DlssModes; }
+// A diagnostics check shows what it is for: while one is chosen, what it needs is held on (or off) in what the frame
+// uses. The choices themselves are kept, so the check off, or another chosen, gives them back as they were. (Not the
+// master switch: XIris Graphics off still shows the game's own picture, for comparing.)
+inline void look_hold_for_check(LookOptions &e) {
+    const uint32_t v = e.view < ViewCount ? e.view : uint32_t(ViewPicture);
+    const bool part = e.traced_view != 0;                                    // one part of path tracing's light
+    const bool gi = (v >= ViewBounce && v <= ViewTruth) || part;             // GI's views, where no sky is seen, the reference
+    const bool own = (v >= ViewSunOnly && v <= ViewTruth) || part || e.ao_view || e.lamps_balls || e.material_check ||
+                     !e.sun_tuning || !e.scenery_paint || !e.characters_ambient;   // (those three are checks while off)
+    if (v >= ViewMotion && v <= ViewKind) e.motion = 1;
+    if (own || v == ViewSun) e.sun = 1;
+    if (own) e.sun_own = 1;
+    if (gi) e.sun_bounce = 1;
+    if (v == ViewClosed && !e.lamps_enclosed) e.bounce_ours = 1;   // (either says where no sky is seen)
+    if (e.lamps_balls) e.lamps_own = 1;
+    if (part) {   // path tracing and what it starts from (look_effective's gate)
+        e.traced = e.bounce_ours = e.lamps_own = 1;
+        if (!e.dlss) e.dlss = DlssDlaa;
+    }
+    if (e.ao_view) e.ao = 1, e.traced = 0;   // (AO is not drawn under path tracing)
+}
 // What the frame uses: the choices when the master switch is on, today's path when it is off.
 inline LookOptions look_effective(const LookOptions &o) {
     LookOptions e = o;
+    look_hold_for_check(e);
     // The master off: the game's picture, the game's stepped sun and moon included (sun_smooth does not need `sun`).
     if (!o.look) e.world = e.resize = e.names_after = e.motion = e.jitter = e.mip_bias = e.aniso = e.helper = e.view = e.dlss = e.sun = e.sun_smooth = e.eyes = e.framegen = 0;
     if (!o.look) { e.glows = 1; e.glows_still = 0; e.lamp_halos = 1; e.sharpen = 0.f; e.cel = 0; e.mist = 0.f; e.gear_shine = 0; }   // the game's own glow cards, as it turns them
@@ -508,10 +530,11 @@ inline LookOptions look_effective(const LookOptions &o) {
 inline float look_lamp_direct(float strength) { return strength > 0.f ? strength : 1e-4f; }
 // Path tracing's own DLSS mode (flat) where path tracing will run with it, also with the Upscaling tab off; else 0.
 inline uint32_t look_traced_dlss(const LookOptions &o) {
-    if (!o.look || !o.traced || !o.traced_dlss || o.traced_dlss >= DlssModes) return 0;
     LookOptions t = o;
-    t.dlss = o.traced_dlss;
-    return look_effective(t).traced ? o.traced_dlss : 0;
+    look_hold_for_check(t);   // (a check that holds path tracing on: its own mode too)
+    if (!t.look || !t.traced || !t.traced_dlss || t.traced_dlss >= DlssModes) return 0;
+    t.dlss = t.traced_dlss;
+    return look_effective(t).traced ? t.traced_dlss : 0;
 }
 // What path tracing asked for still lacks (look_effective's gate), by the panel's names: "needs A, B", or empty.
 inline std::string look_traced_needs(const LookOptions &o, bool headset) {
@@ -525,6 +548,31 @@ inline std::string look_traced_needs(const LookOptions &o, bool headset) {
     if (headset) need(!o.vr_dlss, "a VR upscaling mode (the VR tab)");
     else need(!o.dlss && !(o.traced_dlss && o.traced_dlss < DlssModes), "an upscaling mode (the Upscaling tab, or Path Tracing Upscaling Mode)");
     return s;
+}
+// What the chosen check holds (look_hold_for_check), by the panel's names, for its Diagnostics tab: `on` the switches it
+// turns on (what they in turn wake is your own choice), `off` what the frame loses against the same choices with no check
+// (path tracing also stops under every view but GI Only: the helper's other views stand in its picture's place). Both
+// empty with no check, or XIris Graphics off.
+inline void look_check_holds(const LookOptions &o, std::string &on, std::string &off) {
+    on.clear(), off.clear();
+    if (!o.look) return;
+    LookOptions plain = o, held = o;
+    plain.view = ViewPicture, plain.traced_view = plain.ao_view = plain.lamps_balls = plain.material_check = 0;
+    plain.sun_tuning = plain.scenery_paint = plain.characters_ambient = 1;
+    look_hold_for_check(held);
+    const LookOptions a = look_effective(plain), b = look_effective(o);
+    const auto add = [](std::string &s, bool changed, const char *name) { if (changed) s += (s.empty() ? "" : ", ") + std::string(name); };
+    static const struct { uint32_t LookOptions::*field; const char *name; } parts[] = {
+        {&LookOptions::motion, "Motion Vectors"}, {&LookOptions::sun, "Ray-Traced Sun & Moon Shadows"},
+        {&LookOptions::sun_own, "Enhanced Sun & Moon Lighting"}, {&LookOptions::sun_bounce, "Global Illumination (GI)"},
+        {&LookOptions::bounce_ours, "Ambient Light Through GI"}, {&LookOptions::lamps_own, "Ray-Traced Local Lights"},
+        {&LookOptions::ao, "Ambient Occlusion (AO)"}, {&LookOptions::dlss, "Upscaling (DLAA / Native AA)"},
+        {&LookOptions::traced, "Path Tracing"}};
+    for (const auto &p : parts) {
+        add(on, !(o.*p.field) && held.*p.field, p.name);
+        add(off, a.*p.field && !(b.*p.field), p.name);
+    }
+    add(off, a.traced && b.traced && b.view != ViewPicture && b.view != ViewBounce, "Path Tracing");
 }
 
 // The tuning tab's balance, on the light constants: `darkness` above 0 moves that

@@ -281,8 +281,11 @@ local function row(r)
         end
     elseif r.kind == 'view' then
         imgui.TextUnformatted(r.label .. ':');
-        for i, it in ipairs(r.items) do
-            if i > 1 and (i - 1) % 3 ~= 0 then imgui.SameLine(); end
+        local n = 0;   -- (three a line, each group on its own lines under its name)
+        for _, it in ipairs(r.items) do
+            if it[4] then imgui.TextDisabled(it[4]); n = 0; end
+            if n % 3 ~= 0 then imgui.SameLine(); end
+            n = n + 1;
             if imgui.RadioButton(it[2] .. '##view', num(r.key) == it[1]) and num(r.key) ~= it[1] then send('view ' .. it[3]); end
         end
     elseif r.kind == 'button' then
