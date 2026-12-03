@@ -359,7 +359,7 @@ RtAssets::SunStats RtAssets::publish_sun(const SceneRegistry &scene, RtService &
     // The stand-ins for the camera's list, found again when the list changes or more pieces have their bounds (they load
     // as the zone streams in). Without the game's lists (none copied, or a zone without them) nothing is left out.
     const bool lists = scene.view_requested && scene.view_ready && scene.view_has_lists && !scene.view_grid.lists.empty();
-    const uint32_t list = lists ? scene_view_query(scene.view_grid, eye).list : 0;
+    const uint32_t list = lists ? scene.camera_list(eye) : 0;
     size_t pieces = 0;
     if (lists)
         for (const auto &[identity, o] : scene.objects) pieces += listed_solid(o, scene.view_grid.lists[0].members.size());
