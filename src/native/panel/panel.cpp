@@ -285,7 +285,7 @@ LRESULT CALLBACK window_messages(HWND h, UINT m, WPARAM w, LPARAM l, UINT_PTR, D
 }
 
 // FFXI reads its mouse buttons and wheel through DirectInput, not from the window's messages: while the panel has the
-// mouse, its mouse device's reads show no presses and no wheel. Every DirectInput 8 device shares its class's function
+// mouse, its mouse device's reads show no new presses and no wheel. Every DirectInput 8 device shares its class's function
 // table, so the table of a mouse device made here is the game's too.
 using GetState = HRESULT(STDMETHODCALLTYPE *)(IDirectInputDevice8A *, DWORD, void *);
 using GetData = HRESULT(STDMETHODCALLTYPE *)(IDirectInputDevice8A *, DWORD, DIDEVICEOBJECTDATA *, DWORD *, DWORD);
@@ -302,24 +302,40 @@ bool is_mouse(IDirectInputDevice8A *device) {
     const bool mouse = SUCCEEDED(device->GetCapabilities(&caps)) && GET_DIDEVICE_TYPE(caps.dwDevType) == DI8DEVTYPE_MOUSE;
     return mice[device] = mouse;
 }
+// A button pressed on the panel stays hidden from the game until it is let go, wherever the mouse is by then; one
+// pressed in the game shows until it is let go.
+bool state_down[8] = {}, state_hidden[8] = {}, data_hidden[8] = {};
 HRESULT STDMETHODCALLTYPE mouse_state(IDirectInputDevice8A *self, DWORD size, void *data) {
     const HRESULT hr = game_state(self, size, data);
-    if (SUCCEEDED(hr) && data && mouse_taken.load() && (size == sizeof(DIMOUSESTATE) || size == sizeof(DIMOUSESTATE2)) && is_mouse(self)) {
+    if (SUCCEEDED(hr) && data && (size == sizeof(DIMOUSESTATE) || size == sizeof(DIMOUSESTATE2)) && is_mouse(self)) {
         auto *s = static_cast<DIMOUSESTATE2 *>(data);   // (DIMOUSESTATE is its start)
-        s->lZ = 0;
-        std::memset(s->rgbButtons, 0, size == sizeof(DIMOUSESTATE) ? 4 : 8);
+        const bool taken = mouse_taken.load();
+        if (taken) s->lZ = 0;
+        for (int i = 0; i < (size == sizeof(DIMOUSESTATE) ? 4 : 8); ++i) {
+            const bool down = s->rgbButtons[i] & 0x80;
+            if (down && !state_down[i]) state_hidden[i] = taken;
+            state_down[i] = down;
+            if (state_hidden[i] && down) s->rgbButtons[i] = 0;
+        }
     }
     return hr;
 }
 HRESULT STDMETHODCALLTYPE mouse_data(IDirectInputDevice8A *self, DWORD size, DIDEVICEOBJECTDATA *data, DWORD *count, DWORD flags) {
     const HRESULT hr = game_data(self, size, data, count, flags);
-    if (SUCCEEDED(hr) && data && count && *count && size >= sizeof(DIDEVICEOBJECTDATA_DX3) && mouse_taken.load() && is_mouse(self)) {
+    if (SUCCEEDED(hr) && data && count && *count && size >= sizeof(DIDEVICEOBJECTDATA_DX3) && is_mouse(self)) {
+        const bool taken = mouse_taken.load();
         auto *bytes = reinterpret_cast<char *>(data);
         DWORD kept = 0;
         for (DWORD i = 0; i < *count; ++i) {
             const auto *e = reinterpret_cast<const DIDEVICEOBJECTDATA *>(bytes + size_t(i) * size);
-            const bool press = e->dwOfs >= DIMOFS_BUTTON0 && e->dwOfs <= DIMOFS_BUTTON7 && (e->dwData & 0x80);
-            if (press || e->dwOfs == DIMOFS_Z) continue;   // (a release passes: the game never keeps a button held)
+            if (e->dwOfs >= DIMOFS_BUTTON0 && e->dwOfs <= DIMOFS_BUTTON7) {
+                bool &hidden = data_hidden[e->dwOfs - DIMOFS_BUTTON0];
+                const bool press = e->dwData & 0x80, hide = press ? taken : hidden;
+                if (!(flags & DIGDD_PEEK)) hidden = press && taken;
+                if (hide) continue;
+            } else if (e->dwOfs == DIMOFS_Z && taken) {
+                continue;
+            }
             if (kept != i) std::memmove(bytes + size_t(kept) * size, e, size);
             ++kept;
         }
@@ -399,7 +415,8 @@ void mouse_in(unsigned width, unsigned height) {
     ImGuiIO &io = ImGui::GetIO();
     POINT at{};
     RECT client{};
-    if (GetForegroundWindow() == window && GetCursorPos(&at) && ScreenToClient(window, &at) && GetClientRect(window, &client) &&
+    // (over the game's window even while it is behind another: the click that brings it forward is the panel's too)
+    if (GetCursorPos(&at) && WindowFromPoint(at) == window && ScreenToClient(window, &at) && GetClientRect(window, &client) &&
         client.right > 0 && client.bottom > 0 && PtInRect(&client, at))
         io.AddMousePosEvent(at.x * float(width) / client.right, at.y * float(height) / client.bottom);   // (the interface's pixels)
     else
