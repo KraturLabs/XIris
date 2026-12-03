@@ -34,7 +34,7 @@ local START = { ready = '1', look = '1', preset = '2', preset_keys = 'sun,detail
 -- look_apply_command's grammar for what the panel sends; anything else is refused (0).
 local FLAGS = { vsync = 'vsync', spacewarp = 'vr_spacewarp', detail = 'detail', aniso = 'aniso', sun = 'sun', traced = 'traced', lamps = 'lamps_own', ao = 'ao',
     shafts = 'shafts', eyes = 'eyes', ['dlss effects'] = 'dlss_effects', ['sun cutouts'] = 'sun_cutouts',
-    ['sun characters'] = 'sun_characters', ['sun pixel'] = 'bodies_pixel', ['sun own'] = 'sun_own', ['sun layers'] = 'sun_layers',
+    ['sun characters'] = 'sun_characters', ['sun pixel'] = 'bodies_pixel', ['sun own'] = 'sun_own', ['sun layers'] = 'sun_layers', ['sun gamelayers'] = 'sun_layers_drawn',
     ['sun everything'] = 'sun_all', ['sun soft'] = 'sun_soft', ['sun horizon'] = 'sun_horizon', ['sun bounce'] = 'sun_bounce',
     ['sun tuning'] = 'sun_tuning', ['sun paint'] = 'scenery_paint', ['sun charambient'] = 'characters_ambient',
     ['sun gearshine'] = 'gear_shine', ['sun stage'] = 'sun_stage', ['sun run'] = 'sun_run', ['bounce lamps'] = 'bounce_lamps', ['bounce ours'] = 'bounce_ours', ['ao bodies'] = 'ao_bodies',
@@ -225,36 +225,36 @@ check(#h.sent == 0 and not exists(RENDERER .. 'look-command-1111.txt') and not e
 check(not h.box.shown, 'the panel starts closed')
 command(h)
 frames(h, 10)
-check(value(h, 'Tab') == '< Display >  (1 of 10)' and shown(h, 'V-Sync'), '//xiris opens the panel on the first tab')
+check(value(h, 'Tab') == '< Display >  (1 of 11)' and shown(h, 'V-Sync'), '//xiris opens the panel on the first tab')
 check(value(h, 'V-Sync') == 'Off' and value(h, 'Sharpening') == '< 30% >'
     and value(h, 'Render Scale') == '< 100% (Window) >', 'the renderer\'s values are shown')
 check(not shown(h, 'Lens Edge Optimization') and not shown(h, 'headset'), 'in flat: nothing of the headset')
 -- 2. The tab row: a click the next tab, a right-click or the wheel down the one before, round the ends; //xiris <tab>.
 click(h, 'Tab')
-check(value(h, 'Tab') == '< Upscaling >  (2 of 10)' and shown(h, 'NVIDIA DLSS / DLAA'), 'the tab row: a click, the next tab')
+check(value(h, 'Tab') == '< Upscaling >  (2 of 11)' and shown(h, 'NVIDIA DLSS / DLAA'), 'the tab row: a click, the next tab')
 click(h, 'Tab', 4)
-check(value(h, 'Tab') == '< Display >  (1 of 10)', 'a right-click, the tab before')
+check(value(h, 'Tab') == '< Display >  (1 of 11)', 'a right-click, the tab before')
 click(h, 'Tab', 10, -120)
-check(value(h, 'Tab') == '< VR >  (10 of 10)' and shown(h, 'Lens Edge Optimization'), 'the wheel down, round the ends')
+check(value(h, 'Tab') == '< VR >  (11 of 11)' and shown(h, 'Lens Edge Optimization'), 'the wheel down, round the ends')
 check(grey(h, 'Lens Edge Optimization') and grey(h, 'Recenter View') and shown(h, 'VR only'), 'in flat: the VR tab greyed')
 local n_vr = #h.sent
 click(h, 'Lens Edge Optimization'); click(h, 'Recenter View')
 check(#h.sent == n_vr, 'and it sends nothing')
 click(h, 'Tab')
-check(value(h, 'Tab') == '< Display >  (1 of 10)', 'and round again')
+check(value(h, 'Tab') == '< Display >  (1 of 11)', 'and round again')
 for i, t in ipairs(R.TABS) do
     command(h, t[1]); frames(h)
     check(h.box.shown and value(h, 'Tab') == ('< %s >  (%d of %d)'):format(t[2], i, #R.TABS), '//xiris ' .. t[1] .. ' opens on its tab')
     check(not shown(h, 'Eye adaptation'), 'eye adaptation is gone (' .. t[1] .. ')')
 end
 command(h, 'diagnostics'); frames(h)
-check(value(h, 'Tab') == '< Diagnostics >  (9 of 10)', 'a new tab word: //xiris diagnostics')
+check(value(h, 'Tab') == '< Diagnostics >  (10 of 11)', 'a new tab word: //xiris diagnostics')
 command(h, 'SUN'); frames(h)
-check(value(h, 'Tab') == '< Sun & Moon >  (3 of 10)', 'a tab\'s word in capitals too')
+check(value(h, 'Tab') == '< Sun & Moon >  (3 of 11)', 'a tab\'s word in capitals too')
 command(h)
 check(not h.box.shown, '//xiris alone closes it')
 command(h)
-check(h.box.shown and value(h, 'Tab') == '< Sun & Moon >  (3 of 10)', 'and opens it again on the same tab')
+check(h.box.shown and value(h, 'Tab') == '< Sun & Moon >  (3 of 11)', 'and opens it again on the same tab')
 command(h, 'display'); frames(h, 10)
 -- 3. A toggle: sent, shown, saved; the click is kept from the game, a mouse outside the panel is not.
 check(click(h, 'V-Sync') == true, 'a click on the panel is kept from the game')

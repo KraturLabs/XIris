@@ -2,6 +2,11 @@
 
 ## Unreleased
 
+- The game's see-through daylight layers are no longer drawn over XIris's own light. The game lays sunlit copies over
+  some stone to fake daylight; they missed XIris's shading, so they showed as straight seams across walls, bright
+  patches on bridges and walkways, dark stone turning white, and pale decals on archways. A new Experimental tab in the
+  panel has the switch, Game's Daylight Layers: off at first start, on to draw them as before. No Fake Sunlight Under
+  Roofs (Sun & Moon tab) acts on them only while they are drawn. For KraturLabs/XIris#25.
 - A held time of day, for staging a scene or looking at dusk or night without waiting for it: the panel's Diagnostics
   tab, "Hold Sun & Moon at an Hour" and its Hour slider. The sun and moon, the light's color, the fog and the sky are as
   at the chosen hour, whatever the game's clock says; the game's own clock is untouched, so lamps, NPCs and everything
