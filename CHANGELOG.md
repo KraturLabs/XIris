@@ -1,5 +1,11 @@
 # Changes
 
+## Unreleased
+
+- `xiris.log` now says when the game arrives in a zone with none of its scenery loaded (only characters drawn, on a
+  black background), with how much room the 32-bit game had left at that moment. The periodic memory line now gives the
+  game's free address space too. For KraturLabs/XIris#26: no fix yet, these lines are to find the cause.
+
 ## 1.0.8
 
 - **Cel Shading** (Effects tab, off at start): a drawn look for the world. Inked outlines around characters, buildings and

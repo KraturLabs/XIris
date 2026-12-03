@@ -24,6 +24,23 @@ bool readable(uintptr_t p, size_t n) {
     return p && VirtualQuery(reinterpret_cast<const void *>(p), &m, sizeof m) && m.State == MEM_COMMIT &&
         !(m.Protect & (PAGE_NOACCESS | PAGE_GUARD)) && p + n <= uintptr_t(m.BaseAddress) + m.RegionSize;
 }
+// The largest piece of the process's address space one reservation could still take. Walks every region (up to a few
+// milliseconds in a busy game): for rare log lines only.
+size_t largest_free_block() {
+    SYSTEM_INFO si{}; GetSystemInfo(&si);
+    const uintptr_t granule = si.dwAllocationGranularity;   // a reservation starts on it (64 KB)
+    MEMORY_BASIC_INFORMATION m{};
+    size_t largest = 0;
+    for (auto p = uintptr_t(si.lpMinimumApplicationAddress); p <= uintptr_t(si.lpMaximumApplicationAddress) &&
+         VirtualQuery(reinterpret_cast<const void *>(p), &m, sizeof m);) {
+        const auto next = uintptr_t(m.BaseAddress) + m.RegionSize;
+        const auto start = (uintptr_t(m.BaseAddress) + granule - 1) & ~(granule - 1);
+        if (m.State == MEM_FREE && next > start) largest = (std::max)(largest, size_t(next - start));
+        if (next <= p) break;   // (the top of a 4 GB space wraps to 0)
+        p = next;
+    }
+    return largest;
+}
 double qpc_ms_since(const LARGE_INTEGER &start) {
     LARGE_INTEGER now, frequency; QueryPerformanceCounter(&now); QueryPerformanceFrequency(&frequency);
     return 1e3 * double(now.QuadPart - start.QuadPart) / double(frequency.QuadPart);
@@ -633,6 +650,15 @@ template<bool Inspection> void SceneRegistry::begin_impl(const ZoneLight *light,
     } else if (!in_world || renderer != light->renderer || pools != current || pool_moving != moving) {
         clear(); renderer = light->renderer; pools = current; pool_moving = moving; in_world = true;
         log("native: scene registry epoch=%llu new owned scene", epoch);
+        // The game in a zone with none of its scenery loaded (issue 26: from one zone change on, every zone stayed empty
+        // until a restart). Its pools as the game holds them, whatever their mode; the address space shows whether the
+        // 32-bit game had room left for a zone's data.
+        if (!rd<uint32_t>(renderer + layout.pool_count) && !rd<uint32_t>(renderer + layout.pool_step + layout.pool_count)) {
+            MEMORYSTATUSEX m{}; m.dwLength = sizeof m; GlobalMemoryStatusEx(&m);
+            log("native: scene registry epoch=%llu: the game is in a zone with no scenery loaded (both of its scenery pools empty); "
+                "its address space: %llu of %llu MB free, the largest free stretch %llu MB", epoch,
+                m.ullAvailVirtual >> 20, m.ullTotalVirtual >> 20, static_cast<unsigned long long>(largest_free_block() >> 20));
+        }
 #ifdef XI12_SCENE_DEBUG
         // Ride-zone diagnosis: both pools as the game holds them, including a mode-3 pool the registry leaves out.
         for (unsigned p = 0; p < 2; ++p) {

@@ -2969,11 +2969,14 @@ namespace xi12::native
 			UINT arena_blocks = 0;
 			UINT64 arena_reserved = 0, arena_used = 0;
 			r_.buffer_stats(arena_blocks, arena_reserved, arena_used);
-			log("native: frame %llu: memory %llu MB private, %llu MB video; %lld textures/surfaces, %lld buffers, %zu shaders, %zu state blocks; buffer memory %.1f of %llu MB in %u blocks, %llu renamed",
+			// The 32-bit game's address space (2 GB, or 4 GB when its program is large-address-aware): what is left for zone data.
+			MEMORYSTATUSEX vm{}; vm.dwLength = sizeof vm; GlobalMemoryStatusEx(&vm);
+			log("native: frame %llu: memory %llu MB private, %llu MB video; %lld textures/surfaces, %lld buffers, %zu shaders, %zu state blocks; buffer memory %.1f of %llu MB in %u blocks, %llu renamed; address space %llu of %llu MB free",
 				static_cast<unsigned long long>(r_.frame), static_cast<unsigned long long>(pm.PrivateUsage >> 20),
 				static_cast<unsigned long long>(r_.gpu_bytes() >> 20), static_cast<long long>(r_.live_images),
 				static_cast<long long>(r_.live_buffers), shaders_.size(), blocks_.size(), arena_used / 1048576.0,
-				static_cast<unsigned long long>(arena_reserved >> 20), arena_blocks, static_cast<unsigned long long>(r_.stats_buffer_renames));
+				static_cast<unsigned long long>(arena_reserved >> 20), arena_blocks, static_cast<unsigned long long>(r_.stats_buffer_renames),
+				vm.ullAvailVirtual >> 20, vm.ullTotalVirtual >> 20);
 		}
 
 #ifdef XI12_ACTOR_HANDOFF
