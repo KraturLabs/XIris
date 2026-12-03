@@ -239,6 +239,17 @@ float3 sky_from(float3 way) { return sky.rgb * saturate(0.5 - 8 * way.y); }
 // so it reaches into corners and changes smoothly through doorways as ours does. The directional part the surface takes
 // from the meters (its piece's, `fill.y`, by how squarely it faces its way) it sends on less the same way: the game's
 // directional light arrives once (sent on at their colour, Fei'Yin's pale rock came out at 94 against the game's 54).
+// `given`: that light, for a spot facing `facing` of colour `colour` on a piece whose game light is `fill`, where the meters
+// hold `met` and see `open` of the sky (path tracing's bounces send it too).
+float3 fill_given(float3 facing, float3 colour, uint2 fill, float4 met, float open) {
+    const float closed = tune.y * bounce_closed(met, open, tune.z);
+    float3 given = closed * float3(fill.x & 255, (fill.x >> 8) & 255, (fill.x >> 16) & 255) / 127.5 * saturate(1 - colour * sun_colour.w);
+    if (fill.y)
+        given -= closed * colour * sun_colour.w *
+                 float3((fill.y >> 16) & 31, (fill.y >> 21) & 63, fill.y >> 27) / float3(31, 63, 31) * 2 *
+                 max(dot(facing, bounce_unoct(float2(fill.y & 255, (fill.y >> 8) & 255) / 255 * 2 - 1)), 0);
+    return given;
+}
 float3 spot_light(float3 at, float3 facing, float3 colour, float t, uint2 fill) {
     colour = lerp(dot(colour, float3(0.299, 0.587, 0.114)), colour, sky.w);
     float3 light = 0, given = 0;
@@ -250,14 +261,7 @@ float3 spot_light(float3 at, float3 facing, float3 colour, float t, uint2 fill) 
         float open;
         const float4 met = bounce_read(at, facing, facing, open);
         light += sun_colour.w * met.rgb;
-        if (tune.y > 0 && any(fill)) {
-            const float closed = tune.y * bounce_closed(met, open, tune.z);
-            given = closed * float3(fill.x & 255, (fill.x >> 8) & 255, (fill.x >> 16) & 255) / 127.5 * saturate(1 - colour * sun_colour.w);
-            if (fill.y)
-                given -= closed * colour * sun_colour.w *
-                         float3((fill.y >> 16) & 31, (fill.y >> 21) & 63, fill.y >> 27) / float3(31, 63, 31) * 2 *
-                         max(dot(facing, bounce_unoct(float2(fill.y & 255, (fill.y >> 8) & 255) / 255 * 2 - 1)), 0);
-        }
+        if (tune.y > 0 && any(fill)) given = fill_given(facing, colour, fill, met, open);
     }
     // Lamps and torches: each one within reach lights the spot as the game's own lamps light (its colour times its
     // power over the distance squared, and never more than 1 of its brightest colour, as the game's lit corners are capped),
@@ -1076,11 +1080,26 @@ bool truth_pixel(uint2 px, inout uint rng, uint bounces, bool cached, out float3
             break;
         }
         if (s.back) break;   // the inside of a wall or of the ground: no light
-        through *= s.colour;
         at = from + way * s.t;
         facing = side = s.facing;
         along = false;
         off = 0.02 + 0.002 * s.t;
+        // The game's own light made ours: a closed-in spot sends it as the meters' spots do (spot_light), not as its colour
+        // reflects it. (Without it a cave the meters held lit went black: the least light, measured against the meters,
+        // added nothing, and the meters' light came only after the last bounce, through the dark rock's colour.)
+        if (tune.y > 0 && any(s.fill)) {
+            float open_here;
+            const float4 m = bounce_read(at, facing, side, open_here);
+            bounced += through * max(fill_given(facing, s.colour, s.fill, m, open_here), 0);
+            // ... and its directional part on this pixel, as a meter takes it (meters()): the first ray's piece's
+            // directional game light, from that light's way, where the pixel sees no open sky (a floor under a light
+            // from above: all of it)
+            if (!k && s.fill.y)
+                bounced += tune.y * (1 - smoothstep(0, tune.z, sky)) *
+                           float3((s.fill.y >> 16) & 31, (s.fill.y >> 21) & 63, s.fill.y >> 27) / float3(31, 63, 31) * 2 *
+                           max(dot(n, bounce_unoct(float2(s.fill.y & 255, (s.fill.y >> 8) & 255) / 255 * 2 - 1)), 0);
+        }
+        through *= s.colour;
         float3 here = truth_direct(at, facing, side, off, false, 0, false, rng);
         if (cached && k + 1 == bounces)   // every bounce after this one, as the meters there hold it
             here += sun_colour.w * bounce_read(at, facing, side).rgb;
