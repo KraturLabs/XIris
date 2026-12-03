@@ -2,6 +2,13 @@
 
 ## Unreleased
 
+- One settings panel for Ashita and Windower, drawn by XIris itself: the same tabs, sliders, lists, help and Reset to
+  Defaults under both, and Windower's text-box panel is gone. The `xiris` add-ons only open it (`/xiris`, `//xiris`) and
+  say which character is logged in, so a new setting no longer needs a new add-on. While the mouse is over the panel, its
+  clicks and wheel stay with the panel instead of moving the game's camera or targeting. Settings are kept per character
+  in `xiris\settings` beside `d3d8.dll`; what the old panels saved comes over the first time the new add-on loads. The
+  panel and the FPS counter are as big as Windows' display scaling makes other programs on that screen; Panel Size on the
+  Display tab makes them smaller or bigger (50% to 200%). Built with Dear ImGui (MIT).
 - Fixed: turning the camera could put the plainer stand-ins the game keeps for far views over a building's detailed
   walls, covering and shading them, so a wall went from sunlit to dark and back as the camera moved (seen in Lower
   Jeuno). Where the camera's spot has no camera list of the game's (the camera swung over a wall's top, say), XIris

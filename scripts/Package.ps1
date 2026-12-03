@@ -43,8 +43,8 @@ if ($signature.Status -ne 'Valid' -or $signature.SignerCertificate.Subject -notm
 Copy-Item -LiteralPath "$built\d3d8.dll" -Destination $out
 # The helper with NVIDIA's and AMD's DLLs, in the xiris folder that goes beside d3d8.dll (look_helper.inl's helper_dir).
 Copy-Item -LiteralPath (@("$built\xiris-helper.exe", $library, $denoiser, $framegen) + $amd) -Destination "$out\xiris"
-Copy-Item -LiteralPath (Join-Path $repo 'addons\xiris\xiris.lua'), (Join-Path $repo 'addons\xiris\xiris_rows.lua') -Destination "$out\addons\xiris"
-Copy-Item -LiteralPath (Join-Path $repo 'addons\windower\xiris\xiris.lua'), (Join-Path $repo 'addons\windower\xiris\xiris_rows.lua') -Destination "$out\windower\xiris"
+Copy-Item -LiteralPath (Join-Path $repo 'addons\xiris\xiris.lua') -Destination "$out\addons\xiris"
+Copy-Item -LiteralPath (Join-Path $repo 'addons\windower\xiris\xiris.lua') -Destination "$out\windower\xiris"
 Copy-Item -LiteralPath (Join-Path $repo 'README.md'), (Join-Path $repo 'CHANGELOG.md') -Destination $out
 Copy-Item -LiteralPath (Join-Path $repo 'LICENSE') -Destination "$out\licenses\XIris.txt"
 Copy-Item -LiteralPath (Join-Path $repo 'THIRD_PARTY_NOTICES.md') -Destination "$out\licenses"

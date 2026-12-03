@@ -49,6 +49,7 @@ pass yours with `-ClientImages`. The shader translator has its own test project 
 | `src/rtworker` | The 64-bit helper: ray-traced lighting, DLSS and FSR |
 | `src/scene` | Model and animation formats |
 | `src/vr` | What the renderer and a headset program share |
-| `addons/xiris` | The settings panel (Ashita). Its tabs and rows are in `xiris_rows.lua`, the same file as the Windower panel's |
-| `addons/windower/xiris` | The settings panel under Windower 4 |
+| `src/native/panel` | The settings panel, drawn by the renderer with Dear ImGui: its tabs and rows (`panel_rows.cpp`), saving and input (`panel.cpp`) |
+| `addons/xiris` | The Ashita add-on: passes `/xiris` to the panel and says which character is logged in |
+| `addons/windower/xiris` | The same under Windower 4, through the command file |
 | `tests` | Offline tests |

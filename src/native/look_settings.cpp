@@ -1030,11 +1030,17 @@ std::string look_values(const LookOptions &o) {
 }
 }
 
+namespace xi12::native { namespace { int (*panel_handler)(const char *) = nullptr; } }
+void xi12::native::look_settings_panel(int (*handler)(const char *)) { panel_handler = handler; }
+
 extern "C" int __cdecl xi12_look_command(const char *line) {
     using namespace xi12::native;
     // "headset <setting> <number>", "headset save", ...: the headset's own settings (xi12_vr_command), for the Windower
-    // panel, which reaches the renderer only through the command file.
+    // add-on, which reaches the renderer only through the command file.
     if (line && !std::strncmp(line, "headset ", 8)) return xi12_vr_command(line + 8);
+    // "panel", "panel <tab>", "panel character <name>"...: the settings panel's own (panel.cpp)
+    if (line && !std::strncmp(line, "panel", 5) && (!line[5] || line[5] == ' '))
+        return panel_handler ? panel_handler(line[5] ? line + 6 : "") : 0;
     std::lock_guard<std::mutex> lock(mutex);
     if (!ready) return 0;
     LookOptions next = current;

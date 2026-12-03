@@ -59,6 +59,7 @@ as section 7 allows.
 | `GameStep` in `src/native/game_clock.hpp`, `src/native/game_time.cpp`, and the cutscene patterns in `client_discovery.cpp` | Rebuilt from TrueFPS's frame step and cutscene speed-up, MIT, Copyright (c) 2026 SQLCommit; XIris's changes GPL-3.0-or-later |
 | `sharpened` in `src/native/look_passes.cpp` | Follows AMD's FidelityFX CAS, MIT, Copyright (c) 2017-2019 Advanced Micro Devices, Inc.; XIris's changes GPL-3.0-or-later |
 | `src/native/screen_vrr.cpp` (NVAPI's function IDs and structure layouts) | From NVAPI's headers, MIT, Copyright (c) 2019-2026 NVIDIA CORPORATION & AFFILIATES; the rest GPL-3.0-or-later |
+| `third_party/imgui/` | Dear ImGui by Omar Cornut, MIT, Copyright (c) 2014-2025 Omar Cornut |
 | `third_party/dlss/` | NVIDIA's licence. Not in the repository: `scripts/Get-Dlss.ps1` downloads it |
 | `third_party/fidelityfx/` | AMD's licence. Not in the repository: `scripts/Get-Fsr.ps1` downloads it |
 
@@ -101,11 +102,12 @@ setter from atom0s's fps add-on for Ashita (GPL-3.0-or-later), and the cutscene 
 - **NVIDIA DLSS SDK** (NVIDIA): DLSS Super Resolution and DLAA, DLSS Ray Reconstruction and DLSS Frame Generation, called
   through NVIDIA's NGX. NVIDIA's libraries are in the download under the NVIDIA RTX SDKs License.
 - **DirectXMath** (Microsoft, MIT), from the Windows SDK.
+- **Dear ImGui** (Omar Cornut, MIT): the settings panel's windows and widgets.
 
 ### Runs with
 
-[Ashita v4](https://www.ashitaxi.com/) and [Windower 4](https://www.windower.net/): XIris's settings panels are add-ons for
-them. None of their code is in XIris.
+[Ashita v4](https://www.ashitaxi.com/) and [Windower 4](https://www.windower.net/): XIris's small add-ons for them open the
+settings panel and say which character is logged in. None of their code is in XIris.
 
 ### Referenced
 
@@ -263,6 +265,28 @@ compiled into `d3d8.dll`.
 The MIT License (MIT)
 
 Copyright (c) Microsoft Corporation.
+
+Permission is hereby granted, free of charge, to any person obtaining a copy of this software and associated
+documentation files (the "Software"), to deal in the Software without restriction, including without limitation the
+rights to use, copy, modify, merge, publish, distribute, sublicense, and/or sell copies of the Software, and to permit
+persons to whom the Software is furnished to do so, subject to the following conditions:
+
+The above copyright notice and this permission notice shall be included in all copies or substantial portions of the
+Software.
+
+THE SOFTWARE IS PROVIDED "AS IS", WITHOUT WARRANTY OF ANY KIND, EXPRESS OR IMPLIED, INCLUDING BUT NOT LIMITED TO THE
+WARRANTIES OF MERCHANTABILITY, FITNESS FOR A PARTICULAR PURPOSE AND NONINFRINGEMENT. IN NO EVENT SHALL THE AUTHORS OR
+COPYRIGHT HOLDERS BE LIABLE FOR ANY CLAIM, DAMAGES OR OTHER LIABILITY, WHETHER IN AN ACTION OF CONTRACT, TORT OR
+OTHERWISE, ARISING FROM, OUT OF OR IN CONNECTION WITH THE SOFTWARE OR THE USE OR OTHER DEALINGS IN THE SOFTWARE.
+
+### Dear ImGui
+
+The settings panel's windows and widgets in `third_party/imgui` are Dear ImGui (https://github.com/ocornut/imgui, docking
+branch, commit `a28cb615`, version 1.92.3 WIP), compiled into `d3d8.dll` unchanged.
+
+The MIT License (MIT)
+
+Copyright (c) 2014-2025 Omar Cornut
 
 Permission is hereby granted, free of charge, to any person obtaining a copy of this software and associated
 documentation files (the "Software"), to deal in the Software without restriction, including without limitation the

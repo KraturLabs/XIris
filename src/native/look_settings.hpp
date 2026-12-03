@@ -641,6 +641,8 @@ void look_settings_report(const std::string &what); // what the renderer made of
 // What took effect, as key=value lines for the add-on's options window (render thread, when it changes).
 void look_settings_state(const std::string &values);
 std::string look_values(const LookOptions &o);       // the choices as key=value lines (also used by the tests)
+// "panel ..." commands go to the settings panel (panel.cpp), which sets this at start; without it they are refused.
+void look_settings_panel(int (*handler)(const char *words));
 }
 
 extern "C" __declspec(dllexport) int __cdecl xi12_look_command(const char *line);

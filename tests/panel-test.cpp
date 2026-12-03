@@ -1,0 +1,144 @@
+// Offline test of the settings panel (src/native/panel): its tabs and rows, and on a stand-in renderer what it sends at
+// login (only what is not so already), at a switch of character, what it saves and what it brings over from an add-on's
+// folder. Every tab is drawn once with ImGui (no picture: its textures are only marked made).
+#include "panel/panel.hpp"
+#include "panel/panel_rows.hpp"
+#include "imgui.h"
+#include <windows.h>
+#include <algorithm>
+#include <cstdio>
+#include <cstring>
+#include <filesystem>
+#include <map>
+#include <set>
+#include <string>
+#include <vector>
+
+namespace xi12 { void log(const char *, ...) {} }
+namespace xi12::native { void look_settings_panel(int (*)(const char *)) {} }
+
+// The stand-in renderer: its values, and every line it is sent ("defaults" puts the start values back).
+static std::map<std::string, std::string> start_values = { { "dlss", "0" }, { "sharpen", "0.500" }, { "aniso", "16" }, { "world", "1" } };
+static std::map<std::string, std::string> renderer = start_values;
+static std::vector<std::string> sent;
+extern "C" int __cdecl xi12_look_command(const char *line) {
+    sent.push_back(line);
+    if (!std::strcmp(line, "defaults")) renderer = start_values;
+    return 1;
+}
+extern "C" unsigned __cdecl xi12_look_values(char *out, unsigned size) {
+    std::string s = "format=1\nready=1\n";
+    for (const auto &[k, v] : renderer) s += k + "=" + v + "\n";
+    const size_t n = (std::min)(s.size(), size_t(size) - 1);
+    std::memcpy(out, s.data(), n);
+    out[n] = 0;
+    return unsigned(s.size());
+}
+
+static std::string read(const std::filesystem::path &p) {   // (without the line ends' \r: the panel writes text files)
+    std::string s;
+    if (FILE *f = _wfopen(p.c_str(), L"rb")) { char b[4096]; s.assign(b, fread(b, 1, sizeof b, f)); fclose(f); }
+    s.erase(std::remove(s.begin(), s.end(), '\r'), s.end());
+    return s;
+}
+static void write(const std::filesystem::path &p, const char *s) {
+    std::filesystem::create_directories(p.parent_path());
+    if (FILE *f = _wfopen(p.c_str(), L"wb")) { fputs(s, f); fclose(f); }
+}
+static ImDrawData *frame() {
+    ImDrawData *d = xi12::panel::frame(1920, 1080);
+    if (d && d->Textures)   // (the device's part: made, or let go)
+        for (ImTextureData *t : *d->Textures) {
+            if (t->Status == ImTextureStatus_WantCreate || t->Status == ImTextureStatus_WantUpdates) { t->SetTexID(1); t->SetStatus(ImTextureStatus_OK); }
+            else if (t->Status == ImTextureStatus_WantDestroy) { t->SetTexID(ImTextureID_Invalid); t->SetStatus(ImTextureStatus_Destroyed); }
+        }
+    return d;
+}
+
+int main() {
+    using namespace xi12::panel;
+    unsigned checks = 0;
+#define CHECK(x) do { ++checks; if (!(x)) { std::printf("FAIL %d: %s\n", __LINE__, #x); return 1; } } while (0)
+    // The tabs and rows: every tab's labels are each drawn once (ImGui tells rows apart by them), in flat and in VR.
+    CHECK(tabs().size() == 11 && tabs().back().vr);
+    CHECK(tab_of("pt") == tab_of("traced") && tab_of("pt") >= 0 && tab_of("nothing") == -1);
+    CHECK(local("show_fps") && remembered("show_fps") && !remembered("headset_level") && command("nothing", "1").empty());
+    CHECK(headset("headset_level") && headset_line("headset_level", "1") == "level 1" && headset_actions("headset_recenter"));
+    for (const char *vr : { "0", "1" })
+        for (const Tab &t : tabs()) {
+            Values v = { { "ready", "1" }, { "state_vr", vr }, { "headset_ready", "1" }, { "sun", "1" }, { "traced", "1" } };
+            std::set<std::string> labels;
+            for (const Row &r : rows(t.word, v))
+                if (r.kind != Kind::State && r.kind != Kind::Heading && r.kind != Kind::Modes && r.kind != Kind::View)
+                    CHECK(labels.insert(r.label).second);
+        }
+
+    wchar_t temp[MAX_PATH];
+    CHECK(GetTempPathW(MAX_PATH, temp));
+    const std::filesystem::path root = std::filesystem::path(temp) / (L"xi12-panel-" + std::to_wstring(GetCurrentProcessId()));
+    const auto settings = root / L"xiris" / L"settings", characters = settings / L"characters";
+    std::filesystem::remove_all(root);
+    std::filesystem::create_directories(root);
+    init(nullptr, root.wstring());
+    CHECK(std::filesystem::is_directory(characters));
+    // Nothing shows and nothing is sent before anyone logs in.
+    CHECK(frame() == nullptr && sent.empty());
+    // At login: only what is not so already (sharpen 0.5 is; the renderer reports 0.500), never what is not a setting.
+    write(characters / L"Zulu.txt", "dlss=2\nsharpen=0.5\nbogus=1\nworld=abc\n");
+    CHECK(command("character Zulu") == 1);
+    CHECK(frame() == nullptr);
+    CHECK(sent == std::vector<std::string>{ command("dlss", "2") });
+    // A name that cannot be a file's is refused.
+    CHECK(command("character ../Zulu") == 0 && command("character ") == 0);
+    // Another character: the start values first, then theirs.
+    sent.clear();
+    write(characters / L"Yuki.txt", "aniso=4\n");
+    CHECK(command("character Yuki") == 1);
+    frame();
+    CHECK(sent.size() == 2 && sent[0] == "defaults" && sent[1] == command("aniso", "4"));
+    // The FPS counter: the panel's own (never sent), saved with the character's settings.
+    sent.clear();
+    CHECK(command("fps") == 1);
+    CHECK(frame() != nullptr);
+    CHECK(read(characters / L"Yuki.txt") == "aniso=4\nshow_fps=1\n" && sent.empty());
+    command("fps");
+    CHECK(frame() == nullptr && read(characters / L"Yuki.txt") == "aniso=4\nshow_fps=0\n");
+    // An add-on's folder: each file not here yet comes over; one here already stays as it is.
+    write(root / L"old" / L"settings.txt", "dlss=3\n");
+    write(root / L"old" / L"characters" / L"Xan.txt", "dlss=1\n");
+    write(root / L"old" / L"characters" / L"Zulu.txt", "dlss=4\n");
+    write(root / L"old" / L"characters" / L"not a name.txt", "dlss=4\n");
+    CHECK(command(("import " + (root / L"old").string()).c_str()) == 1);
+    frame();
+    CHECK(read(settings / L"settings.txt") == "dlss=3\n" && read(characters / L"Xan.txt") == "dlss=1\n");
+    CHECK(read(characters / L"Zulu.txt") == "dlss=2\nsharpen=0.5\nbogus=1\nworld=abc\n" && !std::filesystem::exists(characters / L"not a name.txt"));
+    // Every tab drawn (in flat; the VR tab greyed), then closed again. (A window that sizes itself to what it holds is
+    // hidden on its first frame, while ImGui measures it.)
+    for (const Tab &t : tabs()) {
+        CHECK(command(t.word.c_str()) == 1);
+        frame();
+        ImDrawData *d = frame();
+        CHECK(d && d->TotalVtxCount > 0);
+    }
+    command("off");
+    CHECK(frame() == nullptr);
+    // Windower's add-on asks for the panel's hold on the mouse in a file beside the game's command file: "0" while the
+    // panel does not have it; gone when the game closes.
+    const auto mouse = root / (L"look-command-" + std::to_wstring(GetCurrentProcessId()) + L".txt.mouse");
+    CHECK(!std::filesystem::exists(mouse) && command("mouse-file") == 1);
+    frame();
+    CHECK(read(mouse) == "0");
+    // Panel Size: the panel's own (never sent), 100% at start, saved with the character's settings; with no window, the
+    // panel's size is the interface's own times it.
+    CHECK(local("panel_size") && local_start("panel_size") == "100" && local_start("show_fps") == "0" && command("panel_size", "150").empty());
+    write(characters / L"Wren.txt", "show_fps=1\npanel_size=150\n");
+    sent.clear();
+    CHECK(command("character Wren") == 1);
+    CHECK(frame() != nullptr && ImGui::GetStyle().FontScaleMain == 1.5f);
+    CHECK(std::find(sent.begin(), sent.end(), "panel_size=150") == sent.end());
+    shutdown();
+    CHECK(!std::filesystem::exists(mouse));
+    std::filesystem::remove_all(root);
+    std::printf("settings panel: %u checks passed\n", checks);
+    return 0;
+}
