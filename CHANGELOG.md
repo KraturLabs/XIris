@@ -14,6 +14,10 @@
   Jeuno). Where the camera's spot has no camera list of the game's (the camera swung over a wall's top, say), XIris
   drew and traced every piece; it now takes the game's own list there, else the last one found. `xiris.log` counts
   these spots.
+- Fixed: on the flat screen, Distant Glows and Stabilize Distant Glows did nothing: the big orange glow cards around
+  Lower Jeuno's far houses at night were drawn as the game turns them whatever the panel said. XIris found those cards
+  only when `xiris.ini` had a `native.look = on` line, and the look starts on without one. In the headset they were
+  already found. For KraturLabs/XIris#25.
 - The game's see-through daylight layers are no longer drawn over XIris's own light. The game lays sunlit copies over
   some stone to fake daylight; they missed XIris's shading, so they showed as straight seams across walls, bright
   patches on bridges and walkways, dark stone turning white, and pale decals on archways. A new Experimental tab in the

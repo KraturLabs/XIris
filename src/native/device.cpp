@@ -2041,7 +2041,9 @@ namespace xi12::native
 					else log("native: effect element view gate patch failed");
 				}
 			}
-			if((effect_eyes || cfg("native.look","off")=="on") && cfg_inspection_int("native.effect_billboards",1)) {   // (the eyes' billboards; and the far glow cards: look_glow_card)
+			// The eyes' billboards, and on the flat screen too the far glow cards (look_glow_note): the look starts on without
+			// `native.look` in xiris.ini and can be switched on later, so not keyed to that line.
+			if(cfg_inspection_int("native.effect_billboards",1)) {
 				effect_depth_own_=cfg_inspection_int("native.effect_depth",1)!=0;
 				const auto base=uintptr_t(GetModuleHandleW(L"FFXiMain.dll"));
 				if(const auto missing=discover_effect_element(text)) log("native: effect billboards keep the plain eye re-projection (%s)",missing);
