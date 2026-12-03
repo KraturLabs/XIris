@@ -3313,6 +3313,38 @@ void sun_test(Gpu &gpu) {
         check(alone > 0 && with > 0 && build > 0 && n == look::max_bodies && rays1 > rays0,
               "bodies: the crowd under the rays timed at 2560 x 1440");
     }
+    // A shape whose indices run past its buffer: counted, and the helper's log says why (last: the checks above want none).
+    {
+        long log_from = 0;
+        if (FILE *f = _wfsopen(helper_log.c_str(), L"rb", _SH_DENYNO)) {
+            if (!std::fseek(f, 0, SEEK_END))
+                log_from = std::ftell(f);
+            std::fclose(f);
+        }
+        const LONG failures = read(scene->asset_failures);
+        const bool sent = sender.buffer(90, &square, sizeof square) && sender.slot([&](xi12::rt::AssetSlot &a) {
+            a.serial = 90, a.geometry_count = 1, a.pose_count = 1, a.epoch = 1;
+            a.geometry[0] = {0, 4, uint32_t(sizeof(Vertex)), uint32_t(sizeof square), 6, 0, 0, 0, 0, xi12::rt::no_texture};
+        });
+        std::string text;
+        for (const double t0 = now_ms(); sent && now_ms() - t0 < 5000 && text.find("sun: shape 90's") == std::string::npos; Sleep(20)) {
+            link.poll();
+            text.clear();
+            if (FILE *f = _wfsopen(helper_log.c_str(), L"rb", _SH_DENYNO)) {
+                if (!std::fseek(f, log_from, SEEK_SET)) {
+                    char chunk[4096];
+                    for (size_t n; (n = std::fread(chunk, 1, sizeof chunk, f)) > 0;)
+                        text.append(chunk, n);
+                }
+                std::fclose(f);
+            }
+        }
+        const size_t at = text.find("sun: shape 90's");
+        const std::string line = at == std::string::npos ? std::string() : text.substr(at, text.find_first_of("\r\n", at) - at);
+        printf("sun: the broken shape's line: %s\n", line.empty() ? "(none)" : line.c_str());
+        check(read(scene->asset_failures) == failures + 1 && line.find("lies outside its buffer") != std::string::npos,
+              "sun: a broken shape counted, and the helper's log says why");
+    }
     gpu.wait(gpu.value);
     link.poll();
     link.stop();

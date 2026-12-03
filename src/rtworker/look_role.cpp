@@ -3976,6 +3976,9 @@ int Helper::run() {
         }
 #ifdef XI12_SUN
         scene_.update(fence_->GetCompletedValue());   // new assets and placements, before the frames that trace them
+        for (const std::string &failure : scene_.failures())   // (xiris.log only counts them)
+            if (log())
+                fprintf(log_, "sun: %s\n", failure.c_str()), fflush(log_);
         bodies_.retire(fence_->GetCompletedValue());
         InterlockedExchange(&c_->sun_casters, LONG(scene_.instances()));
         InterlockedExchange(&c_->sun_assets, LONG(scene_.assets()));

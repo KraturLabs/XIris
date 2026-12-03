@@ -3,6 +3,8 @@
 #include "look_open.hpp"
 #include "look_protocol.hpp"
 #include <algorithm>
+#include <cstdarg>
+#include <cstdio>
 #include <cstring>
 
 namespace xi12::look {
@@ -23,6 +25,21 @@ bool LookScene::fail(const char *what, HRESULT hr) {
     why_ = what;
     result_ = unsigned(hr);
     return false;
+}
+
+HRESULT LookScene::failed(HRESULT hr, const char *format, ...) {
+    if (++failures_said_ > kSaid)
+        return hr;
+    char text[256];
+    va_list args;
+    va_start(args, format);
+    vsnprintf(text, sizeof text, format, args);
+    va_end(args);
+    char line[320];
+    snprintf(line, sizeof line, "%s (0x%08X)%s", text, unsigned(hr),
+             failures_said_ == kSaid ? "; later failures are only counted" : "");
+    failures_.emplace_back(line);
+    return hr;
 }
 
 bool LookScene::open(const wchar_t *mapping, ID3D12Device *device, ID3D12CommandQueue *queue, ID3D12Fence *fence,
@@ -139,11 +156,15 @@ HRESULT LookScene::build_asset(Pending &asset) {
     std::vector<const rt::Geometry *> sampled(slot.texture_count, nullptr);
     for (uint32_t i = 0; i < slot.geometry_count; ++i) {
         const rt::Geometry &s = slot.geometry[i];
-        if (UINT64(s.vertex_offset) + UINT64(s.vertex_count) * s.vertex_stride > width ||
-            UINT64(s.index_offset) + UINT64(s.index_count) * 4 > width ||
-            (s.pose_offset && UINT64(s.pose_offset) + UINT64(slot.pose_count) * s.vertex_count * 12 > width) ||
-            (s.texture != rt::no_texture && s.texture >= slot.texture_count))
-            return E_INVALIDARG;
+        const UINT64 vertices = UINT64(s.vertex_offset) + UINT64(s.vertex_count) * s.vertex_stride,
+                     indices = UINT64(s.index_offset) + UINT64(s.index_count) * 4,
+                     poses = s.pose_offset ? UINT64(s.pose_offset) + UINT64(slot.pose_count) * s.vertex_count * 12 : 0;
+        if (vertices > width || indices > width || poses > width)
+            return failed(E_INVALIDARG, "shape %u's part %u lies outside its buffer of %llu bytes (vertices to %llu, indices to %llu, poses to %llu)",
+                          slot.serial, i, (unsigned long long)width, (unsigned long long)vertices, (unsigned long long)indices,
+                          (unsigned long long)poses);
+        if (s.texture != rt::no_texture && s.texture >= slot.texture_count)
+            return failed(E_INVALIDARG, "shape %u's part %u names texture %u of %u", slot.serial, i, s.texture, slot.texture_count);
         if (s.texture != rt::no_texture && !sampled[s.texture])
             sampled[s.texture] = &s;
     }
@@ -151,7 +172,8 @@ HRESULT LookScene::build_asset(Pending &asset) {
     const bool textured = width % 4 == 0 && asset.textures.size() == slot.texture_count &&
                           std::none_of(sampled.begin(), sampled.end(), [](const rt::Geometry *g) { return !g || !g->texture_format; });
     if (alpha && !textured)
-        return E_INVALIDARG;
+        return failed(E_INVALIDARG, "cut-out shape %u's textures are not all usable (%zu of %u opened, a buffer of %llu bytes)",
+                      slot.serial, asset.textures.size(), slot.texture_count, (unsigned long long)width);
     // Alpha-tested parts are the ray's candidates (its own cut-out test); the rest is solid.
     std::vector<D3D12_RAYTRACING_GEOMETRY_DESC> geometry(slot.geometry_count);
     const D3D12_GPU_VIRTUAL_ADDRESS base = asset.source->GetGPUVirtualAddress();
@@ -179,7 +201,7 @@ HRESULT LookScene::build_asset(Pending &asset) {
     D3D12_RAYTRACING_ACCELERATION_STRUCTURE_PREBUILD_INFO sizes{};
     dev_->GetRaytracingAccelerationStructurePrebuildInfo(&build.Inputs, &sizes);
     if (!sizes.ResultDataMaxSizeInBytes)
-        return E_INVALIDARG;
+        return failed(E_INVALIDARG, "the driver gave shape %u's structure no size (%u parts)", slot.serial, slot.geometry_count);
     const UINT64 each = aligned(sizes.ResultDataMaxSizeInBytes),
                  each_scratch = aligned(sizes.ScratchDataSizeInBytes ? sizes.ScratchDataSizeInBytes : 1);
     Shape shape;
@@ -196,7 +218,8 @@ HRESULT LookScene::build_asset(Pending &asset) {
     if (SUCCEEDED(hr))
         hr = dev_->CreateCommandList(0, D3D12_COMMAND_LIST_TYPE_DIRECT, allocator.Get(), nullptr, IID_PPV_ARGS(&list));
     if (FAILED(hr))
-        return hr;
+        return failed(hr, "shape %u's structure (%llu bytes for %u poses) or its command list could not be made", slot.serial,
+                      (unsigned long long)(each * slot.pose_count), slot.pose_count);
     D3D12_RESOURCE_BARRIER t{};
     t.Type = D3D12_RESOURCE_BARRIER_TYPE_TRANSITION;
     t.Transition = {asset.source.Get(), D3D12_RESOURCE_BARRIER_ALL_SUBRESOURCES, D3D12_RESOURCE_STATE_COMMON,
@@ -223,7 +246,7 @@ HRESULT LookScene::build_asset(Pending &asset) {
     if (alpha || width % 4 == 0)
         shape.views = take_views(std::max<uint32_t>(1 + (textured ? slot.texture_count : 0), slot.geometry_count));
     if (alpha && shape.views.first == UINT32_MAX)
-        return E_OUTOFMEMORY;   // the heap is full
+        return failed(E_OUTOFMEMORY, "no room for cut-out shape %u's views (the heap is full)", slot.serial);
     if (shape.views.first != UINT32_MAX) {
         for (uint32_t i = 0; i < slot.geometry_count; ++i) {
             const rt::Geometry &s = slot.geometry[i];
@@ -260,7 +283,7 @@ HRESULT LookScene::build_asset(Pending &asset) {
     retire(std::move(asset.source));
     if (FAILED(hr)) {
         retire(std::move(shape));
-        return hr;
+        return failed(hr, "shape %u's build could not be submitted", slot.serial);
     }
     shape.used = newest_frame_;
     InterlockedIncrement(alpha ? &c_->alpha_built : &c_->opaque_built);
@@ -517,19 +540,19 @@ void LookScene::update(uint64_t completed) {
             p.slot = slot;
             p.named = newest_frame_;
             HRESULT hr = S_OK;
-            const auto open = [&](const wchar_t *name, auto &out) {
-                if (SUCCEEDED(hr))
-                    hr = open_shared_name(dev_.Get(), name, IID_PPV_ARGS(&out));
+            const auto open = [&](const wchar_t *name, auto &out, const char *what) {
+                if (SUCCEEDED(hr) && FAILED(hr = open_shared_name(dev_.Get(), name, IID_PPV_ARGS(&out))))
+                    failed(hr, "shape %u's %s could not be opened", slot.serial, what);
             };
             wchar_t name[128];
             rt::asset_name(name, c_->owner_pid, slot.serial, L'b');
-            open(name, p.source);
+            open(name, p.source, "buffer");
             rt::asset_name(name, c_->owner_pid, slot.serial, L'f');
-            open(name, p.upload);
+            open(name, p.upload, "upload fence");
             p.textures.resize(slot.texture_count);   // (a cut-out's for its test; an opaque shape's for the mirror ray)
             for (uint32_t k = 0; k < p.textures.size(); ++k) {
                 rt::asset_texture_name(name, c_->owner_pid, slot.serial, k);
-                open(name, p.textures[k]);
+                open(name, p.textures[k], "texture");
             }
             if (SUCCEEDED(hr)) {
                 InterlockedExchangeAdd(&c_->alpha_textures_opened, LONG(p.textures.size()));
@@ -581,6 +604,7 @@ void LookScene::update(uint64_t completed) {
         if (oldest->epoch == epoch_) {
             const HRESULT hr = build_tlas(*oldest, completed);
             if (FAILED(hr)) {
+                failed(hr, "frame %llu's scene could not be built", (unsigned long long)oldest->frame);
                 why_ = "the scene could not be built";
                 result_ = unsigned(hr);
                 InterlockedIncrement(&c_->tlas_failures);
