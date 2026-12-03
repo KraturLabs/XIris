@@ -384,6 +384,21 @@ const char *discover_celestial_clock(ClientText text, CelestialClockHooks &out) 
     return nullptr;
 }
 
+const char *discover_zone_clock_reader(ClientText text, const CelestialClockHooks &arc, ZoneClockReader &out) {
+    // The whole routine, both branches to its clock answer: the camera's flag, then the zone's fixed time, else the clock.
+    const auto entry = text.find("A1 ?? ?? ?? ?? 8A 48 09 84 C9 74 19 8B 0D ?? ?? ?? ?? 8B 89 ?? ?? ?? ?? 85 C9 7C 09 "
+                                 "8B 44 24 04 89 08 C2 04 00 8B 44 24 04 8B 15 ?? ?? ?? ?? 89 10 C2 04 00");
+    if (!entry)
+        return "the time-of-day reader";
+    // The same zone, fixed-time field and clock as the arc call (its push: the A1 just before the call).
+    const auto camera = text.data_operand(entry + 1), clock = text.data_operand(entry + 43);
+    if (!camera || !arc.call || text.data_operand(entry + 14) != arc.zone || word(entry + 20) != arc.fixed || !clock ||
+        clock != text.data_operand(arc.call - 5))
+        return "the time-of-day reader's zone and clock";
+    out = {entry, camera, arc.zone, clock, arc.fixed};
+    return nullptr;
+}
+
 const char *discover_player_presence(ClientText text, PlayerPresence &out) {
     // The adjacent control-actor predicates compare this against the user
     // control handle and the event control handle, in that order.

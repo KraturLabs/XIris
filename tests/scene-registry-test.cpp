@@ -1432,6 +1432,17 @@ int main(int argc,char **argv) {
             CHECK(discover_celestial_clock(t,patched)!=nullptr); *rel=saved_rel;
             CelestialClockHooks again{}; CHECK(!discover_celestial_clock(t,again) && again.call==clock.call && again.zone==clock.zone);
             CHECK(discover_celestial_clock(ambiguous,patched)!=nullptr);
+            // The time-of-day reader beside it: the same zone, fixed-time field and clock the arc call pushes; another
+            // clock, or the entry already patched (a jump), is refused.
+            ZoneClockReader reader{}; reason=discover_zone_clock_reader(t,clock,reader); if(reason) printf("time-of-day reader: %s\n",reason);
+            CHECK(!reason && *reinterpret_cast<const uint8_t *>(reader.entry)==0xa1 && reader.zone==clock.zone && reader.fixed==0x1c8 &&
+                  reader.clock==t.data_operand(clock.call-5) && reader.camera);
+            printf("time-of-day reader +0x%X\n",unsigned(reader.entry-uintptr_t(image)));
+            CelestialClockHooks other=clock; other.call+=12; ZoneClockReader refused{};
+            CHECK(discover_zone_clock_reader(t,other,refused)!=nullptr);
+            auto *entry=reinterpret_cast<uint8_t *>(reader.entry); const auto saved_entry=*entry; *entry=0xe9;
+            CHECK(discover_zone_clock_reader(t,clock,refused)!=nullptr); *entry=saved_entry;
+            CHECK(discover_zone_clock_reader(ambiguous,clock,refused)!=nullptr);
         }
         {
             // R2's contract: the only writers of a placement's state are the state pass and the marker toggle.

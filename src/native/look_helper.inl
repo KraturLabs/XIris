@@ -2344,11 +2344,14 @@ std::string look_values_state(const LookOptions &want) const {
         regen==look::PartFailed ? "unavailable" : "starting";
     // A stopped helper that will not come back by itself: its file missing (back once copied there), or another version's.
     const char *helper_why=link.state()!=LookLink::Dead ? "" : link.missing() ? "missing" : link.other_version() ? "other version" : "";
+    // The held time of day: why it cannot run, else whether it does.
+    const char *stage_why=!environment_installed_ ? "the zone environment is not running" : environment_.staged_unavailable();
     return std::string(s)+fg+shown+"state_helper_why="+helper_why+"\n"+"state_regen="+regen_state+"\n"+"state_materials="+(scenery_ ? scenery_->color.material_state() : std::string("off"))+"\n"+
         "state_timing="+(timing_why ? "off" : "on")+"\nstate_timing_why="+(timing_why ? timing_why : "")+"\n"+
         "state_smooth="+std::to_string(GameTime::routines_on())+" of "+std::to_string(GameTime::routines_present())+"\n"+
         // (this zone's light is the sun or moon: Original Lighting in Indoor Zones does nothing here)
-        "state_zone_sky="+(sun_celestial_ ? "1" : "0")+"\n";
+        "state_zone_sky="+(sun_celestial_ ? "1" : "0")+"\n"+
+        "state_sun_stage="+(stage_why ? std::string("unavailable (")+stage_why+")" : environment_.staged_time()>=0 ? "on" : "off")+"\n";
 }
 // what the smooth sun and moon is doing, for the options window: on; on but passing the game's value through
 // (over the last 64 frames: a custom clock or the zone's fixed time); switching at the next game minute; off; or why

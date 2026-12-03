@@ -412,6 +412,17 @@ void look_frame_end() {
                 log("native: look: sun smooth wanted %s at frame %llu; it switches at the start of the next game minute",
                     want.sun_smooth ? "on" : "off",static_cast<unsigned long long>(r_.frame));
         }
+        // the held time of day (a check, so the look's master switch leaves it: on and off compare at the same hour), in
+        // the arc's ticks: 216000 a Vana'diel hour
+        const int staged=want.sun_stage ? int(want.sun_hour*216000.f)%5184000 : -1;
+        if (staged!=environment_.staged_wanted()) {
+            const bool was=environment_.staged_wanted()>=0;   // (a new hour while held: the look's own line says it)
+            environment_.set_staged_time(staged);
+            if (staged<0) log("native: look: sun and moon back on the game's clock at frame %llu",static_cast<unsigned long long>(r_.frame));
+            else if (const char *why=environment_.staged_unavailable()) { if (!was) log("native: look: held time of day unavailable (%s)",why); }
+            else if (!was) log("native: look: sun and moon held at %02d:%02d from frame %llu",staged/216000,staged/3600%60,
+                               static_cast<unsigned long long>(r_.frame));
+        }
         bool smooth_on=false;
         if (environment_.take_continuous_switch(smooth_on))
             log("native: look: sun smooth %s in use from frame %llu (the start of a game minute)",smooth_on ? "on" : "off",

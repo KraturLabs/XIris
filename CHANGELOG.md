@@ -2,6 +2,10 @@
 
 ## Unreleased
 
+- A held time of day, for staging a scene or looking at dusk or night without waiting for it: the panel's Diagnostics
+  tab, "Hold Sun & Moon at an Hour" and its Hour slider. The sun and moon, the light's color, the fog and the sky are as
+  at the chosen hour, whatever the game's clock says; the game's own clock is untouched, so lamps, NPCs and everything
+  else keep it. Not saved: back on the game's clock at every start.
 - `xiris.log` now says when the game arrives in a zone with none of its scenery loaded (only characters drawn, on a
   black background), with how much room the 32-bit game had left at that moment. The periodic memory line now gives the
   game's free address space too. For KraturLabs/XIris#26: no fix yet, these lines are to find the cause.

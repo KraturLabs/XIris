@@ -62,7 +62,7 @@ M.COMMANDS = {
     -- diagnostics: sent, never remembered (on or off again at every start)
     traced_view = cmd('traced view', word({ [0] = 'off', 'direct', 'bounced', 'least', 'meters', 'albedo', 'normal' }, 'off')),
     ao_view = switch('ao view'), lamps_balls = switch('lamps balls'), sun_tuning = switch('sun tuning'),
-    material_check = switch('traced mapscheck'),
+    material_check = switch('traced mapscheck'), sun_stage = switch('sun stage'), sun_hour = number('sun hour'),
     scenery_paint = switch('sun paint'), characters_ambient = switch('sun charambient'),
 }
 -- Kept by the panel itself and never sent to the renderer: the FPS counter (/xiris fps).
@@ -555,6 +555,13 @@ local function checks(c)
         toggle('material_check', 'Material Map Coverage', 'Green over scenery whose texture has material maps, red where the '
             .. 'pack has none for it (an HD pack\'s texture without a names file, or one the pack never had). Works with '
             .. 'Material Maps at 0% too. Needs Enhanced Sun & Moon Lighting.', { check = true }),
+        heading('Time of Day'),
+        toggle('sun_stage', 'Hold Sun & Moon at an Hour', 'The sun and moon, the light\'s color, the fog and the sky as at the '
+            .. 'hour below, whatever the game\'s clock says. Lamps, NPCs and everything else keep the game\'s time.',
+            { check = true }),
+        slider('sun_hour', 'Hour', 0, 24, '%.2f h', 1, 'The hour held, 0 to 24 (18.5 is 18:30). Dawn is near 6, dusk near 18.',
+            { indent = 1, off = not c.on('sun_stage'), step = 0.25, check = true }),
+        state(c.v.state_sun_stage and c.v.state_sun_stage:find('^unavailable') and 'Unavailable ' .. c.v.state_sun_stage:sub(13) .. '.' or nil),
         heading('Compare Lighting'),
         toggle('sun_tuning', 'Apply My Shadow Darkness', 'Off shows Shadow Darkness and Character Shadow Darkness at 0% for '
             .. 'comparing; your values are kept.', { check = true }),

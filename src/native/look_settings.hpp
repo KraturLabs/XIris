@@ -338,6 +338,11 @@ struct LookOptions {
     // creeps instead of jumping. Independent of `sun`; the game's time itself is unchanged. A switch takes effect at the
     // start of the next game minute.
     uint32_t sun_smooth = 1;
+    // A held time of day, for staging a scene or testing without waiting for the hour: the sun and moon, and the zone's
+    // light colours, fog, sky and weather look, as at `sun_hour` (0 to 24, Vana'diel hours) while `sun_stage` is on. The
+    // game's own clock is unchanged (lamps, NPCs, everything else keep it). A check: not remembered, kept with the look off.
+    uint32_t sun_stage = 0;
+    float sun_hour = 12.f;
     // Player settings outside the look (the master switch leaves them alone): vertical sync, the game's own
     // character shadows (its simple shadows under characters, which the ray-traced sun does not replace yet), and full
     // detail: every scenery piece drawn with its most detailed model at every distance, ours and the game's (no swap to
@@ -374,7 +379,7 @@ inline bool LookOptions::operator==(const LookOptions &o) const {
     return look_same_picture(*this, o) && vr_dlss == o.vr_dlss && vr_edge == o.vr_edge && vr_spacewarp == o.vr_spacewarp && view == o.view && jitter_frames == o.jitter_frames
         && dlss_last == o.dlss_last && dlss_flip == o.dlss_flip && sun == o.sun && sun_strength == o.sun_strength
         && sun_cutouts == o.sun_cutouts && sun_characters == o.sun_characters && sun_smooth == o.sun_smooth
-        && eyes == o.eyes && eyes_strength == o.eyes_strength && eyes_speed == o.eyes_speed
+        && sun_stage == o.sun_stage && sun_hour == o.sun_hour && eyes == o.eyes && eyes_strength == o.eyes_strength && eyes_speed == o.eyes_speed
         && ao == o.ao && ao_strength == o.ao_strength && ao_radius == o.ao_radius && ao_view == o.ao_view && ao_bodies == o.ao_bodies
         && shafts == o.shafts && shaft_strength == o.shaft_strength && glows == o.glows && glows_still == o.glows_still && lamp_halos == o.lamp_halos
         && sun_turned == o.sun_turned && sun_turned_gate == o.sun_turned_gate && sun_own == o.sun_own && sun_rock == o.sun_rock && rock_soft == o.rock_soft && plant_self == o.plant_self && lamps_place == o.lamps_place && lamps_add == o.lamps_add && lamps_balls == o.lamps_balls && lamps_all == o.lamps_all && lamps_single == o.lamps_single && lamps_plants == o.lamps_plants && lamps_crystals == o.lamps_crystals && lamps_windows == o.lamps_windows && lamps_body == o.lamps_body && lamps_far == o.lamps_far && lamps_indoors == o.lamps_indoors && lamps_indoor_light == o.lamps_indoor_light && lamps_enclosed == o.lamps_enclosed
