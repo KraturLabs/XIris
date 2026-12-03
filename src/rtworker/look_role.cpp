@@ -615,15 +615,20 @@ static std::wstring own_folder() {
     return path;
 }
 
-// The helper's own log beside it, opened at its first use (the debug layer's messages, DLSS's lines). Appended to, and
-// shared for reading, so a helper started after a failure keeps the lines that explain it. Its game's log number comes
-// in XIRIS_LOG (host.cpp): the helper of the game writing xiris-2.log writes xiris-helper-2.log.
+// The helper's own log beside xiris.log, opened at its first use (the debug layer's messages, DLSS's lines). Appended to,
+// and shared for reading, so a helper started after a failure keeps the lines that explain it. Its game's log number comes
+// in XIRIS_LOG and the renderer's folder in XIRIS_DIR, with its last backslash (host.cpp; without it, as in the tests:
+// beside the helper): the helper of the game writing xiris-2.log writes xiris-helper-2.log.
 FILE *Helper::log() {
     if (!log_) {
         wchar_t path[MAX_PATH], number[8] = L"";
         GetEnvironmentVariableW(L"XIRIS_LOG", number, 8);
-        const DWORD length = GetModuleFileNameW(nullptr, path, MAX_PATH);
-        wchar_t *slash = length && length < MAX_PATH ? wcsrchr(path, L'\\') : nullptr;
+        DWORD length = GetEnvironmentVariableW(L"XIRIS_DIR", path, MAX_PATH);
+        wchar_t *slash = length && length < MAX_PATH && path[length - 1] == L'\\' ? path + length - 1 : nullptr;
+        if (!slash) {
+            length = GetModuleFileNameW(nullptr, path, MAX_PATH);
+            slash = length && length < MAX_PATH ? wcsrchr(path, L'\\') : nullptr;
+        }
         if (slash && swprintf_s(slash + 1, MAX_PATH - (slash + 1 - path), L"xiris-helper%ls.log", number) > 0)
             log_ = _wfsopen(path, L"a", _SH_DENYWR);
         if (log_) {

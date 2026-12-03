@@ -12,6 +12,8 @@ The result is in `build\renderer\RelWithDebInfo`: `d3d8.dll` (32-bit) and `xiris
 XIris builds without DLSS, and without AMD's SDK without FSR. NVIDIA's `nvngx_dlss.dll` is in
 `third_party\dlss\lib\Windows_x86_64\rel`, AMD's DLLs (`amd_fidelityfx_*_dx12.dll`: the loader, the upscaler, frame
 generation and Ray Regeneration) in `third_party\fidelityfx\Kits\FidelityFX\signedbin`; Build.ps1 copies them beside the helper.
+The renderer starts the helper from an `xiris` folder beside `d3d8.dll` (the download's layout, made by
+`scripts\Package.ps1`), or, without one, from beside `d3d8.dll` itself (the build's layout).
 An SDK copy fetched before Ray Regeneration was added builds without it; `git -C third_party\fidelityfx sparse-checkout add
 /Kits/FidelityFX/denoisers/include/ /Kits/FidelityFX/signedbin/amd_fidelityfx_denoiser_dx12.dll` adds it.
 

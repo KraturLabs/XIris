@@ -73,7 +73,7 @@ XIris needs no settings file. For problem solving, a text file `xiris.ini` besid
 | `backend` | `d3d12` (default), `native` | `native` hands the game Windows' own Direct3D 8, to compare. |
 | `native.vsync` | `0` (default), `1` | Vertical sync from the first frame. |
 | `native.fps_limit` | `screen` (default), `off`, or 20 to 1000 | The frame limit from the first frame. |
-| `native.nvidia_dir` | a folder | Where `nvngx_dlss.dll` (and `nvngx_dlssd.dll`, `nvngx_dlssg.dll`) is, when it is not beside `d3d8.dll`. |
-| `native.upscaler` | `auto` (default), `dlss`, `fsr` | Which upscaler runs the upscaling modes. AMD's files are always beside `d3d8.dll`. |
+| `native.nvidia_dir` | a folder | Where `nvngx_dlss.dll` (and `nvngx_dlssd.dll`, `nvngx_dlssg.dll`) is, when it is not beside `xiris-helper.exe`. |
+| `native.upscaler` | `auto` (default), `dlss`, `fsr` | Which upscaler runs the upscaling modes. AMD's files are always beside `xiris-helper.exe`. |
 | `native.framegen_by` | `auto` (default), `dlss`, `fsr` | Who makes frame generation's frames: NVIDIA's, or AMD's FSR (2x, on any card). |
 | `d3d12_debug` | `0` (default), `1` | Direct3D's own checks, written to `xiris.log`. Slow. |

@@ -1429,7 +1429,7 @@ void helper_frame_end(const LookOptions &want) {
     }
     if (want.helper && link.state()==LookLink::Off) {
         static const unsigned debug=cfg_int("d3d12_debug")?1u:0u;
-        link.start(r_.dev,r_.own_fence(),dll_dir()+L"\\xiris-helper.exe",debug,nvidia_dir());
+        link.start(r_.dev,r_.own_fence(),helper_dir()+L"\\xiris-helper.exe",debug,nvidia_dir());
     }
     if (link.state()!=LookLink::Off) link.poll();
     if (link.state()!=LookLink::Off) {   // one log line when the helper's DLSS or sun state changes
@@ -2055,6 +2055,12 @@ bool helper_usable(const char *&why) {
     return true;
 }
 
+// The helper's folder, where NVIDIA's and AMD's DLLs are too: the download's `xiris` folder beside the renderer, else the
+// renderer's own folder (builds, and installs from 1.0.8 and before). Asked at each use, so a folder copied in later counts.
+static std::wstring helper_dir() {
+    const std::wstring sub=dll_dir()+L"\\xiris";
+    return GetFileAttributesW((sub+L"\\xiris-helper.exe").c_str())!=INVALID_FILE_ATTRIBUTES ? sub : dll_dir();
+}
 // Where NVIDIA's DLL is (native.nvidia_dir: nvngx_dlss.dll; empty: beside the helper), read once. Quotes are dropped (a
 // copied path keeps them, and the helper's command line would split on them); the ini's text is UTF-8, else ANSI.
 static const std::wstring &nvidia_dir() {
@@ -2091,19 +2097,19 @@ const char *dlss_blocked() const {
         const auto has=[](const std::wstring &folder) {
             return !folder.empty() && GetFileAttributesW((folder+L"\\nvngx_dlss.dll").c_str())!=INVALID_FILE_ATTRIBUTES;
         };
-        if (!has(nvidia_dir()) && !has(dll_dir())) return "NVIDIA's DLSS file (nvngx_dlss.dll) is not beside the renderer";
+        if (!has(nvidia_dir()) && !has(helper_dir())) return "NVIDIA's DLSS file (nvngx_dlss.dll) is not beside xiris-helper.exe";
         return "";
     }();
     return why;
 }
 
 // Why FSR cannot run on this machine, found before the helper tries it (read once; "" when nothing stands in its way):
-// AMD's loader or upscaler DLL not beside the renderer (the helper, beside it too, loads them from its own folder).
+// AMD's loader or upscaler DLL not beside the helper (which loads them from its own folder).
 const char *fsr_blocked() const {
     static const char *why=[] {
         for (const wchar_t *file:{L"\\amd_fidelityfx_loader_dx12.dll",L"\\amd_fidelityfx_upscaler_dx12.dll"})
-            if (GetFileAttributesW((dll_dir()+file).c_str())==INVALID_FILE_ATTRIBUTES)
-                return "AMD's FSR files (amd_fidelityfx_loader_dx12.dll, amd_fidelityfx_upscaler_dx12.dll) are not beside the renderer";
+            if (GetFileAttributesW((helper_dir()+file).c_str())==INVALID_FILE_ATTRIBUTES)
+                return "AMD's FSR files (amd_fidelityfx_loader_dx12.dll, amd_fidelityfx_upscaler_dx12.dll) are not beside xiris-helper.exe";
         return "";
     }();
     return why;
@@ -2126,7 +2132,7 @@ const char *dlssg_blocked() const {
         const auto has=[](const std::wstring &folder) {
             return !folder.empty() && GetFileAttributesW((folder+L"\\nvngx_dlssg.dll").c_str())!=INVALID_FILE_ATTRIBUTES;
         };
-        return has(nvidia_dir()) || has(dll_dir()) ? "" : "NVIDIA's frame generation file (nvngx_dlssg.dll) is not beside the renderer";
+        return has(nvidia_dir()) || has(helper_dir()) ? "" : "NVIDIA's frame generation file (nvngx_dlssg.dll) is not beside xiris-helper.exe";
     }();
     return why;
 }
@@ -2139,12 +2145,12 @@ const char *framegen_dlss_why() const {
     return *dlss_blocked() ? dlss_blocked() : *dlssg_blocked() ? dlssg_blocked() : fg_refused_ || dlss_refused_ ?
         "NVIDIA's frame generation is not available on this card (an RTX 40 or newer makes it)" : "";
 }
-// AMD's cannot run here: its loader or frame generation file is not beside the renderer.
+// AMD's cannot run here: its loader or frame generation file is not beside the helper.
 const char *fsr_fg_blocked() const {
     static const char *why=[] {
         for (const wchar_t *file:{L"\\amd_fidelityfx_loader_dx12.dll",L"\\amd_fidelityfx_framegeneration_dx12.dll"})
-            if (GetFileAttributesW((dll_dir()+file).c_str())==INVALID_FILE_ATTRIBUTES)
-                return "AMD's frame generation files (amd_fidelityfx_loader_dx12.dll, amd_fidelityfx_framegeneration_dx12.dll) are not beside the renderer";
+            if (GetFileAttributesW((helper_dir()+file).c_str())==INVALID_FILE_ATTRIBUTES)
+                return "AMD's frame generation files (amd_fidelityfx_loader_dx12.dll, amd_fidelityfx_framegeneration_dx12.dll) are not beside xiris-helper.exe";
         return "";
     }();
     return why;

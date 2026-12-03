@@ -1,5 +1,13 @@
 # Changes
 
+## Unreleased
+
+- A tidier download: `xiris-helper.exe` and NVIDIA's and AMD's files (`nvngx_*.dll`, `amd_fidelityfx_*.dll`) are in an
+  `xiris` folder, so the game's folder gets `d3d8.dll` and that one folder instead of nine files. Updating: copy both, then
+  delete the old helper and DLLs beside `d3d8.dll` if you like; XIris uses the `xiris` folder whenever it holds the helper.
+  The helper's log, `xiris-helper.log`, is now written beside `xiris.log`. `CREDITS.md` and `LICENSING.md` are folded
+  into `THIRD_PARTY_NOTICES.md`.
+
 ## 1.0.8
 
 - **Cel Shading** (Effects tab, off at start): a drawn look for the world. Inked outlines around characters, buildings and
