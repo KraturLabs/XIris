@@ -485,7 +485,7 @@ inline LookOptions look_effective(const LookOptions &o) {
         e.lamps_enclosed = 0;                      // no closed-in rule (the meters' fill does it smoothly)
         e.bounce_caves = 1;                        // and the meters in every zone, caves too
     }
-    if (!e.lamps_enclosed && e.view == ViewClosed) e.view = ViewPicture;
+    if (!e.lamps_enclosed && !e.bounce_ours && e.view == ViewClosed) e.view = ViewPicture;   // (either says where no sky is seen)
     if (!e.scenery_paint) e.paint_shade = 0.f;   // (the check: all of the painted shade out)
     if (!e.sun_characters || !e.sun_tuning) e.sun_characters_shade = 0.f;
     if (!e.sun_tuning) e.sun_darkness = 0.f;

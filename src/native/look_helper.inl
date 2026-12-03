@@ -517,7 +517,9 @@ void look_bounce_frame(const SceneRegistry &scene,const ZoneLight &light,bool ow
         }();
         const bool closed=look_used_.lamps_enclosed && !(look_used_.lamps_indoors && !celestial);
         b.closed_edge=closed ? closed_edge : 0.f; b.closed_light=look_used_.lamps_indoor_light;
-        b.closed_view=closed && look_used_.view==ViewClosed;
+        // Its check view: violet where no sky is seen, by the rule's edge or, with the game's own light made ours, the
+        // edge at which that light (Indoor Ambient Fill) fades out.
+        b.closed_view=look_used_.view!=ViewClosed ? 0.f : closed ? closed_edge : look_used_.bounce_ours ? look_fill_edge() : 0.f;
         scenery_->color.bounce(&b);
         // The same for the game's own lit draws, by the main view our scenery is about to be drawn with. Not in the
         // "meters' light alone" view, which shows our scenery's reading.
@@ -1540,7 +1542,8 @@ void helper_slot_light(look::Slot &slot) {
     // effects, the painted colours' check and the least light (minimum brightness).
     // Not where the zone's own fixed light is kept as the game draws it (lamps_indoors: caves, indoor zones): that light
     // is no sun to trace, and today's light does not trace it either, so today's picture stands there.
-    slot.traced=look_used_.traced && helper_tex_.before!=nullptr && !sun_fixed_kept_ ? 1u : 0u;
+    // Nor under the check view of where no sky is seen, which tints today's picture.
+    slot.traced=look_used_.traced && look_used_.view!=ViewClosed && helper_tex_.before!=nullptr && !sun_fixed_kept_ ? 1u : 0u;
     slot.paint_out=slot.sun_own ? 1.f-look_used_.paint_shade : 0.f;   // (the rays read the painted colours as the picture draws them)
     slot.traced_flags=(helper_tex_.before!=nullptr && effects_before_frame_==r_.frame ? uint32_t(look::TracedBefore) : 0u) |
                       (look_used_.traced_surfaces ? uint32_t(look::TracedSurfaces) : 0u) |

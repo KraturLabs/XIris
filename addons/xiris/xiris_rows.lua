@@ -536,13 +536,15 @@ end
 
 M.VIEWS = { { 0, 'Normal', 'off' }, { 6, 'Sun & Moon Only', 'sunonly' }, { 7, 'Without Sun & Moon', 'nosun' },
     { 8, 'GI Only', 'bounce' }, { 9, 'GI Light Probes', 'meters' }, { 10, 'Probe\'s-Eye View', 'rays' },
-    { 12, 'Path-Traced Reference', 'truth' } }
+    { 12, 'Path-Traced Reference', 'truth' }, { 11, 'Where No Sky Is Seen', 'closed' } }
 local function checks(c)
     return {
         state('For comparing: not saved, back to normal at every start.'),
         { kind = 'view', key = 'view', label = 'Lighting View', items = M.VIEWS, help = 'In place of the picture: the sun or '
             .. 'moon light alone, everything but it, GI alone, the light probes as dots, the world as a probe sees it, or a '
-            .. 'fully path-traced reference (hold the camera still and it clears up).', check = true,
+            .. 'fully path-traced reference (hold the camera still and it clears up). Where No Sky Is Seen: the picture '
+            .. 'turns violet where XIris counts a place as covered, its light probes seeing little or no open sky; there '
+            .. 'Indoor Ambient Fill adds the game's own light (path tracing pauses while it shows).', check = true,
             vr_note = 'In VR the path-traced reference is not drawn' },
         choice('traced_view', 'Path Tracing View', { { 0, 'Normal Picture' }, { 1, 'Direct Light' }, { 2, 'Indirect Light' },
             { 3, 'Minimum Brightness Share' }, { 4, 'Probe Light per Pixel' }, { 5, 'Albedo (Surface Color)' },
