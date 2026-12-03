@@ -6,8 +6,8 @@
 //
 // Drawing: ImGui, through the device's own Direct3D 8 calls at the start of Present (device.cpp draw_panel), so it lands
 // where Ashita's and Windower's own overlays do, the headset's menu panel included. Input: the game window's mouse
-// messages, and the game's DirectInput mouse reads no buttons or wheel while the panel has the mouse (FFXI reads its
-// buttons there, not from the messages).
+// messages as FFXI's own message loop takes them (its import of PeekMessageA), where those for the panel are kept from
+// the game.
 #include <windows.h>
 #include <string>
 

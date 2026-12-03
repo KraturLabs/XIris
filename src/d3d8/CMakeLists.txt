@@ -139,7 +139,7 @@ foreach(program "look_motion vs_full vs_5_0 kMotionVsFull /O3" "look_motion ps_c
 endforeach()
 target_sources(d3d8to9 PRIVATE ${XI12_FXC_HEADERS})
 target_compile_definitions(d3d8to9 PRIVATE _CRT_SECURE_NO_WARNINGS XI12_SCENE_INSPECTOR)
-target_link_libraries(d3d8to9 d3d12 dxgi d3dcompiler psapi dxguid version comctl32)
+target_link_libraries(d3d8to9 d3d12 dxgi d3dcompiler psapi dxguid version)
 
 option(XI12_SCENE_DEBUG "Build M1 registry inspection and detached flat camera" OFF)
 if(XI12_SCENE_DEBUG)
@@ -165,7 +165,6 @@ if(XI12_SCENE_DEBUG)
     ../../third_party/imgui/imgui_draw.cpp ../../third_party/imgui/imgui_tables.cpp ../../third_party/imgui/imgui_widgets.cpp)
   target_include_directories(panel-tests PRIVATE source ../front ../native ../../third_party/imgui)
   target_compile_definitions(panel-tests PRIVATE _CRT_SECURE_NO_WARNINGS)
-  target_link_libraries(panel-tests comctl32 dxguid)
   #: the real look helper driven by the renderer's own link code (run with the helper's path).
   add_executable(look-helper-tests ../../tests/look-helper-test.cpp ../native/look_link.cpp)
   target_include_directories(look-helper-tests PRIVATE ../native)
