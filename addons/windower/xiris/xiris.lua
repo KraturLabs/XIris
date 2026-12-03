@@ -7,19 +7,20 @@ _addon.commands = { 'xiris' }
 -- cannot call into d3d8.dll, so the panel talks to the renderer through a command file (src/native/command_file.hpp): one
 -- line in look-command-<game>.txt, "ok" or "rejected" in its .result, every value in its .values. <game> is the game's
 -- process id, which the renderer puts in XIRIS_GAME, so several games started from one folder (multiboxing) each talk to
--- their own; without it, the shared look-command.txt. Wherever d3d8.dll is (beside pol.exe, a server's loader), the
--- renderer serves these files in Windower's own folder too while Windower runs in the game, so that is where the panel
--- looks. What a player changes is remembered per character, in data\characters\<name>.txt, and sent again when that
--- character logs in (one with no file of their own starts from data\settings.txt, where the panel saved for everyone
--- before). Copy From takes another character's. Reset to Defaults puts every setting back to the renderer's start values
--- ("defaults"), a middle-click one setting (from the start values it lists: default_<key>).
+-- their own; without it, the shared look-command.txt. The files sit beside d3d8.dll (beside pol.exe, a server's loader,
+-- anywhere), whose folder the renderer puts in XIRIS_DIR; without it (a renderer from 1.0.7 or before), Windower's own
+-- folder, where such a renderer serves them too once it finds Windower in the game. What a player changes is remembered
+-- per character, in data\characters\<name>.txt, and sent again when that character logs in (one with no file of their own
+-- starts from data\settings.txt, where the panel saved for everyone before). Copy From takes another character's. Reset to
+-- Defaults puts every setting back to the renderer's start values ("defaults"), a middle-click one setting (from the start
+-- values it lists: default_<key>).
 local texts = require('texts')
 local R = require('xiris_rows')
 
 local DLSS_NAMES = { [0] = 'Off', 'DLAA', 'Quality', 'Balanced', 'Performance' }   -- the renderer's modes 0 to 4
 
 local GAME = (os.getenv('XIRIS_GAME') or ''):match('^%d+$')
-local CMD = windower.windower_path .. (GAME and 'look-command-' .. GAME .. '.txt' or 'look-command.txt')
+local CMD = (os.getenv('XIRIS_DIR') or windower.windower_path) .. (GAME and 'look-command-' .. GAME .. '.txt' or 'look-command.txt')
 local RESULT, VALUES = CMD .. '.result', CMD .. '.values'
 local box, open, rows, hovered, drag
 local fps_box, fps_frames, fps_since, fps_ready = nil, 0, nil, false
