@@ -8,6 +8,8 @@ XIris works directly with Ashita and Windower, with no separate launcher or cust
 
 **By default, XIris keeps FFXI's original lighting.** Modern lighting, ray tracing, path tracing, DLSS and FSR are optional, and can be enabled through the in-game settings addon.
 
+https://github.com/user-attachments/assets/87198953-4ee7-4923-b700-89a013d892e6
+
 **[Download XIris](https://github.com/KraturLabs/XIris/releases)** (`XIris-<version>.zip`)
 
 For virtual reality, download [XIris VR](https://github.com/KraturLabs/XIris-VR) instead. It includes XIris.
