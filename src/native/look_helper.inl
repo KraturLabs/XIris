@@ -356,13 +356,14 @@ std::vector<const LampLight *> lights_with_flame_;
 std::vector<AddedLamp> added_lamps_;
 std::vector<uint32_t> crystal_lamps_;   // glowing crystals of a kind the game lights none of: a light of their own (lamps_crystals)
 bool lamp_halo_hidden_=false;   // this effect draw is a lamp's glow card, not drawn (lamp_halos off; effect_order_dispatch)
-// A lamp's glow card (lamp_halos off): a card kept turned to the screen whose generator is a placed flat picture of a kind
-// that is a light source's (flame_by_ bit 4, from the lamp pairing), so a fountain's spray, smoke or a spell keeps its own.
+// A lamp's glow card (lamp_halos off): a card kept turned to the screen whose generator is a placed picture of a lamp's
+// glow (lamp_glow_kind) of a kind that is a light source's (flame_by_ bit 4, from the lamp pairing), so a torch's flame, a
+// fountain's spray, smoke or a spell keeps its own.
 bool lamp_halo_card(uintptr_t element) const {
     if (look_used_.lamp_halos || !look_used_.look || !look_used_.lamps_own || flame_by_.empty() || !scenery_ || !scenery_->registry.lamps) return false;
     const int32_t f=LampRegistry::flame_of(effect_card_generator(element));
     const auto &flames=scenery_->registry.lamps->flames();
-    return f>=0 && size_t(f)<flames.size() && size_t(f)<flame_by_.size() && !flames[size_t(f)].sheet && (flame_by_[size_t(f)]&4);
+    return f>=0 && size_t(f)<flames.size() && size_t(f)<flame_by_.size() && lamp_glow_kind(flames[size_t(f)]) && (flame_by_[size_t(f)]&4);
 }
 uint32_t lamp_pairing_version_=UINT32_MAX;
 uint64_t lamp_pairing_frame_=0,lamp_restarts_=0,lamp_keys_restarts_=0;

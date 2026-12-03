@@ -52,6 +52,9 @@ struct LampFlame {
     DirectX::XMFLOAT3 at{};
     uint64_t seen_frame=0;             // the last frame the game ran one of its elements
 };
+// A lamp's glow, where the game keeps its cards turned to the screen: a flat picture, or a picture sheet that shows `ligh`
+// (Port Jeuno's tunnel lamps: rings of light growing from the lantern). Any other sheet is a flame (`fire`) and stays.
+inline bool lamp_glow_kind(const LampFlame &f) { return !f.sheet || f.shown==(uint32_t('l')|uint32_t('i')<<8|uint32_t('g')<<16|uint32_t('h')<<24); }
 // Original scheduler remains a producer. These records never use published pool
 // RGB/power or the post-update gain (which resets zero to one).
 class LampRegistry {

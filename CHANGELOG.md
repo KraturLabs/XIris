@@ -1,5 +1,11 @@
 # Changes
 
+## Unreleased
+
+- Fixed: Lamp Glow Cards off left the glow of Port Jeuno's crystal lamps (the tunnels and stairways): rings of light
+  kept turned to the screen, which swung through the arch above each lamp as the camera turned. XIris took them for a
+  flame and kept them.
+
 ## 1.0.9
 
 - One settings panel for Ashita and Windower, drawn by XIris itself: the same tabs, sliders, lists, help and Reset to
