@@ -21,6 +21,7 @@
 #include "xi.hpp"
 #include <cstdio>
 #include <cstdlib>
+#include <memory>
 #include <fstream>
 #include <limits>
 namespace xi12 {
@@ -699,6 +700,15 @@ int main(int argc,char **argv) {
         CHECK(surface.hit && !surface.list);
         o.subarea=0xffffffffu;
         CHECK(!scene_view_query(grid,{0,-2,0}).hit);
+        {   // An eye that finds no list takes the game's own, else the last one found.
+            auto held=std::make_unique<SceneRegistry>(); auto &r=*held; r.view_grid=grid; r.view_grid.entries[0].no_list=false; r.view_grid.objects[0].subarea=0; r.view_grid.lists.push_back({{0,1,0,0,1},0x20});   // (on the heap: main's stack is full)
+            r.view_grid.lists[0].source=0x10;
+            CHECK(r.camera_list({0,-2,0})==1 && r.view_list_found==0x10);
+            r.view_grid.objects[0].subarea=0xffffffffu;   // (now the eye finds nothing)
+            r.view_native_list=0x20; CHECK(r.camera_list({0,-2,0})==2 && r.view_lists_missed[0]==1);
+            r.view_native_list=0; CHECK(r.camera_list({0,-2,0})==1 && r.view_lists_missed[1]==1);
+            r.view_list_found=0x30; CHECK(r.camera_list({0,-2,0})==0 && r.view_lists_missed[2]==1);
+        }
         // A zone without camera lists: every query answers "no list" without walking the collision grid.
         o.subarea=0; grid.entries[0].no_list=false; grid.lists.clear();
         const auto none=scene_view_query(grid,{0,-2,0}); CHECK(!none.list && !none.hit);

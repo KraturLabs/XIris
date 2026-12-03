@@ -9,6 +9,11 @@
   in `xiris\settings` beside `d3d8.dll`; what the old panels saved comes over the first time the new add-on loads. The
   panel and the FPS counter are as big as Windows' display scaling makes other programs on that screen; Panel Size on the
   Display tab makes them smaller or bigger (50% to 200%). Built with Dear ImGui (MIT).
+- Fixed: turning the camera could put the plainer stand-ins the game keeps for far views over a building's detailed
+  walls, covering and shading them, so a wall went from sunlit to dark and back as the camera moved (seen in Lower
+  Jeuno). Where the camera's spot has no camera list of the game's (the camera swung over a wall's top, say), XIris
+  drew and traced every piece; it now takes the game's own list there, else the last one found. `xiris.log` counts
+  these spots.
 - The game's see-through daylight layers are no longer drawn over XIris's own light. The game lays sunlit copies over
   some stone to fake daylight; they missed XIris's shading, so they showed as straight seams across walls, bright
   patches on bridges and walkways, dark stone turning white, and pale decals on archways. A new Experimental tab in the

@@ -2652,6 +2652,14 @@ bool look_sun_frame(const SceneRegistry &scene,const DirectX::XMFLOAT3 &eye,cons
                 static_cast<unsigned long long>(sun_layer_draws_),static_cast<unsigned long long>(sun_layer_misses_),
                 sun_layer_misses_ && sun_layer_miss_off_<360.f ? sun_layer_miss_off_ : 0.f,sun_layer_misses_ ? sun_layer_miss_share_ : 0.f);
         if (layers_hidden_) { log("native: sun: layers: %llu of the game's layer draws not drawn since the last line (\"sun gamelayers off\", the default)", static_cast<unsigned long long>(layers_hidden_)); layers_hidden_=0; }
+        if (scenery_ && (scenery_->registry.view_lists_missed[0] || scenery_->registry.view_lists_missed[1] || scenery_->registry.view_lists_missed[2])) {
+            auto &missed=scenery_->registry.view_lists_missed;
+            log("native: camera lists: %llu lookups since the last line found none at the eye: %llu took the game's own list, "
+                "%llu the last one found, %llu went without (every piece drawn and traced)",
+                static_cast<unsigned long long>(missed[0]+missed[1]+missed[2]),static_cast<unsigned long long>(missed[0]),
+                static_cast<unsigned long long>(missed[1]),static_cast<unsigned long long>(missed[2]));
+            missed[0]=missed[1]=missed[2]=0;
+        }
         if (lamps_marked_ && scenery_) {   // characters, trees and fences in our own lamp light, since the last line
             DirectX::XMFLOAT3 at{};
             const unsigned cut=scenery_->color.take_cut_lamps(at);

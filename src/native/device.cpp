@@ -2822,7 +2822,7 @@ namespace xi12::native
 			DirectX::XMStoreFloat4x4(&vp,DirectX::XMLoadFloat4x4(&view)*DirectX::XMLoadFloat4x4(&projection));
 			DirectX::XMFLOAT3 eye; DirectX::XMStoreFloat3(&eye,DirectX::XMMatrixInverse(nullptr,DirectX::XMLoadFloat4x4(&view)).r[3]);
 			if(s.registry.view_requested) {
-				s.registry.view_main_eye=eye;s.registry.view_main_list=scene_view_query(s.registry.view_grid,eye).list;
+				s.registry.view_main_eye=eye;s.registry.view_main_list=s.registry.camera_list(eye);
 				s.registry.view_eye_ready[0]=s.registry.view_eye_ready[1]=false;
 			}
 			s.color.fog_state(rs_[D3DRS_FOGENABLE]!=0);
@@ -2902,7 +2902,7 @@ namespace xi12::native
 						if(!stereo_.scenery_view(i,xf_[0],target,view,projection)) continue;
 						DirectX::XMStoreFloat4x4(&vp,DirectX::XMLoadFloat4x4(&view)*DirectX::XMLoadFloat4x4(&projection));
 						DirectX::XMStoreFloat3(&eye,DirectX::XMMatrixInverse(nullptr,DirectX::XMLoadFloat4x4(&view)).r[3]);
-						if(s.registry.view_requested) {s.registry.view_eye[i]=eye;s.registry.view_eye_list[i]=scene_view_query(s.registry.view_grid,eye).list;}
+						if(s.registry.view_requested) {s.registry.view_eye[i]=eye;s.registry.view_eye_list[i]=s.registry.camera_list(eye);}
 						if(eye_look) { eyes_camera(i,view); eyes_scenery_eye(s.color,i,true); target.mip_bias=eye_mip_bias_; }
 						const bool eye_rendered=s.color.render(s.registry,target,vp,eye,&light,view,&shadows_);
 						if(eye_look) eyes_scenery_eye(s.color,i,false);

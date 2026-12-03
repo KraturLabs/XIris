@@ -295,10 +295,23 @@ const char *SceneRegistry::init_actors(ClientText text) {
     }
     return reason;
 }
+uint32_t SceneRegistry::camera_list(const XMFLOAT3 &eye) const {
+    const auto &lists=view_grid.lists;
+    if(const uint32_t list=scene_view_query(view_grid,eye).list) { view_list_found=lists[list-1].source; return list; }
+    if(lists.empty()) return 0;
+    const auto index=[&](uintptr_t source) -> uint32_t {
+        for(size_t k=0;source && k<lists.size();++k) if(lists[k].source==source) return uint32_t(k+1);
+        return 0;
+    };
+    if(const uint32_t game=index(view_native_list)) { ++view_lists_missed[0]; return game; }
+    if(const uint32_t kept=index(view_list_found)) { ++view_lists_missed[1]; return kept; }
+    ++view_lists_missed[2];
+    return 0;
+}
 void SceneRegistry::clear() {
     empty_zone_since = 0;
     retirements += objects.size(); objects.clear(); actor_objects.clear(); assets.clear(); surface_assets.clear(); area_inputs.clear(); local_inputs.clear(); ++local_generation;
-    local_light_tables={}; view_grid={}; view_ready=false; view_distance_only=false; view_has_lists=false; view_error_logged=false; view_native_list=0;
+    local_light_tables={}; view_grid={}; view_ready=false; view_distance_only=false; view_has_lists=false; view_error_logged=false; view_native_list=0; view_list_found=0;
     view_compare_frame=view_audit_frame=UINT64_MAX;view_compare_list=UINTPTR_MAX;view_eye_ready[0]=view_eye_ready[1]=false;
     if(lamps) lamps->new_scene();
     ++pool_generation; if(lamps) lamps->begin(pool_generation,frame,local_light_tables,scenery_layout,input_layout);
