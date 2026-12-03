@@ -1,6 +1,6 @@
 # Changes
 
-## Unreleased
+## 1.0.8
 
 - **Cel Shading** (Effects tab, off at start): a drawn look for the world. Inked outlines around characters, buildings and
   scenery, with finer lines on folds of the ground and on far shapes, and light and shade painted in a few flat tones. Menus
