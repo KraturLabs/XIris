@@ -1,47 +1,12 @@
 #include "owned_actor_gpu_skin.hpp"
 #include "pipeline.hpp"
 #include "xi.hpp"
-#include <d3dcompiler.h>
+#include "kGpuSkinCs.h"   // owned_actor_gpu_skin.hlsl, compiled by the build (src/d3d8/CMakeLists.txt)
 #include <cmath>
 
 namespace xi12::native {
 using Microsoft::WRL::ComPtr;
 namespace {
-// The same double operations and addition order as cpu_deform.cpp / the observed x87-53 paths.
-// Only addressing differs from the earlier skin.hlsl: one work list covers the entire body.
-const char shader_source[]=R"(
-ByteAddressBuffer sourceData:register(t0);
-ByteAddressBuffer palette:register(t1);
-struct Work { uint source,a,b,kind,position,normal; };
-StructuredBuffer<Work> work:register(t2);
-RWByteAddressBuffer outputData:register(u0);
-cbuffer C:register(b0){uint count;};
-double load1(uint at){return (double)asfloat(sourceData.Load(at));}
-double3 load3(uint at){return (double3)asfloat(palette.Load3(at));}
-[numthreads(64,1,1)]void main(uint3 id:SV_DispatchThreadID){
- if(id.x>=count)return;
- Work w=work[id.x];uint s=w.source,a=w.a,b=w.b,kind=w.kind;
- precise double3 p,n;
- if(kind==0){
-  p=((load1(s+8)*load3(a+32)+load1(s+4)*load3(a+16))+load1(s)*load3(a))+load3(a+48);
-  n=(load1(s+20)*load3(a+32)+load1(s+16)*load3(a+16))+load1(s+12)*load3(a);
- }else{
-  precise double3 x0=load1(s)*load3(a),y0=load1(s+8)*load3(a+16),z0=load1(s+16)*load3(a+32),t0=load1(s+24)*load3(a+48);
-  precise double3 x1=load1(s+4)*load3(b),y1=load1(s+12)*load3(b+16),z1=load1(s+20)*load3(b+32),t1=load1(s+28)*load3(b+48);
-  if(kind==1)p=(((t0+z0)+y0)+x0)+(((t1+y1)+x1)+z1);
-  else if(kind==2)p=(((x0+y0)+t0)+z0)+(((x1+y1)+t1)+z1);
-  else if(kind==3)p=(((x0+t0)+z0)+y0)+(((x1+t1)+z1)+y1);
-  else p=(((y0+x0)+t0)+z0)+(((y1+x1)+t1)+z1);
-  x0=load1(s+32)*load3(a);y0=load1(s+40)*load3(a+16);z0=load1(s+48)*load3(a+32);
-  x1=load1(s+36)*load3(b);y1=load1(s+44)*load3(b+16);z1=load1(s+52)*load3(b+32);
-  if(kind==1)n=((z0+y0)+x0)+((z1+y1)+x1);
-  else if(kind==2)n=((x0+z0)+y0)+((x1+z1)+y1);
-  else if(kind==3)n=((z0+y0)+x0)+((x1+z1)+y1);
-  else n=((x0+z0)+y0)+((z1+y1)+x1);
- }
- outputData.Store3(w.position,asuint((float3)p));
- outputData.Store3(w.normal,asuint((float3)n));
-})";
 struct Work { UINT source,a,b,kind,position,normal; };
 bool buffer(Renderer &r,UINT bytes,D3D12_HEAP_TYPE heap_type,D3D12_RESOURCE_STATES state,
     D3D12_RESOURCE_FLAGS flags,ComPtr<ID3D12Resource> &result) {
@@ -67,11 +32,7 @@ bool OwnedActorGpuSkin::init(Renderer &renderer) {
     if(FAILED(r_->dev->CheckFeatureSupport(D3D12_FEATURE_D3D12_OPTIONS,&options,sizeof options)) || !options.DoublePrecisionFloatShaderOps) {
         log("native: owned GPU skin unavailable (double precision shader operations)");return false;
     }
-    ComPtr<ID3DBlob> shader,signature;   // (through the shader cache)
-    if(!(shader=r_->shaders->compile(std::string(shader_source,sizeof(shader_source)-1),"main","cs_5_0",nullptr,
-        D3DCOMPILE_ENABLE_STRICTNESS|D3DCOMPILE_OPTIMIZATION_LEVEL3))) {
-        log("native: owned GPU skin compile failed (the compile line before)");return false;
-    }
+    ComPtr<ID3DBlob> signature;
     D3D12_ROOT_PARAMETER params[5]{};
     params[0].ParameterType=D3D12_ROOT_PARAMETER_TYPE_32BIT_CONSTANTS;params[0].Constants.Num32BitValues=1;
     for(UINT i=1;i<=3;++i){params[i].ParameterType=D3D12_ROOT_PARAMETER_TYPE_SRV;params[i].Descriptor.ShaderRegister=i-1;}
@@ -79,7 +40,7 @@ bool OwnedActorGpuSkin::init(Renderer &renderer) {
     D3D12_ROOT_SIGNATURE_DESC desc{};desc.NumParameters=5;desc.pParameters=params;
     if(FAILED(D3D12SerializeRootSignature(&desc,D3D_ROOT_SIGNATURE_VERSION_1,&signature,nullptr)) ||
         FAILED(r_->dev->CreateRootSignature(0,signature->GetBufferPointer(),signature->GetBufferSize(),IID_PPV_ARGS(&root_))))return false;
-    D3D12_COMPUTE_PIPELINE_STATE_DESC pipeline{};pipeline.pRootSignature=root_.Get();pipeline.CS={shader->GetBufferPointer(),shader->GetBufferSize()};
+    D3D12_COMPUTE_PIPELINE_STATE_DESC pipeline{};pipeline.pRootSignature=root_.Get();pipeline.CS={kGpuSkinCs,sizeof kGpuSkinCs};
     if(FAILED(r_->dev->CreateComputePipelineState(&pipeline,IID_PPV_ARGS(&pipeline_))))return false;
     log("native: owned GPU skin enabled (packed FP64 body deformation; CPU cloth unchanged)");return true;
 }

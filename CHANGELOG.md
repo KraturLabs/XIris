@@ -1,5 +1,13 @@
 # Changes
 
+## Unreleased
+
+- On Linux (Wine or Proton), the ray-traced sun and moon's light never ran and characters were posed on the processor instead of
+  the graphics card. Wine's own shader compiler cannot build two of XIris's programs: the motion picture's (the sun and moon
+  need it) and the characters' skinning. Both now come built inside `d3d8.dll`, by Microsoft's compiler when XIris is
+  made, so Microsoft's `d3dcompiler_47` no longer has to be installed into Wine for them. On Windows they are the same
+  programs as before. Not tested on Linux here. Reported in KraturLabs/XIris#13.
+
 ## 1.0.8
 
 - **Cel Shading** (Effects tab, off at start): a drawn look for the world. Inked outlines around characters, buildings and
