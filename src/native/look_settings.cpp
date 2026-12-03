@@ -827,8 +827,8 @@ std::string look_describe(const LookOptions &o) {
                                     bounce ? ", showing the light meters' light alone on our scenery" : ", the bounce-only view chosen (it needs bounce light)",
                                     bounce ? ", showing the light meters as dots" : ", the meters view chosen (it needs bounce light)",
                                     bounce ? ", showing the world as a meter's ray sees it" : ", the rays view chosen (it needs bounce light)",
-                                    bounce && o.lamps_enclosed ? ", showing in violet where no sky is seen" :
-                                    ", the closed-in view chosen (it needs bounce light and its switch)",
+                                    bounce && (o.lamps_enclosed || o.bounce_ours) ? ", showing in violet where no sky is seen" :
+                                    ", the no-sky view chosen (it needs bounce light, and the closed-in rule or the game's own light made ours)",
                                     bounce ? ", showing the true picture" : ", the true picture chosen (it needs bounce light)",
                                     ", showing frame generation's made frames only"};
     if (o.view < ViewCount) s += views[o.view];

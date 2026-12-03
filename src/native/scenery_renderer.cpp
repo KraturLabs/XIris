@@ -37,7 +37,7 @@ cbuffer Object : register(b0) {
  float4 bounce_grid[3];              // ... each grid's first cell and its meter spacing (look_bounce_read.hlsli)
  float4 bounce_middle;               // ... the point the grids are centred on; w: cells up or down to each grid's middle
  float4 closed;     // closed-in places (with bounce light): x the open sky's edge (bounce_closed; 0: off), y how much of the
-                    // game's light is kept there (the indoor dial), w: the check view
+                    // game's light is kept there (the indoor dial), w: the check view's open sky edge (0: off)
  float4 least;      // bounce light: the least light anywhere, a colour (minimum brightness; 0 none), meters or not
  float4 maps;       // material maps (material_maps.hpp): x their tilt's strength on this draw (0: none); y the check view:
                     // 1 this texture has maps (green), 2 the pack has none for it (red), 0 neither
@@ -133,7 +133,7 @@ Vertex vs_main(Input v) {
 float4 shade(Vertex v,float visibility,out float3 shadowed,float3 added,bool cutout,float4 own_bump) {
  float4 texel=(material.x<.5 && material.z<.5) ? float4(0,0,0,1) : base_map.Sample(sampler0,v.uv);
  float3 face=cross(ddy(v.view_at),ddx(v.view_at)),swap=0,alone=0;   // (the slopes outside the branch)
- float inside=0;
+ float inside=0,no_sky=0;
  [branch] if(bounce.x>.5) {
   face=dot(face,face)>0 ? normalize(face) : -normalize(v.view_at);
   if(dot(face,v.view_at)>0) face=-face;
@@ -145,6 +145,7 @@ float4 shade(Vertex v,float visibility,out float3 shadowed,float3 added,bool cut
   alone=met.rgb*bounce.y;
   swap=(max(alone,max(met.a*bounce.z*ambient.rgb,least.rgb))-met.a*ambient.rgb)*v.color.rgb;
   if(closed.x>0) inside=bounce_closed(met,sky,closed.x);
+  if(closed.w>0) no_sky=bounce_closed(met,sky,closed.w);
  }
  float3 rgb,rgb0=2*texel.rgb*(material.x>.5 ? v.indirect+swap : saturate(v.indirect+swap)),kept;
  if(material.x>.5) {
@@ -164,8 +165,8 @@ float4 shade(Vertex v,float visibility,out float3 shadowed,float3 added,bool cut
  color.rgb=lerp(fog_color.rgb,color.rgb,saturate(v.fog));
  shadowed=lerp(fog_color.rgb,saturate(rgb0),saturate(v.fog));
  if(bounce.w>.5) color.rgb=shadowed=saturate(alone);   // the check view: the meters' light alone, as on a white surface
- // The check view of closed-in places: violet by how closed in.
- if(closed.w>.5) color.rgb=shadowed=lerp(color.rgb,float3(.75,.2,.9),.7*inside);
+ // The check view of where no sky is seen: violet by how closed in, at the closed-in rule's edge or the fill's.
+ if(closed.w>0) color.rgb=shadowed=lerp(color.rgb,float3(.75,.2,.9),.7*no_sky);
  return color;
 }
 float4 ps_main(Vertex v):SV_Target {
@@ -1169,8 +1170,8 @@ bool SceneryRenderer::render(const SceneRegistry &scene,const SceneryTarget &tar
             c.least={bounce_.least[0],bounce_.least[1],bounce_.least[2],0};
             memcpy(c.bounce_grid,bounce_.grid,sizeof c.bounce_grid); c.bounce_middle=bounce_.middle;
             // Closed-in places, where our ray traces the zone's light (a cave's kept light has no piece receiving it).
-            if(sun_own_ && !sun_fixed_ && bounce_.closed_edge>0)
-                c.closed={bounce_.closed_edge,bounce_.closed_light,0,bounce_.closed_view?1.f:0.f};
+            if(sun_own_ && !sun_fixed_ && bounce_.closed_edge>0) c.closed={bounce_.closed_edge,bounce_.closed_light,0,0};
+            c.closed.w=bounce_.closed_view;
         }
         c.closed.z=float(fog_index+((scene.lamp_glass(o,*draw.asset)>>draw.surface)&1?4u:0u));
         const auto constants=r_->upload(sizeof c,256); if(!constants.cpu) {complete=false;continue;} memcpy(constants.cpu,&c,sizeof c);

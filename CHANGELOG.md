@@ -6,6 +6,10 @@
   tab, "Hold Sun & Moon at an Hour" and its Hour slider. The sun and moon, the light's color, the fog and the sky are as
   at the chosen hour, whatever the game's clock says; the game's own clock is untouched, so lamps, NPCs and everything
   else keep it. Not saved: back on the game's clock at every start.
+- A new Lighting View in the panel's Diagnostics tab, "Where No Sky Is Seen": the scenery turns violet where XIris counts
+  a place as covered, its light probes seeing little or no open sky. That is where Indoor Ambient Fill adds the game's own
+  light, fading out as more sky is seen, so the view shows why a cave mouth or an arch is lit the way it is. Path tracing
+  pauses while it shows. For KraturLabs/XIris#25.
 - `xiris.log` now says when the game arrives in a zone with none of its scenery loaded (only characters drawn, on a
   black background), with how much room the 32-bit game had left at that moment. The periodic memory line now gives the
   game's free address space too. For KraturLabs/XIris#26: no fix yet, these lines are to find the cause.

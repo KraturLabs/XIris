@@ -142,7 +142,7 @@ public:
         // Closed-in places (lamps_enclosed): the open sky's edge (bounce_closed; 0: off), how much of the game's light is
         // kept there (the indoor dial), the check view.
         float closed_edge=0,closed_light=1;
-        bool closed_view=false;
+        float closed_view=0;
     };
     void bounce(const Bounce *b) { bounce_on_=b!=nullptr; if(b) bounce_=*b; }
     // What bounce() last set (VR: the frame's meters, kept for both eyes' draws).
