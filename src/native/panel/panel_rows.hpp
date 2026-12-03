@@ -1,0 +1,64 @@
+#pragma once
+// The settings panel's tabs and rows: what is in each tab, what each row needs, and what it does under path tracing and in
+// VR. The panel (panel.cpp) draws them; the commands are the renderer's (look_settings.cpp). Labels use the usual names for
+// graphics settings; every label is drawn once (ImGui tells rows apart by it). Plain logic, no ImGui and no Windows, so the
+// offline test (tests/panel-test.cpp) runs it.
+#include <functional>
+#include <string>
+#include <unordered_map>
+#include <vector>
+
+namespace xi12::panel {
+// The renderer's values (xi12_look_values: key=value lines, the headset's own among them), plus the panel's own (show_fps).
+// A key that is not there is "nil": absent, not empty.
+using Values = std::unordered_map<std::string, std::string>;
+double num(const Values &v, const std::string &key);   // the value as a number, 0 when absent or not a number
+
+// A choice's or a view's entry: its value and label; a view's also its `view` word and, on the first of a group, the group's name.
+struct Item { double value; std::string label, word, group; };
+enum class Kind { Toggle, Slider, Choice, Heading, State, Modes, View, Button };
+using Set = std::function<void(const std::string &key, const std::string &value)>;   // a change, as the player's (sent, saved)
+using Send = std::function<void(const std::string &line)>;                           // a renderer command, as it is
+struct Row {
+    Kind kind = Kind::State;
+    std::string key, label, help;
+    double lo = 0, hi = 0, scale = 1, step = 0;   // Slider: the value times scale, lo to hi, shown through fmt
+    std::string fmt;
+    std::vector<Item> items;   // Choice, View
+    std::string none;          // Choice: shown when no item has the value (the preset's "Custom")
+    std::string dlaa;          // Modes: mode 1's name when not DLAA (FSR's Native AA)
+    int indent = 0;            // under the row it needs
+    bool off = false;          // greyed: what it needs is off (worked out in full by rows())
+    std::string why;           // greyed while path tracing runs, and why
+    std::string part;          // a note while path tracing runs: it acts only in part
+    std::string vr_why;        // greyed in the headset, and why
+    std::string vr_note;       // a note in the headset
+    bool headset = false;      // one of the headset's own settings (needs headset_ready)
+    bool check = false;        // a diagnostic: sent, never saved
+    std::string note;          // the line under it, worked out by rows()
+    std::function<void(const Set &, const Send &)> act;   // Button
+};
+
+struct Tab { std::string word, title; bool vr = false; };
+const std::vector<Tab> &tabs();
+int tab_of(const std::string &word);   // the tab a word opens (old words too: "upscaling", "pt"...), its index in tabs(); -1 if none
+// The rows of a tab from the values, each with `off` and `note` worked out; States without text are left out.
+std::vector<Row> rows(const std::string &tab, const Values &v);
+
+// The renderer command that sets a setting to a value (as the renderer reports it: "1", "0.500"); empty for a key without one.
+std::string command(const std::string &key, const std::string &value);
+const std::vector<std::string> &order();   // what is saved, in the order it is sent at start
+bool remembered(const std::string &key);   // in order()
+bool local(const std::string &key);        // kept by the panel, never sent to the renderer (show_fps)
+// The headset's own settings (the renderer's VR settings, kept in its vr-settings.ini): their name there and whether they
+// take whole numbers; nullptr for any other key.
+struct Headset { const char *name; bool whole; };
+const Headset *headset(const std::string &key);
+std::string headset_line(const std::string &key, const std::string &value);   // e.g. "ui_dist 1.5", "level 1"
+const std::vector<std::string> *headset_actions(const std::string &key);      // the headset buttons' lines, in order; else nullptr
+// The line over the tabs when the renderer's second program (lighting and upscaling) has stopped, and whether its Restart
+// button can help.
+std::string helper_stopped(const Values &v, bool &restart);
+// A quality preset picked: the saved copies of what it sets (the renderer's preset_keys) are forgotten.
+void after_preset(std::unordered_map<std::string, std::string> &saved, const Values &v);
+}

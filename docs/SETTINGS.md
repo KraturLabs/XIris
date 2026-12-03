@@ -1,20 +1,24 @@
 # Settings
 
-Use the panel: `/xiris` opens and closes it, `/xiris <tab>` opens it on a tab (`/xiris dlss`, `/xiris vr`). It shows what
-your PC can use; a row that cannot act is greyed with the reason beside it. What you change is remembered **for each
-character**, in Ashita's `config\addons\xiris\characters\<name>.txt`, and applied whenever that character logs in (before
-you log in, changes apply but are not saved). Each row's help (hover over it) says what it does. Right-click a setting to
-put it back to its default. **Reset to Defaults**, at the bottom, puts every setting back at once (it asks first); the VR
-tab's headset placement settings are kept. **Copy From**, beside it, gives this character another character's settings.
+Use the panel: `/xiris` in Ashita or `//xiris` in Windower opens and closes it, `/xiris <tab>` opens it on a tab
+(`/xiris dlss`, `/xiris vr`), `/xiris fps` shows the FPS counter. XIris draws the panel itself, so it is the same under
+Ashita and Windower; the small `xiris` add-on only passes the command on and says which character is logged in. The
+panel shows what your PC can use; a row that cannot act is greyed with the reason beside it. What you change is
+remembered **for each character**, in `xiris\settings\characters\<name>.txt` beside `d3d8.dll`, and applied whenever that
+character logs in (before you log in, changes apply but are not saved). Each row's help (hover over its `(?)`) says what
+it does. Right-click a setting to put it back to its default. **Reset to Defaults**, at the bottom, puts every setting
+back at once (it asks first); the VR tab's headset placement settings are kept. **Copy From**, beside it, gives this
+character another character's settings. While the mouse is over the panel, its clicks and wheel stay with the panel and
+never reach the game. Where you drag the panel is kept in `xiris\settings\panel-layout.ini`.
 
 Several games at once (multiboxing) each keep their own settings: a change in one game never reaches another, even when
 they all start from the same folder. A character who has no saved settings yet starts from the ones saved before XIris
-saved per character (`settings.txt`).
+saved per character (`settings.txt`, in the same folder).
 
-Under Windower the panel is `//xiris`, with the same tabs and rows. Click a row to switch it or raise it, right-click it or
-turn the wheel down to lower it, middle-click it for its default, and drag its title to move it. **Reset to Defaults**
-takes a second click to confirm. What you change is remembered for each character, in Windower's
-`addons\xiris\data\characters\<name>.txt`; **Copy From** and the row under it give this character another's settings.
+Updating from 1.0.x, where the add-ons drew the panel: the settings they saved (Ashita's `config\addons\xiris`,
+Windower's `addons\xiris\data`) come over by themselves the first time the new add-on loads; nothing already in
+`xiris\settings` is replaced. With neither add-on, `panel` lines in `look-command.txt` reach the panel too (`panel`,
+`panel sun`, `panel character <name>`).
 
 ## Quality presets
 
