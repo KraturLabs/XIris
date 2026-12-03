@@ -1,5 +1,14 @@
 # Changes
 
+## Unreleased
+
+- Fixed: with path tracing on and "the game's own light made ours" above 0, caves, covered passages and indoor zones
+  went almost black, such as the way into Marjami Ravine or the Metalworks. That setting puts the game's light into the
+  light meters there, so the least light ("nowhere below") saw enough light and added none. Path tracing, though, met
+  that light only after its rays had bounced off the walls, and most of it was lost. Its rays now take the game's own
+  light from each wall they reach, and the game's light from above on floors, as the meters do, so these places are lit
+  about as they are with path tracing off. Reported in KraturLabs/XIris#25.
+
 ## 1.0.8
 
 - **Cel Shading** (Effects tab, off at start): a drawn look for the world. Inked outlines around characters, buildings and
