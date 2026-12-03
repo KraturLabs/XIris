@@ -17,8 +17,8 @@ The renderer starts the helper from an `xiris` folder beside `d3d8.dll` (the dow
 An SDK copy fetched before Ray Regeneration was added builds without it; `git -C third_party\fidelityfx sparse-checkout add
 /Kits/FidelityFX/denoisers/include/ /Kits/FidelityFX/signedbin/amd_fidelityfx_denoiser_dx12.dll` adds it.
 
-Each compile takes under 1 GB of RAM and builds run one per CPU thread, one build at a time, first waiting until a quarter of
-the PC's RAM is free (at most 16 GB). `-MinFreeGB` sets another amount, 0 none.
+Each compile takes under 1 GB of RAM and builds run one per CPU thread, below normal priority. Builds of different folders
+may run at the same time; two builds of one folder share its `build` folder and can clash.
 
 ## Packaging
 
