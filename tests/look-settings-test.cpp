@@ -621,6 +621,18 @@ int main() {
                 LookOptions before = ly; CHECK(!look_apply_command(ly, bad) && ly == before);
             }
         }
+        // The game's daylight layers themselves: not drawn at start (Experimental), a switch of their own.
+        CHECK(LookOptions{}.sun_layers_drawn == 0);
+        {
+            LookOptions gl = s; gl.sun_own = 1;
+            CHECK(look_values(gl).find("sun_layers_drawn=0\n") != npos && look_describe(gl).find("daylight layers drawn") == npos);
+            CHECK(look_apply_command(gl, "sun gamelayers on") && gl.sun_layers_drawn == 1 && look_effective(gl).sun_layers_drawn == 1 &&
+                  look_values(gl).find("sun_layers_drawn=1\n") != npos && look_describe(gl).find("daylight layers drawn") != npos);
+            CHECK(look_apply_command(gl, "sun gamelayers toggle") && gl.sun_layers_drawn == 0);
+            for (auto bad : {"sun gamelayers", "sun gamelayers maybe", "sun gamelayer on"}) {
+                LookOptions before = gl; CHECK(!look_apply_command(gl, bad) && gl == before);
+            }
+        }
         // Our light on everything: on at start, a switch of its own, nothing without our own light.
         CHECK(LookOptions{}.sun_all == 1);
         {
@@ -1120,6 +1132,7 @@ int main() {
             {"sun run on", "sun_run=1\n"}, {"sun run off", "sun_run=0\n"}, {"sun daylength 2.500", "sun_day_minutes=2.500\n"},
             {"sun turned off", "sun_turned=0\n"}, {"sun turned on", "sun_turned=1\n"}, {"sun turned gate 4.500", "sun_turned_gate=4.500\n"},
             {"sun layers off", "sun_layers=0\n"}, {"sun layers on", "sun_layers=1\n"},
+            {"sun gamelayers on", "sun_layers_drawn=1\n"}, {"sun gamelayers off", "sun_layers_drawn=0\n"},
             {"sun everything off", "sun_all=0\n"}, {"sun everything on", "sun_all=1\n"},
             {"sun soft on", "sun_soft=1\n"}, {"sun soft off", "sun_soft=0\n"}, {"sun size 0.800", "sun_size=0.800\n"},
             {"sun horizon on", "sun_horizon=1\n"}, {"sun horizon off", "sun_horizon=0\n"}, {"sun fadeheight 12.000", "sun_horizon_height=12.000\n"},

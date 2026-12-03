@@ -92,6 +92,9 @@ struct LookOptions {
     // covered floors and walls after our scenery, take our light's ray too; off, they keep the game's sunlight as before
     // (the rest of our own light unchanged).
     uint32_t sun_layers = 1;
+    // With our own light, those layers drawn at all (the Experimental tab). Off: not drawn, so our own light alone
+    // lights the stone under them. Drawn, they skip the Painted Shade dial: seams, bright patches and pale decals.
+    uint32_t sun_layers_drawn = 0;
     // With our own light, on everything: scenery and characters the game
     // lights with another light than the zone's (a covered area's fixed light) keep that light and add our sun or moon
     // wherever the ray reaches them; off, they stay as the game lit them. Only where the zone's light is the sun or moon.
@@ -387,7 +390,7 @@ inline bool LookOptions::operator==(const LookOptions &o) const {
         && ao == o.ao && ao_strength == o.ao_strength && ao_radius == o.ao_radius && ao_view == o.ao_view && ao_bodies == o.ao_bodies
         && shafts == o.shafts && shaft_strength == o.shaft_strength && glows == o.glows && glows_still == o.glows_still && lamp_halos == o.lamp_halos
         && sun_turned == o.sun_turned && sun_turned_gate == o.sun_turned_gate && sun_own == o.sun_own && sun_rock == o.sun_rock && rock_soft == o.rock_soft && plant_self == o.plant_self && lamps_place == o.lamps_place && lamps_add == o.lamps_add && lamps_balls == o.lamps_balls && lamps_all == o.lamps_all && lamps_single == o.lamps_single && lamps_plants == o.lamps_plants && lamps_crystals == o.lamps_crystals && lamps_windows == o.lamps_windows && lamps_body == o.lamps_body && lamps_far == o.lamps_far && lamps_indoors == o.lamps_indoors && lamps_indoor_light == o.lamps_indoor_light && lamps_enclosed == o.lamps_enclosed
-        && sun_layers == o.sun_layers && sun_all == o.sun_all && sun_soft == o.sun_soft && sun_size == o.sun_size && sun_horizon == o.sun_horizon && sun_horizon_height == o.sun_horizon_height && sun_path == o.sun_path && sun_lowest == o.sun_lowest && sun_hold == o.sun_hold && sun_bounce == o.sun_bounce && bounce_strength == o.bounce_strength
+        && sun_layers == o.sun_layers && sun_layers_drawn == o.sun_layers_drawn && sun_all == o.sun_all && sun_soft == o.sun_soft && sun_size == o.sun_size && sun_horizon == o.sun_horizon && sun_horizon_height == o.sun_horizon_height && sun_path == o.sun_path && sun_lowest == o.sun_lowest && sun_hold == o.sun_hold && sun_bounce == o.sun_bounce && bounce_strength == o.bounce_strength
         && bounce_sky == o.bounce_sky && bounce_back == o.bounce_back && bounce_colour == o.bounce_colour
         && bounce_floor == o.bounce_floor && bounce_speed == o.bounce_speed && bounce_lamps == o.bounce_lamps && bounce_lamp_strength == o.bounce_lamp_strength && bounce_caves == o.bounce_caves && bounce_ours == o.bounce_ours && bounce_fill == o.bounce_fill && min_light == o.min_light && glow_light == o.glow_light && lamps_own == o.lamps_own && lamp_strength == o.lamp_strength && lamp_reach == o.lamp_reach && lamps_marked == o.lamps_marked && lamp_size == o.lamp_size && sun_darkness == o.sun_darkness && sun_characters_shade == o.sun_characters_shade && sun_tuning == o.sun_tuning
         && game_light == o.game_light && scenery_paint == o.scenery_paint && characters_ambient == o.characters_ambient

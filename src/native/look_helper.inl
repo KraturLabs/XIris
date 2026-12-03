@@ -1204,6 +1204,8 @@ static constexpr uint32_t kSunBodyAdd=0x80000000u;
 static constexpr uint32_t kSunNoCopy=0x40000000u;
 bool sun_zone_dim() const { return sun_body_brightness(sun_light_diffuse_)<kSunZoneFloor; }
 bool sun_layer_=false;
+bool sun_layer_kind_=false;   // ("sun gamelayers": this draw is of the layers' kind, whatever its lights)
+uint64_t layers_hidden_=0;   // (... and those not drawn since the last line)
 bool eye_layer_=false;   // ... in VR: its copy into both eyes takes the share (the draw into the game's own picture none)
 bool sun_game_light_off_=false, ff_layer_off_bound_=false;
 float sun_layer_darkness_=0.f;
@@ -1301,11 +1303,11 @@ uint32_t sun_body_draw(const VertexDecl &decl,bool translated) {
 // writing none. Its lights are compared with the zone's in the view's space, each through this draw's own view (the
 // layers come with the view at identity and their lights already turned by the world's).
 uint32_t sun_layer_draw(const VertexDecl &decl,bool translated) {
-    sun_layer_=false; eye_layer_=false;
+    sun_layer_=false; eye_layer_=false; sun_layer_kind_=false;
     // VR (look_eyes.inl): the game's layer draw into its own picture is copied into both eyes, and that copy writes the
     // share into both eyes' sun pictures (the draw into its own picture keeps the same light, with no share beside it).
     const bool eyes=stereo_.mode==1 && look_in_eyes() && eyes_sun_frame_==r_.frame;
-    if (!look_used_.sun_layers || sun_own_state_!=SunOwnOn || sun_light_frame_!=r_.frame || sun_fixed_kept_ || body_scope_actor_ || independent_view_target_ || translated || ps_ ||
+    if (sun_own_state_!=SunOwnOn || sun_light_frame_!=r_.frame || sun_fixed_kept_ || body_scope_actor_ || independent_view_target_ || translated || ps_ ||
         decl.rhw || !rs_[D3DRS_LIGHTING] || (stereo_.mode && !eyes))
         return 0;
     if (!rs_[D3DRS_ALPHABLENDENABLE] || rs_[D3DRS_SRCBLEND]!=D3DBLEND_SRCALPHA || rs_[D3DRS_DESTBLEND]!=D3DBLEND_INVSRCALPHA ||
@@ -1324,6 +1326,8 @@ uint32_t sun_layer_draw(const VertexDecl &decl,bool translated) {
     if (eyes ? !eye_sun_.drawable(r_.frame) || eye_sun_.width()!=stereo_.width || eye_sun_.height()!=stereo_.height :
                !sun_targets_.drawable(r_.frame) || rt_->img->real_width()!=sun_targets_.width() || rt_->img->real_height()!=sun_targets_.height())
         return 0;
+    sun_layer_kind_=true;
+    if (!look_used_.sun_layers) return 0;   // (the kind found first: "sun gamelayers off" hides them either way)
     SunBodyLight set[32];
     const unsigned n=unsigned((std::min)(lights_.size(),size_t(32)));
     const D3DMATRIX &v=xf_[0];
@@ -2647,6 +2651,7 @@ bool look_sun_frame(const SceneRegistry &scene,const DirectX::XMFLOAT3 &eye,cons
                 "light among them: %.2f degrees off the zone light's direction, %.2f of its brightness)",
                 static_cast<unsigned long long>(sun_layer_draws_),static_cast<unsigned long long>(sun_layer_misses_),
                 sun_layer_misses_ && sun_layer_miss_off_<360.f ? sun_layer_miss_off_ : 0.f,sun_layer_misses_ ? sun_layer_miss_share_ : 0.f);
+        if (layers_hidden_) { log("native: sun: layers: %llu of the game's layer draws not drawn since the last line (\"sun gamelayers off\", the default)", static_cast<unsigned long long>(layers_hidden_)); layers_hidden_=0; }
         if (lamps_marked_ && scenery_) {   // characters, trees and fences in our own lamp light, since the last line
             DirectX::XMFLOAT3 at{};
             const unsigned cut=scenery_->color.take_cut_lamps(at);

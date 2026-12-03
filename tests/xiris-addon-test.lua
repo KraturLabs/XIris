@@ -31,7 +31,7 @@ check(read_file(root .. '/addons/xiris/xiris_rows.lua') == read_file(root .. '/a
 -- The renderer: the start values (look_start, roughly) and what this machine can do.
 local START = { ready = '1', look = '1', preset = '2', preset_keys = 'sun,detail,sun_cutouts,sun_soft,sun_bounce,lamps_own,lamps_all,ao,ao_bodies,shafts,traced_bounces,traced_lamps,lamp_size,lamps_far,vr_edge', world = '100', vsync = '0', fps_limit = '1', fps_background = '0', cutscene_speed = '1', framegen = '0', state_timing = 'on', state_smooth = '44 of 44',
     detail = '1', aniso = '1', sharpen = '0.300', dlss = '1', upscaler = '0', vr_dlss = '3', vr_edge = '35.000', dlss_effects = '1', sun = '1', sun_cutouts = '1', plant_self = '1.000', sun_characters = '1',
-    bodies_pixel = '1', sun_own = '1', sun_rock = '0', rock_soft = '0.000', sun_layers = '1', sun_all = '1', sun_soft = '1',
+    bodies_pixel = '1', sun_own = '1', sun_rock = '0', rock_soft = '0.000', sun_layers = '1', sun_layers_drawn = '0', sun_all = '1', sun_soft = '1',
     sun_size = '0.530', sun_horizon = '1', sun_horizon_height = '8.000', sun_tilt = '15.000', night = '0.500', sun_bounce = '1',
     bounce_strength = '1.000', bounce_sky = '1.000', bounce_back = '1.000', bounce_colour = '1.000', bounce_speed = '0.500',
     bounce_lamps = '1', bounce_lamp_strength = '1.000', bounce_ours = '1', bounce_fill = '0.000', min_light = '0.750',
@@ -50,7 +50,7 @@ local START = { ready = '1', look = '1', preset = '2', preset_keys = 'sun,detail
 -- The renderer's grammar for what the panel sends (look_settings.cpp); anything else is refused (0).
 local SWITCH = { vsync = 'vsync', detail = 'detail', aniso = 'aniso', ['dlss effects'] = 'dlss_effects', sun = 'sun',
     ['sun cutouts'] = 'sun_cutouts', ['sun characters'] = 'sun_characters', ['sun pixel'] = 'bodies_pixel', ['sun own'] = 'sun_own',
-    ['sun layers'] = 'sun_layers', ['sun everything'] = 'sun_all', ['sun soft'] = 'sun_soft', ['sun horizon'] = 'sun_horizon',
+    ['sun layers'] = 'sun_layers', ['sun gamelayers'] = 'sun_layers_drawn', ['sun everything'] = 'sun_all', ['sun soft'] = 'sun_soft', ['sun horizon'] = 'sun_horizon',
     ['sun bounce'] = 'sun_bounce', ['bounce lamps'] = 'bounce_lamps', ['bounce ours'] = 'bounce_ours', ao = 'ao',
     ['ao bodies'] = 'ao_bodies', ['ao view'] = 'ao_view', lamps = 'lamps_own', ['lamps place'] = 'lamps_place',
     ['lamps add'] = 'lamps_add', ['lamps body'] = 'lamps_body', ['lamps single'] = 'lamps_single', ['lamps crystals'] = 'lamps_crystals',

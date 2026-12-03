@@ -31,7 +31,7 @@ M.COMMANDS = {
     sun = switch('sun'), sun_cutouts = switch('sun cutouts'), plant_self = number('sun plantself'),
     sun_characters = switch('sun characters'), bodies_pixel = switch('sun pixel'), sun_own = switch('sun own'),
     sun_rock = function(v) return 'sun rock ' .. ((tonumber(v) or 0) ~= 0 and 'flat' or 'round') end,
-    rock_soft = number('sun rocksoft'), sun_layers = switch('sun layers'), sun_all = switch('sun everything'),
+    rock_soft = number('sun rocksoft'), sun_layers = switch('sun layers'), sun_layers_drawn = switch('sun gamelayers'), sun_all = switch('sun everything'),
     sun_soft = switch('sun soft'), sun_size = number('sun size'), sun_horizon = switch('sun horizon'),
     sun_horizon_height = number('sun fadeheight'), sun_tilt = number('sun tilt'), night = number('night'),
     sun_bounce = switch('sun bounce'), bounce_strength = number('bounce strength'), bounce_sky = number('bounce sky'),
@@ -102,7 +102,7 @@ end
 -- after it), what shapes the sun (its cut-outs, its characters, the tuning) before the sun, what path tracing needs before
 -- path tracing, DLSS last.
 M.ORDER = { 'look', 'preset', 'world', 'vsync', 'fps_limit', 'fps_background', 'cutscene_speed', 'detail', 'aniso', 'sharpen', 'cel', 'cel_outline', 'cel_width', 'cel_detail', 'cel_fade', 'cel_shade', 'cel_tones', 'sun_cutouts', 'sun_characters', 'sun_rock', 'rock_soft',
-    'plant_self', 'sun_layers', 'sun_all', 'sun_size', 'sun_soft', 'sun_horizon_height', 'sun_horizon', 'sun_tilt', 'night',
+    'plant_self', 'sun_layers', 'sun_layers_drawn', 'sun_all', 'sun_size', 'sun_soft', 'sun_horizon_height', 'sun_horizon', 'sun_tilt', 'night',
     'bounce_strength', 'bounce_sky', 'bounce_back', 'bounce_colour', 'bounce_floor', 'bounce_speed', 'bounce_lamp_strength', 'bounce_lamps', 'bounce_caves',
     'bounce_fill', 'min_light', 'glow_light', 'bounce_ours', 'sun_bounce', 'lamp_strength', 'lamp_reach', 'lamp_size', 'lamps_far',
     'lamps_place', 'lamps_add', 'lamps_body', 'lamps_single', 'lamps_plants', 'lamps_crystals', 'lamps_windows', 'lamps_all',
@@ -116,7 +116,7 @@ M.ORDER = { 'look', 'preset', 'world', 'vsync', 'fps_limit', 'fps_background', '
 -- TAB_WORDS adds the new names' words.
 M.TABS = { { 'display', 'Display' }, { 'dlss', 'Upscaling' }, { 'sun', 'Sun & Moon' }, { 'bounce', 'GI' },
     { 'shade', 'Shadows & AO' }, { 'lamps', 'Local Lights' }, { 'traced', 'Path Tracing' }, { 'effects', 'Effects' },
-    { 'checks', 'Diagnostics' }, { 'vr', 'VR', vr = true } }
+    { 'experimental', 'Experimental' }, { 'checks', 'Diagnostics' }, { 'vr', 'VR', vr = true } }
 M.TAB_WORDS = { upscaling = 'dlss', fsr = 'dlss', gi = 'bounce', shadows = 'shade', ao = 'shade', lights = 'lamps', pathtracing = 'traced', pt = 'traced',
     diagnostics = 'checks' }
 -- The tab a word opens (its place in M.TABS), or nil.
@@ -280,8 +280,9 @@ local function sun(c)
             .. 'the light face by face. Higher: the cut follows the rock\'s rounded shape, a soft fade across its faces.',
             { indent = 3, off = not own or c.num('sun_rock') ~= 0, part = 'Partly: only at the edge of light and shade' }),
         toggle('sun_layers', 'No Fake Sunlight Under Roofs', 'The game lays sunlit copies of stone over covered floors and '
-            .. 'walls to suggest daylight coming in. On: a ray decides whether the sun really reaches them.',
-            { indent = 1, off = not own }),
+            .. 'walls to suggest daylight coming in. On: a ray decides whether the sun really reaches them. Only while '
+            .. 'Game\'s Daylight Layers (the Experimental tab) is on.',
+            { indent = 1, off = not own or not c.on('sun_layers_drawn') }),
         toggle('sun_all', 'Sunlight in Covered Areas', 'Covered streets, rooms and the characters in them get sun or moon '
             .. 'light wherever a ray reaches them through an opening. Only where there is a real sun or moon, not in caves.',
             { indent = 1, off = not own }),
@@ -653,11 +654,20 @@ local function vr(c)
     }
 end
 
+-- Settings still being tried: they change how XIris draws, and are kept between starts.
+local function experimental(c)
+    return {
+        toggle('sun_layers_drawn', "Game's Daylight Layers", 'The game lays see-through sunlit copies over some stone '
+            .. "to fake daylight. Over XIris's own light they show as seams, bright patches and pale decals. Off (at "
+            .. "first start): not drawn, so XIris's own light alone lights the stone under them. On: drawn, as before."),
+    }
+end
+
 local BUILD = { display = display, dlss = dlss, sun = sun, bounce = bounce, shade = shade, lamps = lamps, traced = traced,
-    effects = effects, checks = checks, vr = vr }
+    effects = effects, experimental = experimental, checks = checks, vr = vr }
 -- Tabs whose rows all need our own sun and moon light (the lighting): greyed, with a line saying so, while it is off.
 -- (Not the diagnostics: a view left on must always be switchable back.)
-local NEEDS_OWN = { bounce = true, shade = true, lamps = true, traced = true, effects = true }
+local NEEDS_OWN = { bounce = true, shade = true, lamps = true, traced = true, effects = true, experimental = true }
 
 -- The rows of a tab, from the renderer's values `v`: each with `off` (greyed) and `note` (a line beside it) worked out.
 function M.rows(tab, v)
