@@ -1,6 +1,6 @@
 # Changes
 
-## Unreleased
+## 1.0.9
 
 - One settings panel for Ashita and Windower, drawn by XIris itself: the same tabs, sliders, lists, help and Reset to
   Defaults under both, and Windower's text-box panel is gone. The `xiris` add-ons only open it (`/xiris`, `//xiris`) and
@@ -9,15 +9,6 @@
   in `xiris\settings` beside `d3d8.dll`; what the old panels saved comes over the first time the new add-on loads. The
   panel and the FPS counter are as big as Windows' display scaling makes other programs on that screen; Panel Size on the
   Display tab makes them smaller or bigger (50% to 200%). Built with Dear ImGui (MIT).
-- Fixed: turning the camera could put the plainer stand-ins the game keeps for far views over a building's detailed
-  walls, covering and shading them, so a wall went from sunlit to dark and back as the camera moved (seen in Lower
-  Jeuno). Where the camera's spot has no camera list of the game's (the camera swung over a wall's top, say), XIris
-  drew and traced every piece; it now takes the game's own list there, else the last one found. `xiris.log` counts
-  these spots.
-- Fixed: on the flat screen, Distant Glows and Stabilize Distant Glows did nothing: the big orange glow cards around
-  Lower Jeuno's far houses at night were drawn as the game turns them whatever the panel said. XIris found those cards
-  only when `xiris.ini` had a `native.look = on` line, and the look starts on without one. In the headset they were
-  already found. For KraturLabs/XIris#25.
 - The game's see-through daylight layers are no longer drawn over XIris's own light. The game lays sunlit copies over
   some stone to fake daylight; they missed XIris's shading, so they showed as straight seams across walls, bright
   patches on bridges and walkways, dark stone turning white, and pale decals on archways. A new Experimental tab in the
@@ -30,16 +21,16 @@
   Beside them, "Speed Up the Day" (for filming): from the Hour slider's hour, a whole day's light in the
   minutes you choose (0.25 to 10, 1 by default), round and round until turned off. Not saved: back on the game's clock
   at every start.
-- A new Lighting View in the panel's Diagnostics tab, "Where No Sky Is Seen": the scenery turns violet where XIris counts
-  a place as covered, its light probes seeing little or no open sky. That is where Indoor Ambient Fill adds the game's own
-  light, fading out as more sky is seen, so the view shows why a cave mouth or an arch is lit the way it is. Path tracing
-  pauses while it shows. For KraturLabs/XIris#25.
 - Every diagnostic view is now in the panel's Diagnostics tab, in groups: the Shadow Check (where the sun and moon land,
   by color), Motion Vectors, Motion Error, Moving Objects, Depth and Generated Frames Only join the lighting views, and a
   line under the list says what the chosen view's colors mean. A check that needs something that is off now turns it on
   while it shows, and puts it back when it is off, instead of showing the normal picture; the tab says what it turned
   on or off. Your own settings are never changed. One view at a time: a Lighting View, a Path Tracing View and AO Only
   replace each other. A new "Turn All Diagnostics Off" button; the Shadows & AO tab's reset no longer touches them.
+- A new Lighting View in the panel's Diagnostics tab, "Where No Sky Is Seen": the scenery turns violet where XIris counts
+  a place as covered, its light probes seeing little or no open sky. That is where Indoor Ambient Fill adds the game's own
+  light, fading out as more sky is seen, so the view shows why a cave mouth or an arch is lit the way it is. Path tracing
+  pauses while it shows. For KraturLabs/XIris#25.
 - A game with only 2 GB of memory is named: FFXI's `pol.exe` not marked large-address-aware (a PlayOnline update can put
   an unmarked copy back). XIris says so at start in `xiris.log` and at the top of the settings panel; once that memory
   runs out, zone changes fail and every zone stays black, with only characters drawn, until a restart. The README says
@@ -47,22 +38,31 @@
 - A zone the game could not load is said on the screen (with the settings addon loaded, the panel shut too) and in the
   panel, after 5 seconds of it: restart the game. `xiris.log` says so too, with how much room the game had left at that
   moment, and its periodic memory line now gives the game's free address space.
+- A tidier download: `xiris-helper.exe` and NVIDIA's and AMD's files (`nvngx_*.dll`, `amd_fidelityfx_*.dll`) are in an
+  `xiris` folder, so the game's folder gets `d3d8.dll` and that one folder instead of nine files. Updating: copy both, then
+  delete the old helper and DLLs beside `d3d8.dll` if you like; XIris uses the `xiris` folder whenever it holds the helper.
+  The helper's log, `xiris-helper.log`, is now written beside `xiris.log`. `CREDITS.md` and `LICENSING.md` are folded
+  into `THIRD_PARTY_NOTICES.md`.
 - Fixed: with path tracing on and "the game's own light made ours" above 0, caves, covered passages and indoor zones
   went almost black, such as the way into Marjami Ravine or the Metalworks. That setting puts the game's light into the
   light meters there, so the least light ("nowhere below") saw enough light and added none. Path tracing, though, met
   that light only after its rays had bounced off the walls, and most of it was lost. Its rays now take the game's own
   light from each wall they reach, and the game's light from above on floors, as the meters do, so these places are lit
   about as they are with path tracing off. Reported in KraturLabs/XIris#25.
+- Fixed: on the flat screen, Distant Glows and Stabilize Distant Glows did nothing: the big orange glow cards around
+  Lower Jeuno's far houses at night were drawn as the game turns them whatever the panel said. XIris found those cards
+  only when `xiris.ini` had a `native.look = on` line, and the look starts on without one. In the headset they were
+  already found. For KraturLabs/XIris#25.
+- Fixed: turning the camera could put the plainer stand-ins the game keeps for far views over a building's detailed
+  walls, covering and shading them, so a wall went from sunlit to dark and back as the camera moved (seen in Lower
+  Jeuno). Where the camera's spot has no camera list of the game's (the camera swung over a wall's top, say), XIris
+  drew and traced every piece; it now takes the game's own list there, else the last one found. `xiris.log` counts
+  these spots.
 - Fixed: with `xiris-helper.exe` missing beside `d3d8.dll`, the panel said ray-traced lighting and upscaling would restart
   by themselves within a minute, which never happened. It now says the file is missing and where it belongs (copy it from
   the download, or restore it if an antivirus removed it), and `xiris.log` names the path XIris looked in. With
   `xiris-helper.exe` and `d3d8.dll` from different versions, the panel now says so and no longer offers a restart button
   that cannot work. Copy the panel's addon folder along with `d3d8.dll`. Reported in KraturLabs/XIris#31.
-- A tidier download: `xiris-helper.exe` and NVIDIA's and AMD's files (`nvngx_*.dll`, `amd_fidelityfx_*.dll`) are in an
-  `xiris` folder, so the game's folder gets `d3d8.dll` and that one folder instead of nine files. Updating: copy both, then
-  delete the old helper and DLLs beside `d3d8.dll` if you like; XIris uses the `xiris` folder whenever it holds the helper.
-  The helper's log, `xiris-helper.log`, is now written beside `xiris.log`. `CREDITS.md` and `LICENSING.md` are folded
-  into `THIRD_PARTY_NOTICES.md`.
 - On Linux (Wine or Proton), the ray-traced sun and moon's light never ran and characters were posed on the processor instead of
   the graphics card. Wine's own shader compiler cannot build two of XIris's programs: the motion picture's (the sun and moon
   need it) and the characters' skinning. Both now come built inside `d3d8.dll`, by Microsoft's compiler when XIris is
