@@ -2354,7 +2354,13 @@ std::string look_values_state(const LookOptions &want) const {
         "state_smooth="+std::to_string(GameTime::routines_on())+" of "+std::to_string(GameTime::routines_present())+"\n"+
         // (this zone's light is the sun or moon: Original Lighting in Indoor Zones does nothing here)
         "state_zone_sky="+(sun_celestial_ ? "1" : "0")+"\n"+
-        "state_sun_stage="+(stage_why ? std::string("unavailable (")+stage_why+")" : environment_.staged_time()>=0 ? "on" : "off")+"\n";
+        "state_sun_stage="+(stage_why ? std::string("unavailable (")+stage_why+")" : environment_.staged_time()>=0 ? "on" : "off")+"\n"+
+        // What the game itself lacks, for the panel (the zone's also on the screen): a zone it could not load, kept 5 s
+        // first (a zone that loads late would start a new scene), and a game with 2 GB of address space (issue 26).
+        "state_zone_notice="+(scenery_ && scenery_->registry.empty_zone_since && GetTickCount64()-scenery_->registry.empty_zone_since>=5000 ?
+            "The game could not load this zone, most likely for want of memory: only characters are drawn until the game is "
+            "restarted. xiris.log and XIris's README say more." : "")+"\n"+
+        "state_memory_notice="+memory_notice_+"\n";
 }
 // what the smooth sun and moon is doing, for the options window: on; on but passing the game's value through
 // (over the last 64 frames: a custom clock or the zone's fixed time); switching at the next game minute; off; or why

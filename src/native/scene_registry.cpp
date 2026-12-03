@@ -296,6 +296,7 @@ const char *SceneRegistry::init_actors(ClientText text) {
     return reason;
 }
 void SceneRegistry::clear() {
+    empty_zone_since = 0;
     retirements += objects.size(); objects.clear(); actor_objects.clear(); assets.clear(); surface_assets.clear(); area_inputs.clear(); local_inputs.clear(); ++local_generation;
     local_light_tables={}; view_grid={}; view_ready=false; view_distance_only=false; view_has_lists=false; view_error_logged=false; view_native_list=0;
     view_compare_frame=view_audit_frame=UINT64_MAX;view_compare_list=UINTPTR_MAX;view_eye_ready[0]=view_eye_ready[1]=false;
@@ -654,6 +655,7 @@ template<bool Inspection> void SceneRegistry::begin_impl(const ZoneLight *light,
         // until a restart). Its pools as the game holds them, whatever their mode; the address space shows whether the
         // 32-bit game had room left for a zone's data.
         if (!rd<uint32_t>(renderer + layout.pool_count) && !rd<uint32_t>(renderer + layout.pool_step + layout.pool_count)) {
+            empty_zone_since = GetTickCount64();   // (said on the screen once it lasts: see look_values)
             MEMORYSTATUSEX m{}; m.dwLength = sizeof m; GlobalMemoryStatusEx(&m);
             log("native: scene registry epoch=%llu: the game is in a zone with no scenery loaded (both of its scenery pools empty); "
                 "its address space: %llu of %llu MB free, the largest free stretch %llu MB", epoch,

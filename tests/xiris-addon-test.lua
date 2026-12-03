@@ -597,6 +597,20 @@ check(shown(hg, 'Replace Golf\'s settings with Bravo\'s?') and hg.m.sharpen == S
 frame(hg, { ['Copy Settings##xiris_copy'] = true }); frame(hg);
 check(hg.m.sharpen == '0.200' and hg.m.vsync == '0' and has(hg.sent, 'defaults'), 'Copy: Bravo\'s settings, from the start values');
 check(saved('Golf') == saved('Bravo') and saved('Bravo') == 'sharpen=0.200\nimported=1\n', 'and in Golf\'s file; Bravo\'s as it was');
+-- 22. A zone the game could not load: said on the screen with the panel shut (read once a second), in the panel when
+-- open, with a game of 2 GB.
+local hz = start(copy(START), 'Juliett');
+frame(hz);
+check(not has(hz.calls, 'Begin ##xiris_notice'), 'no notice while the zone is loaded');
+hz.m.state_zone_notice, hz.m.state_memory_notice = 'The game could not load this zone.', 'This game has 2 GB of memory to work with.';
+wait_ms(1100); frame(hz);
+check(has(hz.calls, 'Begin ##xiris_notice') and shown(hz, 'could not load this zone') and not has(hz.calls, 'Begin XIris'),
+    'a lost zone: on the screen, panel shut');
+command(hz, '/xiris'); frame(hz);
+check(not has(hz.calls, 'Begin ##xiris_notice') and shown(hz, 'could not load this zone') and shown(hz, '2 GB of memory'),
+    'the panel open: both in it');
+command(hz, '/xiris'); hz.m.state_zone_notice = ''; wait_ms(1100); frame(hz);
+check(not has(hz.calls, 'Begin ##xiris_notice'), 'a zone loaded again: gone');
 check(#printed == 0, 'nothing is ever written to the chat');
 os.execute('rmdir /s /q "' .. tmp .. '" >nul 2>nul');
 print(('settings panel: %d checks passed'):format(tests));

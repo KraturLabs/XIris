@@ -197,10 +197,11 @@ local function poll()
         return
     end
     follow_character(t)
-    if #queue == 0 and wanted() and t >= next_refresh then
-        -- what the renderer found out by itself (a stopped helper), or that it is ready for what was saved
+    if #queue == 0 and (wanted() or GAME) and t >= next_refresh then
+        -- what the renderer found out by itself (a stopped helper, a zone the game could not load), or that it is ready
+        -- for what was saved; every 5 s when nothing else wants it, in a game XIris runs in (its id given)
         queue[1] = { key = 'values', line = 'values' }
-        next_refresh = t + 1
+        next_refresh = t + (wanted() and 1 or 5)
     end
     local q = table.remove(queue, 1)
     if q then
@@ -240,6 +241,8 @@ local function build()
         for _, l in ipairs(wrap(text, 58 - #pad)) do add({ text = colour(160, 160, 160, '  ' .. pad .. l) }) end
     end
     add({ text = 'XIris' .. colour(160, 160, 160, '   drag here to move, //xiris to close'), title = true })
+    -- what the game itself lacks, in the renderer's words: a zone it could not load, a game with 2 GB of memory
+    for _, k in ipairs({ 'state_zone_notice', 'state_memory_notice' }) do if (values[k] or '') ~= '' then note(values[k]) end end
     if values.state_helper == 'stopped' then
         local text, restart = R.helper_stopped(values)
         note(text)
@@ -381,10 +384,19 @@ windower.register_event('addon command', function(word)
     if word == 'fps' then set('show_fps', saved.show_fps == '1' and 0 or 1); redraw(); return end
     local i = word and R.tab_of(word)   -- (a tab's word, old or new)
     if i then open, tab, next_refresh = true, i, 0; redraw(); return end
-    open = not open
+    open, next_refresh = not open, 0
     redraw()
 end)
-windower.register_event('prerender', function() poll(); frame_rate() end)
+-- A zone the game could not load is said on the screen too, with the panel shut.
+local notice_box, notice_text
+local function zone_notice()
+    local text = not open and values.state_zone_notice or ''
+    if text == notice_text then return end
+    notice_text = text
+    notice_box:text(table.concat(wrap(text, 60), '\n'))
+    if text ~= '' then notice_box:show() else notice_box:hide() end
+end
+windower.register_event('prerender', function() poll(); frame_rate(); zone_notice() end)
 -- The saved place, kept on the screen: one saved in a wider window (flat at 5120 wide, then the headset's 2560) drew the
 -- panel past the window's edge, where nobody could see or drag it.
 local function on_screen(v, size, keep, fallback)   -- (keep: how much of the panel must fit: its width, or its top)
@@ -402,5 +414,7 @@ windower.register_event('load', function()
     follow_character(now())
     fps_box = texts.new('', { pos = { x = 10, y = 10 }, bg = { alpha = 150, red = 18, green = 20, blue = 28 },
         flags = { draggable = true }, text = { size = 11, font = 'Arial' }, padding = 2 })
+    notice_box = texts.new('', { pos = { x = 10, y = 60 }, bg = { alpha = 210, red = 18, green = 20, blue = 28 },
+        flags = { draggable = true }, text = { size = 11, font = 'Arial' }, padding = 4 })
 end)
-windower.register_event('unload', function() box:destroy(); fps_box:destroy() end)
+windower.register_event('unload', function() box:destroy(); fps_box:destroy(); notice_box:destroy() end)
