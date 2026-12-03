@@ -128,6 +128,14 @@ int main() {
     CHECK(!std::filesystem::exists(mouse) && command("mouse-file") == 1);
     frame();
     CHECK(read(mouse) == "0");
+    // Panel Size: the panel's own (never sent), 100% at start, saved with the character's settings; with no window, the
+    // panel's size is the interface's own times it.
+    CHECK(local("panel_size") && local_start("panel_size") == "100" && local_start("show_fps") == "0" && command("panel_size", "150").empty());
+    write(characters / L"Wren.txt", "show_fps=1\npanel_size=150\n");
+    sent.clear();
+    CHECK(command("character Wren") == 1);
+    CHECK(frame() != nullptr && ImGui::GetStyle().FontScaleMain == 1.5f);
+    CHECK(std::find(sent.begin(), sent.end(), "panel_size=150") == sent.end());
     shutdown();
     CHECK(!std::filesystem::exists(mouse));
     std::filesystem::remove_all(root);

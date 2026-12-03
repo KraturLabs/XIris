@@ -113,7 +113,7 @@ bool read_values() {
         p = *end ? end + 1 : end;
     }
     for (const auto &k : order())   // (the panel's own, beside the renderer's)
-        if (local(k)) { auto it = saved.find(k); v[k] = it == saved.end() ? "0" : it->second; }
+        if (local(k)) { auto it = saved.find(k); v[k] = it == saved.end() ? local_start(k) : it->second; }
     values = std::move(v);
     values_at = GetTickCount64();
     return value("ready") == "1";
@@ -177,7 +177,7 @@ void pick(const std::string &key, double v) { if (num(values, key) != v) set(key
 void to_default(const std::string &key) {
     if (headset(key) || headset_actions(key)) return;
     auto d = values.find("default_" + key);
-    const std::string start = local(key) ? "0" : d == values.end() ? std::string() : d->second;
+    const std::string start = local(key) ? local_start(key) : d == values.end() ? std::string() : d->second;
     if (!start.empty() && start != value(key)) set(key, start);
     if (saved.erase(key)) write_saved();
 }
@@ -413,10 +413,21 @@ void make_context() {
     QueryPerformanceFrequency(&ticks_per_second);
     QueryPerformanceCounter(&last_tick);
 }
-// Bigger on a bigger interface: a 1080-line one is the panel's own size.
+// As big as Windows' display scaling for the game's screen makes other programs, times Panel Size. The window's DPI is
+// that scaling where the game knows of it, and 96 where Windows itself stretches the game's window by it. Drawn in the
+// interface's pixels: by their size against the window's.
 void scale_to(unsigned height) {
-    const float s = (std::max)(1.0f, std::round(height / 1080.0f * 4) / 4);
-    if (s == scale_now) return;
+    static const auto dpi_of = reinterpret_cast<UINT(WINAPI *)(HWND)>(GetProcAddress(GetModuleHandleW(L"user32.dll"), "GetDpiForWindow"));
+    LONG lines = LONG(height);   // the window's height in its own pixels
+    if (window) {
+        RECT client{};
+        if (GetClientRect(window, &client) && client.bottom > 0) lines = client.bottom;
+        else if (scale_now) return;   // (minimized: as it was)
+    }
+    const UINT dpi = dpi_of && window ? dpi_of(window) : 0;
+    const double size = num(saved, "panel_size");   // (as the FPS counter: the panel's own, at once)
+    const float s = (std::max)(0.25f, (dpi ? dpi : 96) / 96.0f * float(height) / float(lines) * float(size > 0 ? size : 100) / 100.0f);
+    if (std::fabs(s - scale_now) < 0.01f) return;
     scale_now = s;
     ImGuiStyle style;
     ImGui::StyleColorsDark(&style);

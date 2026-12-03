@@ -198,6 +198,10 @@ std::vector<Row> display(const C &c) {
             "The frame rate while another window is in front.").indent(1).off(timing_off),
         toggle("show_fps", "FPS Counter", "The game's FPS in a small box at the top left (it can be dragged); under it the "
             "frames shown: FG with Frame Generation, SW with Spacewarp in VR. /xiris fps switches it too (Windower: //xiris fps)."),
+        choice("panel_size", "Panel Size", { { 50, "50%" }, { 60, "60%" }, { 70, "70%" }, { 80, "80%" }, { 90, "90%" },
+            { 100, "100%" }, { 110, "110%" }, { 125, "125%" }, { 150, "150%" }, { 175, "175%" }, { 200, "200%" } },
+            "The size of this panel and the FPS counter. 100% is as big as Windows' display scaling for this screen makes "
+            "other programs (Windows' Settings, Display, Scale)."),
         state(c.is("state_timing", "on") && c.has("state_smooth") ? "Smooth motion: " + c.str("state_smooth", "") + " of the game's routines given each "
             "frame's own share of time." : ""),
         choice("cutscene_speed", "Cutscene Speed", { { 1, "Normal Speed" }, { 2, "2x Speed" }, { 3, "3x Speed" },
@@ -792,11 +796,12 @@ const std::vector<std::string> &order() {
         "traced_dome", "traced_surfaces", "traced_screen", "traced_water", "traced_regen", "material_maps", "ao", "shaft_strength", "shafts",
         "glows_still", "glows", "lamp_halos", "sun_own",
         "sun_strength", "sun_darkness", "sun_characters_shade", "sun", "upscaler", "dlss", "vr_dlss", "vr_edge", "vr_spacewarp", "framegen_by",
-        "framegen", "show_fps" };
+        "framegen", "show_fps", "panel_size" };
     return list;
 }
 bool remembered(const std::string &key) { return std::find(order().begin(), order().end(), key) != order().end(); }
-bool local(const std::string &key) { return key == "show_fps"; }   // the FPS counter (/xiris fps)
+bool local(const std::string &key) { return key == "show_fps" || key == "panel_size"; }   // the FPS counter (/xiris fps), the panel's size
+std::string local_start(const std::string &key) { return key == "panel_size" ? "100" : "0"; }
 
 const Headset *headset(const std::string &key) {
     static const std::unordered_map<std::string, Headset> list = { { "headset_ui_dist", { "ui_dist", false } },

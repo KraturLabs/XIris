@@ -7,7 +7,8 @@
   say which character is logged in, so a new setting no longer needs a new add-on. While the mouse is over the panel, its
   clicks and wheel stay with the panel instead of moving the game's camera or targeting. Settings are kept per character
   in `xiris\settings` beside `d3d8.dll`; what the old panels saved comes over the first time the new add-on loads. The
-  panel and the FPS counter grow with the screen above 1080 lines. Built with Dear ImGui (MIT).
+  panel and the FPS counter are as big as Windows' display scaling makes other programs on that screen; Panel Size on the
+  Display tab makes them smaller or bigger (50% to 200%). Built with Dear ImGui (MIT).
 - The game's see-through daylight layers are no longer drawn over XIris's own light. The game lays sunlit copies over
   some stone to fake daylight; they missed XIris's shading, so they showed as straight seams across walls, bright
   patches on bridges and walkways, dark stone turning white, and pale decals on archways. A new Experimental tab in the

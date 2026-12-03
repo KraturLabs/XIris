@@ -49,7 +49,8 @@ std::vector<Row> rows(const std::string &tab, const Values &v);
 std::string command(const std::string &key, const std::string &value);
 const std::vector<std::string> &order();   // what is saved, in the order it is sent at start
 bool remembered(const std::string &key);   // in order()
-bool local(const std::string &key);        // kept by the panel, never sent to the renderer (show_fps)
+bool local(const std::string &key);        // kept by the panel, never sent to the renderer (show_fps, panel_size)
+std::string local_start(const std::string &key);   // such a setting's start value
 // The headset's own settings (the renderer's VR settings, kept in its vr-settings.ini): their name there and whether they
 // take whole numbers; nullptr for any other key.
 struct Headset { const char *name; bool whole; };
