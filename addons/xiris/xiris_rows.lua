@@ -62,7 +62,8 @@ M.COMMANDS = {
     -- diagnostics: sent, never remembered (on or off again at every start)
     traced_view = cmd('traced view', word({ [0] = 'off', 'direct', 'bounced', 'least', 'meters', 'albedo', 'normal' }, 'off')),
     ao_view = switch('ao view'), lamps_balls = switch('lamps balls'), sun_tuning = switch('sun tuning'),
-    material_check = switch('traced mapscheck'), sun_stage = switch('sun stage'), sun_hour = number('sun hour'),
+    material_check = switch('traced mapscheck'), sun_stage = switch('sun stage'), sun_hour = number('sun hour'), sun_run = switch('sun run'),
+    sun_day_minutes = number('sun daylength'),
     scenery_paint = switch('sun paint'), characters_ambient = switch('sun charambient'),
 }
 -- Kept by the panel itself and never sent to the renderer: the FPS counter (/xiris fps).
@@ -567,9 +568,9 @@ local function checks(c)
         state(on ~= '' and 'Turned on while it shows: ' .. on .. '.' or nil),
         state(off ~= '' and 'Turned off while it shows: ' .. off .. '.' or nil),
         { kind = 'button', label = 'Turn All Diagnostics Off', help = 'Every view, overlay and comparison on this tab back to '
-            .. 'normal, the held hour too.', act = function(set, send)
+            .. 'normal, the held hour and the sped-up day too.', act = function(set, send)
             send('view off')   -- (the Path Tracing View and AO Only with it: one view at a time)
-            for _, k in ipairs({ 'lamps_balls', 'material_check', 'sun_stage' }) do if c.on(k) then set(k, 0) end end
+            for _, k in ipairs({ 'lamps_balls', 'material_check', 'sun_stage', 'sun_run' }) do if c.on(k) then set(k, 0) end end
             for _, k in ipairs({ 'sun_tuning', 'scenery_paint', 'characters_ambient' }) do if c.num(k) == 0 then set(k, 1) end end
         end },
         { kind = 'view', key = 'view', label = 'Lighting View', items = M.VIEWS, help = 'In place of the picture: one view of '
@@ -593,8 +594,15 @@ local function checks(c)
         toggle('sun_stage', 'Hold Sun & Moon at an Hour', 'The sun and moon, the light\'s color, the fog and the sky as at the '
             .. 'hour below, whatever the game\'s clock says. Lamps, NPCs and everything else keep the game\'s time.',
             { check = true }),
-        slider('sun_hour', 'Hour', 0, 24, '%.2f h', 1, 'The hour held, 0 to 24 (18.5 is 18:30). Dawn is near 6, dusk near 18.',
-            { indent = 1, off = not c.on('sun_stage'), step = 0.25, check = true }),
+        slider('sun_hour', 'Hour', 0, 24, '%.2f h', 1, 'The hour held, or the one a running day starts from: 0 to 24 (18.5 is '
+            .. '18:30). Dawn is near 6, dusk near 18.',
+            { indent = 1, off = not (c.on('sun_stage') or c.on('sun_run')), step = 0.25, check = true }),
+        toggle('sun_run', 'Speed Up the Day', 'From the hour above, the sun and moon, the light\'s color, the fog and the '
+            .. 'sky go through a whole day in the minutes below, round and round until turned off. For filming; the '
+            .. 'game\'s clock is untouched.', { check = true }),
+        slider('sun_day_minutes', 'Minutes for a Whole Day', 0.25, 10, '%.2f min', 1, 'How many real minutes a whole day '
+            .. 'takes: 1 is a day each minute. Can be changed while it runs. (The game\'s own day is 57.6 minutes.)',
+            { indent = 1, off = not c.on('sun_run'), step = 0.25, check = true }),
         state(c.v.state_sun_stage and c.v.state_sun_stage:find('^unavailable') and 'Unavailable ' .. c.v.state_sun_stage:sub(13) .. '.' or nil),
         heading('Compare Lighting'),
         toggle('sun_tuning', 'Apply My Shadow Darkness', 'Off shows Shadow Darkness and Character Shadow Darkness at 0% for '

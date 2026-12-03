@@ -425,6 +425,10 @@ bool look_apply_command(LookOptions &o, const char *line) {
         ok = flag(count, "off", "on", next.sun_smooth);
     } else if (n == 3 && is(verb, "sun") && is(word, "stage")) {   // the sun and moon held at sun_hour, not the game's clock
         ok = flag(count, "off", "on", next.sun_stage);
+    } else if (n == 3 && is(verb, "sun") && is(word, "run")) {   // ... or the day sped up from sun_hour, until off
+        ok = flag(count, "off", "on", next.sun_run);
+    } else if (n == 3 && is(verb, "sun") && is(word, "daylength")) {   // ... a whole day in this many real minutes
+        ok = number(count, 0.25f, 10, next.sun_day_minutes);
     } else if (n == 3 && is(verb, "sun") && is(word, "hour")) {   // ... which hour: 0 to 24, as 18.5 or 18:30
         int h = 0, m = 0;
         char tail = 0;
@@ -762,10 +766,12 @@ std::string look_describe(const LookOptions &o) {
         s += text;
     } else if (o.sun) s += ", faces turned from the sun as the game lit them";
     s += o.sun_smooth ? ", the sun and moon moving smoothly" : ", the sun and moon in the game's 2.4-second steps";
-    if (o.sun_stage) {
+    if (o.sun_stage || o.sun_run) {
         char text[64];
         const int minute = int(o.sun_hour * 60 + 0.5f) % 1440;
-        snprintf(text, sizeof text, ", the sun and moon held at %02d:%02d", minute / 60, minute % 60);
+        if (o.sun_run)
+            snprintf(text, sizeof text, ", a whole day in %.2f minutes from %02d:%02d", o.sun_day_minutes, minute / 60, minute % 60);
+        else snprintf(text, sizeof text, ", the sun and moon held at %02d:%02d", minute / 60, minute % 60);
         s += text;
     }
     if (o.ao) {
@@ -1011,9 +1017,9 @@ std::string look_values(const LookOptions &o) {
              o.traced_surfaces, o.streaks, o.traced_screen, o.halos, o.traced_water, o.lamps_far, o.cel, o.cel_outline, o.cel_width, o.cel_detail, o.cel_fade, o.cel_shade, o.cel_tones);
     char maps[640];   // (the held time of day added: room to spare)
     snprintf(maps, sizeof maps, "material_maps=%.3f\nmaterial_check=%u\nfps_limit=%u\nfps_background=%u\ncutscene_speed=%u\nframegen=%u\nvr_spacewarp=%u\n"
-             "preset=%u\npreset_keys=%s\nupscaler=%u\nframegen_by=%u\ntraced_regen=%u\nsun_stage=%u\nsun_hour=%.3f\n",
+             "preset=%u\npreset_keys=%s\nupscaler=%u\nframegen_by=%u\ntraced_regen=%u\nsun_stage=%u\nsun_hour=%.3f\nsun_run=%u\nsun_day_minutes=%.3f\n",
              o.material_maps, o.material_check, o.fps_limit, o.fps_background, o.cutscene_speed, o.framegen, o.vr_spacewarp,
-             look_preset_of(o), look_preset_keys(), o.upscaler, o.framegen_by, o.traced_regen, o.sun_stage, o.sun_hour);
+             look_preset_of(o), look_preset_keys(), o.upscaler, o.framegen_by, o.traced_regen, o.sun_stage, o.sun_hour, o.sun_run, o.sun_day_minutes);
     std::string on, off;   // what the chosen diagnostics check holds (the panel's Diagnostics tab says so)
     look_check_holds(o, on, off);
     return std::string(s) + more + maps + "check_on=" + on + "\ncheck_off=" + off + "\n";

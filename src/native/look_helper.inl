@@ -2385,7 +2385,10 @@ void look_shape_sun(const D3DVECTOR &d,bool own,const DirectX::XMFLOAT3 &eye,uin
         // swing (the light creeps under 0.01 a frame; the stepped clock's whole catch-up is 0.09), until it has settled.
         const bool follows=sun_along_>=0 && sun_held_epoch_==epoch && r_.frame-sun_held_frame_<=30;
         const float turn=follows ? fabsf(along-sun_along_) : 0.f;
-        const bool swinging=turn>0.1f || (sun_swinging_ && follows && turn>=0.05f);
+        // A sped-up day (sun_run) turns the light up to 24 degrees a second, more than 0.1 a frame: there a swing is a
+        // turn faster than 90 degrees a second (the hand-over's is about 180), settled under 45.
+        const float swing=sun_run_dt_>0 ? 90.f*sun_run_dt_ : 0.1f,settle=sun_run_dt_>0 ? 45.f*sun_run_dt_ : 0.05f;
+        const bool swinging=turn>swing || (sun_swinging_ && follows && turn>=settle);
         if (swinging!=sun_swinging_ && look_used_.sun_horizon)
             log("native: sun: the hand-over's swing %s at frame %llu (the light %.2f degrees high)",swinging ? "begins" : "has settled",
                 static_cast<unsigned long long>(r_.frame),double(height));
