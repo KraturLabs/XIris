@@ -3,14 +3,11 @@
 // their own starts from settings.txt beside it); everything else is the renderer's own start values. Copy From takes
 // another character's. Reset to Defaults puts every setting back to the start values (the renderer's "defaults"), a
 // right-click one setting (default_<key> in the values). The headset's own settings are the renderer's (vr-settings.ini).
-#define DIRECTINPUT_VERSION 0x0800
 #include "panel.hpp"
 #include "panel_rows.hpp"
 #include "../look_settings.hpp"
 #include "xi.hpp"
 #include "imgui.h"
-#include <commctrl.h>
-#include <dinput.h>
 #include <algorithm>
 #include <atomic>
 #include <cfloat>
@@ -50,14 +47,14 @@ double fps_since = -1;
 int fps_frames = 0;
 std::string fps_text;
 
-// The game window's mouse, from its window procedure (the game's thread): queued for ImGui while anything shows, and
-// kept from the game while ImGui has it.
+// The game window's mouse, as FFXI's own message loop takes it off the queue (the game's thread): queued for ImGui while
+// anything shows, and kept from the game while ImGui has it.
 std::atomic<bool> active{false}, mouse_taken{false};
 struct Event { int button; bool down; float wheel; };
 std::mutex event_mutex;
 std::vector<Event> events;
 bool swallowed[3] = {};   // a button whose press the game never saw: its release is kept from it too
-// Under Windower the game gets its clicks ahead of both filters here: Windower's add-on keeps them from it instead, by
+// Under Windower the game gets its clicks ahead of the filter here: Windower's add-on keeps them from it instead, by
 // this file beside the game's command file ("1" while the panel has the mouse), once it asks for it ("mouse-file").
 std::wstring mouse_file_name, mouse_file;
 int mouse_written = -1;
@@ -272,7 +269,17 @@ void run(const std::string &words) {
     }
 }
 
-LRESULT CALLBACK window_messages(HWND h, UINT m, WPARAM w, LPARAM l, UINT_PTR, DWORD_PTR) {
+// FFXI reads its clicks, and its camera dragged with a button held, from the mouse messages as its message loop takes them
+// (PeekMessageA), before they reach the window; it asks Windows nothing else about the mouse (no DirectInput mouse, no
+// GetAsyncKeyState). Returns true when the game must not see the message: a press the panel takes, its release, and the
+// wheel while the panel has the mouse. Until a press the panel took is let go, the game's mouse messages say that button
+// is up (under Windower too, whose add-on keeps the press itself from here).
+bool keep_from_game(UINT m, WPARAM &w) {
+    static WPARAM held = 0, hidden = 0;
+    const WPARAM buttons = w & (MK_LBUTTON | MK_RBUTTON | MK_MBUTTON);
+    if (mouse_taken.load()) hidden |= buttons & ~held;
+    held = buttons, hidden &= buttons;
+    w &= ~hidden;
     int button = -1;
     bool down = false;
     switch (m) {
@@ -283,116 +290,63 @@ LRESULT CALLBACK window_messages(HWND h, UINT m, WPARAM w, LPARAM l, UINT_PTR, D
     case WM_MBUTTONDOWN: case WM_MBUTTONDBLCLK: button = 2, down = true; break;
     case WM_MBUTTONUP: button = 2; break;
     case WM_MOUSEWHEEL:
-        if (active.load()) {
-            { std::lock_guard<std::mutex> lock(event_mutex); events.push_back({-1, false, GET_WHEEL_DELTA_WPARAM(w) / float(WHEEL_DELTA)}); }
-            if (mouse_taken.load()) return 0;
-        }
-        break;
-    case WM_NCDESTROY: RemoveWindowSubclass(h, window_messages, 1); break;
+        if (!active.load()) return false;
+        { std::lock_guard<std::mutex> lock(event_mutex); events.push_back({-1, false, GET_WHEEL_DELTA_WPARAM(w) / float(WHEEL_DELTA)}); }
+        return mouse_taken.load();
+    default: return false;
     }
-    if (button >= 0) {
-        if (active.load()) { std::lock_guard<std::mutex> lock(event_mutex); events.push_back({button, down, 0}); }
-        if (down) { swallowed[button] = mouse_taken.load(); if (swallowed[button]) return 0; }
-        else if (swallowed[button]) { swallowed[button] = false; return 0; }
+    if (active.load()) { std::lock_guard<std::mutex> lock(event_mutex); events.push_back({button, down, 0}); }
+    if (down) return swallowed[button] = mouse_taken.load();
+    const bool was = swallowed[button];
+    swallowed[button] = false;
+    return was;
+}
+using Peek = BOOL(WINAPI *)(LPMSG, HWND, UINT, UINT, UINT);
+Peek game_peek = nullptr;
+void **peek_slot = nullptr;   // FFXiMain.dll's import of PeekMessageA
+BOOL WINAPI peek(LPMSG msg, HWND h, UINT first, UINT last, UINT remove) {
+    const BOOL got = game_peek(msg, h, first, last, remove);
+    // shortcut: a message only looked at (PM_NOREMOVE) is passed as it is; FFXI takes each one off the queue as it reads it
+    if (got && msg && (remove & PM_REMOVE) && msg->hwnd == window && msg->message >= WM_MOUSEFIRST && msg->message <= WM_MOUSELAST &&
+        keep_from_game(msg->message, msg->wParam))
+        msg->message = WM_NULL;
+    return got;
+}
+void **import_slot(const wchar_t *module, const char *dll, const char *name) {
+    auto *base = reinterpret_cast<BYTE *>(GetModuleHandleW(module));
+    if (!base) return nullptr;
+    const auto *nt = reinterpret_cast<const IMAGE_NT_HEADERS *>(base + reinterpret_cast<const IMAGE_DOS_HEADER *>(base)->e_lfanew);
+    const IMAGE_DATA_DIRECTORY &imports = nt->OptionalHeader.DataDirectory[IMAGE_DIRECTORY_ENTRY_IMPORT];
+    if (!imports.VirtualAddress) return nullptr;
+    for (auto *d = reinterpret_cast<const IMAGE_IMPORT_DESCRIPTOR *>(base + imports.VirtualAddress); d->Name; ++d) {
+        if (_stricmp(reinterpret_cast<const char *>(base + d->Name), dll) || !d->OriginalFirstThunk) continue;
+        const auto *by_name = reinterpret_cast<const IMAGE_THUNK_DATA *>(base + d->OriginalFirstThunk);
+        auto *slot = reinterpret_cast<IMAGE_THUNK_DATA *>(base + d->FirstThunk);
+        for (; by_name->u1.AddressOfData; ++by_name, ++slot)
+            if (!IMAGE_SNAP_BY_ORDINAL(by_name->u1.Ordinal) &&
+                !std::strcmp(reinterpret_cast<const IMAGE_IMPORT_BY_NAME *>(base + by_name->u1.AddressOfData)->Name, name))
+                return reinterpret_cast<void **>(&slot->u1.Function);
     }
-    return DefSubclassProc(h, m, w, l);
+    return nullptr;
 }
-
-// FFXI reads its mouse buttons and wheel through DirectInput, not from the window's messages: while the panel has the
-// mouse, its mouse device's reads show no new presses and no wheel. Every DirectInput 8 device shares its class's function
-// table, so the table of a mouse device made here is the game's too.
-using GetState = HRESULT(STDMETHODCALLTYPE *)(IDirectInputDevice8A *, DWORD, void *);
-using GetData = HRESULT(STDMETHODCALLTYPE *)(IDirectInputDevice8A *, DWORD, DIDEVICEOBJECTDATA *, DWORD *, DWORD);
-GetState game_state = nullptr;
-GetData game_data = nullptr;
-void **input_table = nullptr;
-std::mutex mice_mutex;
-std::unordered_map<void *, bool> mice;   // shortcut: a device freed and another made at its address keeps the first's answer; devices are made once in FFXI
-bool is_mouse(IDirectInputDevice8A *device) {
-    std::lock_guard<std::mutex> lock(mice_mutex);
-    auto it = mice.find(device);
-    if (it != mice.end()) return it->second;
-    DIDEVCAPS caps{sizeof caps};
-    const bool mouse = SUCCEEDED(device->GetCapabilities(&caps)) && GET_DIDEVICE_TYPE(caps.dwDevType) == DI8DEVTYPE_MOUSE;
-    return mice[device] = mouse;
-}
-// A button pressed on the panel stays hidden from the game until it is let go, wherever the mouse is by then; one
-// pressed in the game shows until it is let go.
-bool state_down[8] = {}, state_hidden[8] = {}, data_hidden[8] = {};
-HRESULT STDMETHODCALLTYPE mouse_state(IDirectInputDevice8A *self, DWORD size, void *data) {
-    const HRESULT hr = game_state(self, size, data);
-    if (SUCCEEDED(hr) && data && (size == sizeof(DIMOUSESTATE) || size == sizeof(DIMOUSESTATE2)) && is_mouse(self)) {
-        auto *s = static_cast<DIMOUSESTATE2 *>(data);   // (DIMOUSESTATE is its start)
-        const bool taken = mouse_taken.load();
-        if (taken) s->lZ = 0;
-        for (int i = 0; i < (size == sizeof(DIMOUSESTATE) ? 4 : 8); ++i) {
-            const bool down = s->rgbButtons[i] & 0x80;
-            if (down && !state_down[i]) state_hidden[i] = taken;
-            state_down[i] = down;
-            if (state_hidden[i] && down) s->rgbButtons[i] = 0;
-        }
-    }
-    return hr;
-}
-HRESULT STDMETHODCALLTYPE mouse_data(IDirectInputDevice8A *self, DWORD size, DIDEVICEOBJECTDATA *data, DWORD *count, DWORD flags) {
-    const HRESULT hr = game_data(self, size, data, count, flags);
-    if (SUCCEEDED(hr) && data && count && *count && size >= sizeof(DIDEVICEOBJECTDATA_DX3) && is_mouse(self)) {
-        const bool taken = mouse_taken.load();
-        auto *bytes = reinterpret_cast<char *>(data);
-        DWORD kept = 0;
-        for (DWORD i = 0; i < *count; ++i) {
-            const auto *e = reinterpret_cast<const DIDEVICEOBJECTDATA *>(bytes + size_t(i) * size);
-            if (e->dwOfs >= DIMOFS_BUTTON0 && e->dwOfs <= DIMOFS_BUTTON7) {
-                bool &hidden = data_hidden[e->dwOfs - DIMOFS_BUTTON0];
-                const bool press = e->dwData & 0x80, hide = press ? taken : hidden;
-                if (!(flags & DIGDD_PEEK)) hidden = press && taken;
-                if (hide) continue;
-            } else if (e->dwOfs == DIMOFS_Z && taken) {
-                continue;
-            }
-            if (kept != i) std::memmove(bytes + size_t(kept) * size, e, size);
-            ++kept;
-        }
-        *count = kept;
-    }
-    return hr;
-}
-void filter_game_mouse() {
-    if (input_table) return;
-    HMODULE dinput = GetModuleHandleW(L"dinput8.dll");
-    if (!dinput) return;   // (not loaded yet: asked again at the next frame that shows)
-    static bool tried = false;
-    if (tried) return;
-    tried = true;
-    auto create = reinterpret_cast<decltype(&DirectInput8Create)>(GetProcAddress(dinput, "DirectInput8Create"));
-    IDirectInput8A *input = nullptr;
-    if (!create || FAILED(create(GetModuleHandleW(nullptr), DIRECTINPUT_VERSION, IID_IDirectInput8A, reinterpret_cast<void **>(&input), nullptr)))
-        return;
-    IDirectInputDevice8A *mouse = nullptr;
-    if (SUCCEEDED(input->CreateDevice(GUID_SysMouse, &mouse, nullptr))) {
-        void **table = *reinterpret_cast<void ***>(mouse);
-        DWORD was = 0;
-        if (VirtualProtect(&table[9], 2 * sizeof(void *), PAGE_EXECUTE_READWRITE, &was)) {   // GetDeviceState, GetDeviceData
-            game_state = reinterpret_cast<GetState>(table[9]);
-            game_data = reinterpret_cast<GetData>(table[10]);
-            table[9] = reinterpret_cast<void *>(&mouse_state);
-            table[10] = reinterpret_cast<void *>(&mouse_data);
-            VirtualProtect(&table[9], 2 * sizeof(void *), was, &was);
-            input_table = table;
-        }
-        mouse->Release();
-    }
-    input->Release();
-    xi12::log("native: panel: the game's DirectInput mouse %s", input_table ? "is kept from clicks on the panel" : "could not be filtered");
-}
-void unfilter_game_mouse() {
-    if (!input_table) return;
+bool put(void **slot, void *value) {
     DWORD was = 0;
-    if (!VirtualProtect(&input_table[9], 2 * sizeof(void *), PAGE_EXECUTE_READWRITE, &was)) return;
-    if (input_table[9] == reinterpret_cast<void *>(&mouse_state)) input_table[9] = reinterpret_cast<void *>(game_state);
-    if (input_table[10] == reinterpret_cast<void *>(&mouse_data)) input_table[10] = reinterpret_cast<void *>(game_data);
-    VirtualProtect(&input_table[9], 2 * sizeof(void *), was, &was);
-    input_table = nullptr;
+    if (!VirtualProtect(slot, sizeof *slot, PAGE_EXECUTE_READWRITE, &was)) return false;
+    *slot = value;
+    VirtualProtect(slot, sizeof *slot, was, &was);
+    return true;
+}
+void follow_game_mouse() {
+    void **slot = import_slot(L"FFXiMain.dll", "user32.dll", "PeekMessageA");
+    if (slot && *slot != reinterpret_cast<void *>(&peek)) {
+        game_peek = reinterpret_cast<Peek>(*slot);
+        if (put(slot, reinterpret_cast<void *>(&peek))) peek_slot = slot;
+    }
+    if (!peek_slot) xi12::log("native: panel: the game's mouse could not be followed: clicks on the panel reach the game too");
+}
+void unfollow_game_mouse() {
+    if (peek_slot && *peek_slot == reinterpret_cast<void *>(&peek)) put(peek_slot, reinterpret_cast<void *>(game_peek));
+    peek_slot = nullptr;   // (game_peek stays: the game's thread may still be inside peek)
 }
 
 void make_context() {
@@ -448,8 +402,8 @@ void mouse_in(unsigned width, unsigned height) {
         io.AddMousePosEvent(-FLT_MAX, -FLT_MAX);
     std::vector<Event> now;
     { std::lock_guard<std::mutex> lock(event_mutex); now.swap(events); }
-    // Under Windower its add-on keeps clicks on the panel from the game, and so from the window procedure here too (Windower
-    // sees them first): the buttons are read as they are instead, a press and release between two frames included.
+    // Under Windower its add-on keeps clicks on the panel from the game, and so from the game's message loop here too
+    // (Windower sees them first): the buttons are read as they are instead, a press and release between two frames included.
     const bool read_buttons = !mouse_file.empty();
     for (const Event &e : now) {
         if (e.button < 0) io.AddMouseWheelEvent(0, e.wheel);
@@ -660,16 +614,14 @@ void init(HWND w, const std::wstring &dll_folder) {
     CreateDirectoryW(folder.c_str(), nullptr);
     CreateDirectoryW((folder + L"characters").c_str(), nullptr);
     mouse_file_name = dll_folder + L"\\look-command-" + std::to_wstring(GetCurrentProcessId()) + L".txt.mouse";   // (look_settings.cpp's own_file)
-    if (!window || !SetWindowSubclass(window, window_messages, 1, 0))
-        xi12::log("native: panel: the game window's mouse could not be followed: clicks on the panel reach the game too");
+    follow_game_mouse();
     xi12::native::look_settings_panel(&command);
 }
 
 void shutdown() {
     xi12::native::look_settings_panel(nullptr);
     active = false, mouse_taken = false;
-    if (window) RemoveWindowSubclass(window, window_messages, 1);
-    unfilter_game_mouse();
+    unfollow_game_mouse();
     if (!mouse_file.empty()) DeleteFileW(mouse_file.c_str());
     mouse_file.clear(), mouse_written = -1;
     if (context) ImGui::DestroyContext(context);
@@ -703,7 +655,6 @@ ImDrawData *frame(unsigned width, unsigned height) {
         return nullptr;
     }
     if (!context) make_context();
-    filter_game_mouse();
     ImGui::SetCurrentContext(context);
     ImGuiIO &io = ImGui::GetIO();
     io.DisplaySize = ImVec2(float(width), float(height));

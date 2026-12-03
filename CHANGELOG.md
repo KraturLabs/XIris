@@ -1,5 +1,11 @@
 # Changes
 
+## Unreleased
+
+- Clicks and drags on the settings panel no longer reach the game: in 1.0.9 a click on the panel could also click in the
+  game, and dragging the panel by its title (or any drag that started on it) turned the camera. FFXI reads its mouse
+  from its own message loop, before the panel's filter saw it; the filter now sits there.
+
 ## 1.0.9
 
 - One settings panel for Ashita and Windower, drawn by XIris itself: the same tabs, sliders, lists, help and Reset to
