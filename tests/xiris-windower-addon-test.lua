@@ -158,7 +158,7 @@ local function start(m, name, game, dir)
     local fake_texts = { new = function(_, settings)
         local box = new_box()
         box.x, box.y = settings.pos.x, settings.pos.y
-        if h.box then h.fps = box else h.box = box end
+        if not h.box then h.box = box elseif not h.fps then h.fps = box else h.notice = box end
         return box
     end }
     local env = setmetatable({
@@ -217,7 +217,7 @@ local function grey(h, text) local i = row(h, text); return i and lines(h)[i]:fi
 local function command(h, word) h.cb['addon command'](word) end
 local function copy(t) local c = {}; for k, v in pairs(t) do c[k] = v end return c end
 
--- 1. Nothing saved: nothing is asked or sent at start; //xiris opens the panel on its first tab with the renderer's values.
+-- 1. Nothing saved: nothing is sent at start; //xiris opens the panel on its first tab with the renderer's values.
 local m = copy(START)
 local h = start(m)
 frames(h, 30)
@@ -636,6 +636,27 @@ do
     check(mo.vsync == '1' and exists(WINDOWER .. 'look-command-6001.txt.values') and not exists(RENDERER .. 'look-command-6001.txt.values'),
         'a renderer from 1.0.7 or before: Windower' .. "'" .. 's folder')
     ho.cb.unload()
+end
+-- 22. A zone the game could not load: said on the screen with the panel shut (asked every 5 s), in the panel when open,
+-- with a game of 2 GB; a game without XIris is never asked.
+do
+    local mz = copy(START)
+    local hz = start(mz, 'Juliett')
+    frames(hz, 5)
+    check(not hz.notice.shown, 'no notice while the zone is loaded')
+    mz.state_zone_notice = 'The game could not load this zone.'
+    mz.state_memory_notice = 'This game has 2 GB of memory to work with.'
+    frames(hz, 100)
+    check(hz.notice.shown and hz.notice.content == 'The game could not load this zone.' and not hz.box.shown, 'a lost zone: on the screen, panel shut')
+    command(hz); frames(hz, 10)
+    check(not hz.notice.shown and shown(hz, 'could not load this zone') and shown(hz, '2 GB of memory'), 'the panel open: both in it')
+    command(hz); mz.state_zone_notice = ''; frames(hz, 100)
+    check(not hz.notice.shown, 'a zone loaded again: gone')
+    hz.cb.unload()
+    local hn = start(nil, false, false)   -- (nobody logged in: nothing saved to send either)
+    frames(hn, 100)
+    check(not exists(RENDERER .. 'look-command.txt') and not exists(WINDOWER .. 'look-command.txt'), 'a game without XIris: never asked')
+    hn.cb.unload()
 end
 check(#chat == 0, 'nothing is ever written to the chat')
 os.execute('rmdir /s /q "' .. tmp .. '" >nul 2>nul')

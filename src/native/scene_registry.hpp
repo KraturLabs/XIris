@@ -406,6 +406,7 @@ struct SceneRegistry {
     uint64_t resets = 0, retirements = 0, actor_reloads = 0;
     uint32_t position_slot = 0;
     bool in_world = false, roster_ready = false;
+    uint64_t empty_zone_since = 0;   // (GetTickCount64) the game in a zone with none of its scenery loaded; 0: not
     bool prune_surface_assets = false; // set when read models were kept across a sub-area pool change
     // Change-driven snapshot (R2). Without the state pass contract every frame is a full pass.
     SceneStatePass state_pass{};

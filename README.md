@@ -103,6 +103,14 @@ Updating from 1.0.8 or before: the helper and NVIDIA's and AMD's files used to s
 If something goes wrong, check `xiris.log` beside `d3d8.dll` (with several games open from one folder, the second writes
 `xiris-2.log`, the third `xiris-3.log`, and so on). XIris locates the game code it needs at startup rather than relying on a specific client version. If a required part cannot be found, the affected feature may be unavailable.
 
+**Zones that stay black, or crashes on zone change:** FFXI is a 32-bit program. With XIris and HD texture packs it needs the
+4 GB of memory Windows gives a program marked *large-address-aware*; unmarked, it has 2 GB, and once that runs out the game
+cannot load the next zone (only characters are drawn until a restart). Ashita's own `pol.exe` (in its `bootloader` folder) is
+marked; Square Enix's `pol.exe`, which Windower starts, is not, and a PlayOnline update can put an unmarked copy back over a
+patched one. XIris says so at start, in `xiris.log` and in the settings panel, and says on the screen when a zone could not be
+loaded. To fix it, close the game, back up `pol.exe` and set its large-address-aware flag with a 4 GB patch tool (Visual
+Studio's `editbin /LARGEADDRESSAWARE pol.exe` does it too). Do it again if the warning comes back after a PlayOnline update.
+
 To uninstall, close the game, remove `d3d8.dll`, the `xiris` folder and the optional addon, and restore your previous renderer if needed.
 
 ## Documentation

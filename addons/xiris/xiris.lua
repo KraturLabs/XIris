@@ -297,7 +297,10 @@ local function row(r)
     if r.indent > 0 then imgui.Unindent(r.indent * 16); end
 end
 
+-- What the game itself lacks, in the renderer's words: a zone it could not load, a game with 2 GB of memory.
+local NOTICES = { 'state_zone_notice', 'state_memory_notice' };
 local function panel()
+    for _, k in ipairs(NOTICES) do if (values[k] or '') ~= '' then imgui.TextWrapped(values[k]); end end
     -- The renderer's second program (lighting and upscaling) stopped: it starts again by itself, three times at most,
     -- unless its file is missing or another version's (R.helper_stopped).
     if values.state_helper == 'stopped' then
@@ -352,6 +355,19 @@ local function draw()
     imgui.End();
 end
 
+-- A zone the game could not load is said on the screen too, with the panel shut (asked once a second then).
+local notice_open = { true };
+local NOTICE_FLAGS = bit.band(FPS_FLAGS, bit.bnot(ImGuiWindowFlags_AlwaysAutoResize or 0));   -- (wrapped at its set width)
+local function zone_notice()
+    if open[1] then return; end
+    if now_ms() - values_at >= 1000 and connect() then read_values(); end
+    if (values.state_zone_notice or '') == '' then return; end
+    imgui.SetNextWindowPos({ 10, 60 }, ImGuiCond_FirstUseEver or 0);
+    imgui.SetNextWindowSize({ 420, 0 }, ImGuiCond_Always or 0);
+    if imgui.Begin('##xiris_notice', notice_open, NOTICE_FLAGS) then imgui.TextWrapped(values.state_zone_notice); end
+    imgui.End();
+end
+
 ashita.events.register('load', 'xiris_load', follow_character);
 ashita.events.register('command', 'xiris_command', function(e)
     local text = e.command:lower() .. ' ';
@@ -379,4 +395,5 @@ ashita.events.register('d3d_present', 'xiris_present', function()
     apply_saved();
     draw();
     frame_rate();
+    zone_notice();
 end);

@@ -18,9 +18,13 @@
   while it shows, and puts it back when it is off, instead of showing the normal picture; the tab says what it turned
   on or off. Your own settings are never changed. One view at a time: a Lighting View, a Path Tracing View and AO Only
   replace each other. A new "Turn All Diagnostics Off" button; the Shadows & AO tab's reset no longer touches them.
-- `xiris.log` now says when the game arrives in a zone with none of its scenery loaded (only characters drawn, on a
-  black background), with how much room the 32-bit game had left at that moment. The periodic memory line now gives the
-  game's free address space too. For KraturLabs/XIris#26: no fix yet, these lines are to find the cause.
+- A game with only 2 GB of memory is named: FFXI's `pol.exe` not marked large-address-aware (a PlayOnline update can put
+  an unmarked copy back). XIris says so at start in `xiris.log` and at the top of the settings panel; once that memory
+  runs out, zone changes fail and every zone stays black, with only characters drawn, until a restart. The README says
+  how to fix it. For KraturLabs/XIris#26.
+- A zone the game could not load is said on the screen (with the settings addon loaded, the panel shut too) and in the
+  panel, after 5 seconds of it: restart the game. `xiris.log` says so too, with how much room the game had left at that
+  moment, and its periodic memory line now gives the game's free address space.
 - Fixed: with path tracing on and "the game's own light made ours" above 0, caves, covered passages and indoor zones
   went almost black, such as the way into Marjami Ravine or the Metalworks. That setting puts the game's light into the
   light meters there, so the least light ("nowhere below") saw enough light and added none. Path tracing, though, met

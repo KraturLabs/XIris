@@ -422,6 +422,17 @@ namespace xi12::native
 			if (const auto missing = install_zone_gap_guard(ClientText::loaded(uintptr_t(GetModuleHandleW(L"FFXiMain.dll")))))
 				log("native: zone change guard left out (the game's model schedule lookup: %s)", missing);
 			else log("native: zone change guard on: a model made before the zone's resources skips its schedule");
+			// The 32-bit game with 2 GB of address space, not 4: its program is not large-address-aware (Square Enix's own
+			// pol.exe, which a PlayOnline update can put back over a patched one). Zone loads then fail once it runs short
+			// (issue 26). Said at start, and in the settings panel.
+			if (MEMORYSTATUSEX m{sizeof(MEMORYSTATUSEX)}; GlobalMemoryStatusEx(&m) && m.ullTotalVirtual < (3ull << 30)) {
+				char exe[MAX_PATH] = "";
+				GetModuleFileNameA(nullptr, exe, MAX_PATH);
+				const char *name = strrchr(exe, '\\');
+				memory_notice_ = std::string("This game has 2 GB of memory to work with, not 4: ") + (name ? name + 1 : exe) +
+					" is not large-address-aware. Zones can fail to load once it runs out; XIris's README says how to fix it.";
+				log("native: %s (%llu MB of address space)", memory_notice_.c_str(), m.ullTotalVirtual >> 20);
+			}
 			game_time_.init();
             invisible_eye_body_ = cfg_inspection_int("native.vr_invisible_body",1)!=0;
 			D3D12_FEATURE_DATA_FORMAT_SUPPORT fs = { DXGI_FORMAT_B4G4R4A4_UNORM };
@@ -6387,6 +6398,7 @@ namespace xi12::native
         std::vector<uint8_t> pointer_pixels_;
         UINT pointer_width_=0,pointer_height_=0,pointer_hot_x_=0,pointer_hot_y_=0;
 		ZoneEnvironment environment_;
+		std::string memory_notice_;   // (empty unless the game has only 2 GB of address space)
 #ifdef XI12_ACTOR_HANDOFF
         std::unique_ptr<CharacterEyeVisibility> eye_visibility_;
         const CharacterEyeAnswer *eye_draw_condition_=nullptr;
