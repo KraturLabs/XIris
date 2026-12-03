@@ -1,10 +1,11 @@
 # Changes
 
-## Unreleased
+## 1.0.10
 
-- Clicks and drags on the settings panel no longer reach the game: in 1.0.9 a click on the panel could also click in the
-  game, and dragging the panel by its title (or any drag that started on it) turned the camera. FFXI reads its mouse
-  from its own message loop, before the panel's filter saw it; the filter now sits there.
+- Fixed: a click on the settings panel could also click in the game, and dragging the panel by its title (or any drag
+  that started on it) turned the camera. They now stay with the panel, under Ashita and Windower, and so does the wheel;
+  a drag on the game itself still turns the camera. FFXI reads its mouse in its own message loop, before the panel's
+  filter saw it; the filter now sits there.
 
 ## 1.0.9
 
