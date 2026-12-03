@@ -70,9 +70,10 @@ local WORDS = { dlss = { 'dlss', MODES }, ['dlss vr'] = { 'vr_dlss', MODES }, up
     ['traced view'] = { 'traced_view', { off = 0, direct = 1, bounced = 2, least = 3, meters = 4, albedo = 5, normal = 6 } },
     ['sun rock'] = { 'sun_rock', { round = 0, flat = 1 } },
     preset = { 'preset', { low = 1, medium = 2, high = 3, ultra = 4, off = 5 } },
-    view = { 'view', { off = 0, sunonly = 6, nosun = 7, bounce = 8, meters = 9, rays = 10, closed = 11, truth = 12 } } }
+    view = { 'view', { off = 0, motion = 1, error = 2, depth = 3, kind = 4, sun = 5, sunonly = 6, nosun = 7, bounce = 8, meters = 9,
+        rays = 10, closed = 11, truth = 12, between = 13 } } }
 local STARTS = setmetatable({}, { __mode = 'k' })   -- each stand-in renderer's start values (for "defaults", default_<key>)
-local function model_send(m, line)
+local function model_take(m, line)
     if line == 'defaults' then for k, v in pairs(STARTS[m] or {}) do m[k] = v end return 1 end
     if line == 'helper on' then m.state_helper = 'starting'; return 1 end
     local headset = line:match('^headset (.+)$')   -- the headset's own settings, passed to XIris VR's (refused without them)
@@ -106,6 +107,15 @@ local function model_send(m, line)
     end
     return 0
 end
+-- One view at a time (look_settings.cpp): a view, a Path Tracing View or AO Only sets the others back.
+local function model_send(m, line)
+    if model_take(m, line) ~= 1 then return 0 end
+    if line:find('^view ') then m.traced_view, m.ao_view = '0', '0'
+    elseif line:find('^traced view ') and line ~= 'traced view off' then m.view, m.ao_view = '0', '0'
+    elseif line == 'ao view on' then m.view, m.traced_view = '0', '0' end
+    return 1
+end
+
 -- One look at the game's own look-command-<game>.txt (look-command.txt for a renderer that gives no id) in its folder
 -- (Windower's for a renderer that gives none), as the renderer's 250 ms poll: claim, apply, the values, then the answer.
 local function renderer(m, sent, game, dir)
@@ -287,11 +297,22 @@ local file = saved()
 click(h, 'Show Light Sources')
 check(h.sent[#h.sent] == 'lamps balls on' and m.lamps_balls == '1' and value(h, 'Show Light Sources') == 'On', 'a check: sent')
 check(saved() == file, 'a check: never saved')
-for _ = 1, 4 do click(h, 'Lighting View') end
+for _ = 1, 5 do click(h, 'Lighting View') end
 check(h.sent[#h.sent] == 'view meters' and m.view == '9' and value(h, 'Lighting View') == '< GI Light Probes >', 'the view row: "view meters"')
 check(saved() == file, 'the view row saves nothing')
-click(h, 'Lighting View', 4); click(h, 'Lighting View', 4); click(h, 'Lighting View', 4); click(h, 'Lighting View', 4)
+frames(h, 10)
+check(shown(h, 'GI Light Probes: each probe as a dot'), 'the chosen view\'s colors said under it')
+for _ = 1, 5 do click(h, 'Lighting View', 4) end
 check(h.sent[#h.sent] == 'view off' and value(h, 'Lighting View') == '< Normal >', 'back to the picture')
+click(h, 'Lighting View', 4)
+check(h.sent[#h.sent] == 'view between' and value(h, 'Lighting View') == '< Generated Frames Only >', 'round the end: the last view')
+click(h, 'Lighting View')
+check(h.sent[#h.sent] == 'view off', 'and back')
+m.check_on, m.check_off = 'Ray-Traced Sun & Moon Shadows', ''
+frames(h, 30)
+check(shown(h, 'Turned on while it shows: Ray-Traced Sun & Moon Shadows.') and not shown(h, 'Turned off while it shows'),
+    'what a check holds is said')
+m.check_on = ''
 -- 8. Greyed rows send nothing; under path tracing the rows it does its own way are greyed or noted, and why.
 command(h, 'traced'); frames(h)
 check(grey(h, 'Surface Roughness') and not grey(h, 'Path Tracing'), 'its roughness greyed while path tracing is off')
@@ -315,13 +336,20 @@ frames(h, 30)
 check(not shown(h, 'Partly: the light probes'), 'the note gone with path tracing')
 command(h, 'shade'); frames(h)
 -- 9. A button: what it sets is sent and saved, its checks sent only.
-m.sun_tuning = '0'
-frames(h, 30)
 click(h, 'Reset Shadow Darkness (0%, 0%)')
-check(h.sent[#h.sent - 2] == 'sun darkness 0.000' and h.sent[#h.sent - 1] == 'sun characters shade 0.000'
-    and h.sent[#h.sent] == 'sun tuning on' and value(h, 'Shadow Darkness') == '< +0% >', 'a button: its commands sent')
-check(saved():find('sun_darkness=0.000\n', 1, true) and saved():find('sun_characters_shade=0.000\n', 1, true)
-    and not saved():find('sun_tuning', 1, true), 'its settings saved, its check not')
+check(h.sent[#h.sent - 1] == 'sun darkness 0.000' and h.sent[#h.sent] == 'sun characters shade 0.000'
+    and value(h, 'Shadow Darkness') == '< +0% >', 'a button: its commands sent')
+check(saved():find('sun_darkness=0.000\n', 1, true) and saved():find('sun_characters_shade=0.000\n', 1, true), 'its settings saved')
+command(h, 'checks'); m.sun_tuning = '0'
+frames(h, 30)
+before = #h.sent
+click(h, 'Turn All Diagnostics Off')
+local sent_off = {}
+for k = before + 1, #h.sent do sent_off[#sent_off + 1] = h.sent[k] end
+check(#sent_off == 3 and has(sent_off, 'view off') and has(sent_off, 'lamps balls off') and has(sent_off, 'sun tuning on')
+    and m.sun_tuning == '1' and m.lamps_balls == '0', 'the diagnostics off: sent')
+check(not saved():find('sun_tuning', 1, true), 'its checks not saved')
+command(h, 'shade'); frames(h)
 -- 10. Every row's help shows whole under the mouse, and every row's commands are ones the renderer takes.
 for _, t in ipairs(R.TABS) do
     command(h, t[1]); frames(h)

@@ -369,10 +369,8 @@ local function shade(c)
             .. 'scenery\'s corners stays under XIris\'s light, which shades corners itself. Lower takes that shade out and '
             .. 'keeps the color.'),
         { kind = 'button', label = 'Reset Shadow Darkness (0%, 0%)', help = 'Sets Shadow Darkness and Character Shadow '
-            .. 'Darkness to 0%, and turns the comparison switches in Diagnostics back on.', act = function(set, send)
+            .. 'Darkness to 0%.', act = function(set)
             set('sun_darkness', '0.000'); set('sun_characters_shade', '0.000')
-            for _, k in ipairs({ 'sun_tuning', 'scenery_paint', 'characters_ambient' }) do if c.num(k) == 0 then set(k, 1) end end
-            if c.num('view') == 6 or c.num('view') == 7 then send('view off') end
         end },
         heading('Ambient Occlusion'),
         toggle('ao', 'Ambient Occlusion (AO)', 'Spots with little open space around them (where a wall meets the floor, under '
@@ -534,29 +532,63 @@ local function effects(c)
     }
 end
 
-M.VIEWS = { { 0, 'Normal', 'off' }, { 6, 'Sun & Moon Only', 'sunonly' }, { 7, 'Without Sun & Moon', 'nosun' },
-    { 8, 'GI Only', 'bounce' }, { 9, 'GI Light Probes', 'meters' }, { 10, 'Probe\'s-Eye View', 'rays' },
-    { 12, 'Path-Traced Reference', 'truth' }, { 11, 'Where No Sky Is Seen', 'closed' } }
+-- Every check view the renderer has (its `view` words), one at a time, in groups: a fourth field starts a group.
+M.VIEWS = { { 0, 'Normal', 'off' },
+    { 5, 'Shadow Check', 'sun', 'Sun & Moon' }, { 6, 'Sun & Moon Only', 'sunonly' }, { 7, 'Without Sun & Moon', 'nosun' },
+    { 8, 'GI Only', 'bounce', 'Global Illumination' }, { 9, 'GI Light Probes', 'meters' }, { 10, 'Probe\'s-Eye View', 'rays' },
+    { 11, 'Where No Sky Is Seen', 'closed' }, { 12, 'Path-Traced Reference', 'truth' },
+    { 1, 'Motion Vectors', 'motion', 'Motion & Depth' }, { 2, 'Motion Error', 'error' }, { 4, 'Moving Objects', 'kind' },
+    { 3, 'Depth', 'depth' }, { 13, 'Generated Frames Only', 'between', 'Frame Generation' } }
+-- What each view shows, by its colors: the line under the list while it is chosen.
+M.VIEW_KEYS = {
+    [5] = 'Shadow Check: green lit, red in shadow (lighter where partly). Faces turned from the light: yellow ray clear, orange '
+        .. 'blocked within 2 units, magenta 2 to 20, purple farther. Cyan and dark blue: trees, fences and characters, lit and '
+        .. 'in shadow. Grey-violet: XIris\'s scenery with no sun share. Dimmed picture: pixels the sun pass skipped.',
+    [6] = 'Sun & Moon Only: the sun or moon light alone; black where it does not reach (shadows, caves, covered places).',
+    [7] = 'Without Sun & Moon: everything but the sun or moon light (GI, lamps, sky).',
+    [8] = 'GI Only: the light probes\' light alone on the scenery, as on a white surface.',
+    [9] = 'GI Light Probes: each probe as a dot in its own light; dark red: a probe holding none.',
+    [10] = 'Probe\'s-Eye View: the world as a probe\'s rays see it, each surface in its flat bounce color, lit as its spots '
+        .. 'are; violet: a surface met from behind.',
+    [11] = 'Where No Sky Is Seen: violet where XIris counts a place as covered (its light probes see little or no open sky), '
+        .. 'deeper the more closed in. There Indoor Ambient Fill adds the game\'s own light.',
+    [12] = 'Path-Traced Reference: traced all the way from every pixel; hold the camera still and it clears up.',
+    [1] = 'Motion Vectors: the color is the way each pixel moved, its strength how far (full at 24 pixels a frame); grey: still.',
+    [2] = 'Motion Error: red where a pixel differs from where its motion says it came from (what smears or ghosts).',
+    [4] = 'Moving Objects: what moved each pixel. Grey the camera only, orange characters, cyan moving scenery, green wind.',
+    [3] = 'Depth: white near, black far; dark blue: the sky.',
+    [13] = 'Generated Frames Only: only frame generation\'s made frames, each halfway between two real ones.',
+}
 local function checks(c)
+    local on, off = c.v.check_on or '', c.v.check_off or ''
     return {
-        state('For comparing: not saved, back to normal at every start.'),
-        { kind = 'view', key = 'view', label = 'Lighting View', items = M.VIEWS, help = 'In place of the picture: the sun or '
-            .. 'moon light alone, everything but it, GI alone, the light probes as dots, the world as a probe sees it, or a '
-            .. 'fully path-traced reference (hold the camera still and it clears up). Where No Sky Is Seen: the picture '
-            .. 'turns violet where XIris counts a place as covered, its light probes seeing little or no open sky; there '
-            .. 'Indoor Ambient Fill adds the game's own light (path tracing pauses while it shows).', check = true,
-            vr_note = 'In VR the path-traced reference is not drawn' },
+        state('For comparing: not saved, back to normal at every start. Each check turns on what it needs while it shows '
+            .. '(your settings are kept), and puts it back when it is off.'),
+        state(on ~= '' and 'Turned on while it shows: ' .. on .. '.' or nil),
+        state(off ~= '' and 'Turned off while it shows: ' .. off .. '.' or nil),
+        { kind = 'button', label = 'Turn All Diagnostics Off', help = 'Every view, overlay and comparison on this tab back to '
+            .. 'normal, the held hour too.', act = function(set, send)
+            send('view off')   -- (the Path Tracing View and AO Only with it: one view at a time)
+            for _, k in ipairs({ 'lamps_balls', 'material_check', 'sun_stage' }) do if c.on(k) then set(k, 0) end end
+            for _, k in ipairs({ 'sun_tuning', 'scenery_paint', 'characters_ambient' }) do if c.num(k) == 0 then set(k, 1) end end
+        end },
+        { kind = 'view', key = 'view', label = 'Lighting View', items = M.VIEWS, help = 'In place of the picture: one view of '
+            .. 'how XIris draws it. One view at a time: choosing one here, a Path Tracing View or AO Only sets the others back '
+            .. 'to normal. The line below says what the chosen one shows. Path tracing pauses under every view but GI Only.',
+            check = true, vr_note = 'In VR, Path-Traced Reference, Motion Error and Generated Frames Only are not drawn' },
+        state(M.VIEW_KEYS[c.num('view')]),
         choice('traced_view', 'Path Tracing View', { { 0, 'Normal Picture' }, { 1, 'Direct Light' }, { 2, 'Indirect Light' },
             { 3, 'Minimum Brightness Share' }, { 4, 'Probe Light per Pixel' }, { 5, 'Albedo (Surface Color)' },
-            { 6, 'Surface Normals' } }, 'One part of the path-traced light alone; shows while path tracing runs.', { check = true }),
-        toggle('ao_view', 'AO Only', 'Ambient occlusion by itself on white, to see where it falls.',
-            { why = 'Not drawn under Path Tracing', check = true }),
+            { 6, 'Surface Normals' } }, 'One part of the path-traced light alone. Turns on Path Tracing, and what it needs, '
+            .. 'while it shows.', { check = true }),
+        toggle('ao_view', 'AO Only', 'Ambient occlusion by itself on white, to see where it falls. Path tracing (which '
+            .. 'shades corners itself) is off while it shows.', { check = true }),
         toggle('lamps_balls', 'Show Light Sources', 'Every lamp light near you as a ball of its color, where its light comes '
             .. 'from, through walls too. Dark rim: the game\'s light; white rim: moved to the visible flame; green rim: added by XIris.',
             { check = true }),
         toggle('material_check', 'Material Map Coverage', 'Green over scenery whose texture has material maps, red where the '
             .. 'pack has none for it (an HD pack\'s texture without a names file, or one the pack never had). Works with '
-            .. 'Material Maps at 0% too. Needs Enhanced Sun & Moon Lighting.', { check = true }),
+            .. 'Material Maps at 0% too.', { check = true }),
         heading('Time of Day'),
         toggle('sun_stage', 'Hold Sun & Moon at an Hour', 'The sun and moon, the light\'s color, the fog and the sky as at the '
             .. 'hour below, whatever the game\'s clock says. Lamps, NPCs and everything else keep the game\'s time.',

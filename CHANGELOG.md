@@ -10,6 +10,12 @@
   a place as covered, its light probes seeing little or no open sky. That is where Indoor Ambient Fill adds the game's own
   light, fading out as more sky is seen, so the view shows why a cave mouth or an arch is lit the way it is. Path tracing
   pauses while it shows. For KraturLabs/XIris#25.
+- Every diagnostic view is now in the panel's Diagnostics tab, in groups: the Shadow Check (where the sun and moon land,
+  by color), Motion Vectors, Motion Error, Moving Objects, Depth and Generated Frames Only join the lighting views, and a
+  line under the list says what the chosen view's colors mean. A check that needs something that is off now turns it on
+  while it shows, and puts it back when it is off, instead of showing the normal picture; the tab says what it turned
+  on or off. Your own settings are never changed. One view at a time: a Lighting View, a Path Tracing View and AO Only
+  replace each other. A new "Turn All Diagnostics Off" button; the Shadows & AO tab's reset no longer touches them.
 - `xiris.log` now says when the game arrives in a zone with none of its scenery loaded (only characters drawn, on a
   black background), with how much room the 32-bit game had left at that moment. The periodic memory line now gives the
   game's free address space too. For KraturLabs/XIris#26: no fix yet, these lines are to find the cause.

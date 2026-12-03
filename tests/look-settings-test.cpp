@@ -68,14 +68,15 @@ int main() {
     }
     CHECK(look_apply_command(o, "view sun") && o.view == ViewSun);
     CHECK(look_apply_command(o, "view off") && o.view == ViewPicture);
-    { // the sun check view shows what the sun pass did, so only with the sun on (the helper with it); with the
-      // sun off, or the master off, the picture. It is a view, not a different picture.
+    { // the sun check view shows what the sun pass did: with the sun off it holds the sun on (the helper with it) while
+      // it shows, the choice kept; with the master off, the picture. It is a view, not a different picture.
         LookOptions s{};
         s.look = 1;
-        CHECK(look_apply_command(s, "view sun") && s.view == ViewSun && look_effective(s).view == ViewPicture);
-        CHECK(look_describe(s).find("sun check view chosen") != std::string::npos);
+        CHECK(look_apply_command(s, "view sun") && s.view == ViewSun && s.sun == 0 && look_effective(s).view == ViewSun &&
+              look_effective(s).sun == 1 && look_effective(s).helper == HelperOn);
+        CHECK(look_describe(s).find("showing the sun check view (held on for it: Ray-Traced Sun & Moon Shadows)") != std::string::npos);
         CHECK(look_apply_command(s, "sun on") && look_effective(s).view == ViewSun && look_effective(s).helper == HelperOn);
-        CHECK(look_describe(s).find("showing the sun check view") != std::string::npos);
+        CHECK(look_describe(s).find("showing the sun check view") != std::string::npos && look_describe(s).find("held on") == std::string::npos);
         LookOptions v = s;
         CHECK(look_apply_command(v, "view off") && look_same_picture(v, s) && !(v == s) && look_effective(v).view == ViewPicture);
         CHECK(look_apply_command(s, "look off") && look_effective(s).view == ViewPicture && look_effective(s).helper == HelperOff &&
@@ -157,8 +158,65 @@ int main() {
         CHECK(still([](LookOptions &f) { f.bounce_caves = 0; }));
         CHECK(still([](LookOptions &f) { f.lamps_enclosed = 0; }));
         CHECK(still([](LookOptions &f) { f.game_light = 0; }));
-        CHECK(still([](LookOptions &f) { f.view = ViewClosed; }));
         CHECK(!still([](LookOptions &f) { f.ao = 0; }));
+        // A diagnostics check holds what it needs while it is chosen (look_hold_for_check), the choices kept; off, or another
+        // chosen, the frame is as before. One view at a time: the views, path tracing's parts and AO alone.
+        {
+            const LookOptions d = start, plain = look_effective(d);   // preset Off: the sun's switch off, Medium's values
+            std::string on, gone;
+            look_check_holds(d, on, gone);
+            CHECK(on.empty() && gone.empty() && look_values(d).find("\ncheck_on=\ncheck_off=\n") != std::string::npos);
+            for (const char *name : {"motion", "error", "depth", "kind", "sun", "sunonly", "nosun", "bounce", "meters", "rays",
+                                     "closed", "truth", "between"}) {
+                LookOptions v = d;
+                CHECK(look_apply_command(v, (std::string("view ") + name).c_str()) && v.sun == 0 && look_effective(v).view == v.view);
+                CHECK(look_apply_command(v, "view off") && v == d && look_effective(v) == plain);
+            }
+            LookOptions c = d;
+            CHECK(look_apply_command(c, "view closed"));
+            look_check_holds(c, on, gone);
+            CHECK(on == "Ray-Traced Sun & Moon Shadows" && gone.empty() &&
+                  look_values(c).find("\ncheck_on=Ray-Traced Sun & Moon Shadows\ncheck_off=\n") != std::string::npos);
+            LookOptions g = s;   // Medium with GI off: where no sky is seen holds it on
+            g.sun_bounce = 0;
+            CHECK(look_apply_command(g, "view closed") && look_effective(g).sun_bounce == 1 && look_effective(g).view == ViewClosed);
+            look_check_holds(g, on, gone);
+            CHECK(on == "Global Illumination (GI)" && gone.empty());
+            LookOptions p = d;   // path tracing's parts: path tracing and all it starts from, DLAA without a mode
+            CHECK(look_apply_command(p, "traced view direct") && p.traced == 0 && p.dlss == DlssOff);
+            const LookOptions pe = look_effective(p);
+            CHECK(pe.traced == 1 && pe.traced_view == 1 && pe.dlss == DlssDlaa && pe.sun_bounce == 1 && pe.bounce_ours == 1);
+            look_check_holds(p, on, gone);
+            CHECK(on == "Ray-Traced Sun & Moon Shadows, Upscaling (DLAA / Native AA), Path Tracing" && gone.empty());
+            p.traced_dlss = DlssQuality;
+            CHECK(look_traced_dlss(p) == DlssQuality);   // (its own mode with it)
+            CHECK(look_apply_command(p, "view sunonly") && p.traced_view == 0 && p.view == ViewSunOnly);
+            CHECK(look_apply_command(p, "ao view on") && p.view == ViewPicture && p.ao_view == 1);
+            CHECK(look_apply_command(p, "traced view albedo") && p.ao_view == 0 && p.traced_view == 5);
+            CHECK(look_apply_command(p, "view off") && p.traced_view == 0 && p.ao_view == 0);
+            LookOptions a = s;   // Medium with path tracing running: AO alone holds it off; the helper's views pause it
+            a.traced = 1, a.dlss = DlssDlaa;
+            CHECK(look_effective(a).traced == 1);
+            CHECK(look_apply_command(a, "ao view on") && look_effective(a).traced == 0 && look_effective(a).ao_view == 1 && a.traced == 1);
+            look_check_holds(a, on, gone);
+            CHECK(on.empty() && gone == "Path Tracing");
+            CHECK(look_apply_command(a, "view meters") && a.ao_view == 0);
+            look_check_holds(a, on, gone);
+            CHECK(on.empty() && gone == "Path Tracing");
+            CHECK(look_apply_command(a, "view bounce"));   // GI Only is our scenery's own: path tracing goes on
+            look_check_holds(a, on, gone);
+            CHECK(on.empty() && gone.empty());
+            LookOptions l = s;   // the overlays and the comparison switches hold theirs too
+            l.lamps_own = 0;
+            CHECK(look_apply_command(l, "lamps balls on") && look_effective(l).lamps_balls == 1 && l.lamps_own == 0);
+            LookOptions t = d;
+            CHECK(look_apply_command(t, "sun tuning off") && look_effective(t).sun == 1 && look_effective(t).sun_own == 1);
+            LookOptions m = d;   // the master off: the game's picture, nothing held
+            m.look = 0;
+            CHECK(look_apply_command(m, "view sunonly") && look_effective(m).view == ViewPicture && look_effective(m).sun == 0);
+            look_check_holds(m, on, gone);
+            CHECK(on.empty() && gone.empty());
+        }
         // xiris.ini over the start: nothing in the file is the start itself; each key read alone; a text not understood
         // keeps the start value and is told once.
         std::map<std::string, std::string> ini;
@@ -646,8 +704,10 @@ int main() {
             for (auto bad : {"lamps place", "lamps place maybe", "lamps add 2", "lamps balls on now"}) {
                 LookOptions before = lp; CHECK(!look_apply_command(lp, bad) && lp == before);
             }
-            LookOptions without = lp;
-            CHECK(look_apply_command(without, "lamps off") && without.lamps_place == 1 && look_effective(without).lamps_place == 0 &&
+            LookOptions without = lp;   // lamps off while the balls (a check) show: held on for them; the check off, off
+            CHECK(look_apply_command(without, "lamps off") && without.lamps_place == 1 && look_effective(without).lamps_own == 1 &&
+                  look_effective(without).lamps_balls == 1);
+            CHECK(look_apply_command(without, "lamps balls off") && look_effective(without).lamps_place == 0 &&
                   look_effective(without).lamps_add == 0 && look_effective(without).lamps_balls == 0 && look_describe(without).find("lamp you see") == npos);
         }
         // Caves and indoor zones, the game's light with our lamps: off at the start; nothing without our own light.
@@ -882,7 +942,7 @@ int main() {
             CHECK(look_apply_command(bo, "view rays") && look_effective(bo).view == ViewBounceRays);
             CHECK(look_apply_command(bo, "view truth") && look_effective(bo).view == ViewTruth && look_helper_view(ViewTruth) &&
                   look_describe(bo).find("showing the true picture") != npos);
-            { LookOptions flat = bo; flat.sun_bounce = 0; CHECK(look_effective(flat).view == ViewPicture); }   // it needs bounce light
+            { LookOptions flat = bo; flat.sun_bounce = 0; CHECK(look_effective(flat).view == ViewTruth && look_effective(flat).sun_bounce == 1); }   // GI off: held on for it
             CHECK(look_apply_command(bo, "view rays") && bo.view == ViewBounceRays);   // (the checks below start from the rays view)
             // The game's own light made ours: on at the start, with bounce light; what it turns off of the game's light.
             CHECK(LookOptions{}.bounce_ours == 1 && LookOptions{}.bounce_fill == 1.f && look_values(LookOptions{}).find("\nbounce_ours=1\nbounce_fill=1.000\n") != npos);
@@ -894,7 +954,7 @@ int main() {
                 CHECK(look_apply_command(back, "bounce ours off") && look_effective(back).game_light == back.game_light &&
                       look_effective(back).bounce_caves == back.bounce_caves && look_apply_command(back, "bounce fill 2.5") && back.bounce_fill == 2.5f &&
                       !look_apply_command(back, "bounce fill 3.5") && back.bounce_fill == 2.5f && look_apply_command(back, "bounce ours toggle") && back.bounce_ours == 1);
-                LookOptions dark = bo; dark.sun_bounce = 0;   // without the meters: nothing of it, the game's light as before
+                LookOptions dark = bo; dark.sun_bounce = 0; dark.view = ViewPicture;   // without the meters (no check holding them): nothing of it
                 CHECK(look_effective(dark).bounce_ours == 0 && look_effective(dark).game_light == dark.game_light);
             }
             bo.bounce_ours = 0;   // (the closed-in rule's own checks: as before the game's light was made ours)
@@ -906,19 +966,24 @@ int main() {
                 CHECK(look_apply_command(cl, "view closed") && look_effective(cl).view == ViewClosed &&
                       look_describe(cl).find("showing in violet where no sky is seen") != npos);
                 LookOptions shut = cl;
-                CHECK(look_apply_command(shut, "lamps enclosed off") && shut.lamps_enclosed == 0 && look_effective(shut).view == ViewPicture &&
-                      look_describe(shut).find("where no sky is seen") == npos && look_values(shut).find("\nlamps_enclosed=0\n") != npos);
+                CHECK(look_apply_command(shut, "lamps enclosed off") && shut.lamps_enclosed == 0 && look_effective(shut).view == ViewClosed &&
+                      look_effective(shut).bounce_ours == 1 && look_describe(shut).find("held on for it: Ambient Light Through GI") != npos &&
+                      look_values(shut).find("\nlamps_enclosed=0\n") != npos);   // the rule off: the meters' fill held on to say where
                 CHECK(look_apply_command(shut, "lamps enclosed toggle") && shut.lamps_enclosed == 1);
-                LookOptions dark = cl; dark.sun_bounce = 0;   // without the meters: nothing, kept for when they are on
-                CHECK(look_effective(dark).lamps_enclosed == 0 && dark.lamps_enclosed == 1 && look_effective(dark).view == ViewPicture);
+                LookOptions dark = cl; dark.sun_bounce = 0;   // GI off: held on for the view; the view off, nothing (kept for GI on)
+                CHECK(look_effective(dark).view == ViewClosed && look_effective(dark).sun_bounce == 1 && look_effective(dark).lamps_enclosed == 1);
+                dark.view = ViewPicture;
+                CHECK(look_effective(dark).lamps_enclosed == 0 && dark.lamps_enclosed == 1);
                 for (auto bad : {"lamps enclosed", "lamps enclosed maybe", "lamps enclosed on now"}) {
                     LookOptions before = cl; CHECK(!look_apply_command(cl, bad) && cl == before);
                 }
             }
-            LookOptions off = bo; off.sun_bounce = 0;   // the views show nothing without it: the picture
-            CHECK(look_effective(off).view == ViewPicture && look_describe(off).find("the rays view chosen (it needs bounce light)") != npos);
-            LookOptions without = bo; without.sun_own = 0;   // kept for when our own light is on
-            CHECK(look_effective(without).sun_bounce == 0 && without.sun_bounce == 1 && look_effective(without).view == ViewPicture);
+            LookOptions off = bo; off.sun_bounce = 0;   // GI off: the GI views hold it on while they show
+            CHECK(look_effective(off).view == ViewBounceRays && look_describe(off).find("held on for it: Global Illumination (GI)") != npos);
+            LookOptions without = bo; without.sun_own = 0;   // the same with our own light; the view off, GI kept for when it is on
+            CHECK(look_effective(without).sun_own == 1 && look_effective(without).view == ViewBounceRays);
+            without.view = ViewPicture;
+            CHECK(look_effective(without).sun_bounce == 0 && without.sun_bounce == 1);
             CHECK(look_apply_command(bo, "sun bounce toggle") && bo.sun_bounce == 0);
         }
         for (auto bad : {"sun own", "sun own maybe", "sun own on now", "sun owned on", "sun own 1", "own on", "sun rock",
@@ -929,18 +994,18 @@ int main() {
         CHECK(look_effective(moonless).sun_own == 0 && moonless.sun_own == 1 && look_describe(moonless).find("own sun") == npos);
         LookOptions whole_off = ow; whole_off.sun_own = 1; whole_off.look = 0;
         CHECK(look_effective(whole_off).sun_own == 0 && whole_off.sun_own == 1);
-        // The two views: chosen, but the picture until our own light is on (and the sun), described either way.
+        // The two views: they hold our own light (and the sun) on while they show.
         LookOptions vw = s;
-        CHECK(look_apply_command(vw, "view sunonly") && vw.view == ViewSunOnly && look_effective(vw).view == ViewPicture &&
-              look_describe(vw).find("the sun-only view chosen (it needs our own sun light)") != npos);
-        CHECK(look_apply_command(vw, "view nosun") && vw.view == ViewNoSun && look_effective(vw).view == ViewPicture &&
-              look_describe(vw).find("the no-sun view chosen (it needs our own sun light)") != npos);
+        CHECK(look_apply_command(vw, "view sunonly") && vw.view == ViewSunOnly && look_effective(vw).view == ViewSunOnly &&
+              look_effective(vw).sun_own == 1 && look_describe(vw).find("Enhanced Sun & Moon Lighting)") != npos);
+        CHECK(look_apply_command(vw, "view nosun") && vw.view == ViewNoSun && look_effective(vw).view == ViewNoSun &&
+              look_describe(vw).find("showing everything but the sun or moon") != npos);
         CHECK(look_apply_command(vw, "sun own on") && look_effective(vw).view == ViewNoSun &&
               look_describe(vw).find("showing everything but the sun or moon") != npos);
         CHECK(look_apply_command(vw, "view sunonly") && look_effective(vw).view == ViewSunOnly && look_effective(vw).helper != HelperOff &&
               look_describe(vw).find("showing our sun or moon light alone") != npos);
         { LookOptions v = vw; CHECK(look_apply_command(v, "view off") && look_same_picture(v, vw) && !(v == vw)); }
-        { LookOptions dark = vw; dark.sun = 0; CHECK(look_effective(dark).view == ViewPicture && look_effective(dark).sun_own == 0); }
+        { LookOptions dark = vw; dark.sun = 0; CHECK(look_effective(dark).view == ViewSunOnly && look_effective(dark).sun == 1); }
         CHECK(look_helper_view(ViewSun) && look_helper_view(ViewSunOnly) && look_helper_view(ViewNoSun) && !look_helper_view(ViewKind) &&
               !look_helper_view(ViewPicture) && !look_helper_view(ViewCount));
         for (uint32_t v = 0; v < ViewCount; ++v) {   // every view described, with our own light, without it, without the sun
@@ -978,8 +1043,10 @@ int main() {
           CHECK(look_effective(c).game_light == 0 && look_effective(c).scenery_paint == 0 && look_effective(c).characters_ambient == 0);
           CHECK(look_describe(c).find("FFXI's own light off on our scenery, the scenery's painted colours off, characters' ambient light off") != npos);
           CHECK(look_values(c).find("game_light=0\nscenery_paint=0\ncharacters_ambient=0\n") != npos);
-          LookOptions d = c; d.sun_own = 0;
-          CHECK(look_effective(d).game_light == 1 && look_effective(d).scenery_paint == 1 && look_effective(d).characters_ambient == 1);
+          LookOptions d = c; d.sun_own = 0;   // the two compare switches hold our own light on while they show
+          CHECK(look_effective(d).sun_own == 1 && look_effective(d).scenery_paint == 0 && look_effective(d).characters_ambient == 0);
+          d.scenery_paint = d.characters_ambient = 1;   // both back: without our own light, the game's light as before
+          CHECK(look_effective(d).game_light == 1 && look_effective(d).sun_own == 0);
           for (auto bad : {"sun gamelight", "sun gamelight dim", "sun paint 0", "sun charambient off now"}) {
               LookOptions before = c; CHECK(!look_apply_command(c, bad) && c == before);
           } }

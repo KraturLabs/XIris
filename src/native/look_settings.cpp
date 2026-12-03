@@ -397,6 +397,7 @@ bool look_apply_command(LookOptions &o, const char *line) {
             static const char *names[ViewCount] = {"off", "motion", "error", "depth", "kind", "sun", "sunonly", "nosun", "bounce", "meters", "rays", "closed", "truth", "between"};
             if (is(word, "next")) { next.view = (next.view + 1) % ViewCount; ok = true; }
             else for (uint32_t v = 0; v < ViewCount; ++v) if (is(word, names[v])) { next.view = v; ok = true; }
+            if (ok) next.traced_view = next.ao_view = 0;   // one view at a time (what each holds can clash)
         } else if (is(verb, "stats")) {
             char *end = nullptr;
             const long frames = std::strtol(word, &end, 10);
@@ -489,6 +490,7 @@ bool look_apply_command(LookOptions &o, const char *line) {
         ok = number(count, 0.25f, 4, next.ao_radius);
     } else if (n == 3 && is(verb, "ao") && is(word, "view")) {   // ... the shading alone (a check)
         ok = flag(count, "off", "on", next.ao_view);
+        if (ok && next.ao_view) next.view = next.traced_view = 0;   // (one view at a time)
     } else if (n == 3 && is(verb, "traced") && is(word, "bounces")) {   // path tracing: bounces traced before the meters, 1 to 3
         float bounces = 0;
         ok = number(count, 1, 3, bounces);
@@ -521,6 +523,7 @@ bool look_apply_command(LookOptions &o, const char *line) {
         static const char *views[] = {"off", "direct", "bounced", "least", "meters", "albedo", "normal"};
         for (uint32_t i = 0; i < sizeof views / sizeof *views; ++i)   // (look_protocol.hpp's TracedView...)
             if (is(count, views[i])) { next.traced_view = i; ok = true; }
+        if (ok && next.traced_view) next.view = next.ao_view = 0;   // (one view at a time)
     } else if (n == 3 && is(verb, "fps") && is(word, "background")) {   // behind other windows: off or 5 to 1000
         ok = look_parse_fps(count, 5, next.fps_background);
     } else if (n == 3 && is(verb, "dlss") && is(word, "effects")) {   // DLSS's effects mask
@@ -818,20 +821,18 @@ std::string look_describe(const LookOptions &o) {
     }
     if (!o.dlss && !o.sun && !o.eyes)   // DLSS, the sun and the eyes run in the helper, whatever its own switch says
         s += o.helper == HelperMark ? ", the helper's round trip with its marked corner" : o.helper ? ", the helper's round trip" : ", no helper";
-    const bool own = o.sun && o.sun_own, bounce = own && o.sun_bounce;
+    // (Each view holds what it needs: look_hold_for_check.)
     const char *views[ViewCount] = {"", ", showing the motion view", ", showing the motion error view",
-                                    ", showing the depth view", ", showing the motion kind view",
-                                    o.sun ? ", showing the sun check view" : ", the sun check view chosen (it needs the sun)",
-                                    own ? ", showing our sun or moon light alone" : ", the sun-only view chosen (it needs our own sun light)",
-                                    own ? ", showing everything but the sun or moon" : ", the no-sun view chosen (it needs our own sun light)",
-                                    bounce ? ", showing the light meters' light alone on our scenery" : ", the bounce-only view chosen (it needs bounce light)",
-                                    bounce ? ", showing the light meters as dots" : ", the meters view chosen (it needs bounce light)",
-                                    bounce ? ", showing the world as a meter's ray sees it" : ", the rays view chosen (it needs bounce light)",
-                                    bounce && (o.lamps_enclosed || o.bounce_ours) ? ", showing in violet where no sky is seen" :
-                                    ", the no-sky view chosen (it needs bounce light, and the closed-in rule or the game's own light made ours)",
-                                    bounce ? ", showing the true picture" : ", the true picture chosen (it needs bounce light)",
-                                    ", showing frame generation's made frames only"};
+                                    ", showing the depth view", ", showing the motion kind view", ", showing the sun check view",
+                                    ", showing our sun or moon light alone", ", showing everything but the sun or moon",
+                                    ", showing the light meters' light alone on our scenery", ", showing the light meters as dots",
+                                    ", showing the world as a meter's ray sees it", ", showing in violet where no sky is seen",
+                                    ", showing the true picture", ", showing frame generation's made frames only"};
     if (o.view < ViewCount) s += views[o.view];
+    std::string held_on, held_off;
+    look_check_holds(o, held_on, held_off);
+    if (!held_on.empty()) s += " (held on for it: " + held_on + ")";
+    if (!held_off.empty()) s += " (held off for it: " + held_off + ")";
     s += o.vsync ? ". Vsync on" : ". Vsync off";
     char fps[96];
     if (o.fps_limit >= 20) std::snprintf(fps, sizeof fps, ", the frame rate held at %u", unsigned(o.fps_limit));
@@ -1013,7 +1014,9 @@ std::string look_values(const LookOptions &o) {
              "preset=%u\npreset_keys=%s\nupscaler=%u\nframegen_by=%u\ntraced_regen=%u\nsun_stage=%u\nsun_hour=%.3f\n",
              o.material_maps, o.material_check, o.fps_limit, o.fps_background, o.cutscene_speed, o.framegen, o.vr_spacewarp,
              look_preset_of(o), look_preset_keys(), o.upscaler, o.framegen_by, o.traced_regen, o.sun_stage, o.sun_hour);
-    return std::string(s) + more + maps;
+    std::string on, off;   // what the chosen diagnostics check holds (the panel's Diagnostics tab says so)
+    look_check_holds(o, on, off);
+    return std::string(s) + more + maps + "check_on=" + on + "\ncheck_off=" + off + "\n";
 }
 }
 
