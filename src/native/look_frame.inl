@@ -180,7 +180,7 @@ bool look_copy_draw(D3DPRIMITIVETYPE type,UINT prims,const void *data,UINT strid
         if (look_used_.look && world_depth_) motion_frame();   // the world picture is complete here
         helper_handed_=helper_between_shown_=helper_between_made_=framegen_cut_=false; framegen_count_=0;
         if (look_used_.look && look_used_.helper) helper_round_trip();   // out to the helper and back
-        if (look_used_.look && (look_used_.resize || (look_used_.names_after && names_drawn_) || motion_view_srv_.ptr || look_used_.helper))
+        if (look_used_.look && (look_used_.resize || (look_used_.names_after && names_drawn_) || motion_view_srv_.ptr || look_used_.helper || look_used_.cel_outline>0.f || look_used_.cel_shade>0.f))
             through_w=make_window_image();
         if (through_w) ++look_final_copies_;
     } else if (after_final_copy_ && window_image_ready_ && src==world_picture_ && rt_->img!=backbuffer_->img &&
@@ -197,6 +197,24 @@ bool look_copy_draw(D3DPRIMITIVETYPE type,UINT prims,const void *data,UINT strid
     tex_[0]=saved; dirty_|=DIRTY_TEX;
     if (final_copy_scope_) framegen_layers_begin(diffuse);
     else framegen_menu_begin(diffuse);
+    return true;
+}
+// Cel Shading's outlines and tones: the world's depth made readable for the window pass, when either is on and this frame
+// has a depth of the format the pass reads. False: none of it this frame. `share`: a made frame's (frame generation), whose
+// shapes are moved back toward the frame before along this frame's motion.
+bool cel_inputs(LookPasses::Outline &o, float share=0.f) {
+    if (!(look_used_.cel_outline>0.f || look_used_.cel_shade>0.f) || !world_depth_ || !world_depth_->res || format_info(world_depth_->format).dxgi!=DXGI_FORMAT_R24G8_TYPELESS) return false;
+    r_.transition(world_depth_->res,world_depth_->state,D3D12_RESOURCE_STATE_PIXEL_SHADER_RESOURCE|D3D12_RESOURCE_STATE_NON_PIXEL_SHADER_RESOURCE);   // (the move pass is compute)
+    o.depth=r_.srv_cpu.at(world_depth_->srv); o.depth_width=world_depth_->real_width(); o.depth_height=world_depth_->real_height();
+    o.strength=look_used_.cel_outline; o.width=look_used_.cel_width;
+    o.detail=look_used_.cel_detail; o.fade=look_used_.cel_fade;
+    o.cel=look_used_.cel_shade; o.cel_bands=look_used_.cel_tones;
+    o.has_kind=motion_kind_frame_==r_.frame && motion_.kind_picture(o.kind);   // which pixels are characters
+    o.has_motion=o.has_kind && motion_.motion_picture(o.motion);   // (this frame's motion, made with the kinds)
+    o.fresh=motion_fresh_now_; o.share=share;
+    const D3DMATRIX &p=motion_now_.projection;   // (this frame's camera, where it was captured: distances for the thinning)
+    if (motion_now_.frame==r_.frame && motion_projection(p)) { o.depth_map[0]=p._43; o.depth_map[1]=p._34; o.depth_map[2]=p._33; }
+    if (share>0.f) look_passes_.move_shapes(o);   // (failing that, the real frame's shapes)
     return true;
 }
 // W = the world picture at the bound target's size (the window), with the names layer over it. With the helper's
@@ -221,8 +239,10 @@ bool make_window_image() {
         : helper_handed_ ? r_.srv_cpu.at(helper_between_shown_ ? helper_between_srv_ : helper_result_srv_) : r_.srv_cpu.at(world_picture_->srv);
     const UINT source_w=helper_handed_ ? helper_result_[0] : world_picture_->real_width();
     const UINT source_h=helper_handed_ ? helper_result_[1] : world_picture_->real_height();
+    LookPasses::Outline outline{};
+    const bool outlined=!motion_view_srv_.ptr && cel_inputs(outline);
     look_passes_.window(out.rtv_handle(this,0),w,h,world,source_w,source_h,layer ? &names : nullptr,look_used_.resize!=0,nullptr,
-        motion_view_srv_.ptr ? 0.f : look_used_.sharpen);   // (not a check view)
+        motion_view_srv_.ptr ? 0.f : look_used_.sharpen,nullptr,nullptr,outlined ? &outline : nullptr);   // (not a check view)
     if (r_.frame_times) { r_.ensure_open(); r_.frame_times->gpu_mark(r_.list,FrameTimes::WindowEnd); }
     if (helper_handed_) r_.transition(helper_out,helper_out_state,D3D12_RESOURCE_STATE_COMMON);
     invalidate_owned_state();

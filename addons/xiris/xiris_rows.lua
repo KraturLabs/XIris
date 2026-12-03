@@ -19,6 +19,8 @@ M.COMMANDS = {
     preset = cmd('preset', word({ 'low', 'medium', 'high', 'ultra', 'off' }, 'off')),
     world = function(v) v = tonumber(v) or 100; return 'world ' .. (v == 0 and 'game' or v == 100 and 'screen' or tostring(v)) end,
     vsync = switch('vsync'), detail = switch('detail'), aniso = switch('aniso'), sharpen = number('sharpen'),
+    cel = switch('cel'), cel_outline = number('cel outline'), cel_width = number('cel width'), cel_detail = number('cel detail'),
+    cel_fade = number('cel fade'), cel_shade = number('cel shade'), cel_tones = number('cel tones'),
     fps_limit = function(v) v = tonumber(v) or 1; return 'fps ' .. (v == 0 and 'off' or v == 1 and 'screen' or tostring(v)) end,
     fps_background = function(v) v = tonumber(v) or 0; return 'fps background ' .. (v == 0 and 'off' or tostring(v)) end,
     cutscene_speed = function(v) v = tonumber(v) or 1; return 'cutscene ' .. (v <= 1 and 'off' or tostring(v)) end,
@@ -85,7 +87,7 @@ end
 -- What is remembered, in the order it is sent at start: the quality preset first (a setting changed after it is sent
 -- after it), what shapes the sun (its cut-outs, its characters, the tuning) before the sun, what path tracing needs before
 -- path tracing, DLSS last.
-M.ORDER = { 'look', 'preset', 'world', 'vsync', 'fps_limit', 'fps_background', 'cutscene_speed', 'detail', 'aniso', 'sharpen', 'sun_cutouts', 'sun_characters', 'sun_rock', 'rock_soft',
+M.ORDER = { 'look', 'preset', 'world', 'vsync', 'fps_limit', 'fps_background', 'cutscene_speed', 'detail', 'aniso', 'sharpen', 'cel', 'cel_outline', 'cel_width', 'cel_detail', 'cel_fade', 'cel_shade', 'cel_tones', 'sun_cutouts', 'sun_characters', 'sun_rock', 'rock_soft',
     'plant_self', 'sun_layers', 'sun_all', 'sun_size', 'sun_soft', 'sun_horizon_height', 'sun_horizon', 'sun_tilt', 'night',
     'bounce_strength', 'bounce_sky', 'bounce_back', 'bounce_colour', 'bounce_floor', 'bounce_speed', 'bounce_lamp_strength', 'bounce_lamps', 'bounce_caves',
     'bounce_fill', 'min_light', 'glow_light', 'bounce_ours', 'sun_bounce', 'lamp_strength', 'lamp_reach', 'lamp_size', 'lamps_far',
@@ -122,6 +124,7 @@ local function choice(key, label, items, help, o) o = o or {}; o.kind, o.key, o.
 local function heading(text) return { kind = 'heading', label = text } end
 local function state(text) return text and { kind = 'state', label = text } or nil end
 local PCT = '%.0f%%'
+local CEL_VR = 'Flat screen only, not in VR'   -- (Cel Shading is drawn in the flat window pass)
 local GATE = 'Off also turns Path Tracing off'
 
 local function display(c)
@@ -497,6 +500,24 @@ local function effects(c)
             .. 'Lights (without them, the cards are all the light a lamp has).', { off = not c.on('lamps_own') }),
         toggle('gear_shine', 'PS2-Style Gear Shine', 'Reflective gear (plate, helmets) shines as the PS2 drew it. Off: the '
             .. 'PC game\'s own, which adds half.', { part = 'Partly: only in reflections' }),
+        heading('Cel Shading'),
+        toggle('cel', 'Cel Shading (Toon)', 'A drawn look: inked outlines and light painted in flat tones. Off: none of '
+            .. 'it, whatever the settings below. Menus and names are not affected.', { vr_why = CEL_VR }),
+        slider('cel_outline', 'Outline Strength', 0, 100, PCT, 100, 'Inked lines around characters, buildings and scenery. '
+            .. '100%: bold black lines. Lower: finer, lighter lines. 0%: no outlines.', { vr_why = CEL_VR, off = not c.on('cel') }),
+        slider('cel_width', 'Outline Width', 0.5, 4, '%.1f', 1, 'How thick the lines are at 100%. They grow with the '
+            .. 'window, so a width looks the same at 1080p and 4K. Characters keep the full width; folds in the ground '
+            .. 'and far shapes get finer lines.', { vr_why = CEL_VR, off = not c.on('cel') or not c.on('cel_outline'), step = 0.25 }),
+        slider('cel_detail', 'Detail Lines', 0, 100, PCT, 100, 'Finer lines where a surface folds: ledges, door '
+            .. 'frames, armour plates, crests in the ground. 0%: outer shapes only.',
+            { vr_why = CEL_VR, off = not c.on('cel') or not c.on('cel_outline') }),
+        slider('cel_fade', 'Line Distance', 0, 200, '%.0f', 1, 'Beyond this distance lines thin out, so far trees '
+            .. 'and crowds are not covered in them. Lower: they thin out nearer. 200: never.',
+            { vr_why = CEL_VR, off = not c.on('cel') or not c.on('cel_outline'), step = 5 }),
+        slider('cel_shade', 'Flat Shading', 0, 100, PCT, 100, 'Light and shade painted in a few flat tones, like a cel. '
+            .. 'Textures and the sky are not affected. 0%: the normal shading.', { vr_why = CEL_VR, off = not c.on('cel') }),
+        slider('cel_tones', 'Shading Tones', 2, 8, '%.0f', 1, 'How many tones from dark to light. Fewer: flatter and '
+            .. 'bolder. More: closer to the normal picture.', { vr_why = CEL_VR, off = not c.on('cel') or not c.on('cel_shade'), step = 1 }),
     }
 end
 

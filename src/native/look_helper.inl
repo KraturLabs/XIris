@@ -1980,8 +1980,11 @@ void framegen_present(Image *bb, VrProducer *producer) {
             r_.transition(made.res,made.state,D3D12_RESOURCE_STATE_RENDER_TARGET);
             const float share=float(count-i)/float(count+1);   // (the i-th of `count` made frames: (i + 1) / (count + 1) of the way)
             for (unsigned j=0;moving && j<steps.count;++j) { moved.shift[j][0]=share*steps.shift[j][0]; moved.shift[j][1]=share*steps.shift[j][1]; }
+            LookPasses::Outline outline{};   // (a made frame: the real frame's shapes, moved back along the motion as its picture)
+            const bool outlined=cel_inputs(outline,share);
             look_passes_.window(made.rtv_handle(this,0),w,h,r_.srv_cpu.at(between_srv[i]),helper_result_[0],helper_result_[1],
-                layer ? &names : nullptr,look_used_.resize!=0,nullptr,look_used_.sharpen,layers ? over : nullptr,moving ? &moved : nullptr);
+                layer ? &names : nullptr,look_used_.resize!=0,nullptr,look_used_.sharpen,layers ? over : nullptr,moving ? &moved : nullptr,
+                outlined ? &outline : nullptr);
             r_.transition(between,*between_state[i],D3D12_RESOURCE_STATE_COMMON);
             if (!layers) {   // the difference mask: the real frame's pixels wherever they differ from the window image under them
                 r_.transition(bb->res,bb->state,D3D12_RESOURCE_STATE_PIXEL_SHADER_RESOURCE);

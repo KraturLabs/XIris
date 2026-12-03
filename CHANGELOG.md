@@ -2,6 +2,12 @@
 
 ## Unreleased
 
+- **Cel Shading** (Effects tab, off at start): a drawn look for the world. Inked outlines around characters, buildings and
+  scenery, with finer lines on folds of the ground and on far shapes, and light and shade painted in a few flat tones. Menus
+  and names are not affected (`native.cel`). It works with the game's own light and with path tracing, with DLSS and FSR,
+  and on frame generation's frames, whose lines move with the shapes they outline; flat screen only, not in VR. The lines
+  are held steady from frame to frame, so edges don't shimmer under DLSS's camera shift. Written and sent by
+  [AssortedGoods](https://github.com/AssortedGoods) ([#4](https://github.com/KraturLabs/XIris/issues/4)).
 - Fixed: under Windower, the `//xiris` panel could say "XIris is not running in this game." while XIris was drawing the
   game, with XIris beside `pol.exe` or in any other folder than Windower's. The panel looked for XIris's command files
   only in Windower's folder, and XIris served them there only once it found Windower in the game, which on some setups
