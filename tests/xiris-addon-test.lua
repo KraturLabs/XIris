@@ -43,7 +43,7 @@ local START = { ready = '1', look = '1', preset = '2', preset_keys = 'sun,detail
     traced_shine = '0.000', traced_rough = '0.350', traced_surfaces = '1', traced_water = '0.000', traced_screen = '1',
     material_maps = '0.000', shafts = '1', shaft_strength = '0.500', glows = '0', glows_still = '1', lamp_halos = '0', air_fog = '0.000', streaks = '0.000', mist = '0.000', gear_shine = '0',
     traced_view = '0', ao_view = '0', lamps_balls = '0', material_check = '0', sun_tuning = '1', scenery_paint = '1', characters_ambient = '1',
-    view = '0', state_vr = '0', state_rt = 'yes', state_dlss_available = 'yes', state_dlss = 'on', state_sun = 'on',
+    sun_stage = '0', sun_hour = '12.000', view = '0', state_vr = '0', state_rt = 'yes', state_dlss_available = 'yes', state_dlss = 'on', state_sun = 'on',
     state_sun_casters = '548', state_sun_shapes = '142', state_sun_cutouts = '212', state_sun_overflow = '0',
     state_bounce = 'on', state_bounce_lamps = '7', state_traced = 'off', state_world = '1920x1080', state_window = '1920x1080' };
 -- The renderer's grammar for what the panel sends (look_settings.cpp); anything else is refused (0).
@@ -57,10 +57,10 @@ local SWITCH = { vsync = 'vsync', detail = 'detail', aniso = 'aniso', ['dlss eff
     ['lamps indoors'] = 'lamps_indoors', ['lamps characters'] = 'lamps_marked', ['lamps balls'] = 'lamps_balls', traced = 'traced',
     ['traced mapscheck'] = 'material_check', ['bounce caves'] = 'bounce_caves', glows = 'glows', ['glows still'] = 'glows_still', ['glows lamps'] = 'lamp_halos',
     ['traced dome'] = 'traced_dome', ['traced regen'] = 'traced_regen', ['traced surfaces'] = 'traced_surfaces', ['traced screen'] = 'traced_screen', shafts = 'shafts',
-    ['sun gearshine'] = 'gear_shine', ['sun tuning'] = 'sun_tuning', ['sun paint'] = 'scenery_paint', ['sun charambient'] = 'characters_ambient' };
+    ['sun gearshine'] = 'gear_shine', ['sun stage'] = 'sun_stage', ['sun tuning'] = 'sun_tuning', ['sun paint'] = 'scenery_paint', ['sun charambient'] = 'characters_ambient' };
 local NUMBER = { sharpen = { 'sharpen', 0, 1 }, ['vr edge'] = { 'vr_edge', 0, 60 }, ['sun plantself'] = { 'plant_self', 0, 1 },
     ['sun rocksoft'] = { 'rock_soft', 0, 1 }, ['sun size'] = { 'sun_size', 0.1, 2 }, ['sun fadeheight'] = { 'sun_horizon_height', 2, 30 },
-    ['sun tilt'] = { 'sun_tilt', -45, 45 }, night = { 'night', 0, 1 }, ['bounce strength'] = { 'bounce_strength', 0, 3 },
+    ['sun tilt'] = { 'sun_tilt', -45, 45 }, ['sun hour'] = { 'sun_hour', 0, 24 }, night = { 'night', 0, 1 }, ['bounce strength'] = { 'bounce_strength', 0, 3 },
     ['bounce sky'] = { 'bounce_sky', 0, 3 }, ['bounce back'] = { 'bounce_back', 0, 1 }, ['bounce colour'] = { 'bounce_colour', 0, 1 }, ['bounce floor'] = { 'bounce_floor', 0, 1 },
     ['sun strength'] = { 'sun_strength', 0, 1 }, ['lamps indoorlight'] = { 'lamps_indoor_light', 0, 1 },
     ['bounce speed'] = { 'bounce_speed', 0.05, 1 }, ['bounce lampstrength'] = { 'bounce_lamp_strength', 0, 3 },

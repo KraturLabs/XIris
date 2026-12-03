@@ -47,6 +47,15 @@ public:
     int continuous_state() const;
     // True once after the hook applied a change; `on` is the state it switched to.
     bool take_continuous_switch(bool &on);
+    // A held time of day, for staging and tests: `ticks` in the arc's units (216000 an hour, 0 to 5183999; -1 the game's
+    // clock). The sun and moon (the arc call) and the zone's light colours, fog, sky and weather look (the time-of-day
+    // reader) take it in place of the game's clock, at once; the shared clock, a cutscene's time and a zone's fixed time
+    // are untouched. The first wish patches both; afterwards only the wish changes.
+    void set_staged_time(int ticks);
+    int staged_wanted() const { return staged_want_; }
+    int staged_time() const { return staged_; }
+    // Why staging cannot run (either patch not found, changed or refused), or nullptr.
+    const char *staged_unavailable() const;
     const CelestialFrame &celestial_frame() const { return celestial_frame_; }
     // The calls made while smoothing was on (smoothed + passed) and those passed through, over the last 64 frames.
     void continuous_recent(uint32_t &calls, uint32_t &passed) const { calls = recent_.smoothed + recent_.passed; passed = recent_.passed; }
@@ -63,8 +72,10 @@ private:
     static HRESULT __fastcall projection_hook(uintptr_t wrapper, void *, DWORD state, const D3DMATRIX *matrix);
     static HRESULT __fastcall inspection_projection_hook(uintptr_t wrapper, void *, DWORD state, const D3DMATRIX *matrix);
     static void __fastcall celestial_hook(uintptr_t self, void *, int clock);
+    static void __fastcall clock_reader_hook(uintptr_t self, void *, int *out);
 
     uint32_t celestial_relative() const;   // our hook as the arc call's rel32
+    bool install_arc();                    // the arc call through ours (smoothing and staging both need it)
 
     static ZoneEnvironment *active_;
     static uintptr_t celestial_stock_;     // the stock arc routine, for a call that reaches the hook while no environment holds it
@@ -74,6 +85,8 @@ private:
     CelestialClockHooks celestial_{};
     const char *celestial_reason_ = "the zone environment did not start";
     bool celestial_installed_ = false, celestial_want_ = false, celestial_on_ = false, celestial_switched_ = false;
+    const char *reader_reason_ = "the zone environment did not start";
+    int staged_want_ = -1, staged_ = -1;
     CelestialFrame celestial_frame_{}, window_{}, recent_{};
     unsigned window_frames_ = 0;
     uint64_t celestial_calls_ = 0, celestial_smoothed_ = 0, celestial_passed_ = 0;

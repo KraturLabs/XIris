@@ -7,6 +7,12 @@ namespace xi12::native {
 
 ZoneEnvironment *ZoneEnvironment::active_ = nullptr;
 uintptr_t ZoneEnvironment::celestial_stock_ = 0;
+namespace {
+// The time-of-day reader and its detour: kept for the module's life, so a call that reaches the hook after the environment
+// shut down (a patch chained over ours) still runs the game's routine.
+ZoneClockReader reader{};
+game::Detour reader_detour;
+}
 
 bool ZoneEnvironment::init(IDirect3DDevice8 &device, PublishLight publish, WorldCasterLayout &casters,
     TransportCasterLayout *transport, bool remote_players, const bool *inspection_active) {
@@ -55,6 +61,15 @@ bool ZoneEnvironment::init(IDirect3DDevice8 &device, PublishLight publish, World
         log("native: sun and moon clock found at +0x%X (the arc call; smoothing switches live, the shared game clock "
             "unchanged)", unsigned(celestial_.call - base));
     }
+    // The time-of-day reader, for a held hour (set_staged_time): found once, patched only when first wanted.
+    ZoneClockReader found{};
+    reader_reason_ = celestial_reason_ ? "the sun and moon clock was not found" : discover_zone_clock_reader(text, celestial_, found);
+    if (reader_reason_)
+        log("native: time-of-day reader unavailable (%s); no held time of day", reader_reason_);
+    else {
+        reader = found;
+        log("native: time-of-day reader found at +0x%X (a held time of day: patched when first wanted)", unsigned(found.entry - base));
+    }
     return true;
 }
 
@@ -64,15 +79,22 @@ uint32_t ZoneEnvironment::celestial_relative() const {
 
 void ZoneEnvironment::set_continuous_time(bool want) {
     celestial_want_ = want;
-    if (!want || celestial_installed_ || celestial_reason_ || active_ != this)
-        return;
+    if (want)
+        install_arc();
+}
+
+bool ZoneEnvironment::install_arc() {
+    if (celestial_installed_)
+        return true;
+    if (celestial_reason_ || active_ != this)
+        return false;
     // The first wish: our call target, written only over the stock one (as the game's other switches do).
     const uint32_t stock = uint32_t(celestial_.update - celestial_.call - 5);
     if (*reinterpret_cast<const uint8_t *>(celestial_.call) != 0xe8 ||
         *reinterpret_cast<const uint32_t *>(celestial_.call + 1) != stock) {
         celestial_reason_ = "the game's arc call changed since start; left alone";
         log("native: sun and moon clock: the game's arc call changed since start; left alone");
-        return;
+        return false;
     }
     const uint32_t target = celestial_relative();
     celestial_installed_ = true;   // before the write, as init's active_: the first call through it finds this layout
@@ -80,9 +102,43 @@ void ZoneEnvironment::set_continuous_time(bool want) {
         celestial_installed_ = false;
         celestial_reason_ = "the arc call could not be patched";
         log("native: sun and moon clock: the arc call could not be patched; the game's stepped light stays");
-        return;
+        return false;
     }
     log("native: sun and moon clock: our arc call installed; it passes the game's value through whenever smoothing is off");
+    return true;
+}
+
+void ZoneEnvironment::set_staged_time(int ticks) {
+    staged_want_ = ticks;
+    staged_ = -1;
+    if (ticks < 0 || active_ != this || reader_reason_ || !install_arc())
+        return;
+    if (!reader_detour.installed) {
+        // Only over the stock entry (its camera load), never over another tool's patch.
+        if (*reinterpret_cast<const uint8_t *>(reader.entry) != 0xa1 ||
+            *reinterpret_cast<const uint32_t *>(reader.entry + 1) != reader.camera) {
+            reader_reason_ = "the time-of-day reader changed since start; left alone";
+            log("native: held time of day: %s", reader_reason_);
+            return;
+        }
+        if (!game::install(reader_detour, reader.entry, reinterpret_cast<void *>(&clock_reader_hook))) {
+            reader_reason_ = "the time-of-day reader could not be patched";
+            log("native: held time of day: %s", reader_reason_);
+            return;
+        }
+        log("native: held time of day: the time-of-day reader goes through ours; the game's clock itself is untouched");
+    }
+    staged_ = ticks;
+}
+
+const char *ZoneEnvironment::staged_unavailable() const {
+    if (const char *why = continuous_unavailable())
+        return why;
+    if (reader_reason_)
+        return reader_reason_;
+    if (reader_detour.installed && !game::is_jump_to(reader_detour.target, reader_detour.hook))
+        return "another tool changed the time-of-day reader";
+    return nullptr;
 }
 
 const char *ZoneEnvironment::continuous_unavailable() const {
@@ -121,6 +177,8 @@ void ZoneEnvironment::shutdown() {
         celestial_installed_ = false;
     }
     celestial_want_ = celestial_on_ = celestial_switched_ = false;
+    game::remove(reader_detour);   // (left as a pass-through when another tool hooked on top)
+    staged_want_ = staged_ = -1;
     const uint32_t original = uint32_t(hooks_.set_transform - hooks_.projection_call - 5);
     game::write_code(hooks_.projection_call + 1, &original, sizeof original);
     active_ = nullptr;
@@ -152,16 +210,16 @@ void __fastcall ZoneEnvironment::celestial_hook(uintptr_t self, void *, int cloc
         env->celestial_on_ = env->celestial_want_;
         env->celestial_switched_ = true;
     }
-    if (env->celestial_on_) {
-        // Only the ordinary clock is replaced; a custom clock, or the zone's fixed time (which the routine uses instead
-        // of its argument), keeps the game's value.
+    if (env->celestial_on_ || env->staged_ >= 0) {
+        // Only the ordinary clock is replaced (by the held hour, else the smooth one); a custom clock, or the zone's fixed
+        // time (which the routine uses instead of its argument), keeps the game's value.
         const auto zone = *reinterpret_cast<const uintptr_t *>(c.zone);
         int corrected;
         if (zone && *reinterpret_cast<const int32_t *>(zone + c.fixed) < 0 &&
             continuous_celestial_time(seconds, milliseconds, clock, corrected)) {
-            used = corrected;
-            ++f.smoothed;
-        } else {
+            used = env->staged_ >= 0 ? env->staged_ : corrected;
+            if (env->celestial_on_) ++f.smoothed;
+        } else if (env->celestial_on_) {
             ++f.passed;
         }
     }
@@ -169,6 +227,17 @@ void __fastcall ZoneEnvironment::celestial_hook(uintptr_t self, void *, int cloc
     // The stock routine still owns orbit, sun/moon choice, tilt, cutscene
     // overrides and directional-light interpolation. No global time is written.
     reinterpret_cast<Update>(c.update)(self, used);
+}
+
+void __fastcall ZoneEnvironment::clock_reader_hook(uintptr_t self, void *, int *out) {
+    // The game's answer first; only the ordinary clock becomes the held hour, never a cutscene's or a zone's fixed time.
+    reinterpret_cast<void (__thiscall *)(uintptr_t, int *)>(reader_detour.trampoline)(self, out);
+    const auto *env = active_;
+    if (!env || env->staged_ < 0 || *out != *reinterpret_cast<const int32_t *>(reader.clock))
+        return;
+    const auto zone = *reinterpret_cast<const uintptr_t *>(reader.zone);
+    if (zone && *reinterpret_cast<const int32_t *>(zone + reader.fixed) < 0)
+        *out = env->staged_;
 }
 
 HRESULT __fastcall ZoneEnvironment::inspection_projection_hook(uintptr_t wrapper, void *, DWORD state, const D3DMATRIX *matrix) {

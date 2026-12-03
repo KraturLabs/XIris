@@ -464,6 +464,21 @@ int main() {
             LookOptions before = sm; CHECK(!look_apply_command(sm, bad) && sm == before);
         }
         CHECK(look_values(s).find("sun_smooth=1\n") != std::string::npos && look_values(sm).find("sun_smooth=0\n") != std::string::npos);
+        // a held time of day (off, noon by default): a check, kept with the look off, the hour as 18.5 or 18:30
+        CHECK(LookOptions{}.sun_stage == 0 && LookOptions{}.sun_hour == 12.f);
+        LookOptions held = s;
+        CHECK(look_apply_command(held, "sun stage on") && held.sun_stage == 1 && look_same_picture(held, s) && !(held == s));
+        CHECK(look_apply_command(held, "sun hour 18:30") && held.sun_hour == 18.5f && look_describe(held).find("held at 18:30") != std::string::npos);
+        CHECK(look_apply_command(held, "sun hour 6.25") && held.sun_hour == 6.25f && look_describe(held).find("held at 06:15") != std::string::npos);
+        CHECK(look_apply_command(held, "sun hour 24:00") && held.sun_hour == 24.f && look_describe(held).find("held at 00:00") != std::string::npos);
+        CHECK(look_values(held).find("sun_stage=1\nsun_hour=24.000\n") != std::string::npos);
+        LookOptions held_off = held; held_off.look = 0;
+        CHECK(look_effective(held_off).sun_stage == 1 && look_effective(held_off).sun_hour == 24.f);
+        for (auto bad : {"sun hour 25", "sun hour -1", "sun hour 24:01", "sun hour 12:60", "sun hour 12:30x", "sun hour :30", "sun hour",
+                         "sun stage", "sun stage 1"}) {
+            LookOptions before = held; CHECK(!look_apply_command(held, bad) && held == before);
+        }
+        CHECK(look_apply_command(held, "sun stage off") && held.sun_stage == 0 && look_describe(held).find("held at") == std::string::npos);
         // faces turned from the sun take other objects' shadows (on by default, the gate 2 units), live, the
         // same way as the cut-outs and the characters: not a new picture for the motion or DLSS, its own switch, nothing
         // with the sun or the master off (kept for when they are on); the gate 0.25 to 20 units, live too.
@@ -1019,6 +1034,7 @@ int main() {
             {"sun strength 0.370", "sun_strength=0.370\n"}, {"sun cutouts off", "sun_cutouts=0\n"},
             {"sun cutouts on", "sun_cutouts=1\n"}, {"sun characters off", "sun_characters=0\n"},
             {"sun characters on", "sun_characters=1\n"}, {"sun smooth off", "sun_smooth=0\n"}, {"sun smooth on", "sun_smooth=1\n"},
+            {"sun stage on", "sun_stage=1\n"}, {"sun stage off", "sun_stage=0\n"}, {"sun hour 18.500", "sun_hour=18.500\n"},
             {"sun turned off", "sun_turned=0\n"}, {"sun turned on", "sun_turned=1\n"}, {"sun turned gate 4.500", "sun_turned_gate=4.500\n"},
             {"sun layers off", "sun_layers=0\n"}, {"sun layers on", "sun_layers=1\n"},
             {"sun everything off", "sun_all=0\n"}, {"sun everything on", "sun_all=1\n"},

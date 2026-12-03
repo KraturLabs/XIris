@@ -87,6 +87,12 @@ struct CelestialClockHooks {
 };
 const char *discover_celestial_clock(ClientText text, CelestialClockHooks &out);
 
+// The game's time-of-day reader, which the zone's light colours, fog, sky and weather look ask for the hour: the clock
+// the arc call pushes, or the zone's fixed time (the arc's field) while the camera's flag is set. `entry` begins with
+// the camera load (A1 and its address: 5 bytes, a whole instruction); ret 4, its one argument where the answer goes.
+struct ZoneClockReader { uintptr_t entry, camera, zone, clock; uint32_t fixed; };
+const char *discover_zone_clock_reader(ClientText text, const CelestialClockHooks &arc, ZoneClockReader &out);
+
 struct PlayerPresence {
     uintptr_t user_handle, control_handle, entries;
     uint32_t limit;
