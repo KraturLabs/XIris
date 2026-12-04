@@ -58,7 +58,7 @@ class LookLink {
     // The recorder (native.frame_times, once at the renderer's start): each helper starts with XI12_LOOK_TIMES=1, its
     // per-pass timestamps on (look-times.flag beside it writes look-times.csv, a row a hand-off by n).
     void times(bool on) { times_ = on; }
-    void poll();   // once a frame: Ready, Failed, an exit, no Ready within 15 seconds, the rescue checks
+    void poll();   // once a frame: Ready, Failed, an exit, startup timeout, the rescue checks
     void stop();   // teardown, after the renderer's wait_idle (nothing is queued behind the helper then)
     // After a failure: forget the old link (only once no queued wait refers to it), so start can try again. False
     // while the dead link's waits may still be queued.
