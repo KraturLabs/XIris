@@ -78,16 +78,22 @@ static uint32_t effect_action_kind(uintptr_t element) {
         return record ? *reinterpret_cast<const uint32_t *>(record+0x0c) : 0;
     } __except(EXCEPTION_EXECUTE_HANDLER) { return 0; }
 }
-// The generator behind an element drawn as a card kept turned to the screen (its flags: bit 0, none of 0x1c0, as
-// effect_element_matrix notes a glow card), 0: none or unreadable (guarded as above).
+// The generator behind an element, 0: none or unreadable (guarded as above).
+static uintptr_t effect_generator(uintptr_t element) {
+    __try {
+        const auto handle=*reinterpret_cast<const uintptr_t *>(element+0xfc);
+        return handle ? *reinterpret_cast<const uintptr_t *>(handle) : 0;
+    } __except(EXCEPTION_EXECUTE_HANDLER) { return 0; }
+}
+// ... of an element drawn as a card kept turned to the screen (its flags: bit 0, none of 0x1c0, as
+// effect_element_matrix notes a glow card).
 static uintptr_t effect_card_generator(uintptr_t element) {
     if(!effect_element.flags) return 0;
     __try {
         const uint32_t flags=*reinterpret_cast<const uint32_t *>(element+effect_element.flags);
         if(!(flags&1) || (flags&0x1c0)) return 0;
-        const auto handle=*reinterpret_cast<const uintptr_t *>(element+0xfc);
-        return handle ? *reinterpret_cast<const uintptr_t *>(handle) : 0;
     } __except(EXCEPTION_EXECUTE_HANDLER) { return 0; }
+    return effect_generator(element);
 }
 static bool effect_kind_lights(uint32_t kind) { return kind==3 || kind==4 || kind==6 || kind==11 || kind==13; }
 
@@ -95,18 +101,22 @@ struct EffectLight { float at[3]{},colour[3]{},weight=0; uint32_t kind=0; };
 std::vector<EffectLight> effect_lights_;          // this frame's, merged
 uint64_t effect_lights_frame_=UINT64_MAX;
 uint32_t effect_light_kind_=0;                    // the action kind of the element being drawn, where it gives light
+int32_t effect_crystal_=-1;                       // the zone's glowing crystal whose picture is being drawn (its flame), -1: none
+// What each kind of glowing crystal (what its pictures show, sheet or flat: as look_lamps_frame's kind_of) looks like as
+// the game draws it: its draws' colours, weighed (effect_crystal_note), and their weight. For this zone (sun_epoch_).
+std::unordered_map<uint64_t,std::array<float,4>> crystal_kind_colours_;
 std::unordered_map<const void *,uint32_t> effect_light_colours_;   // each effect texture's mean colour (0xRRGGBB), by its picture
 uint32_t effect_light_said_=0,effect_light_draws_=0,effect_light_most_=0;
 // The draw's own corners, where the caller has them in memory (a draw from memory, or from a buffer we keep a copy of):
 // set around prepare() by the draw calls while such an element draws.
 const uint8_t *effect_light_vertices_=nullptr; UINT effect_light_stride_=0,effect_light_vertex_count_=0;
 void effect_light_corners(const void *data,UINT stride,UINT count) {
-    effect_light_vertices_=effect_light_kind_ ? static_cast<const uint8_t *>(data) : nullptr; effect_light_stride_=stride; effect_light_vertex_count_=count;
+    effect_light_vertices_=effect_light_kind_ || effect_crystal_>=0 ? static_cast<const uint8_t *>(data) : nullptr; effect_light_stride_=stride; effect_light_vertex_count_=count;
 }
 // ... from stream 0's buffer, `first` corners in.
 void effect_light_corners_stream(UINT first,UINT count) {
     effect_light_vertices_=nullptr;
-    if(!effect_light_kind_ || !streams_[0].vb || !streams_[0].stride) return;
+    if((!effect_light_kind_ && effect_crystal_<0) || !streams_[0].vb || !streams_[0].stride) return;
     const auto &b=streams_[0].vb->buf;
     const uint8_t *bytes=b.dynamic ? b.slice.cpu : (b.shadow.empty() ? nullptr : b.shadow.data());
     const UINT64 from=UINT64(first)*streams_[0].stride;
@@ -119,6 +129,18 @@ uint32_t effect_light_enter(uintptr_t element) {
     const uint32_t prior=effect_light_kind_;
     const uint32_t kind=effect_lights_wanted() ? effect_action_kind(element) : 0;
     effect_light_kind_=effect_kind_lights(kind) ? kind : 0;
+    return prior;
+}
+// ... and whether it is a glowing crystal's picture (its generator a placed picture of the zone painted as a crystal),
+// while crystals give light: its flame, -1 none.
+int32_t effect_crystal_enter(uintptr_t element) {
+    const int32_t prior=effect_crystal_;
+    effect_crystal_=-1;
+    if(look_used_.lamps_crystals && look_used_.lamps_own && scenery_ && scenery_->registry.lamps) {
+        const int32_t f=LampRegistry::flame_of(effect_generator(element));
+        const auto &flames=scenery_->registry.lamps->flames();
+        if(f>=0 && size_t(f)<flames.size() && flames[size_t(f)].glow==GlowCrystal) effect_crystal_=f;
+    }
     return prior;
 }
 // How much one draw covers, the opacity its alpha stages give it (the colour factor's alpha and its corners'
@@ -167,8 +189,51 @@ void effect_light_note(UINT primitives) {
     const XMMATRIX back=XMMatrixInverse(&det,XMLoadFloat4x4(reinterpret_cast<const XMFLOAT4X4 *>(&glow_view_)));
     XMFLOAT3 at; XMStoreFloat3(&at,XMVector3TransformCoord(seen,back));
     if(!std::isfinite(at.x+at.y+at.z)) return;
-    // Its colour: the texture's mean (weighed by its alpha) times the game's colour factor where a stage reads it.
-    if(tex_[0]->GetType()!=D3DRTYPE_TEXTURE) return;
+    float colour[3],amount,corner_alpha;
+    if(!effect_draw_colour(colour,amount,corner_alpha)) return;
+    amount*=(std::min)(float(primitives),64.f)/8;   // (a burst of many sprites counts for more than one card)
+    amount=(std::max)(amount,effect_light_cover(world*view*back,corner_alpha));   // (whichever is more)
+    if(!(colour[0]+colour[1]+colour[2]>0.02f) || !(amount>0)) return;
+    ++effect_light_draws_;
+    for(auto &l:effect_lights_) {   // within 1.5 units of one already there: the same light
+        const float dx=l.at[0]-at.x,dy=l.at[1]-at.y,dz=l.at[2]-at.z;
+        if(dx*dx+dy*dy+dz*dz>1.5f*1.5f) continue;
+        const float w=l.weight+amount;
+        l.at[0]=(l.at[0]*l.weight+at.x*amount)/w; l.at[1]=(l.at[1]*l.weight+at.y*amount)/w; l.at[2]=(l.at[2]*l.weight+at.z*amount)/w;
+        for(int i=0;i<3;++i) l.colour[i]+=colour[i]*amount;
+        l.weight=w;
+        return;
+    }
+    if(effect_lights_.size()>=64) return;
+    EffectLight l; l.at[0]=at.x; l.at[1]=at.y; l.at[2]=at.z; l.weight=amount; l.kind=effect_light_kind_;
+    for(int i=0;i<3;++i) l.colour[i]=colour[i]*amount;
+    effect_lights_.push_back(l);
+}
+// One draw of a glowing crystal's picture into the world picture (Device::prepare): its colour into its kind's
+// (crystal_kind_colours_), until the kind is well known.
+void effect_crystal_note(UINT primitives) {
+    const auto &flames=scenery_->registry.lamps->flames();
+    if(size_t(effect_crystal_)>=flames.size()) return;
+    const LampFlame &f=flames[size_t(effect_crystal_)];
+    auto &kind=crystal_kind_colours_[uint64_t(f.shown)|(uint64_t(f.sheet)<<32)];
+    if(kind[3]>=200.f) return;   // (well known: no more to learn)
+    float colour[3],amount,corner_alpha;
+    if(!effect_draw_colour(colour,amount,corner_alpha)) return;
+    amount*=(std::min)(float(primitives),64.f)/8;
+    if(!(colour[0]+colour[1]+colour[2]>0.02f) || !(amount>0)) return;
+    for(int i=0;i<3;++i) kind[i]+=colour[i]*amount;
+    if((kind[3]+=amount)>=200.f) {
+        const float most=(std::max)(kind[0],(std::max)(kind[1],kind[2]));
+        char shown[5]; for(unsigned i=0;i<4;++i) { const char c=char((f.shown>>(8*i))&255); shown[i]=c>=32 && c<=126 ? c : '?'; } shown[4]=0;
+        log("native: lamps you see: crystals showing %s (%s) are drawn in colour (%.2f %.2f %.2f): their light's",shown,f.sheet ? "sheet" : "picture",
+            kind[0]/most,kind[1]/most,kind[2]/most);
+    }
+}
+// The colour one effect draw adds: its texture's mean (weighed by its alpha) times the game's colour factor where a stage
+// reads it, and its corners' own colours; `amount` its opacity from those, `corner_alpha` its corners' alone. False: no
+// texture.
+bool effect_draw_colour(float colour[3],float &amount,float &corner_alpha) {
+    if(!tex_[0] || tex_[0]->GetType()!=D3DRTYPE_TEXTURE) return false;
     auto &image=static_cast<Texture8 *>(tex_[0])->img;
     uint32_t mean=0x808080;
     if(const auto known=effect_light_colours_.find(image.res); known!=effect_light_colours_.end()) mean=known->second;
@@ -181,8 +246,8 @@ void effect_light_note(UINT primitives) {
         if(effect_light_colours_.size()>4096) effect_light_colours_.clear();
         effect_light_colours_.emplace(image.res,mean);
     }
-    float colour[3]{float((mean>>16)&255)/255,float((mean>>8)&255)/255,float(mean&255)/255};
-    float amount=1,corner_alpha=1;
+    colour[0]=float((mean>>16)&255)/255; colour[1]=float((mean>>8)&255)/255; colour[2]=float(mean&255)/255;
+    amount=1; corner_alpha=1;
     bool factor=false;
     for(unsigned s=0;s<2;++s) for(const auto arg:{D3DTSS_COLORARG1,D3DTSS_COLORARG2}) factor=factor || (tss_[s][arg]&D3DTA_SELECTMASK)==D3DTA_TFACTOR;
     if(factor) {
@@ -213,23 +278,7 @@ void effect_light_note(UINT primitives) {
             if(n) { for(int i=0;i<3;++i) colour[i]*=sum[i]/(255*n); corner_alpha=sum[3]/(255*n); amount*=corner_alpha; }
         }
     }
-    amount*=(std::min)(float(primitives),64.f)/8;   // (a burst of many sprites counts for more than one card)
-    amount=(std::max)(amount,effect_light_cover(world*view*back,corner_alpha));   // (whichever is more)
-    if(!(colour[0]+colour[1]+colour[2]>0.02f) || !(amount>0)) return;
-    ++effect_light_draws_;
-    for(auto &l:effect_lights_) {   // within 1.5 units of one already there: the same light
-        const float dx=l.at[0]-at.x,dy=l.at[1]-at.y,dz=l.at[2]-at.z;
-        if(dx*dx+dy*dy+dz*dz>1.5f*1.5f) continue;
-        const float w=l.weight+amount;
-        l.at[0]=(l.at[0]*l.weight+at.x*amount)/w; l.at[1]=(l.at[1]*l.weight+at.y*amount)/w; l.at[2]=(l.at[2]*l.weight+at.z*amount)/w;
-        for(int i=0;i<3;++i) l.colour[i]+=colour[i]*amount;
-        l.weight=w;
-        return;
-    }
-    if(effect_lights_.size()>=64) return;
-    EffectLight l; l.at[0]=at.x; l.at[1]=at.y; l.at[2]=at.z; l.weight=amount; l.kind=effect_light_kind_;
-    for(int i=0;i<3;++i) l.colour[i]=colour[i]*amount;
-    effect_lights_.push_back(l);
+    return true;
 }
 // Into the hand-off's lamps, after the lamps and torches: each as a spell's light (kind 3: a ball of light on the
 // characters within it, look_lamps.hlsli's spell_ball), its colour kept and its strength by what was drawn there (1 at

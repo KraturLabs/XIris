@@ -34,7 +34,7 @@ Open the settings panel with `/xiris` in Ashita or `//xiris` in Windower. Under 
 
 - **Ray-traced sun and moon shadows:** Buildings, trees, fences and characters cast shadows that follow the time of day. Light filters through leaves and openings, with shadow edges that soften naturally.
 - **Global illumination (GI):** Light bounces off walls and ground, brightens shaded areas and carries the colors of nearby surfaces. Skylight adds natural ambient lighting.
-- **Ray-traced local lights:** Lamps and torches illuminate their surroundings and cast shadows instead of shining through walls. Missing lamp lights can be restored, and glowing crystals, including Home Points, can give off light. Existing window lights are supported too.
+- **Ray-traced local lights:** Lamps and torches illuminate their surroundings and cast shadows instead of shining through walls. Missing lamp lights can be restored, and glowing crystals, including Home Points, Waypoints, Ethereal Ingresses and Veridical Confluxes, can give off light in their own colour. Existing window lights are supported too.
 - **Spell and ability lighting:** Spells, job abilities, weapon skills and monster attacks cast colored light and shadows on nearby surfaces. This feature works, but is still being refined to look more natural.
 - **Ambient occlusion (AO):** Adds subtle shading where surfaces meet, such as corners, underneath objects and around character equipment.
 - **Day and night lighting:** Smooth sunrises and sunsets, moving shadows and adjustable nighttime darkness, while lamps and torches retain their light.
