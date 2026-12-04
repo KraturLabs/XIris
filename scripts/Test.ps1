@@ -1,7 +1,8 @@
 [CmdletBinding()]
 param(
     [switch]$NoHelper,          # leave out the helper's test, the only one that uses the graphics card (about a minute)
-    [string[]]$ClientImages     # FFXiMain.dll as unpacked images (not distributed): the tests that search the game's code need them
+    [string[]]$ClientImages     # FFXiMain.dll as unpacked images (not distributed): the tests that search the game's code need them.
+                                # Without it, the environment variable XIRIS_CLIENT_IMAGES names them (separated by ;)
 )
 # Builds (scripts\Build.ps1 -Tests) and runs every offline test. The exit code is the number that failed or could not run.
 $ErrorActionPreference = 'Stop'
@@ -25,11 +26,15 @@ $tests = @(
     @{ Name = 'material maps'; Run = "$bin\material-maps-tests.exe" },
     @{ Name = 'settings panel'; Run = "$bin\panel-tests.exe" }
 )
+if (-not $ClientImages -and $env:XIRIS_CLIENT_IMAGES) { $ClientImages = @($env:XIRIS_CLIENT_IMAGES -split ';' | Where-Object { $_ }) }
 if ($ClientImages) {
     $tests += @{ Name = 'scene registry'; Run = "$bin\m1-scene-registry-tests.exe"; With = $ClientImages },
         @{ Name = 'scene registry, data only'; Run = "$bin\m1-scene-registry-tests.exe"; With = @('--data-only') + $ClientImages }
     foreach ($image in $ClientImages) { $tests += @{ Name = "client discovery, $image"; Run = "$bin\native-processor-tests.exe"; With = , $image } }
 } else { Write-Host 'Without -ClientImages: the scene registry and client discovery tests are left out.' }
+# The shader translator's test assembles its programs with D3DX (d3dx9_43.dll, the old DirectX runtime).
+if (Test-Path "$env:WINDIR\SysWOW64\d3dx9_43.dll") { $tests += @{ Name = 'shader translator'; Run = (Join-Path $repo 'build\sm1test\RelWithDebInfo\sm1test.exe') } }
+else { Write-Host 'Without d3dx9_43.dll: the shader translator test is left out.' }
 if (-not $NoHelper) {
     $tests += @{ Name = 'helper'; Run = "$bin\look-helper-tests.exe"; With = "$bin\xiris-helper.exe", '--debug' }
 }
