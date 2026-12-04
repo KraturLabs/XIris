@@ -39,6 +39,9 @@ if ($ClientImages) {
 # The shader translator's test assembles its programs with D3DX (d3dx9_43.dll, the old DirectX runtime).
 if (Test-Path "$env:WINDIR\SysWOW64\d3dx9_43.dll") { $tests += @{ Name = 'shader translator'; Run = (Join-Path $repo 'build\sm1test\RelWithDebInfo\sm1test.exe') } }
 else { Write-Host 'Without d3dx9_43.dll: the shader translator test is left out.' }
+# The Windower add-on's test is Lua, as the add-on is (Windower runs LuaJIT).
+if (Get-Command luajit -ErrorAction SilentlyContinue) { $tests += @{ Name = 'Windower add-on'; Run = 'luajit'; With = , (Join-Path $repo 'tests\xiris-windower-addon-test.lua') } }
+else { Write-Host 'Without luajit: the Windower add-on''s test is left out.' }
 if (-not $NoHelper) {
     $tests += @{ Name = 'helper'; Run = "$bin\look-helper-tests.exe"; With = "$bin\xiris-helper.exe", '--debug' }
 }
