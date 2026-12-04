@@ -957,10 +957,22 @@ void look_lamps_frame(bool own) {
                     return false;
                 }),added_lamps_.end());
                 // Glowing crystals (lamps_crystals) whose kind has no light of the game's by any of them, so no twin to
-                // borrow from: one light each (a crystal's pictures within 2 units are one crystal).
+                // borrow from: one light each (a crystal's pictures within 2 units are one crystal). Not those that look
+                // wrong lit, chosen by eye in each zone: by what they show, and where a kind of that name lights well
+                // elsewhere, also their generator's folder. Cermet Headstones and their like (lig1; ligh in zcry), Pso'Xja's
+                // and the Shrouded Maw's small crystals, the Chamber of Oracles' (cry1 and cry2 in evnt), Provenance's, the
+                // Celestial Nexus' (area in effe; the Hall of the Gods' are in ligh).
+                struct NoLight { char shown[5],folder[5]; };
+                static constexpr NoLight kNoOwnLight[]{{"lig1",""},{"ligh","zcry"},{"dcr1",""},{"myo1",""},{"myo2",""},{"ecy1",""},
+                    {"kab1",""},{"tna1",""},{"panh",""},{"pah2",""},{"pah3",""},{"dcry",""},{"dmy0",""},{"cry1","evnt"},{"cry2","evnt"},
+                    {"fla1",""},{"glo1",""},{"area","effe"}};
+                const auto no_own_light=[](const LampFlame &f) {
+                    for (const NoLight &k:kNoOwnLight) if (!memcmp(&f.shown,k.shown,4) && (!k.folder[0] || !memcmp(&f.folder,k.folder,4))) return true;
+                    return false;
+                };
                 crystal_lamps_.clear();
                 if (glows&2) for (size_t i=0;i<n;++i) {
-                    if (flames[i].glow!=GlowCrystal || (flame_by_[i]&4)) continue;
+                    if (flames[i].glow!=GlowCrystal || (flame_by_[i]&4) || no_own_light(flames[i])) continue;
                     bool taken=false;
                     for (const uint32_t c:crystal_lamps_) if (d2(flames[c].at,flames[i].at)<=kSame) { taken=true; break; }
                     if (!taken) crystal_lamps_.push_back(uint32_t(i));
@@ -1089,11 +1101,12 @@ void look_lamps_frame(bool own) {
         // Confluxes (2402, 2321). Each lights from its crystal's middle, `middle` units above its place (+y is down), as a
         // light `width` units across, the crystal's size, so its own body never blocks it (the shaders' lamp_stop), in
         // the crystal's colour. (Measured in game: a Home Point's pale blue crystal floats from 0.1 to 2.2 units up; an
-        // Ingress is a white swirl; a Waypoint is a small gold frame with an amber crystal 1.2 up; a Conflux's pink core
-        // glows between its two halves, 2 up; the [S] zones' Confluxes glow violet.)
+        // Ingress is a white swirl; a Waypoint is a small gold frame whose essence, a blue glow at its lower tip, floats
+        // 0.7 up (by noon and by night 0 red, 0.42 green to 1 blue over what is around it; a little red added, as it
+        // looks); a Conflux's pink core glows between its two halves, 2 up; the [S] zones' Confluxes glow violet.)
         struct CrystalModel { uint16_t model; float middle,width,colour[3]; };
         static constexpr CrystalModel kCrystalModels[]{{51,1.2f,2.4f,{0.55f,0.75f,1.f}},{2492,1.8f,2.f,{1.f,0.9f,0.8f}},
-            {2420,1.2f,1.6f,{1.f,0.82f,0.46f}},{2402,2.f,4.5f,{1.f,0.58f,0.79f}},{2321,2.f,4.5f,{0.7f,0.5f,1.f}}};
+            {2420,0.7f,1.6f,{0.3f,0.45f,1.f}},{2402,2.f,4.5f,{1.f,0.58f,0.79f}},{2321,2.f,4.5f,{0.7f,0.5f,1.f}}};
         if (look_used_.lamps_crystals) for (const auto &[key,o]:scenery_->registry.actor_objects) {
             if (!o || o->hidden || o->entity_id<0x1000000) continue;   // (an NPC's server id: never a player)
             const auto m=std::find_if(std::begin(kCrystalModels),std::end(kCrystalModels),[&](const CrystalModel &c) { return c.model==o->model; });
