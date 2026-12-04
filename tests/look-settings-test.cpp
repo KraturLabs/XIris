@@ -655,7 +655,8 @@ int main() {
         {
             LookOptions m = s; m.sun = 1;
             CHECK(LookOptions{}.sun_maps == 0 && look_values(m).find("\nsun_maps=0\n") != npos);
-            CHECK(look_apply_command(m, "sun maps on") && m.sun_maps == 1 && look_values(m).find("\nsun_maps=1\n") != npos &&
+            const unsigned previous_serial = m.helper_serial;
+            CHECK(look_apply_command(m, "sun maps on") && m.sun_maps == 1 && m.helper_serial == previous_serial + 1 && look_values(m).find("\nsun_maps=1\n") != npos &&
                   look_describe(m).find("shadow maps") != npos && look_apply_command(m, "sun maps off") && m.sun_maps == 0);
             // On: as a card without ray tracing, what needs rays is off in what the frame uses, also under a check that would
             // hold it on (GI's views, a path tracing view, AO Only, the light sources); the shadows and our own light stay.

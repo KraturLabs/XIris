@@ -458,6 +458,7 @@ bool look_apply_command(LookOptions &o, const char *line) {
         ok = flag(count, "off", "on", next.sun_soft);
     } else if (n == 3 && is(verb, "sun") && is(word, "maps")) {   // shadow maps in place of rays
         ok = flag(count, "off", "on", next.sun_maps);
+        if (ok && next.sun) ++next.helper_serial;   // changing method can recover from a failed ray or map pass
     } else if (n == 3 && is(verb, "sun") && is(word, "size")) {   // ... by the light's size in degrees
         ok = number(count, 0.1f, 2, next.sun_size);
     } else if (n == 3 && is(verb, "lamps") && is(word, "strength")) {   // lamps and torches as our own lights: how strong

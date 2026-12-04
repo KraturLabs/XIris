@@ -306,6 +306,7 @@ std::vector<Row> sun(const C &c) {
         state(s == "on" ? f("Active%s: %s objects near you cast shadows (%s shapes built).", maps ? ", from shadow maps" : "",
                 c.str("state_sun_casters", "?").c_str(), c.str("state_sun_shapes", "?").c_str())
             : s == "waiting" ? "Paused this moment: " + c.str("state_sun_why", "") + "."
+            : s == "stopped" ? "Shadow rendering stopped: " + c.str("state_sun_why", "") + "."
             : s == "unavailable" ? "Unavailable in the helper (code " + c.str("state_sun_code", "?") + ")."
             : s == "starting" ? "Starting." : ""),
         no_rays ? state("Shadow method: Shadow Maps (automatic on this graphics card).") :

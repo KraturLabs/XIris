@@ -2352,7 +2352,7 @@ std::string look_values_state(const LookOptions &want) const {
         "starting" : link.state()==LookLink::Dead ? "stopped" : "off";
     const char *dlss=!want.dlss ? "off" : sr==look::PartFailed ? "failed" : sr==look::PartStalled ? "stalled" :
         helper_dlss_output(want.dlss) ? "on" : "making";
-    const char *sun_state=!want.sun ? "off" : sun==look::PartFailed ? "unavailable" :
+    const char *sun_state=!want.sun ? "off" : link.state()==LookLink::Dead ? "stopped" : sun==look::PartFailed ? "unavailable" :
         sun==look::PartReady ? (!strcmp(sun_why_,"active") ? "on" : "waiting") : "starting";
     const char *sun_own=!want.sun_own ? "off" : sun_own_state_>=SunOwnNoShaders ? "unavailable" :
         sun_own_state_==SunOwnOn && !strcmp(sun_state,"on") ? "on" : "waiting";
@@ -2384,7 +2384,8 @@ std::string look_values_state(const LookOptions &want) const {
         "state_vr=%u\nstate_rt=%s\nstate_rt_why=%s\nstate_sun_features=%u\nstate_dlss_available=%s\nstate_dlss_why=%s\nstate_traced=%s\n"
         "state_upscaler=%s\nstate_fsr_available=%s\nstate_fsr_why=%s\n",
         want.look ? "on" : "off",look_off_reason_ ? look_off_reason_ : "",helper,dlss,sr_code,sun_state,sun_code,
-        !strcmp(sun_state,"on") ? (look_used_.sun_maps ? "shadow maps" : "ray-traced") : !strcmp(sun_state,"waiting") ? sun_why_ : sun_state,casters,shapes,sun_stats_.sent_cutouts,sun_stats_.overflow,sun_smooth_state(want).c_str(),
+        !strcmp(sun_state,"on") ? (look_used_.sun_maps ? "shadow maps" : "ray-traced") : !strcmp(sun_state,"waiting") ? sun_why_ : !strcmp(sun_state,"stopped") ? link.why() : sun_state,
+        casters,shapes,sun_stats_.sent_cutouts,sun_stats_.overflow,sun_smooth_state(want).c_str(),
         world_picture_ ? world_picture_->real_width() : 0u,world_picture_ ? world_picture_->real_height() : 0u,
         backbuffer_ ? backbuffer_->width() : 0u,backbuffer_ ? backbuffer_->height() : 0u,
         legacy_shadows_state(),scenery_detail_state(),want.dlss,look_fallback_ ? look_fallback_ : "",sun_own,bounce,
