@@ -101,6 +101,12 @@ namespace xi12::native
 			frame_times = std::make_unique<FrameTimes>(dll_dir());
 			look_link.times(true);   // the helper's per-pass timestamps too (look-times.csv)
 		}
+		// AMD's frame generation version, e.g. "3.1" (default "auto": AMD's loader picks; on a Radeon RX 9000 its newest).
+		if (const std::string fg = cfg("native.fsr_framegen", "auto"); fg != "auto" && !fg.empty() && fg.size() < 16)
+		{
+			look_link.fsr_framegen(std::wstring(fg.begin(), fg.end()));
+			log("native: AMD's frame generation asked for version %s (native.fsr_framegen)", fg.c_str());
+		}
 		// Readback waits poll the fence this long before sleeping on the event: FFXI's probe readbacks are short GPU
 		// round trips, and the event's wake-up latency cost ~12% FPS in a crowd.
 		spin_us = cfg_int("native.readback_spin_us", 2000);

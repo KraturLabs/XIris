@@ -1,5 +1,6 @@
 // AMD's FSR upscaler and frame generation in the look helper (look_fsr.hpp).
 #include "look_fsr.hpp"
+#include <algorithm>
 #include <cmath>
 #include <string>
 #include <ffx_api.h>
@@ -220,6 +221,44 @@ bool FsrFg::create(ID3D12GraphicsCommandList *, unsigned width, unsigned height,
     c.displaySize = {width, height};
     c.maxRenderSize = {render_w, render_h};
     c.backBufferFormat = ffxApiGetSurfaceFormatDX12(DXGI_FORMAT(format));
+    // native.fsr_framegen (XI12_FSR_FG at the helper's start, e.g. "3.1"): the newest of the loader's versions for this card
+    // whose name starts so, in place of its own pick (on a Radeon RX 9000 its machine-learned one). None: its own pick.
+    ffxOverrideVersion pick{};
+    pick.header.type = FFX_API_DESC_TYPE_OVERRIDE_VERSION;
+    char wanted[16] = "";
+    const DWORD wanted_length = GetEnvironmentVariableA("XI12_FSR_FG", wanted, sizeof wanted);
+    if (wanted_length > 0 && wanted_length < sizeof wanted) {
+        uint64_t ids[16]{}, count = 16;
+        const char *names[16]{};
+        ffxQueryDescGetVersions q{};
+        q.header.type = FFX_API_QUERY_DESC_TYPE_GET_VERSIONS;
+        q.createDescType = FFX_API_CREATE_CONTEXT_DESC_TYPE_FRAMEGENERATION;
+        q.device = dev_;
+        q.outputCount = &count;
+        q.versionIds = ids;
+        q.versionNames = names;
+        const bool listed = F(functions_).Query(nullptr, &q.header) == FFX_API_RETURN_OK;
+        unsigned best[3] = {};
+        const char *chosen = nullptr;
+        std::string all;
+        for (uint64_t k = 0; listed && k < count && k < 16; ++k) {
+            if (!names[k])
+                continue;
+            all += all.empty() ? names[k] : std::string(", ") + names[k];
+            unsigned v[3] = {};
+            sscanf_s(names[k], "%u.%u.%u", &v[0], &v[1], &v[2]);
+            if (strncmp(names[k], wanted, wanted_length) == 0 && (!chosen || std::lexicographical_compare(best, best + 3, v, v + 3)))
+                pick.versionId = ids[k], best[0] = v[0], best[1] = v[1], best[2] = v[2], chosen = names[k];
+        }
+        if (chosen)
+            version.header.pNext = &pick.header;
+        if (log_) {
+            fprintf(log_, "fsr: frame generation versions for this card: %s; native.fsr_framegen %s: %s%s\n",
+                    all.empty() ? "none listed" : all.c_str(), wanted, chosen ? "taking " : "none matches, AMD's loader picks",
+                    chosen ? chosen : "");
+            fflush(log_);
+        }
+    }
     ffxContext context = nullptr;
     const ffxReturnCode_t r = F(functions_).CreateContext(&context, &c.header, nullptr);
     if (r != FFX_API_RETURN_OK || !context)
