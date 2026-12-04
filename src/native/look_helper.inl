@@ -1213,6 +1213,13 @@ uint64_t sun_layer_draws_=0;
 // the directional light nearest the zone light's direction (degrees off it, and its brightness as a share of it).
 uint64_t sun_layer_misses_=0;
 float sun_layer_miss_off_=360.f,sun_layer_miss_share_=0.f;
+// ... and our bodies' draws (sun_body_material_copies): the copies' brightness as a share of the zone light's; draws with
+// no copy, those of them with a light in its direction (left out by brightness: their shares), the nearest light of the
+// rest, and the most lights such a draw had; and draws under a zone light too dim to compare with (none looked for).
+float body_copy_least_=FLT_MAX,body_copy_most_=0.f;
+uint64_t body_copy_misses_=0,body_miss_near_=0,body_zone_dim_=0;
+float body_miss_least_=FLT_MAX,body_miss_most_=0.f,body_miss_off_=360.f,body_miss_share_=0.f;
+unsigned body_miss_lights_=0;
 void count_sun_draw() {
     if (!sun_draw_kind_) return;
     if (sun_layer_) { if (sun_draw_kind_==SunDrawShare) ++sun_layer_draws_; return; }
@@ -1230,7 +1237,7 @@ SunBodyLight sun_body_zone() const {
 // theirs, but before each pass's gain, so every pass of the body gets the same answer; lamps marked by `lamp_lights`
 // (lamp keys exist only where the lamp registry watches bodies: the eyes, M3/M4 and the inspection build's
 // native.scene_light_keys; in flat play there are none). 0 while characters take no share this frame.
-template<class Tint> uint32_t sun_body_material_copies(const scene::Material &m,uint32_t lamp_lights,Tint &&tint) const {
+template<class Tint> uint32_t sun_body_material_copies(const scene::Material &m,uint32_t lamp_lights,Tint &&tint) {
     if (!look_used_.sun_characters || sun_light_frame_!=r_.frame || sun_fixed_kept_) return 0;
     SunBodyLight set[8];
     const unsigned n=(std::min)(m.light_count,8u);
@@ -1241,7 +1248,26 @@ template<class Tint> uint32_t sun_body_material_copies(const scene::Material &m,
         for (unsigned c=0;c<3;++c) { set[i].diffuse[c]=l.diffuse[c]; set[i].direction[c]=l.direction[c]; }
         set[i].lamp_key=(lamp_lights>>i)&1;
     }
-    return sun_body_copies(set,n,sun_body_zone(),sun_all_on_);
+    const SunBodyLight zone=sun_body_zone();
+    const uint32_t copies=sun_body_copies(set,n,zone,sun_all_on_ ? SunCopyTest::Loose : SunCopyTest::Body);
+    if (!sun_zone_dim()) {   // (for the log: how near the copies' brightness is to the limits, and what a body without one had)
+        const double zb=(std::max)(sun_body_brightness(zone.diffuse),1e-6);
+        for (unsigned i=0;i<n;++i) if (copies>>i&1) {
+            const float share=float(sun_body_brightness(set[i].diffuse)/zb);
+            body_copy_least_=(std::min)(body_copy_least_,share); body_copy_most_=(std::max)(body_copy_most_,share);
+        }
+        double off,share;
+        if (!copies) {
+            ++body_copy_misses_; body_miss_lights_=(std::max)(body_miss_lights_,n);
+            if (sun_body_nearest(set,n,zone,off,share)) {
+                if (off<=kSunAngleDegrees) {   // in its direction: left out by brightness alone
+                    ++body_miss_near_;
+                    body_miss_least_=(std::min)(body_miss_least_,float(share)); body_miss_most_=(std::max)(body_miss_most_,float(share));
+                } else if (off<body_miss_off_) { body_miss_off_=float(off); body_miss_share_=float(share); }
+            }
+        }
+    } else ++body_zone_dim_;
+    return copies;
 }
 // A draw of the game's own: the lights it set (after its gain and tint), by slot as build_ffvs reads them (no lamp keys).
 uint32_t sun_body_device_copies() const {
@@ -1254,7 +1280,7 @@ uint32_t sun_body_device_copies() const {
         set[i].diffuse[0]=l.Diffuse.r; set[i].diffuse[1]=l.Diffuse.g; set[i].diffuse[2]=l.Diffuse.b;
         set[i].direction[0]=l.Direction.x; set[i].direction[1]=l.Direction.y; set[i].direction[2]=l.Direction.z;
     }
-    return sun_body_copies(set,n,sun_body_zone(),sun_all_on_);
+    return sun_body_copies(set,n,sun_body_zone(),sun_all_on_ ? SunCopyTest::Loose : SunCopyTest::Body);
 }
 // In prepare, before its targets are bound: this draw's sun copies when it is a lit fixed-function character draw into
 // the world picture (view 0) while the sun's two pictures are open this frame, at their size; else 0 (sun_draw_kind_
@@ -1348,14 +1374,8 @@ uint32_t sun_layer_draw(const VertexDecl &decl,bool translated,bool &kind) {
     uint32_t copies=sun_body_copies(set,n,zone);
     if (!copies && !sun_zone_dim()) {   // (for the log: a draw of this kind with no copy, and how near its nearest directional light came)
         ++sun_layer_misses_;
-        const double zl=sqrt(double(zone.direction[0])*zone.direction[0]+double(zone.direction[1])*zone.direction[1]+double(zone.direction[2])*zone.direction[2]);
-        for (unsigned i=0;i<n;++i) {
-            const double len=sqrt(double(set[i].direction[0])*set[i].direction[0]+double(set[i].direction[1])*set[i].direction[1]+double(set[i].direction[2])*set[i].direction[2]);
-            if (!set[i].directional || !(len>0) || !(zl>0)) continue;
-            const double c=(set[i].direction[0]*zone.direction[0]+set[i].direction[1]*zone.direction[1]+set[i].direction[2]*zone.direction[2])/(len*zl);
-            const float off=float(acos((std::min)(1.0,(std::max)(-1.0,c)))*180/3.14159265358979323846);
-            if (off<sun_layer_miss_off_) { sun_layer_miss_off_=off; sun_layer_miss_share_=float(sun_body_brightness(set[i].diffuse)/(std::max)(sun_body_brightness(zone.diffuse),1e-6)); }
-        }
+        double off,share;
+        if (sun_body_nearest(set,n,zone,off,share) && off<sun_layer_miss_off_) { sun_layer_miss_off_=float(off); sun_layer_miss_share_=float(share); }
     }
     // Under a zone light too dim to compare with, every draw of this kind is taken for a layer: it keeps the variant, so
     // the covered floor does not jump to the game's flat light and back as the moon fades and the sun arrives.
@@ -2604,6 +2624,17 @@ bool look_sun_frame(const SceneRegistry &scene,const DirectX::XMFLOAT3 &eye,cons
                 "pictures (none that frame, another size or no depth)",
                 static_cast<unsigned long long>(sun_body_draws_[SunDrawShare]),static_cast<unsigned long long>(sun_body_stock_draws_),
                 static_cast<unsigned long long>(sun_body_draws_[SunDrawLate]),static_cast<unsigned long long>(sun_body_draws_[SunDrawMissed]));
+        if (body_copy_misses_ || body_copy_most_>0.f || body_zone_dim_)   // our bodies' lights against the zone light's (sun_bodies.hpp)
+            log("native: sun: characters' copies: %.2f to %.2f of the zone light's brightness; %llu of our bodies' draws had none "
+                "(%s): %llu of them a light in its direction at %.2f to %.2f of its brightness, the rest's nearest light %.2f degrees "
+                "off at %.2f of it; at most %u lights in such a draw; %llu more drawn while the zone light was too dim to compare "
+                "with (none looked for)",
+                body_copy_most_>0.f ? body_copy_least_ : 0.f,body_copy_most_,static_cast<unsigned long long>(body_copy_misses_),
+                sun_all_on_ ? "ours added" : "the game's light kept",static_cast<unsigned long long>(body_miss_near_),
+                body_miss_near_ ? body_miss_least_ : 0.f,body_miss_most_,body_miss_off_<360.f ? body_miss_off_ : 0.f,body_miss_share_,
+                body_miss_lights_,static_cast<unsigned long long>(body_zone_dim_));
+        body_copy_least_=body_miss_least_=FLT_MAX; body_copy_most_=body_miss_most_=body_miss_share_=0.f; body_miss_off_=360.f;
+        body_copy_misses_=body_miss_near_=body_zone_dim_=0; body_miss_lights_=0;
         if (look_used_.sun_bounce && sun_assets_)   // bounce light: what it is doing, its light, the surface colours it bounces off
         {
             log("native: bounce light: %s; the sun or moon (%.3f %.3f %.3f), the sky (%.3f %.3f %.3f); the finest grid's first cell "
