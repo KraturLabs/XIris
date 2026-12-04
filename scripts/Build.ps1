@@ -38,6 +38,7 @@ if ($Tests) {
         'vr-settings-tests', 'look-helper-tests', 'rt-pack-tests', 'material-maps-tests', 'sun-casters-tests', 'sun-bodies-tests',
         'native-frame-times-tests', 'celestial-time-tests', 'game-time-tests', 'crash-record-tests', 'log-trim-tests', 'driver-keys-tests', 'panel-tests')
     $out += "build\renderer-tests\$Config"
+    Build-Project 'tests\sm1test' 'sm1test' 'Win32' @() @('sm1test')   # the shader translator's own test
 }
 Build-Project 'src\rtworker' 'helper' 'x64' @() @('xiris-helper')
 foreach ($folder in $out) {
