@@ -1,7 +1,10 @@
 # Changes
 
-## Unreleased
+## 1.0.11
 
+- New setting for AMD's frame generation: on a Radeon RX 9000, AMD runs its newer machine-learned frame generation by
+  default. The line `native.fsr_framegen = 3.1` in `xiris.ini` (beside `d3d8.dll`) runs the older FSR 3.1 one instead,
+  which every card has; without the line, nothing changes. Read when the game starts. For KraturLabs/XIris#56.
 - The download comes with its shaders already compiled (`shader-cache.bin`, beside `d3d8.dll`). After installing or
   updating XIris, the first zones no longer freeze for up to a second or more while XIris compiles them. Copy it over
   the one in your game folder: the old one only holds the shaders of earlier versions.
