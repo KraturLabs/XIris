@@ -5043,6 +5043,8 @@ namespace xi12::native
 			if (effect_light_kind_ && !independent_view_target_ && !ui_count_ &&
 				(rt_->img == world_picture_ || (stereo_.mode && stereo_selected_ && rt_ == stereo_scene_.Get())))
 				effect_light_note(primitive_count);
+			if (effect_crystal_ >= 0 && !independent_view_target_ && !ui_count_ && rt_->img == world_picture_)
+				effect_crystal_note(primitive_count);   // (a glowing crystal's colour, for its light: look_helper.inl)
 
 			// vertex input and shaders
 			const VertexDecl *decl = nullptr;

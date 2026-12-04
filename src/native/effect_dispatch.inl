@@ -58,10 +58,12 @@ static void __cdecl effect_order_dispatch(uintptr_t element) {
 #endif
     ++self.effect_scope_;   // (DLSS's effects mask: an effect draws)
     const uint32_t prior_light=self.effect_light_enter(element);   // (light from spells and abilities)
+    const int32_t prior_crystal=self.effect_crystal_enter(element);   // (a glowing crystal's colour, for its light)
     const bool prior_halo=self.lamp_halo_hidden_;
     self.lamp_halo_hidden_=self.lamp_halo_card(element);   // (a lamp's glow card, lamp_halos off: its draws are dropped in prepare)
     reinterpret_cast<void(__thiscall *)(uintptr_t)>(method)(element);
     self.lamp_halo_hidden_=prior_halo;
+    self.effect_crystal_=prior_crystal;
     self.effect_light_kind_=prior_light;
     --self.effect_scope_;
 #ifdef XI12_ACTOR_HANDOFF

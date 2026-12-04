@@ -355,6 +355,20 @@ std::vector<uint8_t> flame_by_;
 std::vector<const LampLight *> lights_with_flame_;
 std::vector<AddedLamp> added_lamps_;
 std::vector<uint32_t> crystal_lamps_;   // glowing crystals of a kind the game lights none of: a light of their own (lamps_crystals)
+// A glowing crystal's light is a ball this many units across at its pictures' place, nothing in which blocks it (the
+// shaders' lamp_stop): the crystal around that place.
+static constexpr float kCrystalWidth=3.f;
+// A crystal's light colour, its brightest channel 1: its kind's as the game draws it (crystal_kind_colours_), pale blue
+// until one is seen.
+std::array<float,3> crystal_colour(uint64_t kind) const {
+    std::array<float,3> c{0.55f,0.75f,1.f};
+    const auto seen=crystal_kind_colours_.find(kind);
+    if (seen==crystal_kind_colours_.end()) return c;
+    const auto &s=seen->second;
+    const float most=(std::max)(s[0],(std::max)(s[1],s[2]));
+    if (most>0) for (int i=0;i<3;++i) c[i]=s[i]/most;
+    return c;
+}
 bool lamp_halo_hidden_=false;   // this effect draw is a lamp's glow card, not drawn (lamp_halos off; effect_order_dispatch)
 // A lamp's glow card (lamp_halos off): a card kept turned to the screen whose generator is a placed flat picture of a kind
 // that is a light source's (flame_by_ bit 4, from the lamp pairing), so a fountain's spray, smoke or a spell keeps its own.
@@ -724,7 +738,7 @@ void look_lamps_frame(bool own) {
         if (bounce_lamp_epoch_!=sun_epoch_) {
             bounce_lamp_power_.clear(); lamp_kept_.clear(); lamp_kind_.clear(); lamp_last_.clear(); added_lamp_power_.clear(); added_at_once_.clear(); crystal_npc_power_.clear();
             zone_lights_.clear(); lamp_kinds_.clear(); flame_by_.clear(); lights_with_flame_.clear(); added_lamps_.clear(); lamp_pairing_version_=UINT32_MAX;
-            kind_gain_.clear();
+            kind_gain_.clear(); crystal_kind_colours_.clear();
             bounce_lamp_epoch_=sun_epoch_;
         }
         // A town's part swapped: the second pool's light references now stand for the new part's lights, and a record
@@ -971,9 +985,11 @@ void look_lamps_frame(bool own) {
             // carries the same light when its part is not loaded.
             for (const LampLight *z:lights_with_flame_) if (z->part && z->lit && z->full>0 && z->colour[0]+z->colour[1]+z->colour[2]>0)
                 for (unsigned k=0;k<z->lamp_flame_count;++k) registry->flame_light(z->lamp_flames[k],z->light.Range,z->full,z->colour,z->always);
+            // (A glowing crystal's light, the game's or ours, is as wide as the crystal: nothing inside it blocks it.)
+            const auto width_of=[](const LampFlame &f) { return f.glow==GlowCrystal ? kCrystalWidth : 0.f; };
             if (look_used_.lamps_place) for (Near &e:nearest) for (const LampLight *z:lights_with_flame_) if (d2(z->at,e.point)<=kMoved) {
                 const DirectX::XMFLOAT3 &at=flames[size_t(z->flame)].at;
-                e.lamp.at[0]=at.x; e.lamp.at[1]=at.y; e.lamp.at[2]=at.z;
+                e.lamp.at[0]=at.x; e.lamp.at[1]=at.y; e.lamp.at[2]=at.z; e.lamp.size=width_of(flames[size_t(z->flame)]);
                 e.kind=1; ++moved;
                 break;
             }
@@ -997,21 +1013,22 @@ void look_lamps_frame(bool own) {
                 float &power=found!=added_lamp_power_.end() ? found->second : (added_lamp_power_[f.id]=added_at_once_.erase(f.id) ? raw : 0.f);
                 power+=(raw-power)*ease;
                 if (!(power>1e-4f)) continue;
-                nearest.push_back({0.f,{{f.at.x,f.at.y,f.at.z},reach,{colour[0]*power,colour[1]*power,colour[2]*power},0.f},f.at,2});
+                nearest.push_back({0.f,{{f.at.x,f.at.y,f.at.z},reach,{colour[0]*power,colour[1]*power,colour[2]*power},width_of(f)},f.at,2});
                 ++added;
             }
-            // A crystal's own light: pale blue, always on, a little weaker and shorter than a street torch's (reach 10,
-            // power 7). shortcut: one colour for every crystal; read each crystal's texture colour if players ask for it.
+            // A crystal's own light: always on, a little weaker and shorter than a street torch's (reach 10, power 7), in
+            // its kind's colour as the game draws it (crystal_kind_colours_; pale blue until one of them is drawn).
             if (look_used_.lamps_crystals) for (const uint32_t c:crystal_lamps_) {
                 if (size_t(c)>=flames.size()) continue;
                 const LampFlame &f=flames[c];
                 if (f.switched && !f.ran) continue;
-                constexpr float kReach=8.f,kPower=4.f,kColour[3]{0.55f,0.75f,1.f};
+                constexpr float kReach=8.f,kPower=4.f;
                 const auto found=added_lamp_power_.find(f.id);
                 float &power=found!=added_lamp_power_.end() ? found->second : (added_lamp_power_[f.id]=0.f);
                 power+=(kPower-power)*ease;
                 if (!(power>1e-4f)) continue;
-                nearest.push_back({0.f,{{f.at.x,f.at.y,f.at.z},kReach,{kColour[0]*power,kColour[1]*power,kColour[2]*power},0.f},f.at,2});
+                const auto colour=crystal_colour(kind_of(f));
+                nearest.push_back({0.f,{{f.at.x,f.at.y,f.at.z},kReach,{colour[0]*power,colour[1]*power,colour[2]*power},kCrystalWidth},f.at,2});
                 ++added;
             }
             if (lamp_restarts_!=registry->restarts()) {   // the game's lamp objects started anew: nothing may have blinked
@@ -1061,20 +1078,28 @@ void look_lamps_frame(bool own) {
                 }
             }
         }
-        // Home Point crystals (lamps_crystals): an NPC whose look is the Home Point's model (51; the look is the server's,
-        // the same on every client) gives a glowing crystal's light, from just above its tip: bodies cast in the lamps'
-        // rays, so from inside its own body the light would reach nothing. (+y is down: the tip is about 3 units up.)
-        // shortcut: Home Points only; add Survival Guides and waypoints by their models once someone logs them.
+        // Crystal NPCs (lamps_crystals), by their look's model (the server's, the same on every client): Home Points (51;
+        // also the beastmen strongholds' Huge Crystals), Ethereal Ingresses (2492), Waypoints (2420) and Veridical
+        // Confluxes (2402, 2321). Each lights from its crystal's middle, `middle` units above its place (+y is down), as a
+        // light `width` units across, the crystal's size, so its own body never blocks it (the shaders' lamp_stop), in
+        // the crystal's colour. (Measured in game: a Home Point's pale blue crystal floats from 0.1 to 2.2 units up; an
+        // Ingress is a white swirl; a Waypoint is a small gold frame with an amber crystal 1.2 up; a Conflux's pink core
+        // glows between its two halves, 2 up; the [S] zones' Confluxes glow violet.)
+        struct CrystalModel { uint16_t model; float middle,width,colour[3]; };
+        static constexpr CrystalModel kCrystalModels[]{{51,1.2f,2.4f,{0.55f,0.75f,1.f}},{2492,1.8f,2.f,{1.f,0.9f,0.8f}},
+            {2420,1.2f,1.6f,{1.f,0.82f,0.46f}},{2402,2.f,4.5f,{1.f,0.58f,0.79f}},{2321,2.f,4.5f,{0.7f,0.5f,1.f}}};
         if (look_used_.lamps_crystals) for (const auto &[key,o]:scenery_->registry.actor_objects) {
-            constexpr uint16_t kHomePoint=51;
-            constexpr float kAbove=3.3f,kReach=10.f,kPower=4.f,kColour[3]{0.55f,0.75f,1.f};
-            if (!o || o->hidden || o->model!=kHomePoint || o->entity_id<0x1000000) continue;   // (an NPC's server id: never a player)
+            if (!o || o->hidden || o->entity_id<0x1000000) continue;   // (an NPC's server id: never a player)
+            const auto m=std::find_if(std::begin(kCrystalModels),std::end(kCrystalModels),[&](const CrystalModel &c) { return c.model==o->model; });
+            if (m==std::end(kCrystalModels)) continue;
+            constexpr float kReach=10.f,kPower=4.f;
             const auto found=crystal_npc_power_.find(key);
             float &power=found!=crystal_npc_power_.end() ? found->second : (crystal_npc_power_[key]=0.f);
             power+=(kPower-power)*ease;
             if (!(power>1e-4f)) continue;
-            const DirectX::XMFLOAT3 at{o->origin.x,o->origin.y-kAbove,o->origin.z};
-            nearest.push_back({0.f,{{at.x,at.y,at.z},kReach,{kColour[0]*power,kColour[1]*power,kColour[2]*power},0.f},at,2});
+            const float *colour=m->colour;
+            const DirectX::XMFLOAT3 at{o->origin.x,o->origin.y-m->middle,o->origin.z};
+            nearest.push_back({0.f,{{at.x,at.y,at.z},kReach,{colour[0]*power,colour[1]*power,colour[2]*power},m->width},at,2});
             ++added;
         }
         lamps_moved_least_=(std::min)(lamps_moved_least_,moved); lamps_moved_most_=(std::max)(lamps_moved_most_,moved);
@@ -1118,7 +1143,8 @@ void look_lamps_slot(look::Slot &slot) {
     if ((slot.lamp_gain>0 || slot.lamp_direct>0) && frame_lamps_frame_==r_.frame) {
         for (uint32_t i=0;i<frame_lamp_count_;++i) {
             slot.lamp[i]=frame_lamps_[i];
-            if (slot.lamp_direct>0) { slot.lamp[i].reach*=look_used_.lamp_reach; slot.lamp[i].size=look_used_.lamp_size; }
+            // (a crystal's light keeps its own width, the crystal's: the shaders' lamp_stop ends its rays at its edge)
+            if (slot.lamp_direct>0) { slot.lamp[i].reach*=look_used_.lamp_reach; slot.lamp[i].size=(std::max)(look_used_.lamp_size,frame_lamps_[i].size); }
             slot.lamp_kinds[i/16]|=uint32_t(frame_lamp_kinds_[i]&3)<<(2*(i%16));
         }
         slot.lamp_count=frame_lamp_count_;

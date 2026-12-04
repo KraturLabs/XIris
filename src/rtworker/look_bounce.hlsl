@@ -266,7 +266,8 @@ float3 spot_light(float3 at, float3 facing, float3 colour, float t, uint2 fill) 
     // Lamps and torches: each one within reach lights the spot as the game's own lamps light (its colour times its
     // power over the distance squared, and never more than 1 of its brightest colour, as the game's lit corners are capped),
     // fading out toward the end of its reach where the game cuts it off, and only where nothing stands between. The
-    // ray stops 1 unit short of the light's point, which often sits inside its own lamp's model.
+    // ray stops 1 unit short of the light's point, which often sits inside its own lamp's model (lamp_stop: a crystal's
+    // light, as wide as the crystal, at its edge).
     // (Those that can reach the spot: the wide ones and its world column's, look_lamps.hlsli.)
     const LampWalk walk = lamp_walk(at);
     const float lamp_dial = asfloat(lamp_more.y);
@@ -279,7 +280,8 @@ float3 spot_light(float3 at, float3 facing, float3 colour, float t, uint2 fill) 
         const float3 way = to / max(d, 1e-4);
         const float toward_lamp = dot(facing, way);
         if (toward_lamp <= 0) continue;
-        if (d > 1.05 && shaded(at + facing * (0.02 + 0.002 * t), way, d - 1)) continue;
+        const float stop = lamp_stop(i);
+        if (d > stop + 0.05 && shaded(at + facing * (0.02 + 0.002 * t), way, d - stop)) continue;
         const float edge = d / reach, window = saturate(1 - edge * edge * edge * edge);
         float3 gives = lamp_colour[i].rgb * (toward_lamp * window * window / max(d2, 1e-2));
         light += lamp_dial * gives / max(1, max(gives.r, max(gives.g, gives.b)));   // (its own colour kept)
@@ -631,7 +633,8 @@ float3 truth_lamp_gives(uint i, float3 p, float3 n, float3 face, bool along, flo
 }
 bool truth_lamp_blocked(uint i, float3 p, float3 face, float lift, bool along, float body_gap, inout uint rng, uint own = 0xFFFFFFFF) {
     const float3 to = lamp_at[i].xyz - p;
-    if (length(to) <= 1.05 + lift || truth_glass_body(i, length(to))) return false;
+    const float stop = lamp_stop(i);
+    if (length(to) <= stop + 0.05 + lift || truth_glass_body(i, length(to))) return false;
     // (inside a spell's ball, free by its share: on the mean, the ball's share plus the rest as the ray finds it)
     const float ball = truth_spell_ball(i, length(to));
     if (ball > 0)
@@ -639,7 +642,10 @@ bool truth_lamp_blocked(uint i, float3 p, float3 face, float lift, bool along, f
     const float3 target = to + truth_ball(0.5 * lamp_colour[i].w, rng);
     const float far = length(target);
     const float3 aim = target / max(far, 1e-4);
-    return truth_blocked(p + truth_off(face, aim, along) * lift, aim, far - 1 - lift, body_gap, rng, own);
+    // (a light wider than its 1-unit stop, a crystal's: the ray ends where it enters the light's ball, on its way to the
+    // point picked within it)
+    const float toward = dot(to, aim), enter = toward - sqrt(max(stop * stop - (dot(to, to) - toward * toward), 0));
+    return truth_blocked(p + truth_off(face, aim, along) * lift, aim, (stop > 1 ? enter : far - 1) - lift, body_gap, rng, own);
 }
 float3 truth_lamp(uint i, float3 p, float3 n, float3 face, float lift, bool along, float body_gap, inout uint rng, uint own = 0xFFFFFFFF) {
     const float3 gives = truth_lamp_gives(i, p, n, face, along, lift);

@@ -705,11 +705,12 @@ bool lamp_light(uint2 px, bool softly, bool trace, out float3 light, out float s
         gives /= max(1, max(gives.r, max(gives.g, gives.b)));
         if (ball > 0)
             gives *= spell_ball_share(i, ball, dot(n, way));
-        if (trace && !body && ball < 1 && gap > 1.05 + lift) {
+        const float stop = lamp_stop(i);
+        if (trace && !body && ball < 1 && gap > stop + 0.05 + lift) {
             if (marked)
                 ray.Origin = carded ? p + (dot(card, way) < 0 ? -card : card) * (0.02 + 1e-5 * w) : p + way * lift;
             ray.Direction = way;
-            ray.TMax = gap - 1 - lift;
+            ray.TMax = gap - stop - lift;
             if (softly) {
                 float t;
                 if (nearest(ray, footprint, px, candidates, body_rays, t, marked ? 0.25 : 0, own)) {

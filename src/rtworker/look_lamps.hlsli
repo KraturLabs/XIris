@@ -28,6 +28,9 @@ cbuffer lamp_job : register(b1) {
     uint4 lamp_index[LAMP_INDEX / 8];   // the columns' lamp numbers, 16 bits each
 };
 uint lamp_kind(uint i) { return (lamp_kinds[i / 64][(i / 16) & 3] >> (2 * (i % 16))) & 3; }
+// Where a lamp's shadow rays stop, in units from its point: 1 (a lamp's own fitting stands around its flame), or half its
+// width where that is more: a crystal's light is as wide as the crystal, so nothing inside the crystal blocks it.
+float lamp_stop(uint i) { return max(1, 0.5 * lamp_colour[i].w); }
 // A spell's light is a ball of light about a body's size, not a point: its point often sits inside the caster, whose
 // skin faces away from it and went dark, lit only on its inner sides, flickering as the point moved. A character's point
 // within the ball takes the light whichever way it faces, as if lit from outside (1 within 1 unit, fading to 0 at 1.75:

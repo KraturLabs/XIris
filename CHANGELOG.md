@@ -2,6 +2,12 @@
 
 ## Unreleased
 
+- Crystals Give Light: a crystal's light now has the crystal's own colour instead of one pale blue for all: a glowing
+  crystal of the scenery the colour the game draws its glow in (a Cermet Headstone deep blue), Home Points pale blue,
+  Waypoints amber, Ethereal Ingresses white, Veridical Confluxes pink (violet in the [S] zones). Waypoints, Ethereal
+  Ingresses (Reisenjima and the Escha zones) and Veridical Confluxes give light too, as Home Points do. Each light now
+  shines from the middle of its crystal and is as wide as the crystal, so the crystal itself never shadows it; Home
+  Points' light came from above their tip before.
 - Game's Daylight Layers (Experimental tab) off no longer hides the game's other see-through effects drawn the same
   way, such as rivers and shore waves, ripples and spray, the sand sinking into Eastern Altepa's sinkholes, sandstorm
   twisters, dark clouds and smoke, footprints, torch flames. Only the daylight layers themselves are hidden: the

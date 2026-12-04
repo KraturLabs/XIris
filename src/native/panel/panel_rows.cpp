@@ -452,8 +452,10 @@ std::vector<Row> lamps(const C &c) {
             "one (castle torches stand in pairs).").indent(2).off(off || !c.on("lamps_add")),
         toggle("lamps_body", "Lanterns Glow From Within", "A lantern's glass glows evenly with its own lamp's light, like a "
             "bulb, whichever way it faces. Its bracket and everything around it keep ordinary light.").indent(1).off(off),
-        toggle("lamps_crystals", "Crystals Give Light", "Glowing crystals and Home Point crystals light what is around them: "
-            "a soft blue light of their own where the game gives them none. Off: they only glow.").indent(1).off(off),
+        toggle("lamps_crystals", "Crystals Give Light", "Glowing crystals light what is around them in their own colour, from "
+            "inside the crystal: the scenery's where the game gives them no light, Home Points, Waypoints, Ethereal "
+            "Ingresses and Veridical Confluxes. Off: they only glow, and a light the game hangs by a crystal stays where "
+            "the game has it.").indent(1).off(off),
         toggle("lamps_windows", "Window Lights", "Lit windows that the game gives a light keep it. Off: those windows go "
             "dark. XIris adds no light to other windows.").indent(1).off(off),
         toggle("lamps_plants", "Glowing Plant Lights", "Glowing plants and mushrooms (Crawlers' Nest, Carpenters' Landing) "
