@@ -1249,7 +1249,7 @@ template<class Tint> uint32_t sun_body_material_copies(const scene::Material &m,
         set[i].lamp_key=(lamp_lights>>i)&1;
     }
     const SunBodyLight zone=sun_body_zone();
-    const uint32_t copies=sun_body_copies(set,n,zone,sun_all_on_);
+    const uint32_t copies=sun_body_copies(set,n,zone,sun_all_on_ ? SunCopyTest::Loose : SunCopyTest::Body);
     if (!sun_zone_dim()) {   // (for the log: how near the copies' brightness is to the limits, and what a body without one had)
         const double zb=(std::max)(sun_body_brightness(zone.diffuse),1e-6);
         for (unsigned i=0;i<n;++i) if (copies>>i&1) {
@@ -1280,7 +1280,7 @@ uint32_t sun_body_device_copies() const {
         set[i].diffuse[0]=l.Diffuse.r; set[i].diffuse[1]=l.Diffuse.g; set[i].diffuse[2]=l.Diffuse.b;
         set[i].direction[0]=l.Direction.x; set[i].direction[1]=l.Direction.y; set[i].direction[2]=l.Direction.z;
     }
-    return sun_body_copies(set,n,sun_body_zone(),sun_all_on_);
+    return sun_body_copies(set,n,sun_body_zone(),sun_all_on_ ? SunCopyTest::Loose : SunCopyTest::Body);
 }
 // In prepare, before its targets are bound: this draw's sun copies when it is a lit fixed-function character draw into
 // the world picture (view 0) while the sun's two pictures are open this frame, at their size; else 0 (sun_draw_kind_
