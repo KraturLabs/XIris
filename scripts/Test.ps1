@@ -15,6 +15,7 @@ $tests = @(
     @{ Name = 'body fade'; Run = "$bin\body-fade-tests.exe" },
     @{ Name = 'frame times'; Run = "$bin\native-frame-times-tests.exe" },
     @{ Name = 'crash record'; Run = "$bin\crash-record-tests.exe" },
+    @{ Name = 'log size limit'; Run = "$bin\log-trim-tests.exe" },
     @{ Name = 'driver keys'; Run = "$bin\driver-keys-tests.exe" },
     @{ Name = 'sun and moon clock'; Run = "$bin\celestial-time-tests.exe" },
     @{ Name = 'game clock'; Run = "$bin\game-time-tests.exe" },

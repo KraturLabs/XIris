@@ -1,5 +1,12 @@
 # Changes
 
+## Unreleased
+
+- `xiris.log` stays one file: past 10 MB it drops its oldest lines and keeps its newest 8 MB, instead of becoming
+  `xiris.old.log` and starting over. `xiris-helper.log`, which grew from one session to the next without end, does the
+  same, checked each time the game starts the helper. An `xiris.old.log` left by 1.0.10 or before is no longer written to
+  and can be deleted.
+
 ## 1.0.10
 
 - Fixed: a click on the settings panel could also click in the game, and dragging the panel by its title (or any drag

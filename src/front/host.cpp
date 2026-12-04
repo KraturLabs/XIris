@@ -1,6 +1,7 @@
 // XIris front end host: config, log, back-end creation.
 
 #include "d3d8to9.hpp"
+#include "log_trim.hpp"
 #include <cstdarg>
 #include <cstdio>
 #include <cstring>
@@ -71,9 +72,8 @@ namespace xi12
 		return nullptr;
 	}
 
-	// (g_log_mutex held) xiris.log starts fresh at each launch. Within a session it is capped: past 10 MB (about three
-	// hours of play) it becomes xiris.old.log and a new one starts, so at most about 20 MB stays on disk and the newest
-	// lines, the ones a crash report needs, are always kept.
+	// (g_log_mutex held) xiris.log starts fresh at each launch. Within a session it is capped (log_trim.hpp): past 10 MB
+	// (about two hours of play) it keeps its newest 8 MB, the lines a crash report needs, in the same file.
 	static void write_line(const char *fmt, va_list ap)
 	{
 		if (!g_log)
@@ -88,16 +88,8 @@ namespace xi12
 		vfprintf(g_log, fmt, ap);
 		fputc('\n', g_log);
 		fflush(g_log);
-		if (ftell(g_log) >= 10L * 1024 * 1024)
-		{
-			fclose(g_log);
-			const std::wstring dir = dll_dir() + L"\\", name = g_log_name;
-			MoveFileExW((dir + name + L".log").c_str(), (dir + name + L".old.log").c_str(), MOVEFILE_REPLACE_EXISTING);
-			if (!(g_log = _wfsopen((dir + name + L".log").c_str(), L"w", _SH_DENYWR)))
-				g_log = open_log(dir);   // (another game took the name in that moment)
-			if (g_log)
-				fprintf(g_log, "%02d:%02d:%02d.%03d the log continues from %ls.old.log (it passed 10 MB)\n", t.wHour, t.wMinute, t.wSecond, t.wMilliseconds, name.c_str());
-		}
+		if (ftell(g_log) >= log_cap)
+			trim_log(g_log, (dll_dir() + L"\\" + g_log_name + L".log").c_str());
 	}
 
 	void log(const char *fmt, ...)
