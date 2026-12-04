@@ -4,6 +4,7 @@
 // Slow first-time work (opening, checking, compiling, one warm-up dispatch) happens before a generation is
 // acknowledged, so the renderer's stall clock never counts it.
 #include "look_role.hpp"
+#include "../front/log_trim.hpp"
 #include "look_protocol.hpp"
 #include "look_open.hpp"
 #include "look_upscale.hpp"
@@ -618,7 +619,8 @@ static std::wstring own_folder() {
 // The helper's own log beside xiris.log, opened at its first use (the debug layer's messages, DLSS's lines). Appended to,
 // and shared for reading, so a helper started after a failure keeps the lines that explain it. Its game's log number comes
 // in XIRIS_LOG and the renderer's folder in XIRIS_DIR, with its last backslash (host.cpp; without it, as in the tests:
-// beside the helper): the helper of the game writing xiris-2.log writes xiris-helper-2.log.
+// beside the helper): the helper of the game writing xiris-2.log writes xiris-helper-2.log. Past 10 MB it keeps its newest
+// 8 MB (log_trim.hpp), checked at each helper start: it grows across sessions, far slower than xiris.log.
 FILE *Helper::log() {
     if (!log_) {
         wchar_t path[MAX_PATH], number[8] = L"";
@@ -632,6 +634,7 @@ FILE *Helper::log() {
         if (slash && swprintf_s(slash + 1, MAX_PATH - (slash + 1 - path), L"xiris-helper%ls.log", number) > 0)
             log_ = _wfsopen(path, L"a", _SH_DENYWR);
         if (log_) {
+            trim_log(log_, path);
             SYSTEMTIME t;
             GetLocalTime(&t);
             fprintf(log_, "-- helper pid %lu, %04u-%02u-%02u %02u:%02u:%02u\n", GetCurrentProcessId(), t.wYear, t.wMonth, t.wDay,
