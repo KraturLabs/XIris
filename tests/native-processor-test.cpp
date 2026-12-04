@@ -3,6 +3,7 @@
 #include "client_discovery.hpp"
 #include "native_owned_memory.hpp"
 #include "game_smooth.hpp"
+#include "game_time.hpp"
 #include "game_waits.hpp"
 #include <Windows.h>
 #include <DirectXMath.h>
@@ -120,6 +121,23 @@ int main(int argc,char **argv) {
   CHECK(in_data(waits.watchdog) && in_data(waits.camera_grace) && in_data(waits.caret_slot) && text.contains(waits.caret_timer));
   for(int i=0;i<4;++i)CHECK(in_data(waits.cursors[i].slot) && waits.cursors[i].vtable && (i==0 || waits.cursors[i].vtable!=waits.cursors[i-1].vtable));
   GameWaitSites none{};discover_game_waits(text,0,none,waits_missing);CHECK(!none.shutdown && game_waits_found(none)==7);
+  // XIris's change itself, on this copy: the game's calls sent to a jump in the padding after each tick function. The
+  // functions' own 33 bytes stay as the game has them (Nameplate and TrueFPS find them by those bytes; XIris once wrote over
+  // them), each call leads to the jump after the function it called, and the searches still take both as the tick function.
+  // A second time finds no call left to move and changes nothing.
+  uint8_t own[2][33];for(int i=0;i<2;++i)memcpy(own[i],reinterpret_cast<const void *>(clock.tick[i]),33);
+  std::vector<uintptr_t> called;for(const auto c:calls)called.push_back(text.branch(c));
+  const uintptr_t answer=0x70000000u;   // (never run here)
+  CHECK(tick_calls_move(text,clock.tick,answer)==calls.size());
+  for(int i=0;i<2;++i) {
+   const auto *pad=reinterpret_cast<const uint8_t *>(clock.tick[i]+33);uint32_t to;memcpy(&to,pad+1,4);
+   CHECK(!memcmp(own[i],reinterpret_cast<const void *>(clock.tick[i]),33) && pad[0]==0xE9 && uintptr_t(pad)+5+to==answer);
+   CHECK(tick_function(text,clock.tick[i])==clock.tick[i] && tick_function(text,clock.tick[i]+33)==clock.tick[i]);
+  }
+  for(size_t i=0;i<calls.size();++i)CHECK(text.branch(calls[i])==called[i]+33);
+  CHECK(tick_calls(text,clock.tick).empty());
+  const std::vector<uint8_t> changed(reinterpret_cast<const uint8_t *>(text.start),reinterpret_cast<const uint8_t *>(text.start)+text.size);
+  CHECK(!tick_calls_move(text,clock.tick,answer+0x100) && !memcmp(changed.data(),reinterpret_cast<const void *>(text.start),text.size));
  }
  EyeProcessor missing;
  CHECK(!discover_eye_processor(text,0,missing) && !missing.flare);
