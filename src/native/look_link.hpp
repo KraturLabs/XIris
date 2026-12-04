@@ -58,6 +58,9 @@ class LookLink {
     // The recorder (native.frame_times, once at the renderer's start): each helper starts with XI12_LOOK_TIMES=1, its
     // per-pass timestamps on (look-times.flag beside it writes look-times.csv, a row a hand-off by n).
     void times(bool on) { times_ = on; }
+    // native.fsr_framegen (once at the renderer's start): each helper starts with XI12_FSR_FG set to it, the AMD frame
+    // generation version to take (look_fsr.cpp); empty: AMD's loader picks.
+    void fsr_framegen(const std::wstring &version) { fsr_framegen_ = version; }
     void poll();   // once a frame: Ready, Failed, an exit, no Ready within 15 seconds, the rescue checks
     void stop();   // teardown, after the renderer's wait_idle (nothing is queued behind the helper then)
     // After a failure: forget the old link (only once no queued wait refers to it), so start can try again. False
@@ -178,5 +181,6 @@ class LookLink {
     LONG logged_errors_ = 0;
     bool record_ = false;          // dead, with waits maybe still queued: re-assert done = H until own passes after_
     bool times_ = false;
+    std::wstring fsr_framegen_;
 };
 }
