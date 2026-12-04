@@ -327,9 +327,10 @@ std::vector<Row> sun(const C &c) {
         slider("rock_soft", "Terrain Shadow Smoothing", 0, 100, PCT, 100, "Where a rock turns from the light, Smooth cuts "
             "the light face by face. Higher: the cut follows the rock's rounded shape, a soft fade across its faces.")
             .indent(3).off(!own || c.num("sun_rock") != 0).part("Partly: only at the edge of light and shade"),
-        toggle("sun_layers", "No Fake Sunlight Under Roofs", "The game lays sunlit copies of stone over covered floors and "
-            "walls to suggest daylight coming in. On: a ray decides whether the sun really reaches them. Only while "
-            "Game's Daylight Layers (the Experimental tab) is on.").indent(1).off(!own || !c.on("sun_layers_drawn")),
+        toggle("sun_layers", "No Fake Sunlight Under Roofs", "The game lights its see-through water, sand and smoke, and its "
+            "sunlit copies of stone at doorways and cave mouths (while Game's Daylight Layers on the Experimental tab is "
+            "on), as if the sun reached them even under a roof. On: a ray decides whether the sun really reaches them.")
+            .indent(1).off(!own),
         toggle("sun_all", "Sunlight in Covered Areas", "Covered streets, rooms and the characters in them get sun or moon "
             "light wherever a ray reaches them through an opening. Only where there is a real sun or moon, not in caves.")
             .indent(1).off(!own),
