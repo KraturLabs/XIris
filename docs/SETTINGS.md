@@ -29,7 +29,7 @@ settings afterwards and the row says Custom; that change is kept at the next sta
 
 | | Low | Medium | High | Ultra |
 |---|---|---|---|---|
-| Sun & moon shadows | hard edges, no foliage and fence shadows | soft edges, foliage and fence shadows | as Medium | as Medium |
+| Sun & moon shadows | hard edges, foliage and fence shadows | soft edges, foliage and fence shadows | as Medium | as Medium |
 | Global Illumination (GI) | off | on | on | on |
 | Ray-traced local lights | off | the nearest 32, hard shadows | all lamps in view, soft shadows | farthest draw distance |
 | Ambient Occlusion (AO) | off | on | on, characters too | on, characters too |
@@ -53,6 +53,18 @@ settings afterwards and the row says Custom; that change is kept at the next sta
 | Experimental | Settings still being tried, kept between starts. Game's Daylight Layers (off at first start): the see-through sunlit copies of the floor and walls the game lays at doorways, cave mouths and tunnels to fake daylight. Drawn over XIris's own light they show as straight seams, bright patches and pale decals; off, XIris's light alone lights that stone. The game's moving water, sand and smoke are drawn either way. Needs Enhanced Sun & Moon Lighting |
 | Diagnostics | Every diagnostic view (the light's parts, GI's probes, where no sky is seen, the shadow check, motion and depth, generated frames), light sources, material map coverage, and switches for comparing. Each turns on what it needs while it shows and puts it back after; they reset at every start |
 | VR | XIris VR's headset: VR DLSS, lens edge optimization, Spacewarp, VR render scale, the menu panel, names and the camera. Greyed when you play flat |
+
+With XIris Graphics on, the shadow method determines which lighting controls can run.
+
+| Feature | Sun shadows off | Shadow maps | Ray tracing |
+|---|---|---|---|
+| Scenery, foliage, fence and on-screen character shadows | Off | Available | Available |
+| Soft edges and shadow darkness | Off | With Enhanced Sun & Moon Lighting | With Enhanced Sun & Moon Lighting |
+| Volumetric sunlight | Off | Available in sunlit zones | Available in sunlit zones |
+| Foliage self-shadow strength | Off | Filtered automatically | Adjustable with enhanced lighting and foliage casting |
+| GI, ambient occlusion, ray-traced local lights and path tracing | Off | Unavailable | Available with their usual prerequisites |
+| Cel shading in flat mode, distant glows and light effect draw distance | Available | Available | Available |
+| DLSS and FSR upscaling | On supported hardware | On supported hardware | On supported hardware |
 
 The old tab words still open their tabs (`/xiris sun`, `bounce`, `shade`, `lamps`, `traced`, `checks`), and so do the new
 ones: `/xiris gi`, `shadows`, `ao`, `lights`, `pt`, `diagnostics`.
