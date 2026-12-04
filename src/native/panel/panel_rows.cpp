@@ -712,9 +712,10 @@ std::vector<Row> vr(const C &c) {
 // Settings still being tried: they change how XIris draws, and are kept between starts.
 std::vector<Row> experimental(const C &) {
     return {
-        toggle("sun_layers_drawn", "Game's Daylight Layers", "The game lays see-through sunlit copies over some stone "
-            "to fake daylight. Over XIris's own light they show as seams, bright patches and pale decals. Off (at "
-            "first start): not drawn, so XIris's own light alone lights the stone under them. On: drawn, as before."),
+        toggle("sun_layers_drawn", "Game's Daylight Layers", "The game lays see-through sunlit copies of the floor and "
+            "walls at doorways, cave mouths and tunnels to fake daylight. Over XIris's own light they show as seams, "
+            "bright patches and pale decals. Off (at first start): not drawn, so XIris's own light alone lights the stone "
+            "under them. On: drawn, as before. The game's moving water, sand and smoke are drawn either way."),
     };
 }
 }

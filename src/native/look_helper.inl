@@ -1300,8 +1300,8 @@ uint32_t sun_body_draw(const VertexDecl &decl,bool translated) {
 // own light is in use and the sun's pictures are open this frame; else 0. A layer: a lit fixed-function draw of the
 // game's own into the world picture and its depth, outside any body, laid over the picture by its alpha, depth tested and
 // writing none. Its lights are compared with the zone's in the view's space, each through this draw's own view (the
-// layers come with the view at identity and their lights already turned by the world's). `kind`: the draw is of the
-// layers' kind, whatever its lights ("sun gamelayers" off hides it).
+// layers come with the view at identity and their lights already turned by the world's). `kind`: the draw is a painted
+// daylight layer, whatever its lights ("sun gamelayers" off hides it).
 uint32_t sun_layer_draw(const VertexDecl &decl,bool translated,bool &kind) {
     sun_layer_=false; eye_layer_=false; kind=false;
     // VR (look_eyes.inl): the game's layer draw into its own picture is copied into both eyes, and that copy writes the
@@ -1326,7 +1326,10 @@ uint32_t sun_layer_draw(const VertexDecl &decl,bool translated,bool &kind) {
     if (eyes ? !eye_sun_.drawable(r_.frame) || eye_sun_.width()!=stereo_.width || eye_sun_.height()!=stereo_.height :
                !sun_targets_.drawable(r_.frame) || rt_->img->real_width()!=sun_targets_.width() || rt_->img->real_height()!=sun_targets_.height())
         return 0;
-    kind=true;
+    // Painted entrance light only: its see-through comes from the model's painted corners times a fixed factor, never the
+    // texture (the zone files' "ignore texture alpha" makers). Water, sand, smoke and the like take it from the texture.
+    kind=tss_[0][D3DTSS_ALPHAOP]==D3DTOP_MODULATE4X && tss_[0][D3DTSS_ALPHAARG1]==D3DTA_DIFFUSE &&
+        tss_[0][D3DTSS_ALPHAARG2]==D3DTA_TFACTOR;
     if (!look_used_.sun_layers) return 0;   // (the kind found first: "sun gamelayers off" hides them either way)
     SunBodyLight set[32];
     const unsigned n=unsigned((std::min)(lights_.size(),size_t(32)));
