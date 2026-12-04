@@ -23,10 +23,16 @@ may run at the same time; two builds of one folder share its `build` folder and 
 ## Packaging
 
 ```powershell
-scripts\Package.ps1 -Version 1.0.10
+scripts\Package.ps1 -Version 1.0.10 -ShaderCache <folder>\shader-cache.bin
 ```
 
 This makes the download in `build\package` from the last build and a clean checkout. It needs the DLSS SDK and AMD's SDK.
+
+`-ShaderCache` is the `shader-cache.bin` the download carries beside `d3d8.dll`. The renderer writes that file beside
+`d3d8.dll` as it compiles each shader for the first time, which holds the game for a moment, and reads it at every later
+start. Fill it with this build: copy the build into a game folder with no `shader-cache.bin`, play a few zones with the
+Quality Preset at Off and then at High, and close the game. Shaders it did not meet still compile once on a player's PC,
+as before.
 
 ## Tests
 
