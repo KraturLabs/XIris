@@ -13,7 +13,7 @@
 #include <windows.h>
 
 namespace xi12::look {
-constexpr uint32_t magic = 0x4B4F4F4C, version = 44;   // 32: the effects mask; 33: the true picture; 34: path tracing; 35: each area's fog; 36: the air, the painted colours' dial; 37: the sky's rings; 38: which surfaces mirror, lamp halos, still water; 39: path tracing and streaks in the eyes; 40: frame generation; 41: its answer on a fence of its own ("<mapping>-between"); 42: FSR; 43: FSR frame generation; 44: AMD's Ray Regeneration   // 'LOOK'; the parked ray role's block has its own magic
+constexpr uint32_t magic = 0x4B4F4F4C, version = 45;   // 32: the effects mask; 33: the true picture; 34: path tracing; 35: each area's fog; 36: the air, the painted colours' dial; 37: the sky's rings; 38: which surfaces mirror, lamp halos, still water; 39: path tracing and streaks in the eyes; 40: frame generation; 41: its answer on a fence of its own ("<mapping>-between"); 42: FSR; 43: FSR frame generation; 44: AMD's Ray Regeneration; 45: sun capabilities   // 'LOOK'; the parked ray role's block has its own magic
 enum : LONG { Starting = 0, Ready = 1, Failed = 2, Stopped = 3 };
 constexpr DWORD exit_other_version = 4;   // the helper's exit code when this block is another XIris version's
 enum : uint32_t { ModeOff = 0, ModeCopy = 1, ModeMark = 2 };
@@ -319,8 +319,9 @@ struct alignas(8) Slot {
     // The game's own sky by height (version 37): the rings of the dome it draws round the eye this frame, from the horizon
     // up (`sky_height`: the sine of each ring's elevation, rising; `sky_colour`: 0x00RRGGBB, as the game blended them for
     // the hour and the weather), `sky_rings` of them (0: no dome was drawn: one colour, as before). Path tracing's rays
-    // take the sky's light by direction from them (look_bounce.hlsl's truth_sky).
-    uint32_t sky_rings, sky_spare;
+    // take the sky's light by direction from them (look_bounce.hlsl's truth_sky). `sun_maps` 1: the sun and moon's shadows
+    // from shadow maps in place of rays (look_maps.hpp; a card without ray tracing has them alone).
+    uint32_t sky_rings, sun_maps;
     float sky_height[16];
     uint32_t sky_colour[16];
     // `halos` (38): halos round lamps and torches in the air, their strength (0: none), with the job's lamps
@@ -402,7 +403,9 @@ struct alignas(8) Control {
     // remover instead; the helper's log says why).
     volatile LONG between_most, regen_state;
     Slot slots[slot_count];
+    volatile LONG sun_features;          // SunFeature bits published once the helper has opened its pipelines
 };
+enum SunFeature : unsigned { SunRays = 1, SunMaps = 2, SunSoft = 4, RayShafts = 8, MapShafts = 16 };
 constexpr uint64_t bodies_refused_all = ~0ull;
 static_assert(sizeof(Generation) == 48, "the generation's layout is part of the ABI");
 static_assert(offsetof(Slot, sr) == 312 && offsetof(Slot, sun_strength) == 344 && offsetof(Slot, scene_frame) == 352 &&
@@ -420,7 +423,7 @@ static_assert(offsetof(Control, sun_passes) == 208 && offsetof(Control, sun_body
               offsetof(Control, sun_class) == 288 && offsetof(Control, sun_turned_passes) == 384 && offsetof(Control, bounce_state) == 416 &&
               offsetof(Control, bounce_passes) == 424 && offsetof(Control, lamp_state) == 432 && offsetof(Control, traced_state) == 440 &&
               offsetof(Control, between_state) == 448 && offsetof(Control, between_most) == 456 && offsetof(Control, slots) == 464 &&
-              sizeof(Control) == 464 + slot_count * sizeof(Slot), "the control block's layout is part of the ABI");
+              offsetof(Control, sun_features) == 464 + slot_count * sizeof(Slot) && sizeof(Control) == 472 + slot_count * sizeof(Slot), "the control block's layout is part of the ABI");
 
 inline uint64_t read64(const volatile LONG64 &v) { return uint64_t(InterlockedCompareExchange64(const_cast<volatile LONG64 *>(&v), 0, 0)); }
 inline void write64(volatile LONG64 &v, uint64_t value) { InterlockedExchange64(&v, LONG64(value)); }

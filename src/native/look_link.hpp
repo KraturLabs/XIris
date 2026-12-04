@@ -109,6 +109,7 @@ class LookLink {
     // AMD's Ray Regeneration (path tracing's grain with FSR, where asked for): look::PartOff / PartReady / PartFailed.
     long regen_state() const { return control_ ? InterlockedCompareExchange(&control_->regen_state, 0, 0) : look::PartOff; }
     // The sun pass's (look::PartOff / PartReady / PartFailed and why), the casters in the helper's newest scene and its assets.
+    unsigned sun_features() const { return control_ ? unsigned(control_->sun_features) : 0; }
     void sun_status(long &state, unsigned &result, unsigned &casters, unsigned &assets) const;
     // The sun passes the helper has counted so far, their rays and the alpha-tested candidates those rays met.
     void sun_rays(uint64_t &passes, uint64_t &rays, uint64_t &candidates) const;

@@ -77,7 +77,7 @@ See [Settings](docs/SETTINGS.md) for more details.
 
 - Windows 11 and a Direct3D 12-compatible graphics card. Windows 10 has not been tested.
 - [Ashita v4](https://www.ashitaxi.com/) or [Windower 4](https://www.windower.net/). Windower support is newer and less extensively tested.
-- DirectX Raytracing Tier 1.1 support for enhanced lighting. Not required for playing with the original lighting.
+- DirectX Raytracing Tier 1.1 support for the full enhanced lighting. Without it, sun and moon shadows come from shadow maps; GI, AO, ray-traced local lights and path tracing need ray tracing. Not required for playing with the original lighting.
 - A compatible NVIDIA graphics card for DLSS and NVIDIA Frame Generation. AMD FSR and FSR Frame Generation run on any Direct3D 12 graphics card, and path tracing runs with either.
 
 **Tested so far:** NVIDIA RTX 5090 with Ashita v4, including FSR, FSR Frame Generation and path tracing with FSR. AMD and Intel graphics cards have not yet been tested.

@@ -77,7 +77,7 @@ int main() {
         s.look = 1;
         CHECK(look_apply_command(s, "view sun") && s.view == ViewSun && s.sun == 0 && look_effective(s).view == ViewSun &&
               look_effective(s).sun == 1 && look_effective(s).helper == HelperOn);
-        CHECK(look_describe(s).find("showing the sun check view (held on for it: Ray-Traced Sun & Moon Shadows)") != std::string::npos);
+        CHECK(look_describe(s).find("showing the sun check view (held on for it: Sun & Moon Shadows)") != std::string::npos);
         CHECK(look_apply_command(s, "sun on") && look_effective(s).view == ViewSun && look_effective(s).helper == HelperOn);
         CHECK(look_describe(s).find("showing the sun check view") != std::string::npos && look_describe(s).find("held on") == std::string::npos);
         LookOptions v = s;
@@ -142,7 +142,7 @@ int main() {
             CHECK(p.dlss == DlssQuality && p.traced == 1 && p.fps_limit == 90 && p.bounce_strength == 1.25f);
         }
         CHECK(look_preset_of(p) == 4 && p.traced_bounces == 3 && p.traced_lamps == 2 && p.lamps_far == 5.f && p.vr_edge == 0.f && p.shafts == 1);
-        CHECK(look_apply_command(p, "preset low") && look_preset_of(p) == 1 && p.lamps_own == 0 && p.ao == 0 && p.detail == 0 && p.sun == 1);
+        CHECK(look_apply_command(p, "preset low") && look_preset_of(p) == 1 && p.sun_cutouts && !p.sun_soft && p.lamps_own == 0 && p.ao == 0 && p.detail == 0 && p.sun == 1);
         CHECK(look_apply_command(p, "preset high") && look_preset_of(p) == 3 && look_apply_command(p, "lamps far 4") && look_preset_of(p) == 0);
         CHECK(look_apply_command(p, "preset off") && p.sun == 0 && look_preset_of(p) == LookPresetOff && p.lamps_far == 4.f &&
               look_effective(p).lamps_own == 0);
@@ -178,8 +178,8 @@ int main() {
             LookOptions c = d;
             CHECK(look_apply_command(c, "view closed"));
             look_check_holds(c, on, gone);
-            CHECK(on == "Ray-Traced Sun & Moon Shadows" && gone.empty() &&
-                  look_values(c).find("\ncheck_on=Ray-Traced Sun & Moon Shadows\ncheck_off=\n") != std::string::npos);
+            CHECK(on == "Sun & Moon Shadows" && gone.empty() &&
+                  look_values(c).find("\ncheck_on=Sun & Moon Shadows\ncheck_off=\n") != std::string::npos);
             LookOptions g = s;   // Medium with GI off: where no sky is seen holds it on
             g.sun_bounce = 0;
             CHECK(look_apply_command(g, "view closed") && look_effective(g).sun_bounce == 1 && look_effective(g).view == ViewClosed);
@@ -190,7 +190,7 @@ int main() {
             const LookOptions pe = look_effective(p);
             CHECK(pe.traced == 1 && pe.traced_view == 1 && pe.dlss == DlssDlaa && pe.sun_bounce == 1 && pe.bounce_ours == 1);
             look_check_holds(p, on, gone);
-            CHECK(on == "Ray-Traced Sun & Moon Shadows, Upscaling (DLAA / Native AA), Path Tracing" && gone.empty());
+            CHECK(on == "Sun & Moon Shadows, Upscaling (DLAA / Native AA), Path Tracing" && gone.empty());
             p.traced_dlss = DlssQuality;
             CHECK(look_traced_dlss(p) == DlssQuality);   // (its own mode with it)
             CHECK(look_apply_command(p, "view sunonly") && p.traced_view == 0 && p.view == ViewSunOnly);
@@ -650,6 +650,27 @@ int main() {
             for (auto bad : {"sun everything", "sun everything maybe", "sun every on", "sun everything on now"}) {
                 LookOptions before = ev; CHECK(!look_apply_command(ev, bad) && ev == before);
             }
+        }
+        // Shadow maps in place of rays: off at start, a switch, sent in the values and named in the description.
+        {
+            LookOptions m = s; m.sun = 1;
+            CHECK(LookOptions{}.sun_maps == 0 && look_values(m).find("\nsun_maps=0\n") != npos);
+            CHECK(look_apply_command(m, "sun maps on") && m.sun_maps == 1 && look_values(m).find("\nsun_maps=1\n") != npos &&
+                  look_describe(m).find("shadow maps") != npos && look_apply_command(m, "sun maps off") && m.sun_maps == 0);
+            // On: as a card without ray tracing, what needs rays is off in what the frame uses, also under a check that would
+            // hold it on (GI's views, a path tracing view, AO Only, the light sources); the shadows and our own light stay.
+            LookOptions r = m; r.sun_own = r.sun_bounce = r.bounce_ours = r.lamps_own = r.ao = r.traced = 1; r.dlss = DlssDlaa;
+            CHECK(look_effective(r).sun_bounce && look_effective(r).lamps_own && look_effective(r).traced);
+            r.sun_maps = 1;
+            const LookOptions e = look_effective(r);
+            CHECK(!e.sun_bounce && !e.lamps_own && !e.ao && !e.traced && !e.bounce_ours && e.sun && e.sun_own && e.sun_maps);
+            for (const char *check : { "view bounce", "view truth", "view closed", "traced view albedo", "ao view on", "lamps balls on" }) {
+                LookOptions h = r;
+                CHECK(look_apply_command(h, check));
+                const LookOptions he = look_effective(h);
+                CHECK(!he.sun_bounce && !he.lamps_own && !he.ao && !he.traced && he.view == ViewPicture && !he.traced_view && !he.ao_view && !he.lamps_balls);
+            }
+            CHECK(look_traced_needs(r, false).find("ray tracing") != npos);
         }
         // Soft shadow edges: off at start, a switch and the light's size, nothing without our own light.
         CHECK(LookOptions{}.sun_soft == 0 && LookOptions{}.sun_size == 0.53f);

@@ -45,7 +45,20 @@
 // from depths, the fade or the turned faces' rule applies. Marked pixels are traced as before. Two more views: "sun only"
 // (casters.z 2: our scenery's term where the light reaches it, black where it has none) and "no sun" (3: the colour less
 // the term, no rays). Off (0), the pass is as before.
+//
+// Shadow maps (built with SHADOW_MAPS, shader model 6.0: no rays, for a card without ray tracing or when the renderer
+// asks for them; look_maps.hpp): t0 describes the helper's sun maps, drawn this job from the same casters, and each test
+// below that would send a ray toward the light asks the maps at the ray's start instead (map_shadow): blocked where the
+// nearer half of the texels around it hold a caster between it and the light. Everything else is as above, but for
+// what the maps cannot tell: a plant's own cards shade it whole (no self_pass), and a face turned from the light looks
+// past its own rock by a fixed step rather than ray by ray. Lamps, contact shading and bounce light keep their rays.
+#ifdef SHADOW_MAPS
+ByteAddressBuffer maps : register(t0);   // LookMaps::Info: the cascades, the first one's view among images[], their rows
+#define RayDesc MapRay
+struct MapRay { float3 Origin; float TMin; float3 Direction; float TMax; };
+#else
 RaytracingAccelerationStructure scene : register(t0);
+#endif
 // The picture's rays meet a swaying plant as it stands this frame (look_scene.cpp: its instance with mask 1; its
 // first pose, kept for the light meters, has mask 2; a still shape has both).
 #define PICTURE_RAYS 1
@@ -53,7 +66,9 @@ Texture2D<float4> colour : register(t1);
 Texture2D<float> depth : register(t2);        // the world depth as stored (near 0, far 1)
 Texture2DArray<float4> sun_term : register(t3);    // the celestial light's share of the final colour (0 elsewhere)
 Texture2DArray<float> sun_depth : register(t4);    // our scenery's depth where it wrote the term (negated on cut-outs; 2 elsewhere)
+#ifndef SHADOW_MAPS
 RaytracingAccelerationStructure bodies : register(t5);   // this picture's bodies (one instance; a geometry each)
+#endif
 ByteAddressBuffer fades : register(t6);       // their fades by geometry: 255 solid, 0 nothing, between against the dither
 Texture2DArray<uint2> sun_surface : register(t7);  // our own light: where our scenery (or a cut-out: its own card) wrote its term, its exact clip w
                                               // (float bits) and true face normal (view space, octahedral, 16 + 16 bits)
@@ -153,6 +168,9 @@ bool card_at(int2 px, float w, out float3 at, out float3 plane) {
 // still casts on everything else, and everything else still shades it.
 static const uint no_plant = 0xFFFFFFFF;
 uint plant_at(float3 at, float w) {
+#ifdef SHADOW_MAPS
+    return no_plant;
+#else
     const float3 along = normalize(at - inverse_view[3].xyz);
     const float reach = 0.03 + 2e-5 * w;
     RayDesc ray;
@@ -170,6 +188,7 @@ uint plant_at(float3 at, float w) {
             found = q.CandidateInstanceIndex();
         }
     return found;
+#endif
 }
 // A per-pixel number in [0, 1): a fading cut-out casts where its fade is above it. A new pattern for each shift of the
 // world draws: while DLSS shifts them, every frame, so DLSS averages the dither into a soft fade instead of keeping a
@@ -220,6 +239,62 @@ bool casts(uint first, uint part, uint primitive_index, float2 bary, float footp
     }
     return floor(saturate(4 * alpha * texel) * 255 + 0.5) > 96.5;
 }
+#ifdef SHADOW_MAPS
+// The maps' answer at world point `p`: the share of the four texels round it whose caster lies between p and the light
+// (bilinear), and the nearest such caster's distance toward the light. The
+// finest cascade that holds p answers; outside them all the light gets through. `footprint`: the receiving pixel's
+// width, which the test leaves as room toward the light, with a texel and a half of the map's own.
+float map_shadow(float3 p, float footprint, out float distance, bool leaf = false) {
+    distance = 0;
+    const uint count = maps.Load(0), first = maps.Load(4);
+    const float texels = asfloat(maps.Load(8));
+    const float4 h = float4(p, 1);
+    for (uint c = 0; c < count; ++c) {
+        const uint at = 16 + c * 64;
+        const float2 uv = float2(dot(asfloat(maps.Load4(at)), h), dot(asfloat(maps.Load4(at + 16)), h));
+        const float border = (leaf ? 3 : 1) / texels;
+        if (any(uv < border) || any(uv > 1 - border))
+            continue;
+        const float2 e = asfloat(maps.Load2(at + 48));   // the texel's width and the depth range, in world units
+        const float d = dot(asfloat(maps.Load4(at + 32)), h) - (1.5 * e.x + footprint) / e.y;
+        const float4 g = images[NonUniformResourceIndex(first + c)].GatherRed(wrap, uv);   // x (0,1) y (1,1) z (1,0) w (0,0)
+        const float2 f = frac(uv * texels - 0.5);
+        const float4 between = float4(g < d);
+        distance = any(between) ? (d - max(max(between.x * g.x, between.y * g.y), max(between.z * g.z, between.w * g.w))) * e.y : 0;
+        // The light rasterizes fine leaf silhouettes anew as it turns. Average their coverage on a leaf
+        // over five map texels per axis. Other receivers retain the single bilinear comparison below.
+        if (leaf) {
+            float sum = 0;
+            [unroll] for (int y = -2; y <= 2; y += 2) {
+                const float2 wy = float2(y == -2 ? 1 - f.y : 1, y == 2 ? f.y : 1);
+                [unroll] for (int x = -2; x <= 2; x += 2) {
+                    const float2 wx = float2(x == -2 ? 1 - f.x : 1, x == 2 ? f.x : 1);
+                    const float4 depths = images[NonUniformResourceIndex(first + c)].GatherRed(wrap, uv + float2(x,y) / texels);
+                    sum += dot(float4(depths < d), float4(wx.x * wy.y, wx.y * wy.y, wx.y * wy.x, wx.x * wy.x));
+                }
+            }
+            return sum / 25;
+        }
+        return lerp(lerp(between.w, between.z, f.x), lerp(between.x, between.y, f.x), f.y);
+    }
+    return 0;
+}
+// The ray tests below, asked of the maps from the ray's start (TMin along it, past bodies within `body_gap`); `own`,
+// the candidates and the bodies' rays are the rays' alone.
+float blocked(RayDesc ray, float footprint, uint2 px, inout uint candidates, inout uint body_rays, float body_gap = 0, uint own = no_plant) {
+    float distance;
+    return map_shadow(ray.Origin + ray.Direction * max(ray.TMin, body_gap), footprint, distance);
+}
+// From a face turned from the light: half a unit toward it first, past the face's own rock at its edge (shortcut: a fixed
+// step where the rays pass the rock's own faces one by one; a thicker rock shades the face).
+float beyond(RayDesc ray, float footprint, uint2 px, inout uint candidates, inout uint body_rays, out float distance) {
+    return map_shadow(ray.Origin + ray.Direction * (ray.TMin + 0.5), footprint, distance);
+}
+float nearest(RayDesc ray, float footprint, uint2 px, inout uint candidates, inout uint body_rays, out float distance, float body_gap = 0,
+             uint own = no_plant, bool cutouts = true) {
+    return map_shadow(ray.Origin + ray.Direction * max(ray.TMin, body_gap), footprint, distance);
+}
+#else
 // One ray toward the light: the scenery's casters, an alpha-tested one kept when it casts at this pixel
 // (`footprint`: the receiving pixel's width across the light, which picks the caster's texture level), then, where the
 // scenery let the light through, the bodies.
@@ -342,6 +417,7 @@ bool nearest(RayDesc ray, float footprint, uint2 px, inout uint candidates, inou
     }
     return hit;
 }
+#endif
 // Lens-edge lighting's rule for the sun pass (edge_block): pixel `px` takes its block's `first` pixel's answer.
 bool sun_needs(uint2 px, out float w, out bool marked) {
     const float d = depth[px], sd = sun_depth[uint3(px, 0)];
@@ -367,7 +443,8 @@ float2 sun_pixel(uint2 xy) {
     uint view_class = 0;      // the check view's: what the pass did here (0: left alone)
     float view_weight = 1;    // the share of the term a hit took (the view lightens a partial one)
     // An ordinary pixel turned away from the light with a term, or traced facing it by under 0.1; the ray met a blocker.
-    bool turned = false, partial = false, hit = false;
+    bool turned = false, partial = false;
+    float hit = 0;   // a ray returns zero or one; a shadow map can partly cover the receiver
     float2 shaded = float2(-1, 0);   // soft edges' hard shadow and its blocker (-1: not traced)
     [branch] if (casters.w) {
         // Our own sun and moon light. The surface that wrote the term is still the one shown (as below); its term is its
@@ -409,23 +486,30 @@ float2 sun_pixel(uint2 xy) {
                             max(dot(n, normalize(inverse_view[3].xyz - p)), 0.05);
             }
             rays = 1;
+#ifdef SHADOW_MAPS
+            if (marked && gap == 0) {
+                float distance;
+                hit = map_shadow(ray.Origin, footprint, distance, true);
+                if (soft) shaded = float2(hit, distance);
+            } else
+#endif
             if (away) {
                 float distance;
                 hit = beyond(ray, footprint, id.xy, candidates, body_rays, distance);
-                if (soft) shaded = float2(hit ? 1 : 0, distance);
+                if (soft) shaded = float2(hit, distance);
             } else if (soft) {
                 float distance;
                 hit = nearest(ray, footprint, id.xy, candidates, body_rays, distance, gap, own);
-                shaded = float2(hit ? 1 : 0, distance);
+                shaded = float2(hit, distance);
             } else
                 hit = blocked(ray, footprint, id.xy, candidates, body_rays, gap, own);
         }
         if (casters.z == 2)        // sun only: our scenery's own light where it reaches, black where there is none
-            c.rgb = ours ? saturate(term * (1 - (hit ? jitter.z : 0))) : c.rgb;
+            c.rgb = ours ? saturate(term * (1 - hit * jitter.z)) : c.rgb;
         else if (casters.z == 3)   // no sun: everything but the sun's or moon's share
             c.rgb = ours ? saturate(c.rgb - term) : c.rgb;
         else if (hit)
-            c.rgb = saturate(c.rgb - term * jitter.z);
+            c.rgb = saturate(c.rgb - term * (hit * jitter.z));
         // Skipped (0), marked lit or shadowed (1, 2), lit or shadowed (3, 4), our scenery with no share (11).
         view_class = !ours || (!termed && marked) ? 0 : !termed ? 11 : marked ? (hit ? 2 : 1) : (hit ? 4 : 3);
     }
@@ -486,7 +570,7 @@ float2 sun_pixel(uint2 xy) {
             rays = 1;
             hit = blocked(ray, footprint, id.xy, candidates, body_rays);
             if (hit)
-                c.rgb = saturate(c.rgb - term * (jitter.z * weight));
+                c.rgb = saturate(c.rgb - term * (hit * jitter.z * weight));
             view_class = (asuint(sd) >> 31) ? (hit ? 2 : 1) : partial ? (hit ? 6 : 5) : (hit ? 4 : 3);
             view_weight = weight;
         }
@@ -499,6 +583,11 @@ float2 sun_pixel(uint2 xy) {
             test.Origin = p + light.xyz * (0.02 + 4 * error);
             const float fade = dither(id.xy, jitter.xy) * 255;
             float t = -1;   // the nearest blocker's distance (-1: none)
+#ifdef SHADOW_MAPS
+            float found;
+            if (map_shadow(test.Origin + test.Direction * test.TMin, pixel, found) > 0.5)
+                t = found;
+#else
             if (casters.x) {
                 RayQuery<RAY_FLAG_SKIP_PROCEDURAL_PRIMITIVES> q;
                 q.TraceRayInline(scene, RAY_FLAG_NONE, PICTURE_RAYS, test);
@@ -519,6 +608,7 @@ float2 sun_pixel(uint2 xy) {
                 if (b.CommittedStatus() == COMMITTED_TRIANGLE_HIT)
                     t = b.CommittedRayT();
             }
+#endif
             view_class = t < 0 ? 7 : t < 2 ? 8 : t < 20 ? 9 : 10;
         }
     }
@@ -556,7 +646,7 @@ float2 sun_pixel(uint2 xy) {
     }
     if (soft) {   // for look_soft.hlsl: the hard shadow and its blocker, and the tile's bits (a wave's 8 x 4 pixels lie in one tile)
         shade[id.xy] = shaded;
-        const uint bits = WaveActiveBitOr(shaded.x < 0 ? 0u : shaded.x > 0 ? 2u : 1u);
+        const uint bits = WaveActiveBitOr(shaded.x < 0 ? 0u : (shaded.x < 1 ? 1u : 0u) | (shaded.x > 0 ? 2u : 0u));
         if (bits && WaveIsFirstLane())
             InterlockedOr(tiles[id.xy >> 4], bits);
         return shaded;
@@ -943,10 +1033,9 @@ void shafts(uint3 id : SV_DispatchThreadID) {
         ray.Origin = eye + way * t;
         const float thick = exp(-0.05 * clamp(3 + eye.y - ray.Origin.y, -40, 400));
         mist += thick;
-        if (!blocked(ray, 8 * (t / stretch) * size.w / projection.y, uint2(px), candidates, body_rays)) {
-            reached += 1;
-            mist_lit += thick;
-        }
+        const float visible = 1 - blocked(ray, 8 * (t / stretch) * size.w / projection.y, uint2(px), candidates, body_rays);
+        reached += visible;
+        mist_lit += thick * visible;
     }
     float streak = 0;
     if (streaks > 0) {

@@ -73,6 +73,38 @@ int main() {
                     CHECK(labels.insert(r.label).second);
         }
 
+    // Shadow maps (a card without ray tracing, or chosen on one with it): what needs rays greyed, the renderer's own rows in
+    // those tabs not; GI's views and the path-traced reference gone from the list.
+    {
+        const auto find = [](const std::vector<Row> &rs, const char *key) -> Row { for (const Row &r : rs) if (r.key == key) return r; return Row{}; };
+        for (const std::string rt : { "maps", "yes" }) {
+            const Values v = { { "ready", "1" }, { "sun", "1" }, { "sun_own", "1" }, { "sun_cutouts", "1" }, { "state_rt", rt },
+                               { "sun_maps", rt == "yes" ? "1" : "0" }, { "sun_bounce", "1" }, { "lamps_own", "1" }, { "ao", "1" }, { "traced", "1" } };
+            CHECK(find(rows("bounce", v), "sun_bounce").off && !find(rows("bounce", v), "glow_light").off);
+            CHECK(find(rows("lamps", v), "lamps_own").off && !find(rows("lamps", v), "lamps_far").off);
+            CHECK(find(rows("traced", v), "traced").off && find(rows("shade", v), "ao").off && !find(rows("shade", v), "sun_darkness").off);
+            CHECK(find(rows("checks", v), "ao_view").off && find(rows("checks", v), "view").items.size() == 9 && find(rows("effects", v), "lamp_halos").off);
+            CHECK((find(rows("sun", v), "sun_maps").key.empty() == (rt == "maps")) && find(rows("sun", v), "plant_self").off);
+            CHECK(!find(rows("lamps", v), "lamps_indoors").off && !find(rows("effects", v), "shafts").off);
+        }
+        for (const char *rt : {"yes", "maps", "no"}) {
+            const Values off = { {"state_rt", rt}, {"sun", "0"}, {"glows", "1"}, {"cel", "1"}, {"lamps_own", "1"} };
+            CHECK(!find(rows("effects", off), "cel").off && !find(rows("effects", off), "cel_outline").off);
+            CHECK(!find(rows("effects", off), "glows_still").off && !find(rows("effects", off), "gear_shine").off);
+            CHECK(!find(rows("lamps", off), "lamps_far").off && find(rows("effects", off), "lamp_halos").off);
+            CHECK(find(rows("effects", off), "shafts").off && find(rows("lamps", off), "lamps_indoors").off);
+        }
+        const Values v = { { "ready", "1" }, { "sun", "1" }, { "sun_own", "1" }, { "sun_cutouts", "1" }, { "state_rt", "yes" },
+                           { "sun_bounce", "1" }, { "lamps_own", "1" } };
+        CHECK(!find(rows("bounce", v), "sun_bounce").off && !find(rows("sun", v), "plant_self").off && !find(rows("effects", v), "lamp_halos").off);
+        Values ray_only = v;
+        ray_only["sun_maps"] = "1";
+        ray_only["state_sun_features"] = "1";
+        CHECK(find(rows("sun", ray_only), "sun_maps").key.empty() && !find(rows("bounce", ray_only), "sun_bounce").off);
+        CHECK(find(rows("sun", ray_only), "sun_soft").off && find(rows("effects", ray_only), "shafts").off);
+        CHECK(find(rows("checks", v), "view").items.size() == 14 && command("sun_maps", "1") == "sun maps on" && remembered("sun_maps"));
+    }
+
     wchar_t temp[MAX_PATH];
     CHECK(GetTempPathW(MAX_PATH, temp));
     const std::filesystem::path root = std::filesystem::path(temp) / (L"xi12-panel-" + std::to_wstring(GetCurrentProcessId()));

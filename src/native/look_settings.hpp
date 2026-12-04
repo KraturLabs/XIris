@@ -104,6 +104,9 @@ struct LookOptions {
     // real sun and moon are 0.53). Off is exactly the hard shadow.
     uint32_t sun_soft = 0;
     float sun_size = 0.53f;
+    // Shadow maps: the sun's and moon's shadows drawn from the light into maps round the camera in place of ray tracing,
+    // with the same light, strength, soft edges and light shafts. The passes that need rays are off (look_effective).
+    uint32_t sun_maps = 0;
     // Dawn and dusk, with our own light: the sun's and the moon's light fades
     // out as it nears the horizon and in as it rises, over `sun_horizon_height` degrees (2 to 30), so the hand-over at
     // 06:00 and 18:00 has no step. Off is the game's light at full strength down to the horizon.
@@ -390,7 +393,7 @@ inline bool LookOptions::operator==(const LookOptions &o) const {
         && ao == o.ao && ao_strength == o.ao_strength && ao_radius == o.ao_radius && ao_view == o.ao_view && ao_bodies == o.ao_bodies
         && shafts == o.shafts && shaft_strength == o.shaft_strength && glows == o.glows && glows_still == o.glows_still && lamp_halos == o.lamp_halos
         && sun_turned == o.sun_turned && sun_turned_gate == o.sun_turned_gate && sun_own == o.sun_own && sun_rock == o.sun_rock && rock_soft == o.rock_soft && plant_self == o.plant_self && lamps_place == o.lamps_place && lamps_add == o.lamps_add && lamps_balls == o.lamps_balls && lamps_all == o.lamps_all && lamps_single == o.lamps_single && lamps_plants == o.lamps_plants && lamps_crystals == o.lamps_crystals && lamps_windows == o.lamps_windows && lamps_body == o.lamps_body && lamps_far == o.lamps_far && lamps_indoors == o.lamps_indoors && lamps_indoor_light == o.lamps_indoor_light && lamps_enclosed == o.lamps_enclosed
-        && sun_layers == o.sun_layers && sun_layers_drawn == o.sun_layers_drawn && sun_all == o.sun_all && sun_soft == o.sun_soft && sun_size == o.sun_size && sun_horizon == o.sun_horizon && sun_horizon_height == o.sun_horizon_height && sun_path == o.sun_path && sun_lowest == o.sun_lowest && sun_hold == o.sun_hold && sun_bounce == o.sun_bounce && bounce_strength == o.bounce_strength
+        && sun_layers == o.sun_layers && sun_layers_drawn == o.sun_layers_drawn && sun_all == o.sun_all && sun_soft == o.sun_soft && sun_size == o.sun_size && sun_maps == o.sun_maps && sun_horizon == o.sun_horizon && sun_horizon_height == o.sun_horizon_height && sun_path == o.sun_path && sun_lowest == o.sun_lowest && sun_hold == o.sun_hold && sun_bounce == o.sun_bounce && bounce_strength == o.bounce_strength
         && bounce_sky == o.bounce_sky && bounce_back == o.bounce_back && bounce_colour == o.bounce_colour
         && bounce_floor == o.bounce_floor && bounce_speed == o.bounce_speed && bounce_lamps == o.bounce_lamps && bounce_lamp_strength == o.bounce_lamp_strength && bounce_caves == o.bounce_caves && bounce_ours == o.bounce_ours && bounce_fill == o.bounce_fill && min_light == o.min_light && glow_light == o.glow_light && lamps_own == o.lamps_own && lamp_strength == o.lamp_strength && lamp_reach == o.lamp_reach && lamps_marked == o.lamps_marked && lamp_size == o.lamp_size && sun_darkness == o.sun_darkness && sun_characters_shade == o.sun_characters_shade && sun_tuning == o.sun_tuning
         && game_light == o.game_light && scenery_paint == o.scenery_paint && characters_ambient == o.characters_ambient
@@ -468,6 +471,9 @@ inline void look_hold_for_check(LookOptions &e) {
 inline LookOptions look_effective(const LookOptions &o) {
     LookOptions e = o;
     look_hold_for_check(e);
+    // Shadow maps: as on a card without ray tracing (the frame sets them on such a card: look_frame.inl). What needs rays
+    // is off, also where a check would hold it on; the views of it fall back to the picture below.
+    if (e.sun_maps) e.sun_bounce = e.lamps_own = e.ao = e.ao_view = e.traced = e.traced_view = 0;
     // The master off: the game's picture, the game's stepped sun and moon included (sun_smooth does not need `sun`).
     if (!o.look) e.world = e.resize = e.names_after = e.motion = e.jitter = e.mip_bias = e.aniso = e.helper = e.view = e.dlss = e.sun = e.sun_smooth = e.eyes = e.framegen = 0;
     if (!o.look) { e.glows = 1; e.glows_still = 0; e.lamp_halos = 1; e.sharpen = 0.f; e.cel = 0; e.mist = 0.f; e.gear_shine = 0; }   // the game's own glow cards, as it turns them
@@ -547,7 +553,8 @@ inline uint32_t look_traced_dlss(const LookOptions &o) {
 inline std::string look_traced_needs(const LookOptions &o, bool headset) {
     std::string s;
     const auto need = [&s](bool lacking, const char *name) { if (lacking) s += (s.empty() ? "needs " : ", ") + std::string(name); };
-    need(!o.sun, "Ray-Traced Sun & Moon Shadows");
+    need(o.sun_maps, "ray tracing (Shadow Maps is on)");
+    need(!o.sun, "Sun & Moon Shadows");
     need(!o.sun_own, "Enhanced Sun & Moon Lighting");
     need(!o.sun_bounce, "Global Illumination");
     need(!o.bounce_ours, "Ambient Light Through GI");
@@ -570,7 +577,7 @@ inline void look_check_holds(const LookOptions &o, std::string &on, std::string 
     const LookOptions a = look_effective(plain), b = look_effective(o);
     const auto add = [](std::string &s, bool changed, const char *name) { if (changed) s += (s.empty() ? "" : ", ") + std::string(name); };
     static const struct { uint32_t LookOptions::*field; const char *name; } parts[] = {
-        {&LookOptions::motion, "Motion Vectors"}, {&LookOptions::sun, "Ray-Traced Sun & Moon Shadows"},
+        {&LookOptions::motion, "Motion Vectors"}, {&LookOptions::sun, "Sun & Moon Shadows"},
         {&LookOptions::sun_own, "Enhanced Sun & Moon Lighting"}, {&LookOptions::sun_bounce, "Global Illumination (GI)"},
         {&LookOptions::bounce_ours, "Ambient Light Through GI"}, {&LookOptions::lamps_own, "Ray-Traced Local Lights"},
         {&LookOptions::ao, "Ambient Occlusion (AO)"}, {&LookOptions::dlss, "Upscaling (DLAA / Native AA)"},

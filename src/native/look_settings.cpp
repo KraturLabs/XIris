@@ -98,7 +98,7 @@ struct LookPreset {
     float lamp_size, lamps_far, vr_edge;
 };
 constexpr LookPreset kPresets[LookPresets] = {
-    {"low", 0, 0, 0, 0, 0, 0, 0, 0, 0, 1, 1, 0.f, 1.f, 25.f},
+    {"low", 0, 1, 0, 0, 0, 0, 0, 0, 0, 1, 1, 0.f, 1.f, 25.f},
     {"medium", 1, 1, 1, 1, 1, 0, 1, 0, 0, 1, 1, 0.f, 2.f, 35.f},
     {"high", 1, 1, 1, 1, 1, 1, 1, 1, 1, 2, 1, 0.21f, 3.f, 45.f},
     {"ultra", 1, 1, 1, 1, 1, 1, 1, 1, 1, 3, 2, 0.21f, 5.f, 0.f},
@@ -182,6 +182,7 @@ void look_read_ini(LookOptions &o, const std::function<std::string(const char *k
         {"native.rt_sun_rock", "round", "flat", &LookOptions::sun_rock}, {"native.rt_sun_layers", "off", "on", &LookOptions::sun_layers},
         {"native.rt_sun_layers_drawn", "off", "on", &LookOptions::sun_layers_drawn},
         {"native.rt_sun_all", "off", "on", &LookOptions::sun_all}, {"native.rt_sun_soft", "off", "on", &LookOptions::sun_soft},
+        {"native.rt_sun_maps", "off", "on", &LookOptions::sun_maps},
         {"native.rt_sun_horizon", "off", "on", &LookOptions::sun_horizon}, {"native.rt_sun_hold", "off", "on", &LookOptions::sun_hold},
         {"native.rt_sun_smooth", "off", "on", &LookOptions::sun_smooth}, {"native.rt_bounce", "off", "on", &LookOptions::sun_bounce},
         {"native.rt_bounce_lamps", "off", "on", &LookOptions::bounce_lamps},
@@ -455,6 +456,8 @@ bool look_apply_command(LookOptions &o, const char *line) {
         ok = is(word, "strength") ? number(count, 0, 1, next.eyes_strength) : is(word, "speed") && number(count, 0.5f, 10, next.eyes_speed);
     } else if (n == 3 && is(verb, "sun") && is(word, "soft")) {   // with it: soft shadow edges
         ok = flag(count, "off", "on", next.sun_soft);
+    } else if (n == 3 && is(verb, "sun") && is(word, "maps")) {   // shadow maps in place of rays
+        ok = flag(count, "off", "on", next.sun_maps);
     } else if (n == 3 && is(verb, "sun") && is(word, "size")) {   // ... by the light's size in degrees
         ok = number(count, 0.1f, 2, next.sun_size);
     } else if (n == 3 && is(verb, "lamps") && is(word, "strength")) {   // lamps and torches as our own lights: how strong
@@ -683,6 +686,7 @@ std::string look_describe(const LookOptions &o) {
         snprintf(text, sizeof text, ", sun shadows on (strength %.2f)", o.sun_strength);
         s += text;
     } else s += o.sun ? ", sun shadows on" : ", sun shadows off";
+    if (o.sun && o.sun_maps) s += ", from shadow maps (not ray-traced)";
     if (o.sun) s += o.sun_cutouts ? ", trees and fences cast" : ", trees and fences do not cast";
     if (o.sun) s += o.sun_characters ? ", characters in the shadows" : ", characters not in the shadows";
     if (o.sun && o.sun_own) {
@@ -1021,9 +1025,10 @@ std::string look_values(const LookOptions &o) {
              o.traced_surfaces, o.streaks, o.traced_screen, o.halos, o.traced_water, o.lamps_far, o.cel, o.cel_outline, o.cel_width, o.cel_detail, o.cel_fade, o.cel_shade, o.cel_tones);
     char maps[640];   // (the held time of day added: room to spare)
     snprintf(maps, sizeof maps, "material_maps=%.3f\nmaterial_check=%u\nfps_limit=%u\nfps_background=%u\ncutscene_speed=%u\nframegen=%u\nvr_spacewarp=%u\n"
-             "preset=%u\npreset_keys=%s\nupscaler=%u\nframegen_by=%u\ntraced_regen=%u\nsun_stage=%u\nsun_hour=%.3f\nsun_run=%u\nsun_day_minutes=%.3f\n",
+             "preset=%u\npreset_keys=%s\nupscaler=%u\nframegen_by=%u\ntraced_regen=%u\nsun_stage=%u\nsun_hour=%.3f\nsun_run=%u\nsun_day_minutes=%.3f\nsun_maps=%u\n",
              o.material_maps, o.material_check, o.fps_limit, o.fps_background, o.cutscene_speed, o.framegen, o.vr_spacewarp,
-             look_preset_of(o), look_preset_keys(), o.upscaler, o.framegen_by, o.traced_regen, o.sun_stage, o.sun_hour, o.sun_run, o.sun_day_minutes);
+             look_preset_of(o), look_preset_keys(), o.upscaler, o.framegen_by, o.traced_regen, o.sun_stage, o.sun_hour, o.sun_run, o.sun_day_minutes,
+             o.sun_maps);
     std::string on, off;   // what the chosen diagnostics check holds (the panel's Diagnostics tab says so)
     look_check_holds(o, on, off);
     return std::string(s) + more + maps + "check_on=" + on + "\ncheck_off=" + off + "\n";

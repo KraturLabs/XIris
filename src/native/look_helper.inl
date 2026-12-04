@@ -1517,7 +1517,7 @@ void helper_frame_end(const LookOptions &want) {
         link.sun_status(state,result,casters,assets);
         if (state!=helper_sun_logged_) {
             helper_sun_logged_=state;
-            log("native: look helper: the sun %s (0x%08X)",state==look::PartReady ? "can be ray-traced there" : state==look::PartFailed ? "is unavailable there" : "is off",result);
+            log("native: look helper: the sun %s (0x%08X)",state==look::PartReady ? (!(link.sun_features() & look::SunRays) ? "has shadow maps alone there (no ray tracing)" : "can be ray-traced there") : state==look::PartFailed ? "is unavailable there" : "is off",result);
         }
         link.between_status(state,result);
         if (state!=helper_between_logged_) {
@@ -1649,7 +1649,8 @@ void helper_slot_light(look::Slot &slot) {
     slot.streaks=slot.sun && sun_celestial_ ? look_used_.streaks : 0.f;
     // The game's own sky by height: the rings of the dome it drew this frame (device.cpp's sky_dome_strip), from the
     // horizon up; none without a dome this frame (indoors).
-    slot.sky_rings=slot.sky_spare=0;
+    slot.sky_rings=0;
+    slot.sun_maps=look_used_.sun_maps;   // shadow maps in place of rays (a card without ray tracing has them alone)
     if (sky_rings_frame_==r_.frame && sky_ring_count_>=2 && look_used_.traced_dome) {
         SkyRing rings[16];
         std::copy(sky_rings_,sky_rings_+sky_ring_count_,rings);
@@ -1873,7 +1874,7 @@ void helper_round_trip() {
 #endif
         if (look_used_.sun && sun_light_frame_==r_.frame) {   // (otherwise look_sun_frame said why)
             sun_frames_+=slot.sun;
-            sun_state(slot.sun ? "traced" : !helper_tex_.sun_term ? "waiting for its shared pictures" : !slot.motion_valid ?
+            sun_state(slot.sun ? "active" : !helper_tex_.sun_term ? "waiting for its shared pictures" : !slot.motion_valid ?
                       "no motion picture this frame" : !sun_targets_.written(r_.frame) ? "our scenery did not draw this frame" :
                       "its pictures are another size");
         }
@@ -2282,14 +2283,15 @@ std::string helper_report() const {
     if (look_used_.sun) {
         unsigned casters,assets;
         link.sun_status(state,result,casters,assets);
-        if (state==look::PartReady && strcmp(sun_why_,"traced")) snprintf(text,sizeof text," Sun shadows: on, not traced: %s.",sun_why_);
-        else if (state==look::PartReady && casters) snprintf(text,sizeof text," Sun shadows: on, ray-traced (%u casters near you, %u shapes built).",casters,assets);
+        if (state==look::PartReady && strcmp(sun_why_,"active")) snprintf(text,sizeof text," Sun shadows: paused (%s).",sun_why_);
+        else if (state==look::PartReady && casters) snprintf(text,sizeof text," Sun shadows: on, %s (%u casters near you, %u shapes built).",
+                                                             look_used_.sun_maps ? "from shadow maps" : "ray-traced",casters,assets);
         else if (state==look::PartReady) snprintf(text,sizeof text," Sun shadows: on, the scene being built (%u shapes so far).",assets);
         else if (state==look::PartFailed) snprintf(text,sizeof text," Sun shadows: unavailable in the helper (code 0x%08X).",result);
         else snprintf(text,sizeof text," Sun shadows: starting.");
         s+=text;
         // the view has something to show only while the pass runs; otherwise the helper gives the picture.
-        if (look_used_.view==ViewSun && state==look::PartReady && !strcmp(sun_why_,"traced"))
+        if (look_used_.view==ViewSun && state==look::PartReady && !strcmp(sun_why_,"active"))
             s+=" The sun check view: each pixel coloured by what the sun pass did there, with no DLSS meanwhile (its "
                "counts once a second in xiris-helper.log).";
         else if (look_used_.view==ViewSun)
@@ -2304,7 +2306,7 @@ std::string helper_report() const {
         // The sun-only and no-sun views, the same way (look_effective keeps them for our own light only; the helper gets
         // them only in a frame our own light draws).
         const bool own_view=look_used_.view==ViewSunOnly || look_used_.view==ViewNoSun;
-        if (own_view && own_in_use && state==look::PartReady && !strcmp(sun_why_,"traced"))
+        if (own_view && own_in_use && state==look::PartReady && !strcmp(sun_why_,"active"))
             s+=look_used_.view==ViewSunOnly ?
                 " The sun-only view: our sun or moon light alone where it reaches (shadows, caves and covered places black), with "
                 "no DLSS meanwhile." :
@@ -2350,15 +2352,14 @@ std::string look_values_state(const LookOptions &want) const {
         "starting" : link.state()==LookLink::Dead ? "stopped" : "off";
     const char *dlss=!want.dlss ? "off" : sr==look::PartFailed ? "failed" : sr==look::PartStalled ? "stalled" :
         helper_dlss_output(want.dlss) ? "on" : "making";
-    const char *sun_state=!want.sun ? "off" : sun==look::PartFailed ? "unavailable" : !strcmp(sun_why_,"traced") ? "on" :
-        sun==look::PartReady ? "waiting" : "starting";
+    const char *sun_state=!want.sun ? "off" : sun==look::PartFailed ? "unavailable" :
+        sun==look::PartReady ? (!strcmp(sun_why_,"active") ? "on" : "waiting") : "starting";
     const char *sun_own=!want.sun_own ? "off" : sun_own_state_>=SunOwnNoShaders ? "unavailable" :
         sun_own_state_==SunOwnOn && !strcmp(sun_state,"on") ? "on" : "waiting";
     const char *bounce=!want.sun_bounce ? "off" : !strcmp(sun_own,"on") ? bounce_why_ : "waiting for Enhanced Sun & Moon Lighting";
-    // E_NOTIMPL: the helper found no ray tracing tier 1.1 (look_scene.cpp); NGX's 0xBAD00001: no DLSS on this card.
-    const char *rt=sun==look::PartReady ? "yes" : sun==look::PartFailed ? "no" : "unknown";
-    const char *rt_why=sun!=look::PartFailed ? "" : sun_code==0x80004001u ? "this graphics card or its driver cannot ray trace" :
-        "the helper's ray tracing did not start";
+    const unsigned features=link.sun_features();
+    const char *rt=sun==look::PartReady ? (features & look::SunRays ? "yes" : "maps") : sun==look::PartFailed ? "no" : "unknown";
+    const char *rt_why=sun==look::PartFailed ? "the helper could not start sun shadows" : "";
     const char *dlss_why=*dlss_blocked() ? dlss_blocked() : dlss_refused_ || (sr==look::PartFailed && sr_code==0xBAD00001u && want.upscaler==UpscalerDlss) ?
         "NVIDIA says this graphics card has no DLSS" : "";
     const char *dlss_available=*dlss_why ? "no" : want.upscaler==UpscalerDlss && (sr==look::PartReady || sr==look::PartStalled) ? "yes" : "unknown";
@@ -2380,15 +2381,15 @@ std::string look_values_state(const LookOptions &want) const {
         "state_sun=%s\nstate_sun_code=0x%08X\nstate_sun_why=%s\nstate_sun_casters=%u\n"
         "state_sun_shapes=%u\nstate_sun_cutouts=%u\nstate_sun_overflow=%u\nstate_sun_smooth=%s\nstate_world=%ux%u\nstate_window=%ux%u\nstate_gameshadows=%s\n"
         "state_detail=%s\nstate_dlss_mode=%u\nstate_fallback=%s\nstate_sun_own=%s\nstate_bounce=%s\nstate_bounce_lamps=%u\n"
-        "state_vr=%u\nstate_rt=%s\nstate_rt_why=%s\nstate_dlss_available=%s\nstate_dlss_why=%s\nstate_traced=%s\n"
+        "state_vr=%u\nstate_rt=%s\nstate_rt_why=%s\nstate_sun_features=%u\nstate_dlss_available=%s\nstate_dlss_why=%s\nstate_traced=%s\n"
         "state_upscaler=%s\nstate_fsr_available=%s\nstate_fsr_why=%s\n",
         want.look ? "on" : "off",look_off_reason_ ? look_off_reason_ : "",helper,dlss,sr_code,sun_state,sun_code,
-        sun_why_,casters,shapes,sun_stats_.sent_cutouts,sun_stats_.overflow,sun_smooth_state(want).c_str(),
+        !strcmp(sun_state,"on") ? (look_used_.sun_maps ? "shadow maps" : "ray-traced") : !strcmp(sun_state,"waiting") ? sun_why_ : sun_state,casters,shapes,sun_stats_.sent_cutouts,sun_stats_.overflow,sun_smooth_state(want).c_str(),
         world_picture_ ? world_picture_->real_width() : 0u,world_picture_ ? world_picture_->real_height() : 0u,
         backbuffer_ ? backbuffer_->width() : 0u,backbuffer_ ? backbuffer_->height() : 0u,
         legacy_shadows_state(),scenery_detail_state(),want.dlss,look_fallback_ ? look_fallback_ : "",sun_own,bounce,
         (want.sun_bounce && want.bounce_lamps) || want.lamps_own ? bounce_lamps_sent_ : 0u,
-        headset ? 1u : 0u,rt,rt_why,dlss_available,dlss_why,traced,want.upscaler==UpscalerFsr ? "fsr" : "dlss",fsr_available,fsr_why);
+        headset ? 1u : 0u,rt,rt_why,features,dlss_available,dlss_why,traced,want.upscaler==UpscalerFsr ? "fsr" : "dlss",fsr_available,fsr_why);
     // The material maps: the pack's state and the textures drawn with maps (off: the dial at 0, or no light of ours yet).
     // XIris's own timing (game_time.cpp): on, or off and why (the game's own timing holds).
     const char *timing_why=game_time_.why();

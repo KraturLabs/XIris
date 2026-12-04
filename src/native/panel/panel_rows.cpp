@@ -1,4 +1,6 @@
 #include "panel_rows.hpp"
+#define NOMINMAX
+#include "../../rtworker/look_protocol.hpp"
 #include <algorithm>
 #include <cctype>
 #include <cmath>
@@ -80,7 +82,7 @@ const std::unordered_map<std::string, Form> &commands() {
         { "sun_rock", [](const std::string &s) { return std::string("sun rock ") + (number_or(s, 0) != 0 ? "flat" : "round"); } },
         { "rock_soft", cmd_number("sun rocksoft") }, { "sun_layers", cmd_switch("sun layers") }, { "sun_layers_drawn", cmd_switch("sun gamelayers") },
         { "sun_all", cmd_switch("sun everything") },
-        { "sun_soft", cmd_switch("sun soft") }, { "sun_size", cmd_number("sun size") }, { "sun_horizon", cmd_switch("sun horizon") },
+        { "sun_soft", cmd_switch("sun soft") }, { "sun_maps", cmd_switch("sun maps") }, { "sun_size", cmd_number("sun size") }, { "sun_horizon", cmd_switch("sun horizon") },
         { "sun_horizon_height", cmd_number("sun fadeheight") }, { "sun_tilt", cmd_number("sun tilt") }, { "night", cmd_number("night") },
         { "sun_bounce", cmd_switch("sun bounce") }, { "bounce_strength", cmd_number("bounce strength") }, { "bounce_sky", cmd_number("bounce sky") },
         { "bounce_back", cmd_number("bounce back") }, { "bounce_colour", cmd_number("bounce colour") }, { "bounce_speed", cmd_number("bounce speed") },
@@ -132,6 +134,10 @@ struct C {
     std::string str(const char *k, const char *fallback) const { const std::string *s = get(k); return s ? *s : fallback; }   // `c.v.k or fallback`
     double num(const char *k, double fallback = 0) const { const std::string *s = get(k); return s ? number_or(*s, fallback) : fallback; }
     bool on(const char *k) const { return num(k) != 0; }
+    bool maps() const {
+        const unsigned features = unsigned(num("state_sun_features"));
+        return is("state_rt", "maps") || (on("sun_maps") && (!features || (features & look::SunMaps)));
+    }
 };
 
 // A row being made. Its setters are the Lua row makers' options (`o`), named after the fields they set.
@@ -147,6 +153,7 @@ struct R : Row {
     R &dlaa(const std::string &s) { Row::dlaa = s; return *this; }
     R &headset() { Row::headset = true; return *this; }
     R &check() { Row::check = true; return *this; }
+    R &rays() { Row::rays = true; return *this; }
 };
 R row(Kind kind, const std::string &key, const std::string &label, const std::string &help) {
     R r;
@@ -183,7 +190,7 @@ std::vector<Row> display(const C &c) {
         toggle("look", "XIris Graphics", "All of XIris's improvements to the picture. Off shows the game's original look, "
             "for comparing; everything else waits while it is off, except V-Sync and Maximum LOD."),
         choice("preset", "Quality Preset", { { 5, "Off (Game's Lighting)" }, { 1, "Low" }, { 2, "Medium" }, { 3, "High" }, { 4, "Ultra" } },
-            "The lighting XIris adds, in one step. Off: the game's own (at start). Low: sun and moon shadows. "
+            "The lighting XIris adds, in one step. Off: the game's own (at start). Low: crisp sun and moon shadows, including foliage and fences. "
             "Medium: soft shadows, GI, local lights, AO. High: all lamps, soft lamp shadows, volumetric lighting. Ultra: "
             "everything at its highest. DLSS and Path Tracing stay as you set them. Custom: changed since.").none("Custom"),
         toggle("vsync", "V-Sync", "Waits for the screen's refresh, so the picture never tears. Usually on with G-Sync; "
@@ -290,30 +297,38 @@ std::vector<Row> dlss(const C &c) {
 
 std::vector<Row> sun(const C &c) {
     const bool on = c.on("sun"), own = c.on("sun") && c.on("sun_own");
+    const bool no_rays = c.is("state_rt", "maps"), maps = c.maps();
     const std::string s = c.str("state_sun", "off");
     const double over = c.num("state_sun_overflow");
     return {
-        toggle("sun", "Ray-Traced Sun & Moon Shadows", "Buildings, walls and hills cast real shadows from the sun and moon. "
-            "Off: the game's original lighting, and every lighting tab with it.").part(GATE),
-        state(s == "on" ? f("Active: %s objects near you cast shadows (%s shapes built).", c.str("state_sun_casters", "?").c_str(),
-                c.str("state_sun_shapes", "?").c_str())
+        toggle("sun", "Sun & Moon Shadows", "Buildings, walls and hills cast real shadows from the sun and moon. "
+            "Choose shadow maps or ray tracing below. Off restores the game's shadows.").part(GATE),
+        state(s == "on" ? f("Active%s: %s objects near you cast shadows (%s shapes built).", maps ? ", from shadow maps" : "",
+                c.str("state_sun_casters", "?").c_str(), c.str("state_sun_shapes", "?").c_str())
             : s == "waiting" ? "Paused this moment: " + c.str("state_sun_why", "") + "."
             : s == "unavailable" ? "Unavailable in the helper (code " + c.str("state_sun_code", "?") + ")."
             : s == "starting" ? "Starting." : ""),
+        no_rays ? state("Shadow method: Shadow Maps (automatic on this graphics card).") :
+            c.num("state_sun_features") && !(unsigned(c.num("state_sun_features")) & look::SunMaps) ?
+            state("Shadow method: Ray Tracing (shadow maps unavailable).") :
+            toggle("sun_maps", "Use Shadow Maps", "Cast sun and moon shadows from scenery, foliage, fences and characters. "
+                "Off uses ray tracing on supported cards.").indent(1).off(!on),
+        state(maps ? "Global illumination, ambient occlusion, ray-traced local lights and path tracing require ray tracing." : ""),
         toggle("sun_cutouts", "Foliage & Fence Shadows", "Trees, bushes, grass, fences and grilles cast shadows too, through "
             "the gaps between their leaves and bars.").indent(1).off(!on),
         state(s == "on" && c.on("sun_cutouts") ? f("Of them %s trees, plants and fences%s.", c.str("state_sun_cutouts", "?").c_str(),
             over > 0 ? f(", %lld farther ones left out (the limit)", (long long)over).c_str() : "") : ""),
         slider("plant_self", "Foliage Self-Shadowing", 0, 100, PCT, 100, "How strongly a plant or fence shades itself. "
             "100%: every leaf shades the leaves behind it (half a bush in shade under a low sun). 0%: evenly lit, as the "
-            "game drew it; it still casts its shadow on everything else.").indent(2).off(!own || !c.on("sun_cutouts")),
+            "game drew it; it still casts its shadow on everything else. Shadow maps filter the shadows on leaves and fences automatically.")
+            .indent(2).off(!own || !c.on("sun_cutouts") || maps),
         toggle("sun_characters", "Character Shadows", "Players, NPCs and monsters are shaded by the shadows they stand in, "
             "and those on screen cast their own.").indent(1).off(!on),
         toggle("bodies_pixel", "Per-Pixel Character Lighting", "The sun and moon light characters at every pixel instead of "
             "at the corners of their polygons, so light flows smoothly across faces, arms and gear.")
             .indent(2).off(!on || !c.on("sun_characters")),
         toggle("sun_own", "Enhanced Sun & Moon Lighting", "XIris lights the scenery from the sun or moon's real direction, "
-            "and a ray decides where its light reaches. Off: the game's sunlight with XIris shadows. Most lighting tabs "
+            "and shadows determine where that light reaches. Off: the game's sunlight with XIris shadows. Most lighting tabs "
             "need it.").indent(1).off(!on).part(GATE),
         state(c.is("state_sun_own", "unavailable") ? "Unavailable (the game's sunlight meanwhile; xiris.log says why)." : ""),
         // (with our own light on, Shadow Darkness sets the shade: the renderer holds the strength at 100 %)
@@ -356,7 +371,7 @@ std::vector<Row> sun(const C &c) {
             .indent(1).off(!own).step(10),
         state(c.num("material_maps") > 0 && c.has("state_materials") && !c.is("state_materials", "off")
             ? "Material maps: " + *c.get("state_materials") + "." : ""),
-        state("Not shadowed yet: characters off screen, and indoor zones."),
+        state("Characters cast shadows while on screen. Indoor zones can keep their original lighting on the Local Lights tab."),
     };
 }
 
@@ -427,14 +442,14 @@ std::vector<Row> shade(const C &c) {
         heading("Ambient Occlusion"),
         toggle("ao", "Ambient Occlusion (AO)", "Spots with little open space around them (where a wall meets the floor, under "
             "a ledge, at your feet) get less of the soft light from all around. Sunlight and lamp light are not touched; "
-            "plants and fences don't count.").why(traced_ao),
+            "plants and fences don't count.").why(traced_ao).rays(),
         slider("ao_strength", "AO Intensity", 0, 100, PCT, 100, "How much of that light a fully closed-in spot loses.")
-            .indent(1).off(ao).why(traced_ao),
+            .indent(1).off(ao).why(traced_ao).rays(),
         slider("ao_radius", "AO Radius", 0.25, 4, "%.2f units", 1, "How far away something still counts as closing a spot "
-            "in. Small: thin lines in creases. Large: wide, soft shading.").indent(1).off(ao).why(traced_ao).step(0.25),
+            "in. Small: thin lines in creases. Large: wide, soft shading.").indent(1).off(ao).why(traced_ao).step(0.25).rays(),
         toggle("ao_bodies", "Character AO", "Characters are shaded the same way: under hats and arms, between the legs. "
             "Needs Ray-Traced Local Lights and Local Lighting on Characters (Local Lights tab).")
-            .indent(1).off(ao || !c.on("lamps_own") || !c.on("lamps_marked")).why("Path Tracing shades them itself"),
+            .indent(1).off(ao || !c.on("lamps_own") || !c.on("lamps_marked")).why("Path Tracing shades them itself").rays(),
     };
 }
 
@@ -465,10 +480,10 @@ std::vector<Row> lamps(const C &c) {
         toggle("lamps_indoors", "Original Lighting in Indoor Zones", "Only in zones with no sun or moon at all (a whole "
             "dungeon underground or indoors): their fixed light is kept as the game draws it, with XIris's lamps. A cave in "
             "an outdoor zone (Qufim Island's) is lit by the sun and moon and GI instead. Off: the fixed light is traced.")
-            .indent(1).off(off).part("On: no Path Tracing in those zones"),
+            .indent(1).part("On: no Path Tracing in those zones"),
         slider("lamps_indoor_light", "Original Indoor Brightness", 0, 100, PCT, 100, "In zones with no sun or moon: how much "
             "of the game's fixed light the ground and walls keep. 100% as the game draws it, 0% only XIris's lamps. "
-            "Characters always keep the game's light.").indent(2).off(off || !(c.on("lamps_indoors") || c.on("lamps_enclosed"))),
+            "Characters always keep the game's light.").indent(2).off(!(c.on("lamps_indoors") || (c.on("lamps_enclosed") && c.on("sun_bounce") && !c.maps()))),
         state(c.on("lamps_indoors") && c.is("state_zone_sky", "1") ? "The two above don't work here: this zone has a sun "
             "and moon." : ""),
         toggle("lamps_marked", "Local Lighting on Characters & Foliage", "Characters, trees and fences take XIris's lamp "
@@ -560,7 +575,7 @@ std::vector<Row> effects(const C &c) {
             .indent(1).off(c.num("glows") == 0).vr_why("Not in VR: each eye turns them to itself"),
         toggle("lamp_halos", "Lamp Glow Cards", "The game's flat orange glow around lamps and torches: a card turned to "
             "face the camera, so it swings as you turn. Off: only the lamp's own light and flame. Needs Ray-Traced Local "
-            "Lights (without them, the cards are all the light a lamp has).").off(!c.on("lamps_own")),
+            "Lights (without them, the cards are all the light a lamp has).").off(!c.on("lamps_own")).rays(),
         toggle("gear_shine", "PS2-Style Gear Shine", "Reflective gear (plate, helmets) shines as the PS2 drew it. Off: the "
             "PC game's own, which adds half.").part("Partly: only in reflections"),
         heading("Cel Shading"),
@@ -621,6 +636,9 @@ std::vector<Row> checks(const C &c) {
         "how XIris draws it. One view at a time: choosing one here, a Path Tracing View or AO Only sets the others back "
         "to normal. The line below says what the chosen one shows. Path tracing pauses under every view but GI Only.");
     view.items = VIEWS;
+    if (c.maps() || c.is("state_rt", "no"))   // (GI's views and the path-traced reference need rays)
+        view.items.erase(std::remove_if(view.items.begin(), view.items.end(), [](const Item &i) { return i.value >= 8 && i.value <= 12; }),
+                         view.items.end());
     const char *shows = at(VIEW_KEYS, 1, c.num("view"));
     const std::string *stage = c.get("state_sun_stage");
     return {
@@ -639,12 +657,12 @@ std::vector<Row> checks(const C &c) {
         choice("traced_view", "Path Tracing View", { { 0, "Normal Picture" }, { 1, "Direct Light" }, { 2, "Indirect Light" },
             { 3, "Minimum Brightness Share" }, { 4, "Probe Light per Pixel" }, { 5, "Albedo (Surface Color)" },
             { 6, "Surface Normals" } }, "One part of the path-traced light alone. Turns on Path Tracing, and what it needs, "
-            "while it shows.").check(),
+            "while it shows.").check().rays(),
         toggle("ao_view", "AO Only", "Ambient occlusion by itself on white, to see where it falls. Path tracing (which "
-            "shades corners itself) is off while it shows.").check(),
+            "shades corners itself) is off while it shows.").check().rays(),
         toggle("lamps_balls", "Show Light Sources", "Every lamp light near you as a ball of its color, where its light comes "
             "from, through walls too. Dark rim: the game's light; white rim: moved to the visible flame; green rim: added by XIris.")
-            .check(),
+            .check().rays(),
         toggle("material_check", "Material Map Coverage", "Green over scenery whose texture has material maps, red where the "
             "pack has none for it (an HD pack's texture without a names file, or one the pack never had). Works with "
             "Material Maps at 0% too.").check(),
@@ -756,18 +774,29 @@ std::vector<Row> rows(const std::string &tab, const Values &v) {
     const C c{ v, is(v, "state_vr", "1"), is(v, "state_traced", "on") };
     std::vector<Row> list = b->second(c), out;
     const bool lit = c.on("sun") && c.on("sun_own");
-    const bool no_rt = c.is("state_rt", "no") && tab != "display" && tab != "dlss" && tab != "vr";
-    const bool away = tab == "vr" && !c.vr;   // (the VR tab outside the headset: shown, greyed)
-    // Tabs whose rows all need our own sun and moon light (the lighting): greyed, with a line saying so, while it is off.
-    // (Not the diagnostics: a view left on must always be switchable back.)
-    const bool needs_own = tab == "bounce" || tab == "shade" || tab == "lamps" || tab == "traced" || tab == "effects" || tab == "experimental";
-    if (no_rt) list.insert(list.begin(), state("Ray tracing is unavailable: " + c.str("state_rt_why", "?") + ". The game's original lighting is used."));
-    else if (needs_own && !lit) list.insert(list.begin(), state("Needs Ray-Traced Sun & Moon Shadows and Enhanced Sun & Moon Lighting (the Sun & Moon tab)."));
+    const bool unavailable = c.is("state_rt", "no");
+    const bool away = tab == "vr" && !c.vr;
+    const bool needs_own = tab == "bounce" || tab == "shade" || tab == "lamps" || tab == "traced" || tab == "experimental";
+    const bool maps = c.maps();
+    const bool rays_tab = tab == "bounce" || tab == "lamps" || tab == "traced";
+    const unsigned features = unsigned(c.num("state_sun_features"));
+    if (unavailable && (tab == "sun" || needs_own)) list.insert(list.begin(), state("Sun shadows are unavailable. " + c.str("state_rt_why", "")));
+    else if (maps && rays_tab) list.insert(list.begin(), state("Controls that require ray tracing are unavailable with Shadow Maps."));
+    else if (needs_own && !lit) list.insert(list.begin(), state("Lighting controls need Sun & Moon Shadows and Enhanced Sun & Moon Lighting."));
     else if (away) list.insert(list.begin(), state("VR only: start XIris VR to use these."));
     for (Row &r : list) {
         if (r.kind == Kind::State && r.label.empty()) continue;
         // (in the headset: what it turns off greyed, with why on its line; the headset's own settings need the renderer's)
-        r.off = r.off || no_rt || (needs_own && !lit) || (c.pt && !r.why.empty()) || away ||
+        const bool indoor = r.key == "lamps_indoors" || r.key == "lamps_indoor_light";
+        const bool needs_rays = r.rays || (rays_tab && !indoor && r.key != "glow_light" && r.key != "lamps_far");
+        const bool air = r.key == "shafts" || r.key == "shaft_strength" || r.key == "mist" || r.key == "air_fog" || r.key == "streaks";
+        const bool soft = r.key == "sun_soft" || r.key == "sun_size";
+        const bool missing = features && ((soft && !(features & look::SunSoft))
+            || (air && !(features & (maps ? look::MapShafts : look::RayShafts))));
+        const bool graphics_off = c.is("look", "0") && (tab == "sun" || needs_own || tab == "effects");
+        r.off = r.off || graphics_off || missing || (unavailable && tab == "sun") || ((maps || unavailable) && needs_rays) ||
+            ((needs_own || r.key == "lamp_halos") && r.key != "lamps_far" && (!lit || unavailable)) ||
+            (air && (!c.on("sun") || unavailable)) || (c.pt && !r.why.empty()) || away ||
             (r.headset && !c.is("headset_ready", "1")) || (c.vr && !r.vr_why.empty());
         if (c.vr && !r.vr_why.empty()) r.note = r.vr_why;
         else if (c.pt && !r.why.empty()) r.note = r.why;
@@ -789,7 +818,7 @@ const std::vector<std::string> &order() {
     static const std::vector<std::string> list = { "look", "preset", "world", "vsync", "fps_limit", "fps_background", "cutscene_speed",
         "detail", "aniso", "sharpen", "cel", "cel_outline", "cel_width", "cel_detail", "cel_fade", "cel_shade", "cel_tones", "sun_cutouts",
         "sun_characters", "sun_rock", "rock_soft",
-        "plant_self", "sun_layers", "sun_layers_drawn", "sun_all", "sun_size", "sun_soft", "sun_horizon_height", "sun_horizon", "sun_tilt", "night",
+        "plant_self", "sun_layers", "sun_layers_drawn", "sun_all", "sun_size", "sun_soft", "sun_maps", "sun_horizon_height", "sun_horizon", "sun_tilt", "night",
         "bounce_strength", "bounce_sky", "bounce_back", "bounce_colour", "bounce_floor", "bounce_speed", "bounce_lamp_strength", "bounce_lamps",
         "bounce_caves",
         "bounce_fill", "min_light", "glow_light", "bounce_ours", "sun_bounce", "lamp_strength", "lamp_reach", "lamp_size", "lamps_far",
