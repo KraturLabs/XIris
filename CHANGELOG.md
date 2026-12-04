@@ -9,8 +9,7 @@
   Waypoints, Ethereal Ingresses (Reisenjima and the Escha zones) and Veridical Confluxes give light too, as Home Points
   do. Each light now shines from the middle of its crystal and is as wide as the crystal, so the crystal itself never
   shadows it; Home Points' light came from above their tip before. Crystals that looked wrong lit no longer give light:
-  Cermet Headstones, and the small crystals of Pso'Xja, the Shrouded Maw, the Chamber of Oracles, Provenance and the
-  Celestial Nexus.
+  Cermet Headstones, and the small crystals of Pso'Xja, the Shrouded Maw, the Chamber of Oracles and Provenance.
 - Game's Daylight Layers (Experimental tab) off no longer hides the game's other see-through effects drawn the same
   way, such as rivers and shore waves, ripples and spray, the sand sinking into Eastern Altepa's sinkholes, sandstorm
   twisters, dark clouds and smoke, footprints, torch flames. Only the daylight layers themselves are hidden: the

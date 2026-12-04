@@ -960,12 +960,11 @@ void look_lamps_frame(bool own) {
                 // borrow from: one light each (a crystal's pictures within 2 units are one crystal). Not those that look
                 // wrong lit, chosen by eye in each zone: by what they show, and where a kind of that name lights well
                 // elsewhere, also their generator's folder. Cermet Headstones and their like (lig1; ligh in zcry), Pso'Xja's
-                // and the Shrouded Maw's small crystals, the Chamber of Oracles' (cry1 and cry2 in evnt), Provenance's, the
-                // Celestial Nexus' (area in effe; the Hall of the Gods' are in ligh).
+                // and the Shrouded Maw's small crystals, the Chamber of Oracles' (cry1 and cry2 in evnt), Provenance's.
                 struct NoLight { char shown[5],folder[5]; };
                 static constexpr NoLight kNoOwnLight[]{{"lig1",""},{"ligh","zcry"},{"dcr1",""},{"myo1",""},{"myo2",""},{"ecy1",""},
                     {"kab1",""},{"tna1",""},{"panh",""},{"pah2",""},{"pah3",""},{"dcry",""},{"dmy0",""},{"cry1","evnt"},{"cry2","evnt"},
-                    {"fla1",""},{"glo1",""},{"area","effe"}};
+                    {"fla1",""},{"glo1",""}};
                 const auto no_own_light=[](const LampFlame &f) {
                     for (const NoLight &k:kNoOwnLight) if (!memcmp(&f.shown,k.shown,4) && (!k.folder[0] || !memcmp(&f.folder,k.folder,4))) return true;
                     return false;
