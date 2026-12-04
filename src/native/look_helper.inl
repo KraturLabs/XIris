@@ -1215,9 +1215,9 @@ uint64_t sun_layer_misses_=0;
 float sun_layer_miss_off_=360.f,sun_layer_miss_share_=0.f;
 // ... and our bodies' draws (sun_body_material_copies): the copies' brightness as a share of the zone light's; draws with
 // no copy, those of them with a light in its direction (left out by brightness: their shares), the nearest light of the
-// rest, and the most lights such a draw had.
+// rest, and the most lights such a draw had; and draws under a zone light too dim to compare with (none looked for).
 float body_copy_least_=FLT_MAX,body_copy_most_=0.f;
-uint64_t body_copy_misses_=0,body_miss_near_=0;
+uint64_t body_copy_misses_=0,body_miss_near_=0,body_zone_dim_=0;
 float body_miss_least_=FLT_MAX,body_miss_most_=0.f,body_miss_off_=360.f,body_miss_share_=0.f;
 unsigned body_miss_lights_=0;
 void count_sun_draw() {
@@ -1266,7 +1266,7 @@ template<class Tint> uint32_t sun_body_material_copies(const scene::Material &m,
                 } else if (off<body_miss_off_) { body_miss_off_=float(off); body_miss_share_=float(share); }
             }
         }
-    }
+    } else ++body_zone_dim_;
     return copies;
 }
 // A draw of the game's own: the lights it set (after its gain and tint), by slot as build_ffvs reads them (no lamp keys).
@@ -2624,16 +2624,17 @@ bool look_sun_frame(const SceneRegistry &scene,const DirectX::XMFLOAT3 &eye,cons
                 "pictures (none that frame, another size or no depth)",
                 static_cast<unsigned long long>(sun_body_draws_[SunDrawShare]),static_cast<unsigned long long>(sun_body_stock_draws_),
                 static_cast<unsigned long long>(sun_body_draws_[SunDrawLate]),static_cast<unsigned long long>(sun_body_draws_[SunDrawMissed]));
-        if (body_copy_misses_ || body_copy_most_>0.f)   // how our bodies' lights compared with the zone light's (sun_bodies.hpp)
+        if (body_copy_misses_ || body_copy_most_>0.f || body_zone_dim_)   // our bodies' lights against the zone light's (sun_bodies.hpp)
             log("native: sun: characters' copies: %.2f to %.2f of the zone light's brightness; %llu of our bodies' draws had none "
                 "(%s): %llu of them a light in its direction at %.2f to %.2f of its brightness, the rest's nearest light %.2f degrees "
-                "off at %.2f of it; at most %u lights in such a draw",
+                "off at %.2f of it; at most %u lights in such a draw; %llu more drawn while the zone light was too dim to compare "
+                "with (none looked for)",
                 body_copy_most_>0.f ? body_copy_least_ : 0.f,body_copy_most_,static_cast<unsigned long long>(body_copy_misses_),
                 sun_all_on_ ? "ours added" : "the game's light kept",static_cast<unsigned long long>(body_miss_near_),
                 body_miss_near_ ? body_miss_least_ : 0.f,body_miss_most_,body_miss_off_<360.f ? body_miss_off_ : 0.f,body_miss_share_,
-                body_miss_lights_);
+                body_miss_lights_,static_cast<unsigned long long>(body_zone_dim_));
         body_copy_least_=body_miss_least_=FLT_MAX; body_copy_most_=body_miss_most_=body_miss_share_=0.f; body_miss_off_=360.f;
-        body_copy_misses_=body_miss_near_=0; body_miss_lights_=0;
+        body_copy_misses_=body_miss_near_=body_zone_dim_=0; body_miss_lights_=0;
         if (look_used_.sun_bounce && sun_assets_)   // bounce light: what it is doing, its light, the surface colours it bounces off
         {
             log("native: bounce light: %s; the sun or moon (%.3f %.3f %.3f), the sky (%.3f %.3f %.3f); the finest grid's first cell "
