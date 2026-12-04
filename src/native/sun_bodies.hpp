@@ -78,6 +78,25 @@ inline uint32_t sun_body_copies(const SunBodyLight *lights, unsigned count, cons
     return copies;
 }
 
+// For the log, when a draw has no copy: its directional light (no lamp key) nearest the zone light's direction, as
+// degrees off it and its brightness as a share of the zone light's. False when it has none.
+inline bool sun_body_nearest(const SunBodyLight *lights, unsigned count, const SunBodyLight &zone, double &degrees, double &share) {
+    const double zx = zone.direction[0], zy = zone.direction[1], zz = zone.direction[2];
+    const double zone_length = std::sqrt(zx * zx + zy * zy + zz * zz);
+    const double zone_brightness = std::fmax(sun_body_brightness(zone.diffuse), 1e-6);
+    bool found = false;
+    for (unsigned i = 0; i < count && i < 32 && zone_length > 0; ++i) {
+        const SunBodyLight &l = lights[i];
+        const double x = l.direction[0], y = l.direction[1], z = l.direction[2];
+        const double length = std::sqrt(x * x + y * y + z * z);
+        if (!l.directional || l.lamp_key || !(length > 0)) continue;
+        const double c = std::fmin(1.0, std::fmax(-1.0, (x * zx + y * zy + z * zz) / (length * zone_length)));
+        const double off = std::acos(c) * 180 / 3.14159265358979323846;
+        if (!found || off < degrees) { degrees = off; share = sun_body_brightness(l.diffuse) / zone_brightness; found = true; }
+    }
+    return found;
+}
+
 // ---- characters cast ----------------------------------------------------------------------------------------
 constexpr unsigned kSunBodyCap = 128;          // the nearest bodies our main view drew this frame cast (look::max_bodies)
 constexpr unsigned kSunBodyNewLists = 16;      // triangle lists made a frame, the nearest bodies' first (a zone's arrival spread over frames)

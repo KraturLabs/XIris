@@ -402,6 +402,16 @@ int main() {
         CHECK(copies({scaled(sun, 1.2f)}, light(NAN, NAN, NAN, 0.42, 0.89, 0.18)) == 0u);
         CHECK(sun_body_copies(nullptr, 0, sun) == 0u);
     }
+    {   // The log's nearest light of a draw with no copy: lamps with a key, points and lights without a direction left out.
+        double off = -1, share = -1;
+        SunBodyLight lamp = sun; lamp.lamp_key = 3;
+        const std::vector<SunBodyLight> set{lamp, light(1.5f, 1.4f, 1.2f, 0.42, 0.89, 0.18, false), light(1, 1, 1, 0, 0, 0),
+                                            turned(scaled(sun, 0.5f), 0.5), turned(scaled(sun, 2.0f), 30)};
+        CHECK(sun_body_nearest(set.data(), unsigned(set.size()), sun, off, share));
+        CHECK(std::fabs(off - 0.5) < 0.01 && std::fabs(share - 0.5) < 0.01);
+        CHECK(!sun_body_nearest(set.data(), 3, sun, off, share));
+        CHECK(!sun_body_nearest(set.data(), unsigned(set.size()), light(1, 1, 1, 0, 0, 0), off, share));
+    }
     {   // At most 32 lights are told apart (a draw has 8): the 33rd is not looked at.
         std::vector<SunBodyLight> many(40, light(0.6f, 0.5f, 0.4f, 0.7, 0.1, -0.7));
         many[31] = scaled(sun, 1.3f);
