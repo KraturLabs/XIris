@@ -154,7 +154,7 @@ if(XI12_SCENE_DEBUG)
   add_executable(body-fade-tests ../../tests/body-fade-test.cpp)
   add_executable(vr-camera-tests ../../tests/vr-camera-test.cpp)
   target_include_directories(vr-camera-tests PRIVATE ../native ../native/vr)
-  add_executable(look-settings-tests ../../tests/look-settings-test.cpp ../native/look_settings.cpp ../native/vr/vr_settings.cpp)
+  add_executable(look-settings-tests ../../tests/look-settings-test.cpp ../native/look_settings.cpp ../native/vr/vr_settings.cpp ../native/panel/panel_rows.cpp)
   target_include_directories(look-settings-tests PRIVATE ../native)
   target_compile_definitions(look-settings-tests PRIVATE _CRT_SECURE_NO_WARNINGS)
   add_executable(vr-settings-tests ../../tests/vr-settings-test.cpp ../native/vr/vr_settings.cpp)
@@ -177,7 +177,7 @@ if(XI12_SCENE_DEBUG)
   #: the material pack's keys, index and map files (Vana Client's), offline.
   add_executable(material-maps-tests ../../tests/material-maps-test.cpp ../native/material_pack.cpp)
   target_include_directories(material-maps-tests PRIVATE ../native)
-  #: which casters go to the sun's helper (every opaque one, the nearest cut-outs, the fade), offline.
+  #: which casters go to the sun's helper (every opaque one, the nearest cut-outs), offline.
   add_executable(sun-casters-tests ../../tests/sun-casters-test.cpp)
   target_include_directories(sun-casters-tests PRIVATE ../native)
   #: which of a character draw's lights are its copies of the sun (the angle, the share, lamps), offline.
