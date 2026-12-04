@@ -1,11 +1,14 @@
 // The look's live choices (src/native/look_settings.cpp): commands, the master switch, the file channel.
 #include "look_settings.hpp"
 #include "vr/vr_settings.hpp"
+#include "panel/panel_rows.hpp"
 #include <windows.h>
 #include <cmath>
 #include <cstdio>
+#include <cstdlib>
 #include <cstring>
 #include <map>
+#include <set>
 #include <string>
 #include <vector>
 using namespace xi12::native;
@@ -1117,77 +1120,24 @@ int main() {
         for (auto key : {"look=0\n", "vsync=1\n", "gameshadows=1\n", "sun_strength=1.000\n", "sun_cutouts=1\n", "sun_characters=1\n",
                          "sun_smooth=1\n", "sun_turned=1\n", "sun_turned_gate=2.000\n", "dlss=0\n"})
             CHECK(v.find(key) != std::string::npos);
-        // Every command form the settings panels have sent is taken (the renderer keeps the older ones), and the values
-        // then say what the panel will show.
-        const struct { const char *line, *value; } window[] = {
-            {"off", "look=0\n"}, {"on", "look=1\n"}, {"world game", "world=0\n"}, {"world screen", "world=100\n"},
-            {"world 50", "world=50\n"}, {"world 125", "world=125\n"}, {"world 200", "world=200\n"},
-            {"resize game", "resize=0\n"}, {"resize sharp", "resize=1\n"}, {"names before", "names=0\n"},
-            {"names after", "names=1\n"}, {"dlss off", "dlss=0\n"}, {"dlss dlaa", "dlss=1\n"}, {"dlss quality", "dlss=2\n"},
-            {"dlss balanced", "dlss=3\n"}, {"dlss performance", "dlss=4\n"}, {"sun off", "sun=0\n"}, {"sun on", "sun=1\n"},
-            {"sun strength 0.370", "sun_strength=0.370\n"}, {"sun cutouts off", "sun_cutouts=0\n"},
-            {"sun cutouts on", "sun_cutouts=1\n"}, {"sun characters off", "sun_characters=0\n"},
-            {"sun characters on", "sun_characters=1\n"}, {"sun smooth off", "sun_smooth=0\n"}, {"sun smooth on", "sun_smooth=1\n"},
-            {"sun stage on", "sun_stage=1\n"}, {"sun stage off", "sun_stage=0\n"}, {"sun hour 18.500", "sun_hour=18.500\n"},
-            {"sun run on", "sun_run=1\n"}, {"sun run off", "sun_run=0\n"}, {"sun daylength 2.500", "sun_day_minutes=2.500\n"},
-            {"sun turned off", "sun_turned=0\n"}, {"sun turned on", "sun_turned=1\n"}, {"sun turned gate 4.500", "sun_turned_gate=4.500\n"},
-            {"sun layers off", "sun_layers=0\n"}, {"sun layers on", "sun_layers=1\n"},
-            {"sun gamelayers on", "sun_layers_drawn=1\n"}, {"sun gamelayers off", "sun_layers_drawn=0\n"},
-            {"sun everything off", "sun_all=0\n"}, {"sun everything on", "sun_all=1\n"},
-            {"sun soft on", "sun_soft=1\n"}, {"sun soft off", "sun_soft=0\n"}, {"sun size 0.800", "sun_size=0.800\n"},
-            {"sun horizon on", "sun_horizon=1\n"}, {"sun horizon off", "sun_horizon=0\n"}, {"sun fadeheight 12.000", "sun_horizon_height=12.000\n"},
-            {"sun path 0.600", "sun_path=0.600\n"}, {"sun lowest 15.000", "sun_lowest=15.000\n"}, {"sun hold on", "sun_hold=1\n"},
-            {"sun hold off", "sun_hold=0\n"},
-            {"sun bounce on", "sun_bounce=1\n"}, {"sun bounce off", "sun_bounce=0\n"}, {"bounce strength 1.250", "bounce_strength=1.250\n"},
-            {"bounce sky 0.500", "bounce_sky=0.500\n"}, {"bounce back 0.750", "bounce_back=0.750\n"},
-            {"bounce colour 0.300", "bounce_colour=0.300\n"}, {"bounce floor 0.100", "bounce_floor=0.100\n"},
-            {"bounce speed 0.200", "bounce_speed=0.200\n"}, {"bounce lamps off", "bounce_lamps=0\n"}, {"bounce lamps on", "bounce_lamps=1\n"},
-            {"bounce lampstrength 1.500", "bounce_lamp_strength=1.500\n"}, {"lamps on", "lamps_own=1\n"}, {"lamps off", "lamps_own=0\n"},
-            {"lamps strength 0.750", "lamp_strength=0.750\n"}, {"lamps reach 2.000", "lamp_reach=2.000\n"}, {"eyes on", "eyes=1\n"}, {"eyes off", "eyes=0\n"},
-            {"lamps characters off", "lamps_marked=0\n"}, {"lamps characters on", "lamps_marked=1\n"}, {"lamps size 0.500", "lamp_size=0.500\n"},
-            {"lamps place on", "lamps_place=1\n"}, {"lamps place off", "lamps_place=0\n"}, {"lamps add on", "lamps_add=1\n"}, {"lamps add off", "lamps_add=0\n"},
-            {"lamps balls on", "lamps_balls=1\n"}, {"lamps balls off", "lamps_balls=0\n"}, {"lamps all on", "lamps_all=1\n"}, {"lamps single on", "lamps_single=1\n"}, {"lamps body on", "lamps_body=1\n"}, {"lamps body off", "lamps_body=0\n"}, {"lamps single off", "lamps_single=0\n"},
-            {"lamps plants on", "lamps_plants=1\n"}, {"lamps plants off", "lamps_plants=0\n"}, {"lamps crystals off", "lamps_crystals=0\n"},
-            {"lamps crystals on", "lamps_crystals=1\n"}, {"lamps windows off", "lamps_windows=0\n"}, {"lamps windows on", "lamps_windows=1\n"},
-            {"lamps all off", "lamps_all=0\n"}, {"lamps indoors on", "lamps_indoors=1\n"}, {"lamps indoors off", "lamps_indoors=0\n"},
-            {"lamps indoorlight 0.500", "lamps_indoor_light=0.500\n"}, {"lamps indoorlight 1.000", "lamps_indoor_light=1.000\n"},
-            {"lamps enclosed off", "lamps_enclosed=0\n"}, {"lamps enclosed on", "lamps_enclosed=1\n"},
-            {"bounce ours off", "bounce_ours=0\n"}, {"bounce ours on", "bounce_ours=1\n"}, {"bounce fill 0.500", "bounce_fill=0.500\n"},
-            {"ao on", "ao=1\n"}, {"ao off", "ao=0\n"}, {"ao strength 0.750", "ao_strength=0.750\n"}, {"ao radius 2.000", "ao_radius=2.000\n"},
-            {"shafts on", "shafts=1\n"}, {"shafts off", "shafts=0\n"}, {"shafts strength 0.750", "shaft_strength=0.750\n"},
-            {"sun rocksoft 0.500", "rock_soft=0.500\n"}, {"sun plantself 0.250", "plant_self=0.250\n"},
-            {"vr edge 40", "vr_edge=40.000\n"}, {"vr edge 0", "vr_edge=0.000\n"},
-            {"glows off", "glows=0\n"}, {"glows on", "glows=1\n"}, {"glows still off", "glows_still=0\n"}, {"glows still on", "glows_still=1\n"},
-            {"eyes strength 0.250", "eyes_strength=0.250\n"}, {"eyes speed 3.500", "eyes_speed=3.500\n"},
-            {"vsync on", "vsync=1\n"}, {"vsync off", "vsync=0\n"},
-            {"gameshadows on", "gameshadows=1\n"}, {"gameshadows off", "gameshadows=0\n"}, {"detail on", "detail=1\n"},
-            {"detail off", "detail=0\n"},
-            // ... and more of the panel's (addons/xiris, tests/xiris-addon-test.lua).
-            {"dlss quality", "dlss=2\n"}, {"dlss vr balanced", "vr_dlss=3\n"}, {"sun off", "sun=0\n"}, {"sun on", "sun=1\n"},
-            {"lamps off", "lamps_own=0\n"}, {"ao off", "ao=0\n"}, {"shafts off", "shafts=0\n"}, {"shafts strength 1.000", "shaft_strength=1.000\n"},
-            {"sun darkness -0.500", "sun_darkness=-0.500\n"}, {"sun characters shade 0.400", "sun_characters_shade=0.400\n"},
-            {"bounce minimum 1.500", "min_light=1.500\n"}, {"eyes on", "eyes=1\n"},
-            {"bounce glowing 0.250", "glow_light=0.250\n"},   // (and one more of the developer window)
+        // The command forms the settings panel no longer builds are still taken (the renderer keeps the older ones), and
+        // the values then say what was set. What the panel builds today is fed to the renderer from its own rows, at the
+        // end of this file.
+        const struct { const char *line, *value; } older[] = {
+            {"resize game", "resize=0\n"}, {"resize sharp", "resize=1\n"}, {"names before", "names=0\n"}, {"names after", "names=1\n"},
+            {"sun smooth off", "sun_smooth=0\n"}, {"sun smooth on", "sun_smooth=1\n"}, {"sun turned off", "sun_turned=0\n"},
+            {"sun turned on", "sun_turned=1\n"}, {"sun turned gate 4.500", "sun_turned_gate=4.500\n"}, {"sun path 0.600", "sun_path=0.600\n"},
+            {"sun lowest 15.000", "sun_lowest=15.000\n"}, {"sun hold on", "sun_hold=1\n"}, {"sun hold off", "sun_hold=0\n"},
+            {"eyes on", "eyes=1\n"}, {"eyes off", "eyes=0\n"}, {"eyes strength 0.250", "eyes_strength=0.250\n"},
+            {"eyes speed 3.500", "eyes_speed=3.500\n"}, {"lamps enclosed off", "lamps_enclosed=0\n"}, {"lamps enclosed on", "lamps_enclosed=1\n"},
+            {"vr edge 40", "vr_edge=40.000\n"}, {"vr edge 0", "vr_edge=0.000\n"}, {"gameshadows on", "gameshadows=1\n"},
+            {"gameshadows off", "gameshadows=0\n"},
         };
         LookOptions w;
-        for (const auto &c : window) {
+        for (const auto &c : older) {
             const bool taken = look_apply_command(w, c.line);
-            if (!taken || look_values(w).find(c.value) == std::string::npos) std::printf("window command: %s\n", c.line);
+            if (!taken || look_values(w).find(c.value) == std::string::npos) std::printf("older command: %s\n", c.line);
             CHECK(taken && look_values(w).find(c.value) != std::string::npos);
-        }
-        // ... and the rest of what the settings panel's rows send (addons/xiris/xiris_rows.lua COMMANDS, values as %.3f).
-        for (const char *line : {"aniso on", "aniso off", "sharpen 0.300", "sun tilt 15.000", "night 0.500", "mist 0.250",
-                 "dlss effects on", "dlss effects off", "sun pixel on", "sun own on", "sun own off", "sun rock round", "sun rock flat",
-                 "sun paintshade 0.500", "ao bodies on", "ao view on", "ao view off", "lamps spells 1.500", "lamps spellreach 7.000",
-                 "lamps halos 0.500", "traced on", "traced off", "dlss traced same", "dlss traced quality", "traced bounces 2.000",
-                 "traced characters 1.500", "traced lamps 2.000", "traced preset d", "traced preset default", "traced sky 0.500",
-                 "traced dome on", "traced shine 0.250", "traced rough 0.500", "traced surfaces off", "traced water 0.500",
-                 "traced screen on", "traced view direct", "traced view off", "shafts fog 0.500", "shafts streaks 0.500",
-                 "sun gearshine on", "sun tuning off", "sun tuning on", "sun paint off", "sun charambient off", "view sunonly",
-                 "view truth", "view off", "bounce minimum 3.000", "world 75", "lamps far 1.000", "lamps far 3.000"}) {
-            const bool taken = look_apply_command(w, line);
-            if (!taken) std::printf("panel command: %s\n", line);
-            CHECK(taken);
         }
     }
     CHECK(look_apply_command(o, "jitter big 600") && look_apply_command(o, "mipbias on"));
@@ -1482,6 +1432,51 @@ int main() {
         vr_settings_init(file);
         CHECK(xi12_look_command("headset ui_dist 2") && !xi12_look_command("headset ui_dist 9") && xi12_look_values(values, sizeof values) &&
               std::strstr(values, "\nheadset_ready=1\nheadset_ui_dist=2\n") && std::strstr(values, "\nheadset_menu_width=3440\n"));
+        // Every line the settings panel can build (panel/panel_rows.cpp): each row of every tab, flat and in the headset, at
+        // its ends, its middle and each of its choices, and every button pressed. The renderer takes each one, by the
+        // panel's own way in (xi12_look_command), and its values then show the row what it was set to.
+        using namespace xi12::panel;
+        struct Line { std::string key, value, text; };   // a row's key and value (none for a bare line), and what is sent
+        std::vector<Line> lines;
+        std::set<std::string> keys;
+        const Send bare = [&](const std::string &text) { lines.push_back({"", "", text}); };
+        const Set set = [&](const std::string &key, const std::string &value) {   // (as panel.cpp's set())
+            keys.insert(key);
+            if (local(key)) return;
+            if (const auto *actions = headset_actions(key)) { for (const auto &a : *actions) bare("headset " + a); return; }
+            lines.push_back({key, value, headset(key) ? "headset " + headset_line(key, value) : command(key, value)});
+        };
+        const auto number = [](double n) { char s[32]; snprintf(s, sizeof s, "%.6g", n); return std::string(s); };   // (panel.cpp's text())
+        for (const char *vr : {"0", "1"})
+            for (const Tab &t : tabs()) {
+                // (a failed upscaler and every diagnostic on: the buttons only there then, each doing all it can)
+                const Values v = {{"ready", "1"}, {"state_vr", vr}, {"headset_ready", "1"}, {"state_dlss", "failed"}, {"lamps_balls", "1"},
+                                  {"material_check", "1"}, {"sun_stage", "1"}, {"sun_run", "1"}};
+                for (const Row &r : rows(t.word, v))
+                    switch (r.kind) {
+                    case Kind::Toggle: set(r.key, "0"); set(r.key, "1"); break;
+                    case Kind::Slider: for (double at : {r.lo, (r.lo + r.hi) / 2, r.hi}) set(r.key, number(at / r.scale)); break;
+                    case Kind::Choice: for (const Item &i : r.items) set(r.key, number(i.value)); break;
+                    case Kind::Modes: for (int mode = 0; mode < 5; ++mode) set(r.key, number(mode)); break;
+                    case Kind::View: for (const Item &i : r.items) lines.push_back({r.key, number(i.value), "view " + i.word}); break;
+                    case Kind::Button: r.act(set, bare); break;
+                    default: break;
+                    }
+            }
+        for (const std::string &key : order()) CHECK(keys.count(key));   // what is saved and sent at login: all of it on some row
+        // (a headset slider let go, Restart Lighting & Upscaling, Reset to Defaults)
+        for (const char *text : {"headset save", "helper on", "defaults"}) bare(text);
+        for (const Line &l : lines) {
+            const bool taken = !l.text.empty() && xi12_look_command(l.text.c_str());
+            std::string all(xi12_look_values(nullptr, 0) + 1, '\0');
+            xi12_look_values(all.data(), unsigned(all.size()));
+            const size_t at = all.find("\n" + l.key + "=");
+            const bool shown = l.key.empty() || (at != std::string::npos &&
+                std::fabs(std::atof(all.c_str() + at + l.key.size() + 2) - std::atof(l.value.c_str())) < 0.0006);
+            if (!taken || !shown) std::printf("panel line: \"%s\" for %s=%s: %s\n", l.text.c_str(), l.key.c_str(), l.value.c_str(),
+                                              taken ? "taken, but the values do not show it" : "refused");
+            CHECK(taken && shown);
+        }
         DeleteFileW(file.c_str());
     }
     std::printf("look settings: %u checks passed\n", checks);

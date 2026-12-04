@@ -122,6 +122,40 @@ int main() {
     }
     command("off");
     CHECK(frame() == nullptr);
+    // What the renderer has to say, in its own words (its values): each line is drawn, a quad for every letter. A zone the
+    // game could not load: at the top of the panel, and on the screen with the panel shut. A game with 2 GB of memory: in
+    // the panel. The renderer's second program stopped: in the panel, with its Restart button unless the game has to be
+    // restarted, and its missing file named (issues 26 and 31).
+    const auto quads = [](const std::string &s) { return 4 * int(std::count_if(s.begin(), s.end(), [](char c) { return c != ' '; })); };
+    const auto drawn = [&] { frame(); ImDrawData *d = frame(); return d ? d->TotalVtxCount : 0; };   // (the second frame: sized)
+    const auto opened = [&] { command("off"); command("on"); return drawn(); };   // (opening reads the values again at once)
+    const int plain = opened();
+    CHECK(plain > 0 && opened() == plain);
+    const std::string zone = "The game could not load this zone, most likely for want of memory: only characters are drawn until "
+        "the game is restarted.", memory = "This game has 2 GB of memory to work with, not 4: pol.exe is not large-address-aware.";
+    renderer["state_zone_notice"] = zone;
+    CHECK(opened() >= plain + quads(zone));
+    command("off");
+    CHECK(drawn() >= quads(zone));
+    renderer.erase("state_zone_notice");
+    renderer["state_memory_notice"] = memory;
+    CHECK(opened() >= plain + quads(memory));
+    command("off");
+    CHECK(frame() == nullptr);
+    renderer.erase("state_memory_notice");
+    renderer["state_helper"] = "stopped";
+    bool restart = false;
+    for (const char *why : { "", "missing", "other version" }) {
+        renderer["state_helper_why"] = why;
+        const std::string said = helper_stopped({ { "state_helper_why", why } }, restart);
+        CHECK(restart == (std::strcmp(why, "other version") != 0) && (said.find("xiris-helper.exe is not in the xiris folder") != std::string::npos) == !std::strcmp(why, "missing"));
+        CHECK(opened() >= plain + quads(said) + (restart ? quads("Restart Lighting & Upscaling") : 0));
+    }
+    renderer.erase("state_helper");
+    renderer.erase("state_helper_why");
+    CHECK(opened() == plain);
+    command("off");
+    CHECK(frame() == nullptr);
     // Windower's add-on asks for the panel's hold on the mouse in a file beside the game's command file: "0" while the
     // panel does not have it; gone when the game closes.
     const auto mouse = root / (L"look-command-" + std::to_wstring(GetCurrentProcessId()) + L".txt.mouse");
