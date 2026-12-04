@@ -1017,7 +1017,12 @@ void look_lamps_frame(bool own) {
                 ++added;
             }
             // A crystal's own light: always on, a little weaker and shorter than a street torch's (reach 10, power 7), in
-            // its kind's colour as the game draws it (crystal_kind_colours_; pale blue until one of them is drawn).
+            // the colour of the game's lights at the zone's other crystals where it has any (a Cloister's arena crystals:
+            // its element's), else its kind's as the game draws it (crystal_kind_colours_; pale blue until one is drawn).
+            float zone_crystals[3]{};
+            if (look_used_.lamps_crystals && !crystal_lamps_.empty()) for (const LampLight *z:lights_with_flame_)
+                if (size_t(z->flame)<flames.size() && flames[size_t(z->flame)].glow==GlowCrystal) for (int i=0;i<3;++i) zone_crystals[i]+=z->colour[i];
+            const float zone_most=(std::max)(zone_crystals[0],(std::max)(zone_crystals[1],zone_crystals[2]));
             if (look_used_.lamps_crystals) for (const uint32_t c:crystal_lamps_) {
                 if (size_t(c)>=flames.size()) continue;
                 const LampFlame &f=flames[c];
@@ -1027,7 +1032,8 @@ void look_lamps_frame(bool own) {
                 float &power=found!=added_lamp_power_.end() ? found->second : (added_lamp_power_[f.id]=0.f);
                 power+=(kPower-power)*ease;
                 if (!(power>1e-4f)) continue;
-                const auto colour=crystal_colour(kind_of(f));
+                auto colour=crystal_colour(kind_of(f));
+                if (zone_most>0) for (int i=0;i<3;++i) colour[i]=zone_crystals[i]/zone_most;
                 nearest.push_back({0.f,{{f.at.x,f.at.y,f.at.z},kReach,{colour[0]*power,colour[1]*power,colour[2]*power},kCrystalWidth},f.at,2});
                 ++added;
             }
