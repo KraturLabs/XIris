@@ -87,7 +87,7 @@ See [Settings](docs/SETTINGS.md) for more details.
 **Renderer compatibility:** XIris replaces dgVoodoo rather than running alongside it. It is not compatible with other graphics wrappers or renderers that replace FFXI's Direct3D 8 renderer. Back up and remove any existing renderer before installing XIris.
 
 1. Close FFXI and extract the [release archive](https://github.com/KraturLabs/XIris/releases).
-2. Copy `d3d8.dll` and the `xiris` folder into the folder containing `pol.exe` or your usual game loader, such as `xiloader.exe`. The `xiris` folder holds XIris's helper and NVIDIA's and AMD's upscaling and frame generation files.
+2. Copy `d3d8.dll`, `shader-cache.bin` and the `xiris` folder into the folder containing `pol.exe` or your usual game loader, such as `xiloader.exe`. The `xiris` folder holds XIris's helper and NVIDIA's and AMD's upscaling and frame generation files. `shader-cache.bin` holds XIris's shaders already compiled, so the first zones do not freeze while they compile; when updating, copy it over the old one.
 3. Launch the game as usual.
 
 Updating from 1.0.8 or before: the helper and NVIDIA's and AMD's files used to sit beside `d3d8.dll`. Once the `xiris` folder is there, you can delete the old `xiris-helper.exe`, `nvngx_*.dll` and `amd_fidelityfx_*.dll` beside `d3d8.dll`.
@@ -119,7 +119,7 @@ patched one. XIris says so at start, in `xiris.log` and in the settings panel, a
 loaded. To fix it, close the game, back up `pol.exe` and set its large-address-aware flag with a 4 GB patch tool (Visual
 Studio's `editbin /LARGEADDRESSAWARE pol.exe` does it too). Do it again if the warning comes back after a PlayOnline update.
 
-To uninstall, close the game, remove `d3d8.dll`, the `xiris` folder and the optional addon, and restore your previous renderer if needed.
+To uninstall, close the game, remove `d3d8.dll`, `shader-cache.bin`, the `xiris` folder and the optional addon, and restore your previous renderer if needed.
 
 ## Documentation
 

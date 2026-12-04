@@ -4,6 +4,9 @@
 
 - Sun and moon shadows can use shadow maps on cards with or without ray tracing. Buildings, characters, foliage and fences cast shadows. Choose Use Shadow Maps on the Sun & Moon tab to use them on a ray-tracing card. The Low preset keeps crisp foliage and fence shadows.
 
+- The download comes with its shaders already compiled (`shader-cache.bin`, beside `d3d8.dll`). After installing or
+  updating XIris, the first zones no longer freeze for up to a second or more while XIris compiles them. Copy it over
+  the one in your game folder: the old one only holds the shaders of earlier versions.
 - Crystals Give Light: a crystal's light now has the crystal's own colour instead of one pale blue for all: a glowing
   crystal of the scenery the colour the game draws its glow in, or the colour of the game's own light at the zone's
   other crystals where it has one (a Cloister's arena crystals: its element's), Home Points pale blue, Waypoints the
