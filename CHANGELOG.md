@@ -6,6 +6,11 @@
   `xiris.old.log` and starting over. `xiris-helper.log`, which grew from one session to the next without end, does the
   same, checked each time the game starts the helper. An `xiris.old.log` left by 1.0.10 or before is no longer written to
   and can be deleted.
+- Fixed: with Game's Daylight Layers off (the default since 1.0.9), a character could be missing, shadow and all: for
+  about a second after a zone change while the game faded it in, or for a frame or two now and then while running. The
+  game can draw a body right after one of its daylight layers (one fading in after a zone change does), and the hidden
+  layer's answer stayed behind for the body's draw. Now each draw gets its own. Reported, with the cause, in
+  KraturLabs/XIris#53.
 
 ## 1.0.10
 
