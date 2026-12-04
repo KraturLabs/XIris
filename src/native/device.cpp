@@ -5123,10 +5123,11 @@ namespace xi12::native
 			eye_layer_ = false;
 			sun_draw_mask_ = sun_body_draw(*decl, vso != nullptr);   // a character's sun share beside its colour
 			sun_layer_ = false;
+			bool layer_kind = false;   // (this draw's own answer: a character's draw is never of the layers' kind)
 			if (!sun_draw_mask_ && !sun_draw_kind_)   // or one of the game's sun-lit scenery layers, with our own light
-				sun_draw_mask_ = sun_layer_draw(*decl, vso != nullptr);
+				sun_draw_mask_ = sun_layer_draw(*decl, vso != nullptr, layer_kind);
 			// "sun gamelayers off" (the default; the Experimental tab): a draw of the layers' kind is not drawn at all.
-			if (!look_used_.sun_layers_drawn && sun_layer_kind_) { sun_layer_ = false; sun_draw_mask_ = 0; sun_draw_kind_ = SunDrawNone; ++layers_hidden_; return false; }
+			if (!look_used_.sun_layers_drawn && layer_kind) { sun_layer_ = false; sun_draw_mask_ = 0; sun_draw_kind_ = SunDrawNone; ++layers_hidden_; return false; }
 			// Lamps and torches as our own lights on characters: such a draw (never a layer) writes the lamp surface too.
 			sun_draw_lamps_ = sun_draw_mask_ && !sun_layer_ && lamps_marked_ && frame_lamps_frame_ == r_.frame &&
 				(independent_view_target_ ? sun_targets_for(*independent_view_target_) : sun_targets_).lamps(r_.frame);

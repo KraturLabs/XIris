@@ -2,10 +2,21 @@
 
 ## Unreleased
 
+- Game's Daylight Layers (Experimental tab) off no longer hides the game's other see-through effects drawn the same
+  way, such as rivers and shore waves, ripples and spray, the sand sinking into Eastern Altepa's sinkholes, sandstorm
+  twisters, dark clouds and smoke, footprints, torch flames. Only the daylight layers themselves are hidden: the
+  see-through copies of the floor and walls at doorways, cave mouths and tunnels, whose see-through is painted on the
+  model rather than taken from a texture. No Fake Sunlight Under Roofs (Sun & Moon tab) acts on the effects still drawn,
+  so it is no longer greyed out while Game's Daylight Layers is off.
 - `xiris.log` stays one file: past 10 MB it drops its oldest lines and keeps its newest 8 MB, instead of becoming
   `xiris.old.log` and starting over. `xiris-helper.log`, which grew from one session to the next without end, does the
   same, checked each time the game starts the helper. An `xiris.old.log` left by 1.0.10 or before is no longer written to
   and can be deleted.
+- Fixed: with Game's Daylight Layers off (the default since 1.0.9), a character could be missing, shadow and all: for
+  about a second after a zone change while the game faded it in, or for a frame or two now and then while running. The
+  game can draw a body right after one of its daylight layers (one fading in after a zone change does), and the hidden
+  layer's answer stayed behind for the body's draw. Now each draw gets its own. Reported, with the cause, in
+  KraturLabs/XIris#53.
 
 ## 1.0.10
 
