@@ -17,6 +17,12 @@
   game can draw a body right after one of its daylight layers (one fading in after a zone change does), and the hidden
   layer's answer stayed behind for the body's draw. Now each draw gets its own. Reported, with the cause, in
   KraturLabs/XIris#53.
+- Fixed: with Sunlight in Covered Areas off (Sun & Moon tab), every character could switch between XIris's sun or moon
+  and the game's own light every second or two, all at once, outdoors after sunset. A character takes our light when
+  one of the game's lights on it is a copy of the zone's sun or moon; with the setting off a copy also had to be 0.9 to
+  1.4 times as bright, and at dusk the game's copy of the moon can sit right at 0.90. Now only a light straight down is
+  held to that, as it is what tells a covered area's light from the sun or moon overhead. Reported in
+  KraturLabs/XIris#54.
 
 ## 1.0.10
 
