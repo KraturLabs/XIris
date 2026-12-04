@@ -37,7 +37,8 @@ scripts\Test.ps1
 This builds and runs the offline tests. `-NoHelper` leaves out the only one that uses the graphics card. The tests that
 search the game's code need unpacked images of `FFXiMain.dll`, which are not distributed: pass yours with `-ClientImages`,
 or name them in the environment variable `XIRIS_CLIENT_IMAGES` (separated by `;`) to have every run use them. The shader
-translator's test (`tests\sm1test`) runs where the old DirectX runtime's `d3dx9_43.dll` is installed.
+translator's test (`tests\sm1test`) runs where the old DirectX runtime's `d3dx9_43.dll` is installed, and the Windower
+add-on's test (`tests\xiris-windower-addon-test.lua`) where `luajit` is on the path.
 
 GitHub runs `scripts\Test.ps1 -NoHelper` on every pull request (`.github\workflows\tests.yml`). Its machine has no
 graphics card and no game, so the helper's test and the tests that search the game's code run on a developer's PC only.
