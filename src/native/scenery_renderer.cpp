@@ -343,10 +343,11 @@ OwnOut ps_sun_own(OwnVertex o) {
  // The material maps' check: green where this texture has maps, red where the pack has none for it, over the picture and
  // over the own colour path tracing lights.
  if(maps.y>=3) {
-  // Unassigned, stone, wood, metal, sand, soil, snow, fabric, paper and vegetation.
-  static const float3 classes[10]={float3(.22,.22,.22),float3(.52,.60,.72),float3(.66,.32,.12),
+  // Unassigned, stone, wood, metal, sand, soil, snow, fabric, paper, vegetation, ice, ceramic and water imagery.
+  static const float3 classes[13]={float3(.22,.22,.22),float3(.52,.60,.72),float3(.66,.32,.12),
     float3(.12,.78,.93),float3(.93,.73,.25),float3(.46,.22,.12),float3(.8,.94,1),
-    float3(.70,.26,.75),float3(.91,.78,.62),float3(.25,.70,.18)};
+    float3(.70,.26,.75),float3(.91,.78,.62),float3(.25,.70,.18),
+    float3(.42,.84,1),float3(.81,.38,.20),float3(.12,.33,.85)};
   const float3 tint=classes[cell.y ? cell.y : uint(maps.y)-3];
   r.color.rgb=tint; own_colour=tint*.5;
  } else if(maps.y>.5) {
