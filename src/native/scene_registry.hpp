@@ -235,6 +235,19 @@ inline constexpr uint32_t scene_mount_id_bit = 0x40000000;
 // the glass of every lantern looked at (its own texture: the crystal, its box or panel), never the hood or housing beside
 // it (the next surface out: 0.24 to 0.45 units against the glass's 0.10 to 0.23).
 uint64_t lamp_glass_surfaces(const std::vector<std::vector<DirectX::XMFLOAT3>> &surfaces, const std::vector<DirectX::XMFLOAT3> &lamps);
+// Lamps the game leaves dark on copies of a lamp's model (look's lamps_models). A placed piece: its model's name, its
+// matrix and its model's box (the model's own space).
+struct LampModelPiece { const char *model = nullptr; DirectX::XMFLOAT4X4 world{}; DirectX::XMFLOAT3 lo{}, hi{}; };
+struct ModelLamp { uint32_t piece = 0, twin = 0; DirectX::XMFLOAT3 at{}; };
+// A model is a lamp's when 3 or more of its copies hold a lit lamp (`lamps`: where each is lit) at one place of the model
+// (within 0.3 of its units; the lamp inside its box, or 0.1 units out), more than half the copies holding a lamp anywhere
+// in it hold it there, at most 8 copies hold none there for each that does, and it is lamp-sized: its box as placed at
+// most 8 units long and 3.2 across (a lantern, a torch, a lamp post; not a wall or a house, whose copies hold lamps hung
+// beside them). A copy holding nothing at that place, with no picture within 2 units of it (`flames`) and no scenery
+// light within 4 (`lights`), is dark: it gets a lamp there, the twin of the nearest copy's (`twin`: its index in `lamps`).
+// One a lamp: none within 2 units of another.
+std::vector<ModelLamp> model_lamps(const std::vector<LampModelPiece> &pieces, const std::vector<DirectX::XMFLOAT3> &lamps,
+    const std::vector<DirectX::XMFLOAT3> &flames, const std::vector<DirectX::XMFLOAT3> &lights);
 struct SceneRegistry {
     std::unordered_map<uint64_t, SceneObject> objects;
     std::unordered_map<uint64_t, std::shared_ptr<SceneGeometry>> assets;
@@ -304,6 +317,10 @@ struct SceneRegistry {
     uint32_t glass_log_stamp=0;
     DirectX::XMFLOAT3 glass_log_at{};
     uint64_t lamp_glass(const SceneObject &object, const SceneryAsset &asset) const;
+    // Lamps of ours where the game has no flame (lamps_models: a dark copy of a lantern), whose glass lamp_glass finds as
+    // a flame's. A changed list has each piece's glass found again as it is next drawn.
+    void set_model_lamp_places(const std::vector<DirectX::XMFLOAT3> &places);
+    std::vector<DirectX::XMFLOAT3> model_lamp_places;
     void lamp_places_fresh() const;
     mutable uint32_t lamp_places_version=UINT32_MAX, lamp_places_stamp=0;   // (the list's version and size it was made from)
     mutable size_t lamp_places_size=0;
