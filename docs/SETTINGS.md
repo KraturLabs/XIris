@@ -54,16 +54,17 @@ settings afterwards and the row says Custom; that change is kept at the next sta
 | Diagnostics | Every diagnostic view (the light's parts, GI's probes, where no sky is seen, the shadow check, motion and depth, generated frames), light sources, material map coverage, and switches for comparing. Each turns on what it needs while it shows and puts it back after; they reset at every start |
 | VR | XIris VR's headset: VR DLSS, lens edge optimization, Spacewarp, VR render scale, the menu panel, names and the camera. Greyed when you play flat |
 
-With XIris Graphics on, the shadow method determines which lighting controls can run.
+With XIris Graphics on, the shadow method determines which lighting controls can run. On a graphics card without ray
+tracing XIris uses shadow maps on its own; on one with ray tracing, Use Shadow Maps on the Sun & Moon tab chooses them.
 
 | Feature | Sun shadows off | Shadow maps | Ray tracing |
 |---|---|---|---|
 | Scenery, foliage, fence and on-screen character shadows | Off | Available | Available |
 | Soft edges and shadow darkness | Off | With Enhanced Sun & Moon Lighting | With Enhanced Sun & Moon Lighting |
-| Volumetric sunlight | Off | Available in sunlit zones | Available in sunlit zones |
+| Volumetric lighting, ground mist, weather-based fog and god rays | Off | Available (volumetric lighting in sunlit zones) | Available (volumetric lighting in sunlit zones) |
 | Foliage self-shadow strength | Off | Filtered automatically | Adjustable with enhanced lighting and foliage casting |
-| GI, ambient occlusion, ray-traced local lights and path tracing | Off | Unavailable | Available with their usual prerequisites |
-| Cel shading in flat mode, distant glows and light effect draw distance | Available | Available | Available |
+| GI with Character Self-Glow, ambient occlusion, ray-traced local lights with Lamp Glow Cards, and path tracing | Off | Unavailable | Available with their usual prerequisites |
+| Cel shading in flat mode, distant glows, PS2-style gear shine, light effect draw distance, the motion and depth views, and the held time of day | Available | Available | Available |
 | DLSS and FSR upscaling | On supported hardware | On supported hardware | On supported hardware |
 
 The old tab words still open their tabs (`/xiris sun`, `bounce`, `shade`, `lamps`, `traced`, `checks`), and so do the new
