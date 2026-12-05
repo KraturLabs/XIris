@@ -1,5 +1,14 @@
 # Changes
 
+## Unreleased
+
+- New setting **Light Dark Lantern Copies** (Ray-Traced Local Lights, on by default; `/look lamps models on|off`,
+  `native.rt_lamps_models` in `xiris.ini`): some lanterns, torches and lamp posts are drawn unlit by the game while other
+  copies of the same model in the zone are lit, such as five of the sixteen wall lanterns in Upper Jeuno. Each now gets
+  the light of its nearest lit copy, from the same place in the lantern, on the same schedule (dark by day where its
+  twin is). A model counts as a lamp when three or more of its copies hold a lit lamp at the same spot and it is no
+  bigger than a lamp post; lamps hung on walls and houses are left alone.
+
 ## 1.0.11
 
 - New setting for AMD's frame generation: on a Radeon RX 9000, AMD runs its newer machine-learned frame generation by

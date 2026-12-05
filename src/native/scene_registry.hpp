@@ -235,6 +235,19 @@ inline constexpr uint32_t scene_mount_id_bit = 0x40000000;
 // the glass of every lantern looked at (its own texture: the crystal, its box or panel), never the hood or housing beside
 // it (the next surface out: 0.24 to 0.45 units against the glass's 0.10 to 0.23).
 uint64_t lamp_glass_surfaces(const std::vector<std::vector<DirectX::XMFLOAT3>> &surfaces, const std::vector<DirectX::XMFLOAT3> &lamps);
+// Lamps the game leaves dark on copies of a lamp's model (look's lamps_models). A placed piece: its model's name, its
+// matrix and its model's box (the model's own space).
+struct LampModelPiece { const char *model = nullptr; DirectX::XMFLOAT4X4 world{}; DirectX::XMFLOAT3 lo{}, hi{}; };
+struct ModelLamp { uint32_t piece = 0, twin = 0; DirectX::XMFLOAT3 at{}; };
+// A model is a lamp's when 3 or more of its copies hold a lit lamp (`lamps`: where each is lit) at one place of the model
+// (within 0.3 of its units; the lamp inside its box, or 0.1 units out), more than half the copies holding a lamp anywhere
+// in it hold it there, at most 8 copies hold none there for each that does, and it is lamp-sized: its box as placed at
+// most 8 units long and 3.2 across (a lantern, a torch, a lamp post; not a wall or a house, whose copies hold lamps hung
+// beside them). A copy holding nothing at that place, with no picture within 2 units of it (`flames`) and no scenery
+// light within 4 (`lights`), is dark: it gets a lamp there, the twin of the nearest copy's (`twin`: its index in `lamps`).
+// One a lamp: none within 2 units of another.
+std::vector<ModelLamp> model_lamps(const std::vector<LampModelPiece> &pieces, const std::vector<DirectX::XMFLOAT3> &lamps,
+    const std::vector<DirectX::XMFLOAT3> &flames, const std::vector<DirectX::XMFLOAT3> &lights);
 struct SceneRegistry {
     std::unordered_map<uint64_t, SceneObject> objects;
     std::unordered_map<uint64_t, std::shared_ptr<SceneGeometry>> assets;

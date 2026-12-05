@@ -93,7 +93,7 @@ const std::unordered_map<std::string, Form> &commands() {
         { "paint_shade", cmd_number("sun paintshade") }, { "ao", cmd_switch("ao") }, { "ao_strength", cmd_number("ao strength") },
         { "ao_radius", cmd_number("ao radius") }, { "ao_bodies", cmd_switch("ao bodies") },
         { "lamps_own", cmd_switch("lamps") }, { "lamps_place", cmd_switch("lamps place") }, { "lamps_add", cmd_switch("lamps add") },
-        { "lamps_body", cmd_switch("lamps body") }, { "lamps_single", cmd_switch("lamps single") }, { "lamps_crystals", cmd_switch("lamps crystals") },
+        { "lamps_body", cmd_switch("lamps body") }, { "lamps_single", cmd_switch("lamps single") }, { "lamps_models", cmd_switch("lamps models") }, { "lamps_crystals", cmd_switch("lamps crystals") },
         { "lamps_windows", cmd_switch("lamps windows") }, { "lamps_plants", cmd_switch("lamps plants") }, { "lamps_all", cmd_switch("lamps all") },
         { "lamps_indoors", cmd_switch("lamps indoors") }, { "lamps_indoor_light", cmd_number("lamps indoorlight") },
         { "lamps_marked", cmd_switch("lamps characters") },
@@ -450,6 +450,9 @@ std::vector<Row> lamps(const C &c) {
             "light of its nearest lit twin, from its own flame.").indent(1).off(off),
         toggle("lamps_single", "One Light per Lamp", "A lamp that already has a game light within 4 units gets no second "
             "one (castle torches stand in pairs).").indent(2).off(off || !c.on("lamps_add")),
+        toggle("lamps_models", "Light Dark Lantern Copies", "Some lanterns, torches and lamp posts are drawn unlit in the game "
+            "while other copies of the same model in the zone are lit (5 wall lanterns in Upper Jeuno). On: each gets the "
+            "light of its nearest lit copy, from the same place in the lantern.").indent(1).off(off || (!c.on("lamps_place") && !c.on("lamps_add"))),
         toggle("lamps_body", "Lanterns Glow From Within", "A lantern's glass glows evenly with its own lamp's light, like a "
             "bulb, whichever way it faces. Its bracket and everything around it keep ordinary light.").indent(1).off(off),
         toggle("lamps_crystals", "Crystals Give Light", "Glowing crystals light what is around them in their own colour, from "
@@ -793,7 +796,7 @@ const std::vector<std::string> &order() {
         "bounce_strength", "bounce_sky", "bounce_back", "bounce_colour", "bounce_floor", "bounce_speed", "bounce_lamp_strength", "bounce_lamps",
         "bounce_caves",
         "bounce_fill", "min_light", "glow_light", "bounce_ours", "sun_bounce", "lamp_strength", "lamp_reach", "lamp_size", "lamps_far",
-        "lamps_place", "lamps_add", "lamps_body", "lamps_single", "lamps_plants", "lamps_crystals", "lamps_windows", "lamps_all",
+        "lamps_place", "lamps_add", "lamps_body", "lamps_single", "lamps_models", "lamps_plants", "lamps_crystals", "lamps_windows", "lamps_all",
         "lamps_indoor_light", "lamps_indoors", "lamps_marked", "lamps_own", "ao_strength", "ao_radius", "ao_bodies", "bodies_pixel", "dlss_effects",
         "traced_bounces", "traced_characters", "traced_lamps", "traced_preset", "traced_shine", "traced_rough", "traced_sky",
         "traced_dlss", "traced", "spell_light", "spell_reach", "paint_shade", "air_fog", "streaks", "halos", "mist", "gear_shine",

@@ -91,6 +91,53 @@ int main(int argc,char **argv) {
         CHECK(lamp_glass_surfaces({hood,glass,far_glass},{{0,0,0},{5,0,0}})==6);   // each lamp its own glass
         CHECK(lamp_glass_surfaces({},{{0,0,0}})==0);
     }
+    // Lamps the game leaves dark on copies of a lamp's model (Upper Jeuno's wall lanterns: 11 of 16 lit, 5 dark).
+    {
+        using namespace DirectX;
+        const auto piece=[](const char *model,float turn,float x,float z,float scale=1.f,XMFLOAT3 lo={-.45f,-.9f,-.15f},XMFLOAT3 hi={.45f,0,.15f}) {
+            LampModelPiece p{model,{},lo,hi};
+            XMStoreFloat4x4(&p.world,XMMatrixScaling(scale,scale,scale)*XMMatrixRotationY(turn)*XMMatrixTranslation(x,-3,z));
+            return p;
+        };
+        const auto at=[](const LampModelPiece &p,XMFLOAT3 local) { XMFLOAT3 w; XMStoreFloat3(&w,XMVector3TransformCoord(XMLoadFloat3(&local),XMLoadFloat4x4(&p.world))); return w; };
+        const auto close=[](XMFLOAT3 a,XMFLOAT3 b) { return fabsf(a.x-b.x)+fabsf(a.y-b.y)+fabsf(a.z-b.z)<1e-3f; };
+        const XMFLOAT3 flame{0,-.4f,.05f};   // the lantern's flame, in the model
+        std::vector<LampModelPiece> pieces{piece("lanp2",0,0,0),piece("lanp2",1.f,20,0),piece("lanp2",2.f,40,0),piece("lanp2",3.f,60,0),
+            piece("lanp2",.5f,80,0),piece("lanp2",-1.f,100,30,1.5f)};
+        std::vector<XMFLOAT3> lamps{at(pieces[0],flame),at(pieces[1],flame),at(pieces[2],flame),at(pieces[3],flame)};
+        auto found=model_lamps(pieces,lamps,lamps,{});
+        CHECK(found.size()==2 && found[0].piece==4 && close(found[0].at,at(pieces[4],flame)) && found[0].twin==3);   // the nearest lit copy's
+        CHECK(found.size()==2 && found[1].piece==5 && close(found[1].at,at(pieces[5],flame)));   // a larger copy: its flame as far in
+        auto flames=lamps; flames.push_back(at(pieces[4],{0,-.9f,0}));   // a picture of its own within 2 units: not dark
+        CHECK(model_lamps(pieces,lamps,flames,{at(pieces[5],{0,2,0})}).empty());   // nor one with a scenery light within 4
+        CHECK(model_lamps(pieces,{lamps[0],lamps[1]},lamps,{}).empty());   // two copies lit: not enough to call it a lamp's
+        CHECK(model_lamps(pieces,{lamps[0],lamps[1],lamps[2]},{},{}).size()==3);   // three: the other three are dark
+        auto off=lamps; off[2]=at(pieces[2],{0,-.75f,.05f}); off[3]=at(pieces[3],{0,-.05f,.05f});   // each at its own place in the model
+        CHECK(model_lamps(pieces,off,off,{}).empty());
+        off[2]=at(pieces[2],{0,-.65f,.05f});   // 0.25 units from the first two's: three agree
+        CHECK(model_lamps(pieces,off,off,{}).size()==2);
+        // Copies holding lamps all over the model, three of them at one place: not a lamp's model (a box dropped around
+        // this and that). And one placed 30 times with 3 lit: at most 8 copies without for each with.
+        std::vector<LampModelPiece> many;
+        for(int i=0;i<30;++i) many.push_back(piece("pole",0,float(i)*20,50));
+        std::vector<XMFLOAT3> scattered{at(many[0],flame),at(many[1],flame),at(many[2],flame),at(many[3],{.3f,-.1f,0}),
+            at(many[4],{-.3f,-.8f,0}),at(many[5],{.3f,-.8f,0})};
+        CHECK(model_lamps({many.begin(),many.begin()+8},scattered,scattered,{}).empty());   // 3 of 6 holding one
+        scattered.pop_back();
+        CHECK(model_lamps({many.begin(),many.begin()+8},scattered,scattered,{}).size()==3);   // 3 of 5: the 3 holding none
+        CHECK(model_lamps({many.begin(),many.begin()+27},{lamps[0]},{},{}).empty());   // (one lamp: not 3)
+        const std::vector<XMFLOAT3> three{at(many[0],flame),at(many[1],flame),at(many[2],flame)};
+        CHECK(model_lamps({many.begin(),many.begin()+27},three,three,{}).size()==24);   // 3 lit, 24 dark
+        CHECK(model_lamps(many,three,three,{}).empty());                                // 3 lit, 27 dark: too many
+        // A house holding a lamp on its wall in three copies: too large to be a lamp's model.
+        std::vector<LampModelPiece> houses;
+        for(int i=0;i<4;++i) houses.push_back(piece("h_shop",0,float(i)*40,0,1.f,{-10,-10,-6},{10,0,6}));
+        std::vector<XMFLOAT3> wall{at(houses[0],{0,-3,6}),at(houses[1],{0,-3,6}),at(houses[2],{0,-3,6})};
+        CHECK(model_lamps(houses,wall,wall,{}).empty());
+        // A lamp just outside the model's box (more than 0.1 units): not the model's.
+        std::vector<XMFLOAT3> beside{at(pieces[0],{0,-.4f,.3f}),at(pieces[1],{0,-.4f,.3f}),at(pieces[2],{0,-.4f,.3f}),at(pieces[3],{0,-.4f,.3f})};
+        CHECK(model_lamps(pieces,beside,beside,{}).empty());
+    }
     // Camera-relative producers publish directions, rather than world positions. A
     // translated eye must never move them. The 4+8 branch publishes view space as-is.
     {
