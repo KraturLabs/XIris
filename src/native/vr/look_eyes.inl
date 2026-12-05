@@ -539,7 +539,7 @@ void eyes_cut_look() {
 #endif
                 if (look_used_.sun && sun_light_frame_==r_.frame) {
                     sun_frames_+=slot.sun;
-                    sun_state(slot.sun ? "traced" : !helper_tex_.sun_term ? "waiting for its shared pictures" : !slot.motion_valid ?
+                    sun_state(slot.sun ? "active" : !helper_tex_.sun_term ? "waiting for its shared pictures" : !slot.motion_valid ?
                               "no motion picture this frame" : !eye_sun_.written(r_.frame) ? "our scenery did not draw this frame" :
                               "its pictures are another size");
                 }

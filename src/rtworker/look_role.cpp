@@ -18,8 +18,11 @@
 #endif
 #ifdef XI12_SUN
 #include "look_bodies.hpp"
+#include "look_maps.hpp"
 #include "look_scene.hpp"
 #include "look_sun_cs.h"   // look_sun.hlsl, compiled at build time (shader model 6.5)
+#include "look_sun_maps_main_cs.h"     // ... built with SHADOW_MAPS (shader model 6.0: no rays), its sun pass
+#include "look_sun_maps_shafts_cs.h"   // ... and its light shafts' walk
 #include "look_sun_lamps_cs.h"   // ... its `lamps` program (lamps and torches as our own lights)
 #include "look_bounce_meters_cs.h"   // look_bounce.hlsl's four programs, the same way
 #include "look_bounce_view_cs.h"
@@ -438,7 +441,11 @@ class Helper {
     ComPtr<ID3D12GraphicsCommandList4> list4_[kRing];   // the job lists, for the bodies' builds
     const char *sun_why_ = "";   // the last pass's answer (one log line at each change)
     ComPtr<ID3D12RootSignature> sun_root_;
-    ComPtr<ID3D12PipelineState> sun_pso_;
+    ComPtr<ID3D12PipelineState> sun_pso_;   // the rays' (none on a card without ray tracing)
+    // The shadow maps (look_maps.hpp): drawn in a job whose slot asks for them (Slot::sun_maps) or on a card without ray
+    // tracing, and the sun pass and light shafts' walk that read them in place of rays.
+    LookMaps maps_;
+    ComPtr<ID3D12PipelineState> map_sun_pso_, map_shaft_pso_;
     // Lamps and torches as our own lights: the sun's root signature and bindings, its own program and constants.
     ComPtr<ID3D12PipelineState> lamp_pso_;
     ComPtr<ID3D12Resource> lamp_constants_;
@@ -599,6 +606,7 @@ class Helper {
 #ifdef XI12_SUN
     // The bodies built at this job's start, which both views trace (built once a job).
     D3D12_GPU_VIRTUAL_ADDRESS job_bodies_ = 0;
+    D3D12_GPU_VIRTUAL_ADDRESS job_maps_ = 0;   // ... and the shadow maps drawn then (their description), when asked for
     bool lamp_soft_job_ = true;   // every view served this job has soft lamp shadows' pictures (they share one lamp block)
 #endif
     UINT srv_size_ = 0;
@@ -1235,6 +1243,8 @@ void Helper::open_sun() {
     HRESULT hr = S_OK;
     if (!scene_.open(mapping_, dev_.Get(), queue_.Get(), fence_.Get(), &fence_value_))
         hr = HRESULT(scene_.result() ? scene_.result() : unsigned(E_FAIL));
+    // Without ray tracing tier 1.1 here: the sun from the shadow maps alone; no lamps, contact shading or bounce light.
+    const bool rays = SUCCEEDED(hr) && scene_.rays();
     if (SUCCEEDED(hr)) {
         // All on the scene's heap: the generation's own views (t1..t4: colour, depth, the sun term, our scenery's depth;
         // u0: the picture; t7: our scenery's surface), and from the heap's start the alpha-tested shapes' buffers (space
@@ -1285,20 +1295,39 @@ void Helper::open_sun() {
         else if (errors && log())
             fprintf(log_, "sun: root signature: %.*s\n", int(errors->GetBufferSize()), static_cast<const char *>(errors->GetBufferPointer()));
     }
-    if (SUCCEEDED(hr)) {
+    if (SUCCEEDED(hr) && rays) {
         D3D12_COMPUTE_PIPELINE_STATE_DESC pd{};
         pd.pRootSignature = sun_root_.Get();
         pd.CS = {kLookSunCs, sizeof kLookSunCs};
-        hr = dev_->CreateComputePipelineState(&pd, IID_PPV_ARGS(&sun_pso_));
+        dev_->CreateComputePipelineState(&pd, IID_PPV_ARGS(&sun_pso_));   // the map pipeline can still serve if this one fails
     }
-    if (SUCCEEDED(hr)) {
+    if (SUCCEEDED(hr)) {   // the shadow maps on every card (without them and without rays: no sun)
+        D3D12_COMPUTE_PIPELINE_STATE_DESC pd{};
+        pd.pRootSignature = sun_root_.Get();
+        pd.CS = {kLookSunMaps_main, sizeof kLookSunMaps_main};
+        HRESULT maps = dev_->CreateComputePipelineState(&pd, IID_PPV_ARGS(&map_sun_pso_));
+        if (SUCCEEDED(maps) && !sun_pso_)
+            maps = maps_.open(dev_.Get(), scene_);   // ray tracing can start without the four depth maps
+        pd.CS = {kLookSunMaps_shafts, sizeof kLookSunMaps_shafts};
+        if (SUCCEEDED(maps) && FAILED(dev_->CreateComputePipelineState(&pd, IID_PPV_ARGS(&map_shaft_pso_))))
+            map_shaft_pso_.Reset();   // (no light shafts from the maps)
+        if (FAILED(maps)) {
+            maps_.close();
+            map_sun_pso_.Reset();
+            if (!sun_pso_)
+                hr = maps;
+            if (log())
+                fprintf(log_, "sun: shadow maps unavailable (0x%08X)\n", unsigned(maps)), fflush(log_);
+        }
+    }
+    if (SUCCEEDED(hr) && rays) {
         // Lamps and torches as our own lights (not needed for the sun: without it the game's lamp light stays). The
         // program reads the picture it writes, which this format allows only on some hardware.
         D3D12_FEATURE_DATA_FORMAT_SUPPORT support{DXGI_FORMAT_R8G8B8A8_UNORM};
         D3D12_COMPUTE_PIPELINE_STATE_DESC pd{};
         pd.pRootSignature = sun_root_.Get();
         pd.CS = {kLookSunLampsCs, sizeof kLookSunLampsCs};
-        HRESULT lamps = dev_->CheckFeatureSupport(D3D12_FEATURE_FORMAT_SUPPORT, &support, sizeof support);
+        HRESULT lamps = rays ? dev_->CheckFeatureSupport(D3D12_FEATURE_FORMAT_SUPPORT, &support, sizeof support) : E_NOTIMPL;
         if (SUCCEEDED(lamps) && !(support.Support2 & D3D12_FORMAT_SUPPORT2_UAV_TYPED_LOAD))
             lamps = E_NOTIMPL;
         if (SUCCEEDED(lamps))
@@ -1325,7 +1354,7 @@ void Helper::open_sun() {
                 fprintf(log_, "sun: lamps and torches as our own lights unavailable (0x%08X); the game's lamp light stays\n", unsigned(lamps)), fflush(log_);
         }
     }
-    if (SUCCEEDED(hr)) {   // contact shading's ray pass; without it, none
+    if (SUCCEEDED(hr) && rays) {   // contact shading's ray pass; without it, none
         D3D12_COMPUTE_PIPELINE_STATE_DESC pd{};
         pd.pRootSignature = sun_root_.Get();
         pd.CS = {kLookSunOcclusionCs, sizeof kLookSunOcclusionCs};
@@ -1443,8 +1472,9 @@ void Helper::open_sun() {
         hr = counts(true, sun_counts_back_);
     if (SUCCEEDED(hr))
         hr = sun_counts_back_->Map(0, nullptr, reinterpret_cast<void **>(const_cast<uint32_t **>(&sun_counted_)));
-    // the bodies' builds, on the job lists (without them the sun works on, bodies casting nothing).
-    if (SUCCEEDED(hr)) {
+    // the bodies' builds, on the job lists (without them the sun works on, bodies casting nothing). Without rays the
+    // bodies cast in the shadow maps.
+    if (SUCCEEDED(hr) && rays) {
         HRESULT bodies = bodies_.open(dev_.Get(), fence_.Get(), &fence_value_, c_);
         for (unsigned i = 0; i < kRing && SUCCEEDED(bodies); ++i)
             bodies = list_[i].As(&list4_[i]);
@@ -1458,13 +1488,23 @@ void Helper::open_sun() {
             fprintf(log_, SUCCEEDED(bodies) ? "sun: bodies can cast here\n" : "sun: bodies cannot cast here (0x%08X)\n", unsigned(bodies)),
                 fflush(log_);
     }
+    const unsigned features = (sun_pso_ ? SunRays : 0) | (map_sun_pso_ ? SunMaps : 0) | (soft_pso_[0] ? SunSoft : 0)
+        | (soft_pso_[5] && shaft_pso_ ? RayShafts : 0) | (soft_pso_[5] && map_shaft_pso_ ? MapShafts : 0);
+    InterlockedExchange(&c_->sun_features, SUCCEEDED(hr) ? LONG(features) : 0);
     InterlockedExchange(&c_->sun_result, LONG(hr));
     InterlockedExchange(&c_->sun_state, SUCCEEDED(hr) ? PartReady : PartFailed);
-    if (log())
-        fprintf(log_, SUCCEEDED(hr) ? "sun: the scene ring is open; ray tracing here\n" : "sun: unavailable: %s (0x%08X)\n",
-                SUCCEEDED(hr) ? "" : (scene_.result() ? scene_.why() : "the pass's pipeline"), unsigned(hr)),
-            fflush(log_);
+    if (log()) {
+        if (FAILED(hr))
+            fprintf(log_, "sun: unavailable: %s (0x%08X)\n", scene_.result() ? scene_.why() : "the pass's pipeline", unsigned(hr));
+        else
+            fprintf(log_, rays ? "sun: the scene ring is open; ray tracing here%s\n" : "sun: the scene ring is open; no ray tracing on this card: shadow maps%s\n",
+                    map_sun_pso_ ? (rays ? " (shadow maps too, when asked for)" : "") : "");
+        fflush(log_);
+    }
     if (FAILED(hr)) {
+        maps_.close();
+        map_sun_pso_.Reset();
+        map_shaft_pso_.Reset();
         scene_.close();
         bodies_.close();
         sun_pso_.Reset();
@@ -1491,17 +1531,22 @@ bool Helper::sun_pass(ID3D12GraphicsCommandList2 *list, Opened &g, const Slot &s
     const float lx = -slot.sun_light[0], ly = -slot.sun_light[1], lz = -slot.sun_light[2];   // toward the light
     const float len = sqrtf(lx * lx + ly * ly + lz * lz);
     const bool camera = invert4(slot.view, j.inverse_view) && len > 1e-6f && p[14] != 0;
-    const bool can = sun_pso_ && g.sun_lit && slot.motion_valid && camera;
-    const D3D12_GPU_VIRTUAL_ADDRESS bodies = can ? job_bodies_ : 0;   // this job's bodies (record built them)
-    const char *why = !sun_pso_ ? "no pipeline" : !g.sun_lit ? "no picture for it" : !slot.motion_valid ? "no motion this frame" :
-                      !camera ? "no camera or light this frame" : !tlas && !bodies ? "no casters built yet" : "traced";
+    // The shadow maps in place of rays: on a card without them, or where the renderer asks (record drew them).
+    const bool maps = map_sun_pso_ && (!sun_pso_ || slot.sun_maps);
+    ID3D12PipelineState *const sun_program = maps ? map_sun_pso_.Get() : sun_pso_.Get();
+    ID3D12PipelineState *const shaft_program = maps ? map_shaft_pso_.Get() : shaft_pso_.Get();
+    const bool can = sun_program && g.sun_lit && slot.motion_valid && camera;
+    const D3D12_GPU_VIRTUAL_ADDRESS bodies = can ? job_bodies_ : 0;   // this job's bodies (record built them; lamps' and contact shading's rays)
+    const char *why = !sun_program ? "no pipeline" : !g.sun_lit ? "no picture for it" : !slot.motion_valid ? "no motion this frame" :
+                      !camera ? "no camera or light this frame" : maps ? (job_maps_ ? "shadow maps" : "no shadow maps this job") :
+                      !tlas && !bodies ? "no casters built yet" : "traced";
     if (strcmp(why, sun_why_) && (sun_why_ = why, log())) {
         fprintf(log_, "sun: %s (hand-off %llu, scene frame %llu, %u casters, %u shapes, %u bodies)\n", why,
                 static_cast<unsigned long long>(slot.n), static_cast<unsigned long long>(slot.scene_frame), scene_.instances(),
                 scene_.assets(), slot.bodies_pool ? slot.bodies : 0u);
         fflush(log_);
     }
-    if (!can || (!tlas && !bodies))
+    if (!can || (maps ? !job_maps_ : !tlas && !bodies))
         return false;
     j.projection[0] = p[0], j.projection[1] = p[5], j.projection[2] = p[8], j.projection[3] = p[9];
     j.depth_map[0] = p[14], j.depth_map[1] = p[11] * p[10], j.depth_map[2] = p[11];
@@ -1511,7 +1556,7 @@ bool Helper::sun_pass(ID3D12GraphicsCommandList2 *list, Opened &g, const Slot &s
     j.jitter[2] = slot.sun_strength < 0.f ? 0.f : slot.sun_strength > 1.f ? 1.f : slot.sun_strength;   // the strength
     j.jitter[3] = mip_bias;
     j.light[0] = lx / len, j.light[1] = ly / len, j.light[2] = lz / len, j.light[3] = 4000.f;
-    j.casters[0] = tlas != 0, j.casters[1] = bodies != 0;
+    j.casters[0] = maps || tlas != 0, j.casters[1] = bodies != 0;   // (the maps hold both)
     // The view: L6 step A's check view (1); with our own light also sun only (2) and no sun (3), without it the picture.
     j.casters[2] = slot.sun_own ? (slot.sun_view <= 3 ? slot.sun_view : 0u) : slot.sun_view == 1 ? 1u : 0u;
     j.casters[3] = slot.sun_own != 0;   // our own sun and moon light
@@ -1523,7 +1568,9 @@ bool Helper::sun_pass(ID3D12GraphicsCommandList2 *list, Opened &g, const Slot &s
         sun_gate_ = j.gate[0];
     // Soft edges: with our own light, in the picture (no check view), where this generation has the filter's pictures.
     const bool soft = slot.sun_own && slot.sun_soft > 0.f && j.casters[2] == 0 && g.soft_heap;
-    j.gate[1] = soft ? 1.f : 0.f;
+    // Its value: 2 tan(half the light's size), which the shadow maps' build needs too (look_sun.hlsl's map_shadow).
+    const float soft_degrees = slot.sun_soft < 2.f ? slot.sun_soft : 2.f;
+    j.gate[1] = soft ? 2 * tanf(soft_degrees * 0.00872664626f) : 0.f;
     // A plant's shadow on its own cards, left out by this much (our own light only: the exact point comes from its surface).
     j.self_pass = slot.sun_own && slot.plant_pass > 0.f ? (slot.plant_pass < 1.f ? slot.plant_pass : 1.f) : 0.f;
     // Lens-edge lighting (VR): the sun's, lamps' and contact shading's rays where their filter fills the pixels between,
@@ -1542,7 +1589,7 @@ bool Helper::sun_pass(ID3D12GraphicsCommandList2 *list, Opened &g, const Slot &s
     // into the picture).
     // (halos: with this job's lamps in its block, fill_lamps)
     const bool halos = slot.halos > 0.f && lamp_block_.set[0] && lamp_constant_values_;
-    const bool shafts = shaft_pso_ && g.shaft_raw && (slot.shaft_strength > 0.f || slot.mist > 0.f || slot.streaks > 0.f || halos) && j.casters[2] == 0;
+    const bool shafts = shaft_program && g.shaft_raw && (slot.shaft_strength > 0.f || slot.mist > 0.f || slot.streaks > 0.f || halos) && j.casters[2] == 0;
     j.streaks = shafts && slot.streaks > 0.f ? 1.f : 0.f;
     j.halos = shafts && halos ? (slot.halos < 1.f ? slot.halos : 1.f) : 0.f;
     if (shafts != shaft_said_ && (shaft_said_ = shafts, log())) {
@@ -1576,8 +1623,7 @@ bool Helper::sun_pass(ID3D12GraphicsCommandList2 *list, Opened &g, const Slot &s
     sj.pixel[0] = 2.f / (float(width) * j.projection[0]);
     sj.pixel[1] = 2.f / (float(height) * j.projection[1]);
     if (soft) {
-        const float degrees = slot.sun_soft < 2.f ? slot.sun_soft : 2.f;
-        sj.soft[0] = 2 * tanf(degrees * 0.00872664626f);   // 2 tan(half the size)
+        sj.soft[0] = j.gate[1];   // 2 tan(half the size)
         sj.soft[2] = j.jitter[2];
     }
     const UINT64 counted = j.casters[2] == 1 ? kSunCounts : kSunPassCounts;
@@ -1654,10 +1700,12 @@ bool Helper::sun_pass(ID3D12GraphicsCommandList2 *list, Opened &g, const Slot &s
         list->SetDescriptorHeaps(1, heaps);
         list->SetComputeRootSignature(sun_root_.Get());
         list->SetComputeRoot32BitConstants(0, sizeof j / 4, &j, 0);
-        // Each structure in its slot; a slot without its own takes the other's (never traced: `casters` says so).
-        list->SetComputeRootShaderResourceView(1, tlas ? tlas : bodies);
-        list->SetComputeRootShaderResourceView(6, bodies ? bodies : tlas);
-        list->SetComputeRootShaderResourceView(7, bodies_.ready() ? bodies_.fades(r) : tlas);
+        // Each structure in its slot; a slot without its own takes the other's (never traced: `casters` says so). The
+        // maps' programs: their description at t0 (look_maps.hpp), in every slot (the rest never read).
+        const D3D12_GPU_VIRTUAL_ADDRESS any = tlas ? tlas : bodies ? bodies : job_maps_;
+        list->SetComputeRootShaderResourceView(1, maps && table == kSunTable ? job_maps_ : any);
+        list->SetComputeRootShaderResourceView(6, bodies ? bodies : any);
+        list->SetComputeRootShaderResourceView(7, bodies_.ready() ? bodies_.fades(r) : any);
         list->SetComputeRootDescriptorTable(2, {start.ptr + UINT64(g.sun_views.first + table) * srv_size_});
         list->SetComputeRootUnorderedAccessView(3, at);
         list->SetComputeRootDescriptorTable(4, start);
@@ -1722,7 +1770,7 @@ bool Helper::sun_pass(ID3D12GraphicsCommandList2 *list, Opened &g, const Slot &s
     // The ray passes, back to back: the sun's (into the picture without soft edges), the lamps' (unless they write the
     // picture), contact shading's one short ray a pixel, light shafts' walks through the air.
     sun_root(kSunTable);
-    list->SetPipelineState(sun_pso_.Get());
+    list->SetPipelineState(sun_program);
     list->Dispatch(rays_x, rays_y, 1);
     if (lamps && !split)
         lamp_rays();
@@ -1736,7 +1784,7 @@ bool Helper::sun_pass(ID3D12GraphicsCommandList2 *list, Opened &g, const Slot &s
     }
     if (shafts) {
         sun_root(kSunTable);
-        list->SetPipelineState(shaft_pso_.Get());
+        list->SetPipelineState(shaft_program);
         list->Dispatch(((width + 3) / 4 + 7) / 8, ((height + 3) / 4 + 7) / 8, 1);
     }
     // Their pictures to the filters (each transition waits for its writer).
@@ -2881,7 +2929,7 @@ HRESULT Helper::open_generation(const Generation &g, Opened &out, unsigned view)
         return v;
     };
     // The sun pass's picture (without the memory for it, or without the pass, no sun here: the game's picture).
-    if (SUCCEEDED(hr) && g.sun && sun_pso_) {
+    if (SUCCEEDED(hr) && g.sun && (sun_pso_ || map_sun_pso_)) {
         D3D12_RESOURCE_DESC d{};
         d.Dimension = D3D12_RESOURCE_DIMENSION_TEXTURE2D;
         d.Width = g.render_width;
@@ -2947,7 +2995,7 @@ HRESULT Helper::open_generation(const Generation &g, Opened &out, unsigned view)
             out.ao_heap.Reset();
         }
         // Light shafts: the walks' small picture (a quarter of the size each way).
-        if (out.soft_heap && shaft_pso_ && !picture(DXGI_FORMAT_R16G16B16A16_FLOAT, (g.render_width + 3) / 4, (g.render_height + 3) / 4, out.shaft_raw, 2))
+        if (out.soft_heap && (shaft_pso_ || map_shaft_pso_) && !picture(DXGI_FORMAT_R16G16B16A16_FLOAT, (g.render_width + 3) / 4, (g.render_height + 3) / 4, out.shaft_raw, 2))
             out.shaft_raw.Reset();
         if (out.shaft_raw && out.sr_out && soft_pso_[5] && !table_heap(out.air_heap))
             out.air_heap.Reset();
@@ -3386,11 +3434,28 @@ bool Helper::record(Opened &g, const Slot *slot, uint32_t width, uint32_t height
     // of the meters, which never trace them: only barriers on the bodies' own structures follow the build, so the meters'
     // dispatch need not wait for it.
     job_bodies_ = 0;
-    if (slot && sun_pso_ && g.sun_lit && list4_[r]) {
+    if (slot && sun_pso_ && !slot->sun_maps && g.sun_lit && list4_[r]) {
         mark(list, r, TimeBodiesBegin, false);
         job_bodies_ = bodies_.build(list4_[r].Get(), *slot, r, mapping_, log());
         mark(list, r, TimeBodiesEnd);   // (its last command is a barrier)
     }
+    // ... and its shadow maps, once for both eyes, where they stand in for rays (sun_pass's choice); the scene keeps the
+    // placements for them from its next frames while a slot asks.
+    job_maps_ = 0;
+    if (slot && map_sun_pso_ && g.sun_lit && slot->sun && (!sun_pso_ || slot->sun_maps)) {
+        const HRESULT hr = maps_.ready() ? S_OK : maps_.open(dev_.Get(), scene_);
+        if (SUCCEEDED(hr))
+            job_maps_ = maps_.draw(list, *slot, r, mapping_, log());
+        else {
+            map_sun_pso_.Reset();
+            map_shaft_pso_.Reset();
+            InterlockedAnd(&c_->sun_features, ~LONG(SunMaps | MapShafts));
+            if (log())
+                fprintf(log_, "sun: shadow maps unavailable (0x%08X); using ray tracing\n", unsigned(hr)), fflush(log_);
+        }
+    }
+    if (slot)
+        scene_.want_maps(map_sun_pso_ && (!sun_pso_ || slot->sun_maps));
     bounce_done = slot && slot->bounce && bounce_pass(list, *slot, r);
 #endif
     bool sr_wanted = false, sr_done = false, viewed = false, sun_done = false;
@@ -4001,6 +4066,7 @@ int Helper::run() {
     }
     wait_own(fence_value_);   // nothing of ours still on the GPU when its objects go
 #ifdef XI12_SUN
+    maps_.close();   // (its views are the scene heap's)
     scene_.close();
     bodies_.close();
 #endif

@@ -89,6 +89,38 @@ int main() {
                     CHECK(labels.insert(r.label).second);
         }
 
+    // Shadow maps (a card without ray tracing, or chosen on one with it): what needs rays greyed, the renderer's own rows in
+    // those tabs not; GI's views and the path-traced reference gone from the list.
+    {
+        const auto find = [](const std::vector<Row> &rs, const char *key) -> Row { for (const Row &r : rs) if (r.key == key) return r; return Row{}; };
+        for (const std::string rt : { "maps", "yes" }) {
+            const Values v = { { "ready", "1" }, { "sun", "1" }, { "sun_own", "1" }, { "sun_cutouts", "1" }, { "state_rt", rt },
+                               { "sun_maps", rt == "yes" ? "1" : "0" }, { "sun_bounce", "1" }, { "lamps_own", "1" }, { "ao", "1" }, { "traced", "1" } };
+            CHECK(find(rows("bounce", v), "sun_bounce").off && find(rows("bounce", v), "glow_light").off);   // (Self-Glow: only through GI and our lamps)
+            CHECK(find(rows("lamps", v), "lamps_own").off && !find(rows("lamps", v), "lamps_far").off);
+            CHECK(find(rows("traced", v), "traced").off && find(rows("shade", v), "ao").off && !find(rows("shade", v), "sun_darkness").off);
+            CHECK(find(rows("checks", v), "ao_view").off && find(rows("checks", v), "view").items.size() == 9 && find(rows("effects", v), "lamp_halos").off);
+            CHECK((find(rows("sun", v), "sun_maps").key.empty() == (rt == "maps")) && find(rows("sun", v), "plant_self").off);
+            CHECK(!find(rows("lamps", v), "lamps_indoors").off && !find(rows("effects", v), "shafts").off);
+        }
+        for (const char *rt : {"yes", "maps", "no"}) {
+            const Values off = { {"state_rt", rt}, {"sun", "0"}, {"glows", "1"}, {"cel", "1"}, {"lamps_own", "1"} };
+            CHECK(!find(rows("effects", off), "cel").off && !find(rows("effects", off), "cel_outline").off);
+            CHECK(!find(rows("effects", off), "glows_still").off && !find(rows("effects", off), "gear_shine").off);
+            CHECK(!find(rows("lamps", off), "lamps_far").off && find(rows("effects", off), "lamp_halos").off);
+            CHECK(find(rows("effects", off), "shafts").off && find(rows("lamps", off), "lamps_indoors").off);
+        }
+        const Values v = { { "ready", "1" }, { "sun", "1" }, { "sun_own", "1" }, { "sun_cutouts", "1" }, { "state_rt", "yes" },
+                           { "sun_bounce", "1" }, { "lamps_own", "1" } };
+        CHECK(!find(rows("bounce", v), "sun_bounce").off && !find(rows("sun", v), "plant_self").off && !find(rows("effects", v), "lamp_halos").off);
+        Values ray_only = v;
+        ray_only["sun_maps"] = "1";
+        ray_only["state_sun_features"] = "1";
+        CHECK(find(rows("sun", ray_only), "sun_maps").key.empty() && !find(rows("bounce", ray_only), "sun_bounce").off);
+        CHECK(find(rows("sun", ray_only), "sun_soft").off && find(rows("effects", ray_only), "shafts").off);
+        CHECK(find(rows("checks", v), "view").items.size() == 14 && command("sun_maps", "1") == "sun maps on" && remembered("sun_maps"));
+    }
+
     wchar_t temp[MAX_PATH];
     CHECK(GetTempPathW(MAX_PATH, temp));
     const std::filesystem::path root = std::filesystem::path(temp) / (L"xi12-panel-" + std::to_wstring(GetCurrentProcessId()));
@@ -328,6 +360,35 @@ int main() {
         if (!s.empty()) panel_chrome.push_back(std::move(s));
     }
     CHECK(panel_chrome.size() >= 18);
+
+    // Greyed only where it cannot work: without ray tracing (and with the sun off on a card that has it), what needs
+    // neither stays usable, and what needs rays or the sun is greyed.
+    {
+        set_panel_lang(1, false);
+        const auto greyed = [](const char *tab, const Values &v, const char *key) {
+            for (const Row &r : rows(tab, v)) if (r.key == key) return r.off ? 1 : 0;
+            return -1;   // (not on the tab)
+        };
+        const Values no_rt = { { "ready", "1" }, { "state_rt", "no" }, { "state_rt_why", "test" }, { "sun", "1" }, { "sun_own", "1" },
+            { "lamps_own", "1" }, { "cel", "1" }, { "cel_outline", "0.8" }, { "cel_shade", "0.5" }, { "glows", "1" }, { "shafts", "1" } };
+        const Values sun_off = { { "ready", "1" }, { "state_rt", "yes" }, { "sun", "0" }, { "lamps_own", "1" }, { "cel", "1" },
+            { "cel_outline", "0.8" }, { "glows", "1" }, { "shafts", "1" } };
+        for (const Values *v : { &no_rt, &sun_off }) {
+            for (const char *key : { "cel", "cel_outline", "cel_width", "cel_shade", "glows", "glows_still", "gear_shine" })
+                CHECK(greyed("effects", *v, key) == 0);
+            for (const char *key : { "shafts", "mist", "streaks", "lamp_halos" }) CHECK(greyed("effects", *v, key) == 1);
+            CHECK(greyed("lamps", *v, "lamps_far") == 0);
+            CHECK(greyed("lamps", *v, "lamps_own") == 1);
+            CHECK(greyed("checks", *v, "view") == 0 && greyed("checks", *v, "sun_stage") == 0);
+            CHECK(greyed("checks", *v, "lamps_balls") == (v == &no_rt ? 1 : 0));
+        }
+        size_t sun_views = 0;   // (without rays, the sun's and GI's views are not offered)
+        for (const Row &r : rows("checks", no_rt))
+            if (r.key == "view") for (const Item &i : r.items) sun_views += i.value >= 5 && i.value <= 12;
+        CHECK(sun_views == 0);
+        const Values lit = { { "ready", "1" }, { "state_rt", "yes" }, { "sun", "1" }, { "sun_own", "1" }, { "lamps_own", "1" }, { "shafts", "1" } };
+        for (const char *key : { "shafts", "mist", "lamp_halos", "cel" }) CHECK(greyed("effects", lit, key) == 0);
+    }
 
     // Multiple value scenarios so state lines, failure notices, diagnostic view keys and notes are all exercised.
     const std::vector<Values> scenarios = {
