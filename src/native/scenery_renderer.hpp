@@ -248,6 +248,7 @@ private:
     bool sun_own_=false,sun_only_=false,sun_flat_=false;   // ... lit by our own sun light (sun_targets)
     float rock_soft_=0;                                     // ... round rock's cut softened (rock_soft)
     MaterialMaps materials_; float material_strength_=0; bool material_check_=false, material_labels_=false;
+    Image material_grids_;
     bool aniso_=false;                                      // 16x filtering in the colour passes (aniso)
     float night_ambient_=1,night_moon_=1;                   // darker nights (night)
     float fog_end_=0.f; bool fog_seen_ok_=false;             // where the last piece's fog ends (fog_range)

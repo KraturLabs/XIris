@@ -48,6 +48,9 @@ std::wstring material_path(const std::wstring &dir, uint64_t map_key);
 const std::wstring &material_pack_dir();
 
 struct Image;
+class Device;
+int material_grid_tile(Image &image);
+void prepare_material_grids(Image &atlas, Device *device);
 class Renderer;
 // The open pack and the maps on the GPU (each once, however many textures share it), for our scenery's colour pass.
 class MaterialMaps {

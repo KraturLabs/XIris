@@ -248,7 +248,15 @@ OwnOut ps_sun_own(OwnVertex o) {
  const float3 dp1=ddx(o.at.xyz),dp2=ddy(o.at.xyz); const float2 du1=ddx(o.v.uv),du2=ddy(o.v.uv);
  float2 tilt=(mat_normal.Sample(sampler0,o.v.uv).rg-mat_normal.SampleLevel(sampler0,o.v.uv,16).rg)*2*maps.x;
  if(dot(tilt,tilt)>.9025) tilt*=.95*rsqrt(dot(tilt,tilt));
- const float map_rough=mat_rm.Sample(sampler0,o.v.uv).r;   // (and its roughness, as the pack made it)
+ float map_rough=0;
+ [branch] if(maps.x>0) map_rough=mat_rm.SampleGrad(sampler0,o.v.uv,du1,du2).r;
+ uint2 cell=0;
+ [branch] if(maps.w!=0) {
+  // The base texture wraps, except for clamped scenery. Point-load the matching cell and preserve hard material edges.
+  const float2 uv=maps.w<0 ? saturate(o.v.uv) : frac(o.v.uv);
+  int2 at=min(int2(uv*32),31); at.y+=(int(abs(maps.w))-1)*32;
+  cell=uint2(mat_rm.Load(int3(at,0)).ra*255+.5);
+ }
  // The triangle's own plane (every lane of the quad lies on it), turned to the side the camera sees.
  float3 n=cross(dp2,dp1);
  n=dot(n,n)>0 ? normalize(n) : -normalize(o.at.xyz);
@@ -326,7 +334,7 @@ OwnOut ps_sun_own(OwnVertex o) {
  r.depth=o.v.p.z;
  // ... and the material maps' roughness (1 to 255 in 255ths; 0: no maps) in the lowest 4 bits of each half of the true
  // face (a 2 048th of its range: every reader may ignore it; look_bounce.hlsl's truth_pixel reads it for the shine).
- const uint rough=mapped ? clamp(uint(map_rough*255+.5),1u,255u) : uint(maps.z);
+ const uint rough=mapped ? clamp(uint(map_rough*255+.5),1u,255u) : cell.x ? cell.x : uint(maps.z);
  r.surface=uint2(asuint(o.at.w),(oct16(n)&0xFFF0FFF0u)|(rough&15)|((rough>>4)<<16));
  // Lamps and torches as our own lights (written only where the lamp surface is a target): what the helper lights this
  // pixel by: the surface's own colour (its texture times its painted colour, half of what a light of 1 shows), the
@@ -335,11 +343,12 @@ OwnOut ps_sun_own(OwnVertex o) {
  // The material maps' check: green where this texture has maps, red where the pack has none for it, over the picture and
  // over the own colour path tracing lights.
  if(maps.y>=3) {
-  // Unassigned, stone, wood, metal, sand, soil, snow, fabric, paper and vegetation.
-  static const float3 classes[10]={float3(.22,.22,.22),float3(.52,.60,.72),float3(.66,.32,.12),
+  // Unassigned, stone, wood, metal, sand, soil, snow, fabric, paper, vegetation, ice, ceramic and water imagery.
+  static const float3 classes[13]={float3(.22,.22,.22),float3(.52,.60,.72),float3(.66,.32,.12),
     float3(.12,.78,.93),float3(.93,.73,.25),float3(.46,.22,.12),float3(.8,.94,1),
-    float3(.70,.26,.75),float3(.91,.78,.62),float3(.25,.70,.18)};
-  const float3 tint=classes[uint(maps.y)-3];
+    float3(.70,.26,.75),float3(.91,.78,.62),float3(.25,.70,.18),
+    float3(.42,.84,1),float3(.81,.38,.20),float3(.12,.33,.85)};
+  const float3 tint=classes[cell.y ? cell.y : uint(maps.y)-3];
   r.color.rgb=tint; own_colour=tint*.5;
  } else if(maps.y>.5) {
   const float3 tint=maps.y<1.5 ? float3(.1,.85,.1) : float3(.9,.1,.1);
@@ -898,6 +907,7 @@ bool SceneryRenderer::render_depth(const SceneRegistry &scene,const SceneryTarge
 void SceneryRenderer::shutdown() {
     if(!r_) return;
     materials_.close(*r_);
+    material_grids_.destroy(device_);
     for(auto &[a,c]:assets_) r_->buffer_free(c.memory);
     assets_.clear(); for(auto &[key,p]:pipelines_) r_->release_later(p.Detach()); pipelines_.clear();
     r_->release_later(root_.Detach()); vs_.Reset(); ps_.Reset(); depth_vs_.Reset(); depth_ps_.Reset(); depth_instanced_vs_.Reset(); own_vs_.Reset(); own_ps_.Reset(); pipeline_attempted_ = false; uploaded_epoch_ = UINT64_MAX;
@@ -944,6 +954,9 @@ bool SceneryRenderer::render(const SceneRegistry &scene,const SceneryTarget &tar
     // before the pass sets its state (a large upload may submit the list), as far as the frame's budget goes; a piece
     // whose maps wait draws without them this frame.
     const bool maps=sun_own_ && (material_strength_>0 || material_check_) && materials_.ready();
+    if(sun_own_ && material_labels_ && (!material_grids_.res || material_grids_.any_dirty))
+        prepare_material_grids(material_grids_,device_);
+    const bool grids=material_grids_.srv!=UINT_MAX && !material_grids_.any_dirty;
     const auto mappable=[](const SceneObject &o,const ScenerySurface &s) { return s.texture && o.alpha_mode!=1; };
     if(maps) {
         materials_.begin(*r_);
@@ -1014,8 +1027,12 @@ bool SceneryRenderer::render(const SceneRegistry &scene,const SceneryTarget &tar
         // In the class view 3 means unassigned, 4 and up select the class colour.
         // A contributing pack retains its roughness and its existing green check.
         const bool pack_finish=mapped && material_strength_>0;
+        int tile=0;
+        if(labels && !pack_finish && grids)
+            tile=material_grid_tile(static_cast<Texture8 *>(s.texture.Get())->img);
+        if(tile) textures[3]=r_->srv_cpu.at(material_grids_.srv);
         c.maps={mapped ? material_strength_ : 0.f,material_check_ && labels && !pack_finish ? 3.f+s.label.kind : check,
-                labels && !pack_finish ? float(s.label.roughness) : 0.f,0};
+                labels && !pack_finish ? float(s.label.roughness) : 0.f,float(o.alpha_mode==2 ? -tile : tile)};
         if(!o.area_input || !o.area_input->ready) {complete=false;continue;}
         const auto &environment=*o.area_input;
         XMStoreFloat4x4(&c.view,world*XMLoadFloat4x4(&view));
