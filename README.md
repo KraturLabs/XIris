@@ -44,9 +44,11 @@ Open the settings panel with `/xiris` in Ashita or `//xiris` in Windower. Under 
 
 Indoor zones can retain their original lighting style.
 
-### Ray tracing and path tracing
+### Ray tracing, shadow maps and path tracing
 
 XIris's ray-traced lighting checks whether light from the sun, moon and local light sources reaches a surface, producing accurate shadows. Indirect light bouncing between surfaces is estimated.
+
+**Shadow maps** give graphics cards without ray tracing sun and moon shadows. XIris draws the scenery, foliage, fences and on-screen characters from the sun's or moon's side into four maps that follow the camera, and checks each point against them instead of tracing a ray. Soft edges and light shafts work with them. Global illumination, ambient occlusion, ray-traced local lights and path tracing still need ray tracing, and the settings panel greys them. XIris picks shadow maps on its own when the card cannot ray-trace; on a card that can, **Use Shadow Maps** on the Sun & Moon tab switches to them.
 
 **Path tracing** goes further by tracing light bounce by bounce, producing more detailed indirect lighting and reflections. It is the most demanding lighting mode, and it works with either upscaler: with DLSS, NVIDIA Ray Reconstruction removes its grain; with FSR, XIris's own grain filter does, so path tracing is not limited to NVIDIA. On Radeon RX 9000 cards and newer, AMD's FSR Ray Regeneration can remove the grain instead (an option, off by default). Path tracing needs an upscaling mode: the Upscaling tab's, or its own **Path Tracing Upscaling Mode**, which works with the Upscaling tab off. Surface reflections and water reflections (in supported areas) are optional.
 
@@ -80,7 +82,7 @@ See [Settings](docs/SETTINGS.md) for more details.
 - DirectX Raytracing Tier 1.1 support for the full enhanced lighting. Without it, sun and moon shadows come from shadow maps; GI, AO, ray-traced local lights and path tracing need ray tracing. Not required for playing with the original lighting.
 - A compatible NVIDIA graphics card for DLSS and NVIDIA Frame Generation. AMD FSR and FSR Frame Generation run on any Direct3D 12 graphics card, and path tracing runs with either.
 
-**Tested so far:** NVIDIA RTX 5090 with Ashita v4, including FSR, FSR Frame Generation and path tracing with FSR. AMD and Intel graphics cards have not yet been tested.
+**Tested so far:** NVIDIA RTX 5090 with Ashita v4, including FSR, FSR Frame Generation and path tracing with FSR. Shadow maps were also tested on integrated AMD Radeon graphics, with ray tracing switched off as on a card without it. Other AMD and Intel graphics cards have not yet been tested.
 
 ## Installation
 
