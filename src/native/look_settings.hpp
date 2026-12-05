@@ -347,7 +347,8 @@ struct LookOptions {
     uint32_t sun_smooth = 1;
     // A held time of day, for staging a scene or testing without waiting for the hour: the sun and moon, and the zone's
     // light colours, fog, sky and weather look, as at `sun_hour` (0 to 24, Vana'diel hours) while `sun_stage` is on. The
-    // game's own clock is unchanged (lamps, NPCs, everything else keep it). A check: not remembered, kept with the look off.
+    // lamps that go by the hour follow it too (zone_environment.hpp); the game's own clock is unchanged (NPCs and everything
+    // else keep it). A check: not remembered, kept with the look off.
     uint32_t sun_stage = 0;
     float sun_hour = 12.f;
     // ... or the day sped up from `sun_hour`, a whole day each `sun_day_minutes` real minutes, round and round until turned

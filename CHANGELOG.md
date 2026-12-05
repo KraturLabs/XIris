@@ -7,7 +7,7 @@
   copies of the same model in the zone are lit, such as five of the sixteen wall lanterns in Upper Jeuno. Each now gets
   the light of its nearest lit copy, from the same place in the lantern, on the same schedule (dark by day where its
   twin is). A model counts as a lamp when three or more of its copies hold a lit lamp at the same spot and it is no
-  bigger than a lamp post; lamps hung on walls and houses are left alone.
+  bigger than a lamp post; a house or wall that carries a lamp is left alone.
 
 ## 1.0.11
 
