@@ -329,6 +329,35 @@ int main() {
     }
     CHECK(panel_chrome.size() >= 18);
 
+    // Greyed only where it cannot work: without ray tracing (and with the sun off on a card that has it), what needs
+    // neither stays usable, and what needs rays or the sun is greyed.
+    {
+        set_panel_lang(1, false);
+        const auto greyed = [](const char *tab, const Values &v, const char *key) {
+            for (const Row &r : rows(tab, v)) if (r.key == key) return r.off ? 1 : 0;
+            return -1;   // (not on the tab)
+        };
+        const Values no_rt = { { "ready", "1" }, { "state_rt", "no" }, { "state_rt_why", "test" }, { "sun", "1" }, { "sun_own", "1" },
+            { "lamps_own", "1" }, { "cel", "1" }, { "cel_outline", "0.8" }, { "cel_shade", "0.5" }, { "glows", "1" }, { "shafts", "1" } };
+        const Values sun_off = { { "ready", "1" }, { "state_rt", "yes" }, { "sun", "0" }, { "lamps_own", "1" }, { "cel", "1" },
+            { "cel_outline", "0.8" }, { "glows", "1" }, { "shafts", "1" } };
+        for (const Values *v : { &no_rt, &sun_off }) {
+            for (const char *key : { "cel", "cel_outline", "cel_width", "cel_shade", "glows", "glows_still", "gear_shine" })
+                CHECK(greyed("effects", *v, key) == 0);
+            for (const char *key : { "shafts", "mist", "streaks", "lamp_halos" }) CHECK(greyed("effects", *v, key) == 1);
+            CHECK(greyed("lamps", *v, "lamps_far") == 0);
+            CHECK(greyed("lamps", *v, "lamps_own") == 1);
+            CHECK(greyed("checks", *v, "view") == 0 && greyed("checks", *v, "sun_stage") == 0);
+            CHECK(greyed("checks", *v, "lamps_balls") == (v == &no_rt ? 1 : 0));
+        }
+        size_t sun_views = 0;   // (without rays, the sun's and GI's views are not offered)
+        for (const Row &r : rows("checks", no_rt))
+            if (r.key == "view") for (const Item &i : r.items) sun_views += i.value >= 5 && i.value <= 12;
+        CHECK(sun_views == 0);
+        const Values lit = { { "ready", "1" }, { "state_rt", "yes" }, { "sun", "1" }, { "sun_own", "1" }, { "lamps_own", "1" }, { "shafts", "1" } };
+        for (const char *key : { "shafts", "mist", "lamp_halos", "cel" }) CHECK(greyed("effects", lit, key) == 0);
+    }
+
     // Multiple value scenarios so state lines, failure notices, diagnostic view keys and notes are all exercised.
     const std::vector<Values> scenarios = {
         { { "ready", "1" }, { "state_vr", "0" }, { "headset_ready", "1" }, { "state_upscaler", "dlss" },
