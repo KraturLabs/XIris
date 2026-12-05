@@ -2,6 +2,7 @@
 
 #include "native.hpp"
 #include "driver_keys.hpp"
+#include "left_models.hpp"
 #include "vr_producer.hpp"
 #include "xi.hpp"
 #include <algorithm>
@@ -416,6 +417,8 @@ namespace xi12::native
 		removed_logged_ = true;
 		log("native: device lost at %s (0x%08X), reason 0x%08X, frame %llu", where, hr, dev ? dev->GetDeviceRemovedReason() : 0,
 			static_cast<unsigned long long>(frame));
+		for (const auto &line : left_models().loss_report(left_models_clock()))   // (issue 46)
+			log("%s", line.c_str());
 		drain_debug_messages();
 		dred_report();
 	}
