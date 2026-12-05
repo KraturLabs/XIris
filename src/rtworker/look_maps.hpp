@@ -22,17 +22,18 @@ class LookMaps {
   public:
     static constexpr unsigned kRing = 4;      // the helper's ring of jobs (look_role.cpp): each its own uploads
     static constexpr unsigned kCascades = 4;
-    static constexpr UINT kSize = 2048;       // texels a side
-    // What look_sun.hlsl reads at t0: the cascades, the first one's view among the scene heap's, the texels a side, then
-    // per cascade the world to map rows (u, v: 0 to 1 across it; depth: 0 at the light's end) and its texel's width and
-    // depth range, in world units.
+    // Texels a side: the nearest map twice as fine as the rest, where the character and the ground round it are.
+    static constexpr UINT kSizes[kCascades] = {4096, 2048, 2048, 2048};
+    // What look_sun.hlsl reads at t0: the cascades and the first one's view among the scene heap's, then per cascade the
+    // world to map rows (u, v: 0 to 1 across it; depth: 0 at the light's end), its texel's width and depth range in
+    // world units, and its texels a side.
     struct Cascade {
         float u[4], v[4], depth[4];
-        float texel, range, spare[2];
+        float texel, range, texels, spare;
     };
     struct Info {
         uint32_t count, first_view;
-        float texels, spare;
+        float spare[2];
         Cascade cascade[kCascades];
     };
     ~LookMaps() { close(); }

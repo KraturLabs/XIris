@@ -240,42 +240,71 @@ bool casts(uint first, uint part, uint primitive_index, float2 bary, float footp
     return floor(saturate(4 * alpha * texel) * 255 + 0.5) > 96.5;
 }
 #ifdef SHADOW_MAPS
-// The maps' answer at world point `p`: the share of the four texels round it whose caster lies between p and the light
-// (bilinear), and the nearest such caster's distance toward the light. The
-// finest cascade that holds p answers; outside them all the light gets through. `footprint`: the receiving pixel's
-// width, which the test leaves as room toward the light, with a texel and a half of the map's own.
+// Map `c`'s place for world point `h` (u, v: 0 to 1 across it), its texels a side, and how far `uv` lies inside its
+// edge less the three texels its widest filter reads (below 0: outside).
+float2 map_uv(uint c, float4 h) {
+    const uint at = 16 + c * 64;
+    return float2(dot(asfloat(maps.Load4(at)), h), dot(asfloat(maps.Load4(at + 16)), h));
+}
+float map_texels(uint c) { return asfloat(maps.Load(16 + c * 64 + 56)); }
+float map_inside(uint c, float2 uv) { return min(min(uv.x, uv.y), min(1 - uv.x, 1 - uv.y)) - 3 / map_texels(c); }
+// Map `c`'s answer at `h`: the share of the texels round it whose caster lies between it and the light, and the nearest
+// such caster's distance toward the light. A turning light redraws every silhouette on the map's grid each frame; read
+// over a tent three texels wide (four bilinear comparisons half a texel apart; on a leaf, a box five wide), that
+// redrawing moves an edge a little and smoothly instead of as notches crawling along it. `footprint`: the receiving
+// pixel's width, which the test leaves as room toward the light, with a texel and a half of the map's own.
+float map_cover(uint c, float4 h, float2 uv, float footprint, bool leaf, out float distance) {
+    const uint at = 16 + c * 64;
+    const Texture2D<float4> map = images[NonUniformResourceIndex(maps.Load(4) + c)];
+    const float texels = map_texels(c);
+    const float2 e = asfloat(maps.Load2(at + 48));   // the texel's width and the depth range, in world units
+    const float d = dot(asfloat(maps.Load4(at + 32)), h) - (1.5 * e.x + footprint) / e.y;
+    const float4 g = map.GatherRed(wrap, uv);   // x (0,1) y (1,1) z (1,0) w (0,0)
+    const float4 between = float4(g < d);
+    distance = any(between) ? (d - max(max(between.x * g.x, between.y * g.y), max(between.z * g.z, between.w * g.w))) * e.y : 0;
+    float sum = 0;
+    if (leaf) {
+        const float2 f = frac(uv * texels - 0.5);
+        [unroll] for (int y = -2; y <= 2; y += 2) {
+            const float2 wy = float2(y == -2 ? 1 - f.y : 1, y == 2 ? f.y : 1);
+            [unroll] for (int x = -2; x <= 2; x += 2) {
+                const float2 wx = float2(x == -2 ? 1 - f.x : 1, x == 2 ? f.x : 1);
+                const float4 depths = map.GatherRed(wrap, uv + float2(x, y) / texels);
+                sum += dot(float4(depths < d), float4(wx.x * wy.y, wx.y * wy.y, wx.y * wy.x, wx.x * wy.x));
+            }
+        }
+        return sum / 25;
+    }
+    [unroll] for (int y = 0; y < 2; ++y)
+        [unroll] for (int x = 0; x < 2; ++x) {
+            const float2 q = uv + (float2(x, y) - 0.5) / texels;
+            const float2 k = frac(q * texels - 0.5);
+            const float4 a = float4(map.GatherRed(wrap, q) < d);
+            sum += lerp(lerp(a.w, a.z, k.x), lerp(a.x, a.y, k.x), k.y);
+        }
+    return sum / 4;
+}
+// The maps' answer at world point `p` (map_cover's): the finest map that holds p answers, its outer tenth fading into
+// the next map's answer so a shadow does not sharpen in one step as you walk up to it; outside them all the light
+// gets through.
+static const float kMapBlend = 0.1;
 float map_shadow(float3 p, float footprint, out float distance, bool leaf = false) {
     distance = 0;
-    const uint count = maps.Load(0), first = maps.Load(4);
-    const float texels = asfloat(maps.Load(8));
+    const uint count = maps.Load(0);
     const float4 h = float4(p, 1);
     for (uint c = 0; c < count; ++c) {
-        const uint at = 16 + c * 64;
-        const float2 uv = float2(dot(asfloat(maps.Load4(at)), h), dot(asfloat(maps.Load4(at + 16)), h));
-        const float border = (leaf ? 3 : 1) / texels;
-        if (any(uv < border) || any(uv > 1 - border))
+        const float2 uv = map_uv(c, h);
+        const float inside = map_inside(c, uv);
+        if (inside < 0)
             continue;
-        const float2 e = asfloat(maps.Load2(at + 48));   // the texel's width and the depth range, in world units
-        const float d = dot(asfloat(maps.Load4(at + 32)), h) - (1.5 * e.x + footprint) / e.y;
-        const float4 g = images[NonUniformResourceIndex(first + c)].GatherRed(wrap, uv);   // x (0,1) y (1,1) z (1,0) w (0,0)
-        const float2 f = frac(uv * texels - 0.5);
-        const float4 between = float4(g < d);
-        distance = any(between) ? (d - max(max(between.x * g.x, between.y * g.y), max(between.z * g.z, between.w * g.w))) * e.y : 0;
-        // The light rasterizes fine leaf silhouettes anew as it turns. Average their coverage on a leaf
-        // over five map texels per axis. Other receivers retain the single bilinear comparison below.
-        if (leaf) {
-            float sum = 0;
-            [unroll] for (int y = -2; y <= 2; y += 2) {
-                const float2 wy = float2(y == -2 ? 1 - f.y : 1, y == 2 ? f.y : 1);
-                [unroll] for (int x = -2; x <= 2; x += 2) {
-                    const float2 wx = float2(x == -2 ? 1 - f.x : 1, x == 2 ? f.x : 1);
-                    const float4 depths = images[NonUniformResourceIndex(first + c)].GatherRed(wrap, uv + float2(x,y) / texels);
-                    sum += dot(float4(depths < d), float4(wx.x * wy.y, wx.y * wy.y, wx.y * wy.x, wx.x * wy.x));
-                }
-            }
-            return sum / 25;
+        float cover = map_cover(c, h, uv, footprint, leaf, distance);
+        if (inside < kMapBlend && c + 1 < count) {
+            const float2 next = map_uv(c + 1, h);
+            float far;
+            if (map_inside(c + 1, next) >= 0)
+                cover = lerp(map_cover(c + 1, h, next, footprint, leaf, far), cover, smoothstep(0, kMapBlend, inside));
         }
-        return lerp(lerp(between.w, between.z, f.x), lerp(between.x, between.y, f.x), f.y);
+        return cover;
     }
     return 0;
 }
