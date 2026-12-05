@@ -273,7 +273,7 @@ Many lamps and torches have no light in the game. On: each gets the light of its
 One Light per Lamp=每盏灯仅保留单光源
 A lamp that already has a game light within 4 units gets no second one (castle torches stand in pairs).=若灯具 4 单位内已有原版光源则不再重复添加（如城堡成对火把）。
 Light Dark Lantern Copies=点亮同模型未发光灯具
-Some lanterns, torches and lamp posts are drawn unlit in the game while other copies of the same model in the zone are lit (5 wall lanterns in Upper Jeuno). On: each gets the light of its nearest lit copy, from the same place in the lantern; with Lanterns Glow From Within its glass glows too.=部分灯笼、火把与路灯在原版中未点亮，但同区域同模型的其他灯具是亮的（如上朱诺的 5 盏壁灯）。开启后参照最近的同模型亮灯在相同位置补光；配合“灯笼内部自发光”时灯罩也会同步发亮。
+Some lanterns, torches and lamp posts are drawn unlit in the game while other copies of the same model in the zone are lit (5 wall lanterns in Upper Jeuno). On: each gets the light and flame of its nearest lit copy, from the same place in the lantern; with Lanterns Glow From Within its glass glows too.=部分灯笼、火把与路灯在原版中未点亮，但同区域同模型的其他灯具是亮的（如上朱诺的 5 盏壁灯）。开启后参照最近的同模型亮灯在相同位置补上灯光与火焰；配合“灯笼内部自发光”时灯罩也会同步发亮。
 Lanterns Glow From Within=灯笼内部自发光
 A lantern's glass glows evenly with its own lamp's light, like a bulb, whichever way it faces. Its bracket and everything around it keep ordinary light.=让灯笼玻璃罩像灯泡一样被自身灯光均匀点亮，支架与周围保持正常受光。
 Crystals Give Light=水晶与 Home Point 发光

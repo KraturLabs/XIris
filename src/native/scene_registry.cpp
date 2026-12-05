@@ -458,10 +458,26 @@ std::vector<ModelLamp> model_lamps(const std::vector<LampModelPiece> &pieces,con
                 std::any_of(out.begin(),out.end(),[&](const ModelLamp &l) { return d2(l.at,at)<=kSame*kSame; })) continue;
             const Held *twin=&s.holders[0];
             for(const Held &x:s.holders) if(d2(origin(pieces[x.piece]),origin(pieces[i]))<d2(origin(pieces[twin->piece]),origin(pieces[i]))) twin=&x;
-            out.push_back({i,twin->lamp,at});
+            out.push_back({i,twin->lamp,twin->piece,at});
         }
     }
     return out;
+}
+bool lamp_copy_place(const XMFLOAT4X4 &lit,const XMFLOAT4X4 &dark,const XMFLOAT3 &at,XMFLOAT3 &out) {
+    XMVECTOR det;
+    const XMMATRIX back=XMMatrixInverse(&det,XMLoadFloat4x4(&lit));
+    if(!(fabsf(XMVectorGetX(det))>1e-12f)) return false;
+    XMStoreFloat3(&out,XMVector3TransformCoord(XMVector3TransformCoord(XMLoadFloat3(&at),back),XMLoadFloat4x4(&dark)));
+    return std::isfinite(out.x+out.y+out.z);
+}
+bool moved_draw_world(const XMFLOAT4X4 &world,const XMFLOAT4X4 &view,const XMFLOAT4X4 &camera,const XMFLOAT3 &offset,XMFLOAT4X4 &out) {
+    XMVECTOR det;
+    const XMMATRIX v=XMLoadFloat4x4(&view),back=XMMatrixInverse(&det,v);
+    if(!(fabsf(XMVectorGetX(det))>1e-12f)) return false;
+    // (in the view's space the place moves by the offset turned as the camera turns the world: then back out of the view)
+    const XMVECTOR seen=XMVector3TransformNormal(XMLoadFloat3(&offset),XMLoadFloat4x4(&camera));
+    XMStoreFloat4x4(&out,XMLoadFloat4x4(&world)*v*XMMatrixTranslationFromVector(seen)*back);
+    return true;
 }
 namespace {
 int64_t lamp_cell(float v) { return int64_t(std::floor(v*8.f)); }

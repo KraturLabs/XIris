@@ -1,5 +1,11 @@
 # Changes
 
+## Unreleased
+
+- Light Dark Lantern Copies now gives the lanterns the game leaves dark their flame as well as their light: the flame
+  of the nearest lit copy is drawn again at the same place in each dark copy, with the same picture, animation and
+  colours, while the game draws it. Before, they glowed with no flame. Off with the setting.
+
 ## 1.0.12
 
 - Sun and moon shadows on graphics cards without ray tracing: XIris draws them from shadow maps, chosen on its own when
