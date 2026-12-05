@@ -17,6 +17,7 @@ $tests = @(
     @{ Name = 'frame times'; Run = "$bin\native-frame-times-tests.exe" },
     @{ Name = 'crash record'; Run = "$bin\crash-record-tests.exe" },
     @{ Name = 'log size limit'; Run = "$bin\log-trim-tests.exe" },
+    @{ Name = 'models left to the game'; Run = "$bin\left-models-tests.exe" },
     @{ Name = 'screen art filtering'; Run = "$bin\screen-art-tests.exe" },
     @{ Name = 'driver keys'; Run = "$bin\driver-keys-tests.exe" },
     @{ Name = 'sun and moon clock'; Run = "$bin\celestial-time-tests.exe" },

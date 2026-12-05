@@ -211,6 +211,9 @@ if(XI12_SCENE_DEBUG)
   #: the logs' size limit (past 10 MB, the newest 8 MB kept in the same file), offline.
   add_executable(log-trim-tests ../../tests/log-trim-test.cpp)
   target_include_directories(log-trim-tests PRIVATE ../front)
+  #: the models left to the game's own drawing and the lines written when the card is lost (issue 46), offline.
+  add_executable(left-models-tests ../../tests/left-models-test.cpp)
+  target_include_directories(left-models-tests PRIVATE ../native)
   #: the game's clock as XIris keeps it (the tick at steady and uneven rates, a stall) and the frame limit's rate, offline.
   add_executable(game-time-tests ../../tests/game-time-test.cpp)
   target_include_directories(game-time-tests PRIVATE ../native)

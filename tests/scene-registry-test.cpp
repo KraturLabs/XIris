@@ -29,6 +29,7 @@ namespace xi12 {
 void log(const char *, ...) {}
 // This offline target links the real private-state serializer, never a configured live-client hook.
 int cfg_int(const char *,int fallback) { return fallback; }
+std::string cfg(const char *,const char *fallback) { return fallback; }
 // (The lamps' file of learned places, lamp-places.txt beside the renderer: here in the temporary folder.)
 std::wstring dll_dir() { wchar_t folder[MAX_PATH]{}; GetTempPathW(MAX_PATH,folder); return folder; }
 }
