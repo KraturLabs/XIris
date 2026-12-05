@@ -256,9 +256,29 @@ void import_from(const std::wstring &from) {
     if (any && !character.empty() && saved.empty()) { load_saved(character); applied = false, next_try = 0; }
 }
 
+// A setting from the chat: "on" and "off" (or "graphics on|off") switch XIris Graphics, "cel on|off" Cel Shading, "pt
+// on|off" Path Tracing, "preset off|low|medium|high|ultra" the Quality Preset. Set as its row in the panel sets it, so it is
+// kept for the character. False for any other words.
+bool chat_setting(const std::string &words) {
+    char a[16]{}, b[16]{}, extra[2]{};
+    const int n = std::sscanf(words.c_str(), "%15s %15s %1s", a, b, extra);
+    const std::string name = n == 2 ? a : n == 1 ? "graphics" : "", word = n == 2 ? b : a;
+    static const std::unordered_map<std::string, std::string> switches = { { "graphics", "look" }, { "cel", "cel" }, { "pt", "traced" } };
+    if (const auto s = switches.find(name); s != switches.end() && (word == "on" || word == "off")) {
+        set(s->second, word == "on" ? "1" : "0");
+        return true;
+    }
+    static const std::vector<std::string> presets = { "low", "medium", "high", "ultra", "off" };   // (the row's values from 1)
+    const auto p = std::find(presets.begin(), presets.end(), word);
+    if (name != "preset" || p == presets.end()) return false;
+    set("preset", text(double(p - presets.begin() + 1)));
+    return true;
+}
+
 void run(const std::string &words) {
-    if (words.empty() || words == "on" || words == "off") {
-        open = words.empty() ? !open : words == "on";
+    if (chat_setting(words)) return;
+    if (words.empty() || words == "hide") {   // ("hide": shut, for /xirisvr hide)
+        open = words.empty() && !open;
         if (open) values_at = 0;
     } else if (words == "fps") {
         auto it = saved.find("show_fps");

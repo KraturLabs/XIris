@@ -151,6 +151,18 @@ int main() {
     CHECK(read(characters / L"Yuki.txt") == "aniso=4\nshow_fps=1\n" && sent.empty());
     command("fps");
     CHECK(frame() == nullptr && read(characters / L"Yuki.txt") == "aniso=4\nshow_fps=0\n");
+    // Settings from the chat (issue 80): sent as their rows send them and kept for the character, the panel left shut. A
+    // tab's word alone still opens the panel on it; anything else after a setting's word is no setting.
+    sent.clear();
+    for (const char *w : { "off", "graphics on", "cel on", "pt off", "preset low", "preset off" }) CHECK(command(w) == 1);
+    CHECK(frame() == nullptr);
+    CHECK(sent == (std::vector<std::string>{ "off", "on", "cel on", "traced off", "preset low", "preset off" }));
+    for (const char *kept : { "look=1\n", "cel=1\n", "traced=0\n", "preset=5\n" }) CHECK(read(characters / L"Yuki.txt").find(kept) != std::string::npos);
+    sent.clear();
+    command("pt");
+    CHECK(frame() != nullptr && sent.empty());
+    command("cel maybe");
+    CHECK(frame() == nullptr && sent.empty());
     // An add-on's folder: each file not here yet comes over; one here already stays as it is.
     write(root / L"old" / L"settings.txt", "dlss=3\n");
     write(root / L"old" / L"characters" / L"Xan.txt", "dlss=1\n");
@@ -168,7 +180,7 @@ int main() {
         ImDrawData *d = frame();
         CHECK(d && d->TotalVtxCount > 0);
     }
-    command("off");
+    command("hide");
     CHECK(frame() == nullptr);
     // What the renderer has to say, in its own words (its values): each line is drawn, a quad for every letter. A zone the
     // game could not load: at the top of the panel, and on the screen with the panel shut. A game with 2 GB of memory: in
@@ -176,19 +188,19 @@ int main() {
     // restarted, and its missing file named (issues 26 and 31).
     const auto quads = [](const std::string &s) { return 4 * int(std::count_if(s.begin(), s.end(), [](char c) { return c != ' '; })); };
     const auto drawn = [&] { frame(); ImDrawData *d = frame(); return d ? d->TotalVtxCount : 0; };   // (the second frame: sized)
-    const auto opened = [&] { command("off"); command("on"); return drawn(); };   // (opening reads the values again at once)
+    const auto opened = [&] { command("hide"); command(""); return drawn(); };   // (opening reads the values again at once)
     const int plain = opened();
     CHECK(plain > 0 && opened() == plain);
     const std::string zone = "The game could not load this zone, most likely for want of memory: only characters are drawn until "
         "the game is restarted.", memory = "This game has 2 GB of memory to work with, not 4: pol.exe is not large-address-aware.";
     renderer["state_zone_notice"] = zone;
     CHECK(opened() >= plain + quads(zone));
-    command("off");
+    command("hide");
     CHECK(drawn() >= quads(zone));
     renderer.erase("state_zone_notice");
     renderer["state_memory_notice"] = memory;
     CHECK(opened() >= plain + quads(memory));
-    command("off");
+    command("hide");
     CHECK(frame() == nullptr);
     renderer.erase("state_memory_notice");
     renderer["state_helper"] = "stopped";
@@ -202,7 +214,7 @@ int main() {
     renderer.erase("state_helper");
     renderer.erase("state_helper_why");
     CHECK(opened() == plain);
-    command("off");
+    command("hide");
     CHECK(frame() == nullptr);
     // Windower's add-on asks for the panel's hold on the mouse in a file beside the game's command file: "0" while the
     // panel does not have it; gone when the game closes.
