@@ -2,12 +2,22 @@
 #include "material_maps.hpp"
 #include "native.hpp"
 #include "xi.hpp"
+#include <algorithm>
 #include <cstdio>
 #include <cwchar>
 #include <fstream>
 
 namespace xi12::native {
 namespace {
+struct Grid {
+    uint64_t content_key;
+    char cells[1025];   // rows of material IDs, in native texture order
+};
+constexpr Grid grids[] = {
+#include "material_grids.inc"
+};
+static constexpr uint8_t roughness[] = {0, 158, 204, 61, 230, 230, 230, 255, 255, 255};
+static_assert(std::size(grids) * 32 <= D3D12_REQ_TEXTURE2D_U_OR_V_DIMENSION);
 constexpr uint64_t kBudget = 24ull << 20;   // map bytes read and sent in one frame (a zone's first frames spread over a few)
 constexpr uint64_t kUnused = 3600;          // frames: a map no draw needed for that long is let go
 bool read_file(const std::wstring &path, std::vector<uint8_t> &out) {
@@ -59,10 +69,40 @@ MaterialLabel material_label(uint64_t identity, const char (&model)[17]) {
     }();
     // Unknown, stone, wood, metal, sand, soil, snow, fabric, paper, vegetation.
     // Ice, ceramic and water imagery have no trial finish.
-    static constexpr uint8_t roughness[] = {0, 158, 204, 61, 230, 230, 230, 255, 255, 255};
     uint64_t kind;
     if (!labels.find_surface(identity, model, kind) || kind >= sizeof roughness) return {};
     return {uint8_t(kind), roughness[kind]};
+}
+
+int material_grid_tile(Image &image) {
+    if (image.material_grid >= 0) return image.material_grid;
+    if (image.any_dirty || image.shadow.empty() || image.faces != 1) return 0;
+    const auto &top = image.shadow.front();
+    uint64_t key;
+    image.material_grid = 0;
+    if (material_key(uint32_t(image.format), top.data(), top.size(), image.width, image.height, key)) {
+        const auto found = std::lower_bound(std::begin(grids), std::end(grids), key,
+            [](const Grid &grid, uint64_t k) { return grid.content_key < k; });
+        if (found != std::end(grids) && found->content_key == key)
+            image.material_grid = int(found - std::begin(grids)) + 1;
+    }
+    return image.material_grid;
+}
+
+void prepare_material_grids(Image &atlas, Device *device) {
+    if (!atlas.res) {
+        if (!atlas.create(device, 32, UINT(std::size(grids)) * 32, 1, 1, 0, D3DFMT_A8L8, D3DPOOL_MANAGED, false))
+            return;
+        auto *pixel = atlas.shadow.front().data();
+        for (const Grid &grid : grids)
+            for (size_t i = 0; i < 1024; ++i) {
+                const unsigned kind = grid.cells[i] - '0';
+                *pixel++ = roughness[kind];
+                *pixel++ = uint8_t(kind);
+            }
+    }
+    atlas.upload_dirty(device);
+    renderer_of(device).transition(atlas.res, atlas.state, D3D12_RESOURCE_STATE_PIXEL_SHADER_RESOURCE);
 }
 
 void MaterialMaps::open(Renderer &r, const std::wstring &dir) {
