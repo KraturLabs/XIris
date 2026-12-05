@@ -16,7 +16,7 @@ struct Grid {
 constexpr Grid grids[] = {
 #include "material_grids.inc"
 };
-static constexpr uint8_t roughness[] = {0, 158, 204, 61, 230, 230, 230, 255, 255, 255, 85, 145, 32};
+static constexpr uint8_t roughness[] = {0, 190, 204, 61, 230, 230, 230, 255, 255, 255, 85, 145, 32};
 static_assert(std::size(grids) * 32 <= D3D12_REQ_TEXTURE2D_U_OR_V_DIMENSION);
 constexpr uint64_t kBudget = 24ull << 20;   // map bytes read and sent in one frame (a zone's first frames spread over a few)
 constexpr uint64_t kUnused = 3600;          // frames: a map no draw needed for that long is let go
