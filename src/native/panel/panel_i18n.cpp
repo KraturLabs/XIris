@@ -1,5 +1,4 @@
 #include "panel_i18n.hpp"
-#include "xi.hpp"
 #include <windows.h>
 #include <algorithm>
 #include <cctype>
@@ -8,6 +7,7 @@
 #include <cstring>
 #include <unordered_map>
 
+namespace xi12 { void log(const char *fmt, ...); }   // the renderer's log (src/front/host.cpp)
 namespace xi12::panel {
 namespace {
 int current_setting = 0;   // 0 = Auto, 1 = En, 2 = ZhCN, 3 = Ja
