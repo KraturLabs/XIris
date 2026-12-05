@@ -1477,7 +1477,7 @@ int main() {
         const Send bare = [&](const std::string &text) { lines.push_back({"", "", text}); };
         const Set set = [&](const std::string &key, const std::string &value) {   // (as panel.cpp's set())
             keys.insert(key);
-            if (local(key)) return;
+            if (local(key) || key == "panel_lang") return;   // (the panel's language: its own, PC-wide)
             if (const auto *actions = headset_actions(key)) { for (const auto &a : *actions) bare("headset " + a); return; }
             lines.push_back({key, value, headset(key) ? "headset " + headset_line(key, value) : command(key, value)});
         };

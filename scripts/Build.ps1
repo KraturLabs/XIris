@@ -56,5 +56,11 @@ foreach ($folder in $out) {
             Copy-Item -LiteralPath $from -Destination $to -Force
         }
     }
+    $langSrc = Join-Path $repo 'lang'
+    if (Test-Path -LiteralPath $langSrc) {
+        $langDst = Join-Path $repo "$folder\xiris\lang"
+        New-Item -ItemType Directory -Force -Path $langDst | Out-Null
+        Copy-Item -Path (Join-Path $langSrc '*.txt') -Destination $langDst -Force
+    }
 }
 Write-Host "Built $(Join-Path $repo "build\renderer\$Config")"

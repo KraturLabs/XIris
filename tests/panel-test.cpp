@@ -2,10 +2,12 @@
 // login (only what is not so already), at a switch of character, what it saves and what it brings over from an add-on's
 // folder. Every tab is drawn once with ImGui (no picture: its textures are only marked made).
 #include "panel/panel.hpp"
+#include "panel/panel_i18n.hpp"
 #include "panel/panel_rows.hpp"
 #include "imgui.h"
 #include <windows.h>
 #include <algorithm>
+#include <cstdarg>
 #include <cstdio>
 #include <cstring>
 #include <filesystem>
@@ -14,7 +16,17 @@
 #include <string>
 #include <vector>
 
-namespace xi12 { void log(const char *, ...) {} }
+static std::vector<std::string> log_lines;
+namespace xi12 {
+void log(const char *fmt, ...) {
+    char buf[1024];
+    va_list a;
+    va_start(a, fmt);
+    vsnprintf(buf, sizeof buf, fmt, a);
+    va_end(a);
+    log_lines.emplace_back(buf);
+}
+}
 namespace xi12::native { void look_settings_panel(int (*)(const char *)) {} }
 
 // The stand-in renderer: its values, and every line it is sent ("defaults" puts the start values back).
@@ -37,7 +49,11 @@ extern "C" unsigned __cdecl xi12_look_values(char *out, unsigned size) {
 
 static std::string read(const std::filesystem::path &p) {   // (without the line ends' \r: the panel writes text files)
     std::string s;
-    if (FILE *f = _wfopen(p.c_str(), L"rb")) { char b[4096]; s.assign(b, fread(b, 1, sizeof b, f)); fclose(f); }
+    if (FILE *f = _wfopen(p.c_str(), L"rb")) {
+        char b[4096];
+        for (size_t n; (n = fread(b, 1, sizeof b, f)) > 0;) s.append(b, n);
+        fclose(f);
+    }
     s.erase(std::remove(s.begin(), s.end(), '\r'), s.end());
     return s;
 }
@@ -204,6 +220,239 @@ int main() {
     CHECK(std::find(sent.begin(), sent.end(), "panel_size=150") == sent.end());
     shutdown();
     CHECK(!std::filesystem::exists(mouse));
+
+    // i18n: strict format_safe checks (including field width/precision, flags, lone `%`, and mismatched specifiers).
+    CHECK(format_safe("Settings for %s.", "当前角色配置：%s"));
+    CHECK(format_safe("%.0f%% darker", "变暗 %.0f%%"));
+    CHECK(format_safe("0%: off.", "0% 为关闭。"));
+    CHECK(!format_safe("Settings for %s.", "缺少占位符"));
+    CHECK(!format_safe("Settings for %s.", "%s 多一个 %s"));
+    CHECK(!format_safe("Settings for %s.", "类型不对 %d"));
+    CHECK(!format_safe("Settings for %s.", "%999999999s"));
+    CHECK(!format_safe("%.2f units", "%.999f 单位"));
+    CHECK(!format_safe("%+.0f%%", "%.0f%%"));
+    CHECK(!format_safe("Settings for %s.", "%s 孤立百分号 %"));
+    CHECK(!format_safe("%.0f%% darker", "未转义 %.0f%"));
+    CHECK(!format_safe("Display", "孤立百分号 %"));
+    CHECK(!format_safe("Display", "多出格式符 %s"));
+    CHECK(parse_lang_word("auto") == 0 && parse_lang_word("en") == 1 && parse_lang_word("zh-CN") == 2 && parse_lang_word("ja") == 3 && parse_lang_word("bogus") == -1);
+
+    // Stage the repository's shipped lang/*.txt into root\xiris\lang for realistic runtime loading.
+    const std::filesystem::path repo_lang = XI12_LANG_DIR;
+    const std::filesystem::path shipped = root / L"xiris" / L"lang";
+    std::filesystem::create_directories(shipped);
+    for (const wchar_t *name : { L"zh-CN.txt", L"ja.txt" }) {
+        CHECK(std::filesystem::exists(repo_lang / name));
+        std::filesystem::copy_file(repo_lang / name, shipped / name, std::filesystem::copy_options::overwrite_existing);
+    }
+
+    // Verify every shipped line in zh-CN.txt and ja.txt is format_safe (0 silently dropped lines).
+    for (const wchar_t *name : { L"zh-CN.txt", L"ja.txt" }) {
+        const std::string body = read(repo_lang / name);
+        size_t pos = 0;
+        while (pos < body.size()) {
+            size_t end = body.find('\n', pos);
+            if (end == std::string::npos) end = body.size();
+            const std::string line = body.substr(pos, end - pos);
+            pos = end < body.size() ? end + 1 : end;
+            if (line.empty() || line[0] == '#') continue;
+            const size_t eq = line.find('=');
+            CHECK(eq != std::string::npos && eq > 0);
+            const std::string k = line.substr(0, eq), v = line.substr(eq + 1);
+            if (!format_safe(k.c_str(), v.c_str())) {
+                std::printf("UNSAFE FORMAT in %ls: %s => %s\n", name, k.c_str(), v.c_str());
+                return 1;
+            }
+            ++checks;
+        }
+    }
+
+    // PC-wide language persistence, lazy CJK font loading, /xiris lang edge cases, and malformed override rejection.
+    write(settings / L"lang" / L"zh-CN.txt",
+        "# override test\n"
+        "Display=自定义显示\n"
+        "Settings for %s.=%999999999s\n"
+        "%.0f%% darker=未转义 %.0f%\n"
+        "V-Sync=带格式符 %s\n");
+    log_lines.clear();
+    init(nullptr, root.wstring());
+    // Explicit English: NO CJK font loaded (Fonts.Size == 1).
+    CHECK(command("lang en") == 1);
+    CHECK(command("display") == 1);
+    frame();
+    {
+        ImDrawData *d = frame();
+        CHECK(d && d->TotalVtxCount > 0);
+        CHECK(ImGui::GetIO().Fonts->Fonts.Size == 1);
+        CHECK(tabs()[0].title == "Display");
+    }
+    // Language persists PC-wide before login, across character login, and across Reset to Defaults (never in character file).
+    sent.clear();
+    log_lines.clear();
+    CHECK(command("lang zh") == 1);
+    frame();
+    CHECK(read(settings / L"language.txt") == "2\n");
+    CHECK(tabs()[0].title == "自定义显示");
+    CHECK(std::string(tr("Settings for %s.")) == "当前角色配置：%s");   // field-width override dropped
+    CHECK(std::string(tr("%.0f%% darker")) == "变暗 %.0f%%");          // lone-% override dropped
+    CHECK(std::string(tr("V-Sync")) == "垂直同步 (V-Sync)");            // stray-%s override dropped
+    // Dropped override log names both the file and the offending key.
+    CHECK(std::any_of(log_lines.begin(), log_lines.end(), [](const std::string &l) {
+        return l.find("zh-CN.txt") != std::string::npos && l.find("Settings for %s.") != std::string::npos;
+    }));
+    CHECK(ImGui::GetIO().Fonts->Fonts.Size == 2);                       // lazy Chinese font loaded once
+    CHECK(command("character Wren") == 1);
+    frame();
+    CHECK(panel_lang_setting() == 2 && active_lang() == Lang::ZhCN);
+    CHECK(read(characters / L"Wren.txt").find("panel_lang") == std::string::npos);
+    // /xiris lang (no word) opens Display tab without closing; unknown word keeps panel open and language unchanged.
+    CHECK(command("lang") == 1);
+    CHECK(command("lang bogus") == 1);
+    frame();
+    CHECK(panel_lang_setting() == 2 && active_lang() == Lang::ZhCN);
+    // Switch to Japanese: loads native Japanese font separately and renders all 11 tabs cleanly.
+    CHECK(command("lang ja") == 1);
+    for (const Tab &t : tabs()) {
+        CHECK(command(t.word.c_str()) == 1);
+        frame();
+        ImDrawData *d = frame();
+        CHECK(d && d->TotalVtxCount > 0);
+    }
+    CHECK(ImGui::GetIO().Fonts->Fonts.Size == 3);
+    CHECK(tabs()[0].title == "表示");
+    shutdown();
+
+    // Remove test override so full coverage check tests the real shipped zh-CN.txt and ja.txt verbatim.
+    std::filesystem::remove(settings / L"lang" / L"zh-CN.txt");
+    init(nullptr, root.wstring());
+
+    // Full-panel translation coverage check across ALL 11 tabs (flat & VR) in zh-CN and ja:
+    // fails immediately if any English edit silently drops a translation.
+    auto allow_same = [](const std::string &s, int lang) {
+        if (s.empty()) return true;
+        static const std::set<std::string> exact = {
+            "VR", "English", "DLAA", "NVIDIA DLSS", "AMD FSR", "NVIDIA DLSS / DLAA", "VR DLSS / DLAA", "AMD Ray Regeneration",
+            "2x", "3x", "4x", "30", "60", "90", "120", "144", "165", "240", "360",
+            "15 FPS", "30 FPS", "60 FPS",
+            "50%", "60%", "70%", "75%", "80%", "90%", "100%", "110%", "125%", "150%", "175%", "200%",
+            "%.0f%%", "%+.0f%%", "%.1f", "%.0f"
+        };
+        if (exact.count(s)) return true;
+        if (lang == 3 && s == "%.2f m") return true;   // meters unit in Japanese
+        return false;
+    };
+    // Extract every `tr("...")` string literal directly from src/native/panel/panel.cpp so rewording panel.cpp
+    // cannot silently pass with a stale copied list.
+    const std::string panel_src = read(XI12_PANEL_CPP);
+    CHECK(!panel_src.empty());
+    std::vector<std::string> panel_chrome = { "Off", "Quality", "Balanced", "Performance" };
+    for (size_t pos = 0; (pos = panel_src.find("tr(\"", pos)) != std::string::npos;) {
+        pos += 4;
+        std::string s;
+        for (; pos < panel_src.size() && panel_src[pos] != '"'; ++pos) {
+            if (panel_src[pos] == '\\' && pos + 1 < panel_src.size()) {
+                ++pos;
+                s.push_back(panel_src[pos] == 'n' ? '\n' : panel_src[pos]);
+            } else {
+                s.push_back(panel_src[pos]);
+            }
+        }
+        if (!s.empty()) panel_chrome.push_back(std::move(s));
+    }
+    CHECK(panel_chrome.size() >= 18);
+
+    // Multiple value scenarios so state lines, failure notices, diagnostic view keys and notes are all exercised.
+    const std::vector<Values> scenarios = {
+        { { "ready", "1" }, { "state_vr", "0" }, { "headset_ready", "1" }, { "state_upscaler", "dlss" },
+          { "state_timing", "on" }, { "state_smooth", "51 of 51" }, { "state_world", "1600x900" }, { "state_window", "1600x900" },
+          { "dlss", "2" }, { "state_dlss", "on" }, { "framegen", "1" }, { "state_framegen", "on" }, { "state_framegen_made", "1" }, { "state_framegen_vrr", "0" },
+          { "sun", "1" }, { "sun_own", "1" }, { "sun_cutouts", "1" }, { "state_sun", "on" }, { "state_sun_casters", "12" }, { "state_sun_shapes", "8" },
+          { "state_sun_cutouts", "4" }, { "state_sun_overflow", "2" }, { "material_maps", "1" }, { "state_materials", "10 of 20" },
+          { "sun_bounce", "1" }, { "bounce_lamps", "1" }, { "state_bounce", "on" }, { "state_bounce_lamps", "5" },
+          { "lamps_own", "1" }, { "lamps_indoors", "1" }, { "state_zone_sky", "1" }, { "traced", "1" }, { "state_traced", "on" }, { "view", "5" } },
+        { { "ready", "1" }, { "state_vr", "1" }, { "headset_ready", "1" }, { "state_upscaler", "fsr" },
+          { "sun", "1" }, { "sun_own", "1" }, { "sun_bounce", "1" }, { "lamps_own", "1" }, { "traced", "1" }, { "traced_regen", "1" },
+          { "state_regen", "unavailable" }, { "state_traced", "on" }, { "view", "11" } },
+        { { "ready", "1" }, { "state_vr", "0" }, { "state_upscaler", "dlss" }, { "state_timing", "off" }, { "state_timing_why", "test" },
+          { "state_detail", "unavailable" }, { "state_dlss_available", "no" }, { "state_dlss_why", "test" }, { "state_fsr_available", "no" }, { "state_fsr_why", "test" },
+          { "dlss", "2" }, { "state_dlss", "failed" }, { "state_dlss_code", "1" }, { "state_fallback", "test" },
+          { "framegen", "2" }, { "state_framegen_available", "no" }, { "state_framegen_why", "test" }, { "state_framegen", "failed" }, { "state_framegen_code", "2" },
+          { "sun", "1" }, { "sun_own", "1" }, { "state_sun", "waiting" }, { "state_sun_why", "test" }, { "state_sun_own", "unavailable" },
+          { "sun_bounce", "1" }, { "state_bounce", "starting" }, { "traced", "1" }, { "state_traced", "waiting" },
+          { "state_sun_stage", "unavailable test" }, { "check_on", "sun" }, { "check_off", "traced" }, { "view", "13" } },
+        { { "ready", "1" }, { "state_vr", "0" }, { "state_upscaler", "fsr" }, { "state_rt", "no" }, { "state_rt_why", "test" },
+          { "state_detail", "changed" }, { "dlss", "0" }, { "state_dlss", "making" },
+          { "framegen", "2" }, { "state_framegen", "on" }, { "state_framegen_by", "fsr" }, { "state_framegen_most", "1" },
+          { "sun", "1" }, { "state_sun", "unavailable" }, { "state_sun_code", "3" }, { "view", "1" } },
+        { { "ready", "1" }, { "state_vr", "0" }, { "state_upscaler", "dlss" }, { "state_dlss", "stalled" },
+          { "framegen", "1" }, { "state_framegen", "waiting" }, { "sun", "0" }, { "sun_own", "0" }, { "state_sun", "starting" }, { "view", "9" } },
+    };
+
+    for (int lang : { 2, 3 }) {
+        set_panel_lang(lang, false);
+        for (const std::string &s : panel_chrome) {
+            if (!allow_same(s, lang) && std::string(tr(s.c_str())) == s) {
+                std::printf("UNTRANSLATED panel chrome (lang=%d): %s\n", lang, s.c_str());
+                return 1;
+            }
+            ++checks;
+        }
+        // Check all three helper_stopped() messages translate in zh-CN and ja.
+        for (const char *why : { "", "missing", "other version" }) {
+            bool r1 = false, r2 = false;
+            set_panel_lang(1, false);
+            const std::string en_msg = helper_stopped({ { "state_helper_why", why } }, r1);
+            set_panel_lang(lang, false);
+            const std::string loc_msg = helper_stopped({ { "state_helper_why", why } }, r2);
+            CHECK(r1 == r2 && loc_msg != en_msg);
+        }
+        // Snapshot English first so we can assert every row/item/help/state/note changed in zh-CN and ja.
+        for (const Values &v : scenarios) {
+            set_panel_lang(1, false);
+            std::vector<Tab> en_tabs = tabs();
+            std::map<std::string, std::vector<Row>> en_rows;
+            for (const Tab &t : en_tabs) en_rows[t.word] = rows(t.word, v);
+
+            set_panel_lang(lang, false);
+            const std::vector<Tab> &loc_tabs = tabs();
+            CHECK(loc_tabs.size() == en_tabs.size());
+            for (size_t ti = 0; ti < loc_tabs.size(); ++ti) {
+                if (!allow_same(en_tabs[ti].title, lang) && loc_tabs[ti].title == en_tabs[ti].title) {
+                    std::printf("UNTRANSLATED tab (lang=%d): %s\n", lang, en_tabs[ti].title.c_str());
+                    return 1;
+                }
+                const std::vector<Row> lr = rows(loc_tabs[ti].word, v);
+                const std::vector<Row> &er = en_rows[en_tabs[ti].word];
+                CHECK(lr.size() == er.size());
+                std::set<std::string> unique_labels;
+                for (size_t ri = 0; ri < lr.size(); ++ri) {
+                    if (lr[ri].kind != Kind::State && lr[ri].kind != Kind::Heading && lr[ri].kind != Kind::Modes && lr[ri].kind != Kind::View)
+                        CHECK(unique_labels.insert(lr[ri].label).second);
+                    auto check_field = [&](const char *kind_name, const std::string &en_s, const std::string &loc_s) {
+                        if (en_s.empty() || allow_same(en_s, lang)) return;
+                        ++checks;
+                        if (loc_s == en_s) {
+                            std::printf("UNTRANSLATED %s (lang=%d, tab=%s): %s\n",
+                                kind_name, lang, en_tabs[ti].word.c_str(), en_s.c_str());
+                            std::exit(1);
+                        }
+                    };
+                    check_field("label", er[ri].label, lr[ri].label);
+                    check_field("help", er[ri].help, lr[ri].help);
+                    check_field("fmt", er[ri].fmt, lr[ri].fmt);
+                    check_field("none", er[ri].none, lr[ri].none);
+                    check_field("note", er[ri].note, lr[ri].note);
+                    CHECK(lr[ri].items.size() == er[ri].items.size());
+                    for (size_t ii = 0; ii < lr[ri].items.size(); ++ii) {
+                        check_field("item", er[ri].items[ii].label, lr[ri].items[ii].label);
+                        check_field("group", er[ri].items[ii].group, lr[ri].items[ii].group);
+                    }
+                }
+            }
+        }
+    }
+    shutdown();
+    set_panel_lang(0, false);
     std::filesystem::remove_all(root);
     std::printf("settings panel: %u checks passed\n", checks);
     return 0;
