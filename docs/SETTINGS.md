@@ -11,6 +11,16 @@ back at once (it asks first); the VR tab's headset placement settings are kept. 
 character another character's settings. While the mouse is over the panel, its clicks and wheel stay with the panel and
 never reach the game. Where you drag the panel is kept in `xiris\settings\panel-layout.ini`.
 
+A few settings also switch from the chat, without opening the panel (in Windower, `//xiris`). Each is kept for the
+character, as a click in the panel is, and reaches only the game it is typed in:
+
+| Command | Setting |
+| --- | --- |
+| `/xiris off`, `/xiris on` (or `/xiris graphics off`, `on`) | XIris Graphics. Off shows the game's own picture: everything XIris adds waits, except V-Sync, Max FPS and Maximum LOD |
+| `/xiris preset off`, `low`, `medium`, `high`, `ultra` | Quality Preset. Off: none of XIris's added lighting (shadows, GI, local lights, AO, volumetric lighting, and path tracing with them) |
+| `/xiris pt off`, `/xiris pt on` | Path Tracing. Where it cannot run, its row in the panel says what it needs |
+| `/xiris cel off`, `/xiris cel on` | Cel Shading |
+
 Several games at once (multiboxing) each keep their own settings: a change in one game never reaches another, even when
 they all start from the same folder. A character who has no saved settings yet starts from the ones saved before XIris
 saved per character (`settings.txt`, in the same folder).

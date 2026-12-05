@@ -103,6 +103,7 @@ Updating from 1.0.8 or before: the helper and NVIDIA's and AMD's files used to s
 | Copy into | Ashita's `addons` folder | Windower's `addons` folder |
 | Load in-game | `/addon load xiris` | `//lua load xiris` |
 | Open settings | `/xiris` | `//xiris` |
+| Switch XIris's graphics off or on | `/xiris off`, `/xiris on` | `//xiris off`, `//xiris on` |
 | Load automatically | Add `/addon load xiris` to your startup script | Add `lua load xiris` to `scripts\init.txt` |
 
 XIris draws the settings panel itself, the same under Ashita and Windower; the add-on opens it and says which character is
