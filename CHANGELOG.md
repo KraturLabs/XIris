@@ -2,6 +2,9 @@
 
 ## Unreleased
 
+- Sun and moon shadows can use shadow maps on cards with or without ray tracing. Buildings, characters, foliage and
+  fences cast shadows. Choose Use Shadow Maps on the Sun & Moon tab to use them on a ray-tracing card. The Low preset
+  keeps crisp foliage and fence shadows.
 - New setting **Light Dark Lantern Copies** (Ray-Traced Local Lights, on by default; `/look lamps models on|off`,
   `native.rt_lamps_models` in `xiris.ini`): some lanterns, torches and lamp posts are drawn unlit by the game while other
   copies of the same model in the zone are lit, such as five of the sixteen wall lanterns in Upper Jeuno. Each now gets

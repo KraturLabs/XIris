@@ -61,7 +61,7 @@ Medium=中
 High=高
 Ultra=最高
 Custom=カスタム
-The lighting XIris adds, in one step. Off: the game's own (at start). Low: sun and moon shadows. Medium: soft shadows, GI, local lights, AO. High: all lamps, soft lamp shadows, volumetric lighting. Ultra: everything at its highest. DLSS and Path Tracing stay as you set them. Custom: changed since.=XIris のライティングを一括設定します。オフ：元の照明。低：太陽・月の影。中：ソフトシャドウ、GI、ローカルライト、AO。高：全ランプ、柔らかいランプ影、ボリューメトリック光。最高：全項目最大。DLSS とパストレーシングは維持されます。
+The lighting XIris adds, in one step. Off: the game's own (at start). Low: crisp sun and moon shadows, including foliage and fences. Medium: soft shadows, GI, local lights, AO. High: all lamps, soft lamp shadows, volumetric lighting. Ultra: everything at its highest. DLSS and Path Tracing stay as you set them. Custom: changed since.=XIris のライティングを一括設定します。オフ：元の照明。低：植生・柵を含むくっきりした太陽・月の影。中：ソフトシャドウ、GI、ローカルライト、AO。高：全ランプ、柔らかいランプ影、ボリューメトリック光。最高：全項目最大。DLSS とパストレーシングは維持されます。カスタム：プリセットから変更済み。
 V-Sync=垂直同期 (V-Sync)
 Waits for the screen's refresh, so the picture never tears. Usually on with G-Sync; Max FPS still sets the rate.=画面リフレッシュに同期してティアリングを防ぎます。G-Sync 利用時はオン推奨。フレーム上限は最大 FPS に従います。
 In VR: the headset sets the pace=VR ではヘッドセットが同期を制御します
@@ -147,10 +147,17 @@ Paused: no generated frame this frame (outside the game world, a diagnostic view
 Failed (code %s); showing the game's own frames.=フレーム生成に失敗（コード %s）。通常フレームを表示中。
 
 # ---- Tab: Sun & Moon ----
-Ray-Traced Sun & Moon Shadows=レイトレース太陽・月シャドウ
-Buildings, walls and hills cast real shadows from the sun and moon. Off: the game's original lighting, and every lighting tab with it.=建物・壁・地形が太陽と月の位置に応じてリアルな影を落とします。オフにすると元のライティングに戻り、他の照明タブも無効になります。
+Sun & Moon Shadows=太陽・月シャドウ
+Buildings, walls and hills cast real shadows from the sun and moon. Choose shadow maps or ray tracing below. Off restores the game's shadows.=建物・壁・地形が太陽と月の位置に応じてリアルな影を落とします。方式（シャドウマップまたはレイトレーシング）は下で選べます。オフにするとゲーム本来の影に戻ります。
 Active: %s objects near you cast shadows (%s shapes built).=稼働中：周辺 %s 個のオブジェクトが影を投影中（%s 形状を構築）。
+Active, from shadow maps: %s objects near you cast shadows (%s shapes built).=稼働中（シャドウマップ）：周辺 %s 個のオブジェクトが影を投影中（%s 形状を構築）。
 Paused this moment: %s.=一時停止中：%s。
+Shadow rendering stopped: %s.=影の描画が停止しました：%s。
+Shadow method: Shadow Maps (automatic on this graphics card).=影の方式：シャドウマップ（このグラフィックカードでは自動選択）。
+Shadow method: Ray Tracing (shadow maps unavailable).=影の方式：レイトレーシング（シャドウマップは利用不可）。
+Use Shadow Maps=シャドウマップを使用
+Cast sun and moon shadows from scenery, foliage, fences and characters. Off uses ray tracing on supported cards.=背景・植生・柵・キャラクターからの太陽・月の影をシャドウマップで描画します。オフにすると対応カードではレイトレーシングを使用します。
+Global illumination, ambient occlusion, ray-traced local lights and path tracing require ray tracing.=大域照明、アンビエントオクルージョン、レイトレースのローカルライト、パストレーシングにはレイトレーシングが必要です。
 Unavailable in the helper (code %s).=ヘルパー側で利用不可（コード %s）。
 Starting.=起動中...
 Foliage & Fence Shadows=植生・柵の透過シャドウ
@@ -158,13 +165,13 @@ Trees, bushes, grass, fences and grilles cast shadows too, through the gaps betw
 Of them %s trees, plants and fences%s.=うち木・植物・柵 %s 個%s。
 , %lld farther ones left out (the limit)=（上限により遠方の %lld 個を除外）
 Foliage Self-Shadowing=植生セルフシャドウ
-How strongly a plant or fence shades itself. 100%: every leaf shades the leaves behind it (half a bush in shade under a low sun). 0%: evenly lit, as the game drew it; it still casts its shadow on everything else.=植物や柵が自身に落とす影の強さ。100% で葉同士が影を落とし、0% で均一照明（周囲への投影は維持）。
+How strongly a plant or fence shades itself. 100%: every leaf shades the leaves behind it (half a bush in shade under a low sun). 0%: evenly lit, as the game drew it; it still casts its shadow on everything else. Shadow maps filter the shadows on leaves and fences automatically.=植物や柵が自身に落とす影の強さ。100% で葉同士が影を落とし、0% で均一照明（周囲への投影は維持）。シャドウマップ使用時は葉と柵の影を自動でフィルタリングします。
 Character Shadows=キャラクターの影
 Players, NPCs and monsters are shaded by the shadows they stand in, and those on screen cast their own.=プレイヤー・NPC・モンスターが周囲の影を受け、画面内のキャラクター自身も影を落とします。
 Per-Pixel Character Lighting=キャラクター単位ピクセル照明
 The sun and moon light characters at every pixel instead of at the corners of their polygons, so light flows smoothly across faces, arms and gear.=頂点単位ではなくピクセル単位で太陽・月光を計算し、顔や装備の陰影を滑らかにします。
 Enhanced Sun & Moon Lighting=強化太陽・月ライティング
-XIris lights the scenery from the sun or moon's real direction, and a ray decides where its light reaches. Off: the game's sunlight with XIris shadows. Most lighting tabs need it.=実際の太陽・月の方向からレイトレースで背景照明を計算します。オフ時は元の太陽光に XIris の影のみ重ねます。多くの照明タブで必須。
+XIris lights the scenery from the sun or moon's real direction, and shadows determine where that light reaches. Off: the game's sunlight with XIris shadows. Most lighting tabs need it.=実際の太陽・月の方向から背景照明を計算し、影がその光の届く範囲を決めます。オフ時は元の太陽光に XIris の影のみ重ねます。多くの照明タブで必須。
 Unavailable (the game's sunlight meanwhile; xiris.log says why).=利用不可（一時的にゲーム本来の太陽光を使用中。詳細は xiris.log）。
 Shadow Strength=影の濃さ（簡易モード）
 Only with Enhanced Sun & Moon Lighting off: how much of the game's sunlight a shadow takes away. 100%: all of it. With it on, Shadow Darkness (Shadows & AO) sets the shade.=「強化太陽・月ライティング」がオフの時のみ有効。元の太陽光を影でどれだけ減光するか設定します。
@@ -197,7 +204,7 @@ Surfaces=マテリアル表面
 Material Maps=マテリアルマップ強度
 Surface detail from a material pack (none is included): stone, sand, wood and gear catch the sun, moon and lamps in their grain; with Path Tracing reflections, smooth spots reflect more than rough ones. Needs the pack in the "materials" folder beside XIris. 0%: off.=外部マテリアルパック（同梱なし）の法線・粗さ情報で石・砂・木・装備の質感を高めます。XIris 横の materials フォルダに配置してください。0% でオフ。
 Material maps: %s.=マテリアルマップ：%s。
-Not shadowed yet: characters off screen, and indoor zones.=影の未対応対象：画面外のキャラクター、完全屋内エリア。
+Characters cast shadows while on screen. Indoor zones can keep their original lighting on the Local Lights tab.=キャラクターは画面内にいる間だけ影を落とします。屋内エリアは「ローカルライト」タブで元のライティングのままにできます。
 
 # ---- Tab: GI ----
 Global Illumination (GI)=大域照明 (GI)
@@ -499,9 +506,10 @@ Game's Daylight Layers=ゲーム本来の日光レイヤー描画
 The game lays see-through sunlit copies of the floor and walls at doorways, cave mouths and tunnels to fake daylight. Over XIris's own light they show as seams, bright patches and pale decals. Off (at first start): not drawn, so XIris's own light alone lights the stone under them. On: drawn, as before. The game's moving water, sand and smoke are drawn either way.=出入口・洞窟口・トンネルの床や壁に重ねられた疑似日光レイヤーの描画切替。XIris の照明と重なると継ぎ目や白飛びが出るため初期値はオフです。動く水・砂・煙はどちらでも描画されます。
 
 # ---- Tab-level notices & helper_stopped ----
-Ray tracing is unavailable: %s. The game's original lighting is used.=レイトレーシング利用不可：%s。ゲーム本来のライティングを使用中。
-Needs Ray-Traced Sun & Moon Shadows and Enhanced Sun & Moon Lighting (the Sun & Moon tab).=「太陽と月」タブの「レイトレース太陽・月シャドウ」と「強化太陽・月ライティング」を有効にしてください。
-Volumetric Lighting, Ground Mist, Weather-Based Fog and God Rays need Ray-Traced Sun & Moon Shadows (the Sun & Moon tab).=ボリューメトリックライト、地霧、天候連動フォグ、ゴッドレイには「太陽と月」タブの「レイトレース太陽・月シャドウ」が必要です。
+Sun shadows are unavailable. %s=太陽・月の影は利用できません。%s
+Controls that require ray tracing are unavailable with Shadow Maps.=シャドウマップ使用中は、レイトレーシングが必要な設定は利用できません。
+Lighting controls need Sun & Moon Shadows and Enhanced Sun & Moon Lighting.=照明設定には「太陽・月シャドウ」と「強化太陽・月ライティング」が必要です（「太陽と月」タブ）。
+Volumetric Lighting, Ground Mist, Weather-Based Fog and God Rays need Sun & Moon Shadows (the Sun & Moon tab).=ボリューメトリックライト、地霧、天候連動フォグ、ゴッドレイには「太陽と月」タブの「太陽・月シャドウ」が必要です。
 VR only: start XIris VR to use these.=VR 専用：使用するには XIris VR を起動してください。
 Ray-traced lighting and upscaling have stopped: xiris-helper.exe is not in the xiris folder beside d3d8.dll. Copy that folder there from the XIris download (or restore the file if your antivirus removed it), then press Restart Lighting & Upscaling.=レイトレース照明と超解像が停止しました：d3d8.dll 横の xiris フォルダに xiris-helper.exe が見つかりません。復元後に再起動を押してください。
 Ray-traced lighting and upscaling have stopped: xiris-helper.exe and d3d8.dll are from different XIris versions. Close the game, copy both from one download, and start it again.=レイトレース照明と超解像が停止しました：xiris-helper.exe と d3d8.dll のバージョンが一致しません。同じ配布物から両方コピーして再起動してください。

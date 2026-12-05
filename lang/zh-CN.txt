@@ -61,7 +61,7 @@ Medium=中
 High=高
 Ultra=极高
 Custom=自定义
-The lighting XIris adds, in one step. Off: the game's own (at start). Low: sun and moon shadows. Medium: soft shadows, GI, local lights, AO. High: all lamps, soft lamp shadows, volumetric lighting. Ultra: everything at its highest. DLSS and Path Tracing stay as you set them. Custom: changed since.=一键切换 XIris 光照效果。关闭：原版光照（启动默认）。低：太阳/月亮光追阴影。中：软阴影、全局光照 GI、局部光源、环境光遮蔽 AO。高：全部视野内灯具、柔和灯具阴影、体积光。极高：全项拉满。切换预设不会改动 DLSS 与路径追踪开关。自定义：在预设基础上手动改过参数。
+The lighting XIris adds, in one step. Off: the game's own (at start). Low: crisp sun and moon shadows, including foliage and fences. Medium: soft shadows, GI, local lights, AO. High: all lamps, soft lamp shadows, volumetric lighting. Ultra: everything at its highest. DLSS and Path Tracing stay as you set them. Custom: changed since.=一键切换 XIris 光照效果。关闭：原版光照（启动默认）。低：清晰的太阳/月亮阴影（含植被与栅栏）。中：软阴影、全局光照 GI、局部光源、环境光遮蔽 AO。高：全部视野内灯具、柔和灯具阴影、体积光。极高：全项拉满。切换预设不会改动 DLSS 与路径追踪开关。自定义：在预设基础上手动改过参数。
 V-Sync=垂直同步 (V-Sync)
 Waits for the screen's refresh, so the picture never tears. Usually on with G-Sync; Max FPS still sets the rate.=等待显示器刷新，彻底消除画面撕裂。使用 G-Sync 时通常建议开启；帧率仍受“最大帧率”控制。
 In VR: the headset sets the pace=VR 模式下由头显控制刷新节拍
@@ -147,10 +147,17 @@ Paused: no generated frame this frame (outside the game world, a diagnostic view
 Failed (code %s); showing the game's own frames.=帧生成失败（错误码 %s），当前仅显示原生帧。
 
 # ---- Tab: Sun & Moon ----
-Ray-Traced Sun & Moon Shadows=光追太阳与月亮阴影
-Buildings, walls and hills cast real shadows from the sun and moon. Off: the game's original lighting, and every lighting tab with it.=建筑、墙体与地形根据太阳和月亮位置投射真实阴影。关闭后恢复游戏原版光照，并停用其余所有光照页签。
+Sun & Moon Shadows=太阳与月亮阴影
+Buildings, walls and hills cast real shadows from the sun and moon. Choose shadow maps or ray tracing below. Off restores the game's shadows.=建筑、墙体与地形根据太阳和月亮位置投射真实阴影。可在下方选择阴影贴图或光线追踪。关闭后恢复游戏原版阴影。
 Active: %s objects near you cast shadows (%s shapes built).=运行中：附近 %s 个物体参与投射阴影（已构建 %s 个模型）。
+Active, from shadow maps: %s objects near you cast shadows (%s shapes built).=运行中（阴影贴图）：附近 %s 个物体参与投射阴影（已构建 %s 个模型）。
 Paused this moment: %s.=当前暂停：%s。
+Shadow rendering stopped: %s.=阴影渲染已停止：%s。
+Shadow method: Shadow Maps (automatic on this graphics card).=阴影方式：阴影贴图（此显卡自动选择）。
+Shadow method: Ray Tracing (shadow maps unavailable).=阴影方式：光线追踪（阴影贴图不可用）。
+Use Shadow Maps=使用阴影贴图
+Cast sun and moon shadows from scenery, foliage, fences and characters. Off uses ray tracing on supported cards.=使用阴影贴图绘制场景、植被、栅栏和角色投射的太阳与月亮阴影。关闭后，在支持的显卡上使用光线追踪。
+Global illumination, ambient occlusion, ray-traced local lights and path tracing require ray tracing.=全局光照、环境光遮蔽、光追局部光源和路径追踪需要光线追踪。
 Unavailable in the helper (code %s).=辅助进程中不可用（错误码 %s）。
 Starting.=正在启动...
 Foliage & Fence Shadows=植被与栅栏透光阴影
@@ -158,13 +165,13 @@ Trees, bushes, grass, fences and grilles cast shadows too, through the gaps betw
 Of them %s trees, plants and fences%s.=其中包含 %s 个树木、植被与栅栏%s。
 , %lld farther ones left out (the limit)=，另有 %lld 个较远物体因达到上限未计入
 Foliage Self-Shadowing=植被自阴影强度
-How strongly a plant or fence shades itself. 100%: every leaf shades the leaves behind it (half a bush in shade under a low sun). 0%: evenly lit, as the game drew it; it still casts its shadow on everything else.=植物与栅栏自身遮挡受光的程度。100%：每片叶子都会遮挡后方叶片；0%：自身均匀受光（仍会向周围投射阴影）。
+How strongly a plant or fence shades itself. 100%: every leaf shades the leaves behind it (half a bush in shade under a low sun). 0%: evenly lit, as the game drew it; it still casts its shadow on everything else. Shadow maps filter the shadows on leaves and fences automatically.=植物与栅栏自身遮挡受光的程度。100%：每片叶子都会遮挡后方叶片；0%：自身均匀受光（仍会向周围投射阴影）。使用阴影贴图时会自动过滤叶片与栅栏上的阴影。
 Character Shadows=角色阴影
 Players, NPCs and monsters are shaded by the shadows they stand in, and those on screen cast their own.=玩家、NPC 与怪物在阴影中会正确变暗，且屏幕内的角色会投射自身阴影。
 Per-Pixel Character Lighting=角色逐像素光照
 The sun and moon light characters at every pixel instead of at the corners of their polygons, so light flows smoothly across faces, arms and gear.=按像素而非按多边形顶点计算角色受光，使脸部、手臂与装备上的光影过渡更顺滑。
 Enhanced Sun & Moon Lighting=增强太阳与月亮光照
-XIris lights the scenery from the sun or moon's real direction, and a ray decides where its light reaches. Off: the game's sunlight with XIris shadows. Most lighting tabs need it.=由 XIris 按真实太阳/月亮方向并用光线追踪重新计算场景受光。关闭时仅在原版日光上叠加阴影。多数光照页签依赖此项。
+XIris lights the scenery from the sun or moon's real direction, and shadows determine where that light reaches. Off: the game's sunlight with XIris shadows. Most lighting tabs need it.=由 XIris 按真实太阳/月亮方向重新计算场景受光，并由阴影决定光照到达范围。关闭时仅在原版日光上叠加阴影。多数光照页签依赖此项。
 Unavailable (the game's sunlight meanwhile; xiris.log says why).=不可用（暂使用游戏原版日光，详情见 xiris.log）。
 Shadow Strength=阴影叠加强度
 Only with Enhanced Sun & Moon Lighting off: how much of the game's sunlight a shadow takes away. 100%: all of it. With it on, Shadow Darkness (Shadows & AO) sets the shade.=仅在关闭“增强太阳与月亮光照”时生效：阴影遮蔽原版日光的比例（100% 为完全遮蔽）。开启后请到“阴影与 AO”调整阴影深度。
@@ -197,7 +204,7 @@ Surfaces=材质表面
 Material Maps=材质贴图强度 (Material Maps)
 Surface detail from a material pack (none is included): stone, sand, wood and gear catch the sun, moon and lamps in their grain; with Path Tracing reflections, smooth spots reflect more than rough ones. Needs the pack in the "materials" folder beside XIris. 0%: off.=使用外部法线/粗糙度材质包（XIris 不自带）增强石材、沙地、木材与装备质感；需将材质包放于 XIris 同级 materials 文件夹。0% 为关闭。
 Material maps: %s.=材质贴图状态：%s。
-Not shadowed yet: characters off screen, and indoor zones.=暂未投射阴影：屏幕外角色与纯室内/地下区域。
+Characters cast shadows while on screen. Indoor zones can keep their original lighting on the Local Lights tab.=角色仅在屏幕内时投射阴影。室内区域可在“局部光源”页签保留原版光照。
 
 # ---- Tab: GI ----
 Global Illumination (GI)=全局光照 (GI)
@@ -499,9 +506,10 @@ Game's Daylight Layers=绘制游戏原版日光层
 The game lays see-through sunlit copies of the floor and walls at doorways, cave mouths and tunnels to fake daylight. Over XIris's own light they show as seams, bright patches and pale decals. Off (at first start): not drawn, so XIris's own light alone lights the stone under them. On: drawn, as before. The game's moving water, sand and smoke are drawn either way.=游戏会在门洞、洞口与隧道处的地面和墙面上叠加半透明日光层以伪造采光，与 XIris 光照叠加时会出现接缝、亮斑或发白贴花。默认关闭（完全由 XIris 光照照明）；开启则恢复原版绘制。流动的水面、沙尘与烟雾无论开关均正常绘制。
 
 # ---- Tab-level notices & helper_stopped ----
-Ray tracing is unavailable: %s. The game's original lighting is used.=光线追踪不可用：%s，当前使用游戏原版光照。
-Needs Ray-Traced Sun & Moon Shadows and Enhanced Sun & Moon Lighting (the Sun & Moon tab).=需先在“太阳与月亮”页签开启“光追太阳与月亮阴影”和“增强太阳与月亮光照”（或在“显示”页签选择画质预设）。
-Volumetric Lighting, Ground Mist, Weather-Based Fog and God Rays need Ray-Traced Sun & Moon Shadows (the Sun & Moon tab).=体积光、地面薄雾、天气联动雾效和耶稣光需先在“太阳与月亮”页签开启“光追太阳与月亮阴影”。
+Sun shadows are unavailable. %s=太阳与月亮阴影不可用。%s
+Controls that require ray tracing are unavailable with Shadow Maps.=使用阴影贴图时，需要光线追踪的设置不可用。
+Lighting controls need Sun & Moon Shadows and Enhanced Sun & Moon Lighting.=光照设置需要开启“太阳与月亮阴影”和“增强太阳与月亮光照”（“太阳与月亮”页签）。
+Volumetric Lighting, Ground Mist, Weather-Based Fog and God Rays need Sun & Moon Shadows (the Sun & Moon tab).=体积光、地面薄雾、天气联动雾效和耶稣光需先在“太阳与月亮”页签开启“太阳与月亮阴影”。
 VR only: start XIris VR to use these.=仅限 VR 模式：请启动 XIris VR 使用此页签。
 Ray-traced lighting and upscaling have stopped: xiris-helper.exe is not in the xiris folder beside d3d8.dll. Copy that folder there from the XIris download (or restore the file if your antivirus removed it), then press Restart Lighting & Upscaling.=光追光照与超分辨率已停止：d3d8.dll 同级的 xiris 文件夹中缺少 xiris-helper.exe。请从 XIris 压缩包复制该文件夹（或检查杀毒软件隔离区），然后点击“重启光照与超分辨率”。
 Ray-traced lighting and upscaling have stopped: xiris-helper.exe and d3d8.dll are from different XIris versions. Close the game, copy both from one download, and start it again.=光追光照与超分辨率已停止：xiris-helper.exe 与 d3d8.dll 版本不匹配。请关闭游戏，从同一版 XIris 中替换这两个文件后再启动。

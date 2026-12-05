@@ -206,6 +206,7 @@ bool RtAssets::send(const std::shared_ptr<SceneryAsset> &asset, uint32_t first_p
     slot.epoch = epoch;
     slot.source = asset->source;
     slot.revision = asset->revision;
+    memcpy(slot.bounds, shape.bounds, sizeof slot.bounds);
     memcpy(slot.geometry, shape.geometry.data(), shape.geometry.size() * sizeof(rt::Geometry));
     assets_.emplace(key, std::move(shared));
     InterlockedExchange(&slot.state, rt::SlotReady);

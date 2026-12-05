@@ -199,6 +199,9 @@ if(XI12_SCENE_DEBUG)
   add_executable(native-frame-times-tests ../../tests/frame-times-test.cpp)
   target_include_directories(native-frame-times-tests PRIVATE ../native)
   target_compile_definitions(native-frame-times-tests PRIVATE _CRT_SECURE_NO_WARNINGS)
+  #: the shadow maps' axes: on the sun's tilted path the maps' columns stay put as it moves, offline.
+  add_executable(map-axes-tests ../../tests/map-axes-test.cpp)
+  target_include_directories(map-axes-tests PRIVATE ../rtworker)
   #: the sun and moon's clock (every millisecond of a day) and the live switch's minute rule, offline.
   add_executable(celestial-time-tests ../../tests/celestial-time-test.cpp)
   target_include_directories(celestial-time-tests PRIVATE ../native)
