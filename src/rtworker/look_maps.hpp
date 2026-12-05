@@ -2,8 +2,8 @@
 // The sun's and moon's shadow without ray tracing: shadow maps. Each job that asks for them, before its sun pass, this
 // draws from the light what the rays would meet: the placements the renderer sent with the picture's frame
 // (LookScene::casters: our scenery, its cut-outs by the ray's own rule, each fading cut-out by its fade) and the bodies
-// our main view drew (the bodies pool, look_bodies.hpp), into kCascades depth maps round the camera, each four times as
-// wide as the one before. look_sun.hlsl's SHADOW_MAPS build then asks the maps where a ray would have gone: the same
+// our main view drew (the bodies pool, look_bodies.hpp), into kCascades depth maps ahead of the camera, each wider
+// than the one before. look_sun.hlsl's SHADOW_MAPS build then asks the maps where a ray would have gone: the same
 // light, strength, soft edges and light shafts, only the test for a blocker changes. Used on a card without ray tracing,
 // or on any card when the renderer asks for it (Slot::sun_maps).
 //
@@ -22,17 +22,18 @@ class LookMaps {
   public:
     static constexpr unsigned kRing = 4;      // the helper's ring of jobs (look_role.cpp): each its own uploads
     static constexpr unsigned kCascades = 4;
-    static constexpr UINT kSize = 2048;       // texels a side
-    // What look_sun.hlsl reads at t0: the cascades, the first one's view among the scene heap's, the texels a side, then
-    // per cascade the world to map rows (u, v: 0 to 1 across it; depth: 0 at the light's end) and its texel's width and
-    // depth range, in world units.
+    // Texels a side: the nearest map twice as fine as the rest, where the character and the ground round it are.
+    static constexpr UINT kSizes[kCascades] = {4096, 2048, 2048, 2048};
+    // What look_sun.hlsl reads at t0: the cascades and the first one's view among the scene heap's, then per cascade the
+    // world to map rows (u, v: 0 to 1 across it; depth: 0 at the light's end), its texel's width and depth range in
+    // world units, and its texels a side.
     struct Cascade {
         float u[4], v[4], depth[4];
-        float texel, range, spare[2];
+        float texel, range, texels, spare;
     };
     struct Info {
         uint32_t count, first_view;
-        float texels, spare;
+        float spare[2];
         Cascade cascade[kCascades];
     };
     ~LookMaps() { close(); }

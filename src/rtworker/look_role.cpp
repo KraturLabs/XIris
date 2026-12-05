@@ -1568,7 +1568,9 @@ bool Helper::sun_pass(ID3D12GraphicsCommandList2 *list, Opened &g, const Slot &s
         sun_gate_ = j.gate[0];
     // Soft edges: with our own light, in the picture (no check view), where this generation has the filter's pictures.
     const bool soft = slot.sun_own && slot.sun_soft > 0.f && j.casters[2] == 0 && g.soft_heap;
-    j.gate[1] = soft ? 1.f : 0.f;
+    // Its value: 2 tan(half the light's size), which the shadow maps' build needs too (look_sun.hlsl's map_shadow).
+    const float soft_degrees = slot.sun_soft < 2.f ? slot.sun_soft : 2.f;
+    j.gate[1] = soft ? 2 * tanf(soft_degrees * 0.00872664626f) : 0.f;
     // A plant's shadow on its own cards, left out by this much (our own light only: the exact point comes from its surface).
     j.self_pass = slot.sun_own && slot.plant_pass > 0.f ? (slot.plant_pass < 1.f ? slot.plant_pass : 1.f) : 0.f;
     // Lens-edge lighting (VR): the sun's, lamps' and contact shading's rays where their filter fills the pixels between,
@@ -1621,8 +1623,7 @@ bool Helper::sun_pass(ID3D12GraphicsCommandList2 *list, Opened &g, const Slot &s
     sj.pixel[0] = 2.f / (float(width) * j.projection[0]);
     sj.pixel[1] = 2.f / (float(height) * j.projection[1]);
     if (soft) {
-        const float degrees = slot.sun_soft < 2.f ? slot.sun_soft : 2.f;
-        sj.soft[0] = 2 * tanf(degrees * 0.00872664626f);   // 2 tan(half the size)
+        sj.soft[0] = j.gate[1];   // 2 tan(half the size)
         sj.soft[2] = j.jitter[2];
     }
     const UINT64 counted = j.casters[2] == 1 ? kSunCounts : kSunPassCounts;
