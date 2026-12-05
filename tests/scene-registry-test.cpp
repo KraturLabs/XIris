@@ -91,6 +91,25 @@ int main(int argc,char **argv) {
         CHECK(lamp_glass_surfaces({hood,glass,far_glass},{{0,0,0},{5,0,0}})==6);   // each lamp its own glass
         CHECK(lamp_glass_surfaces({},{{0,0,0}})==0);
     }
+    // A dark copy's glass (lamps_models): found around a lamp of ours as around the game's flame; found again when they change.
+    {
+        const auto lamps=std::make_unique<LampRegistry>(); const auto registry=std::make_unique<SceneRegistry>();   // (too big for the stack)
+        SceneRegistry &r=*registry; r.lamps=lamps.get(); r.lamp_glass_on=true;
+        const auto surface=[](std::vector<DirectX::XMFLOAT3> at) { ScenerySurface s; for(const auto &p:at) { SceneryVertex v{}; v.position=p; s.vertices.push_back(v); } return s; };
+        SceneryAsset lantern; lantern.bounds={{-.3f,-.8f,-.1f},{.3f,.45f,.1f}};
+        lantern.surfaces={surface({{0,.4f,0},{.3f,.45f,0},{-.3f,.45f,0}}),surface({{0,-.15f,0},{.1f,-.5f,0},{-.1f,-.8f,0}})};
+        SceneObject o; DirectX::XMStoreFloat4x4(&o.world,DirectX::XMMatrixTranslation(10,0,0));
+        CHECK(r.lamp_glass(o,lantern)==0);          // no flame of the game's: no glass
+        r.set_model_lamp_places({{10,0,0}});
+        CHECK(r.lamp_glass(o,lantern)==2);          // a lamp of ours in it: its glass, not its hood
+        const uint32_t stamp=r.lamp_places_stamp;
+        r.set_model_lamp_places({{10,0,0}});
+        CHECK(r.lamp_places_stamp==stamp);          // (the same lamps: what was found stands)
+        r.set_model_lamp_places({{30,0,0}});
+        CHECK(r.lamp_glass(o,lantern)==0);          // the lamp gone from it: no glass again
+        r.lamp_glass_on=false; r.set_model_lamp_places({{10,0,0}});
+        CHECK(r.lamp_glass(o,lantern)==0);          // with the lanterns' glow off, none
+    }
     // Lamps the game leaves dark on copies of a lamp's model (Upper Jeuno's wall lanterns: 11 of 16 lit, 5 dark).
     {
         using namespace DirectX;

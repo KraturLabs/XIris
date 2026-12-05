@@ -478,6 +478,10 @@ void SceneRegistry::lamp_places_fresh() const {
     lamp_places_hash=hash; lamp_places_size=flames.size(); ++lamp_places_stamp; lamp_places.clear();
     for(uint32_t i=0;i<flames.size();++i) lamp_places.emplace(lamp_key(lamp_cell(flames[i].at.x),lamp_cell(flames[i].at.y),lamp_cell(flames[i].at.z)),i);
 }
+void SceneRegistry::set_model_lamp_places(const std::vector<XMFLOAT3> &places) {
+    if(places.size()==model_lamp_places.size() && (places.empty() || !memcmp(places.data(),model_lamp_places.data(),places.size()*sizeof(XMFLOAT3)))) return;
+    model_lamp_places=places; ++lamp_places_stamp;
+}
 uint64_t SceneRegistry::lamp_glass(const SceneObject &o,const SceneryAsset &asset) const {
     if(!lamp_glass_on || !lamps || o.moving) return 0;
     lamp_places_fresh();
@@ -496,9 +500,9 @@ uint64_t SceneRegistry::lamp_glass(const SceneObject &o,const SceneryAsset &asse
     }
     constexpr float kLocal=1.5f;
     std::vector<XMFLOAT3> near_lamps;
-    for(const auto &f:flames)
-        if(f.at.x>=lo.x-kLocal && f.at.x<=hi.x+kLocal && f.at.y>=lo.y-kLocal && f.at.y<=hi.y+kLocal && f.at.z>=lo.z-kLocal && f.at.z<=hi.z+kLocal)
-            near_lamps.push_back(f.at);
+    const auto within=[&](const XMFLOAT3 &a) { return a.x>=lo.x-kLocal && a.x<=hi.x+kLocal && a.y>=lo.y-kLocal && a.y<=hi.y+kLocal && a.z>=lo.z-kLocal && a.z<=hi.z+kLocal; };
+    for(const auto &f:flames) if(within(f.at)) near_lamps.push_back(f.at);
+    for(const auto &a:model_lamp_places) if(within(a)) near_lamps.push_back(a);   // (a dark copy's lamp of ours: its glass too)
     if(near_lamps.empty()) return 0;
     std::vector<std::vector<XMFLOAT3>> corners((std::min)(asset.surfaces.size(),size_t(64)));
     for(size_t i=0;i<corners.size();++i) {

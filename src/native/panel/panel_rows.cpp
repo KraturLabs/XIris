@@ -452,7 +452,8 @@ std::vector<Row> lamps(const C &c) {
             "one (castle torches stand in pairs).").indent(2).off(off || !c.on("lamps_add")),
         toggle("lamps_models", "Light Dark Lantern Copies", "Some lanterns, torches and lamp posts are drawn unlit in the game "
             "while other copies of the same model in the zone are lit (5 wall lanterns in Upper Jeuno). On: each gets the "
-            "light of its nearest lit copy, from the same place in the lantern.").indent(1).off(off || (!c.on("lamps_place") && !c.on("lamps_add"))),
+            "light of its nearest lit copy, from the same place in the lantern; with Lanterns Glow From Within its glass glows "
+            "too.").indent(1).off(off || (!c.on("lamps_place") && !c.on("lamps_add"))),
         toggle("lamps_body", "Lanterns Glow From Within", "A lantern's glass glows evenly with its own lamp's light, like a "
             "bulb, whichever way it faces. Its bracket and everything around it keep ordinary light.").indent(1).off(off),
         toggle("lamps_crystals", "Crystals Give Light", "Glowing crystals light what is around them in their own colour, from "

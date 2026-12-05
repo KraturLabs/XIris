@@ -317,6 +317,10 @@ struct SceneRegistry {
     uint32_t glass_log_stamp=0;
     DirectX::XMFLOAT3 glass_log_at{};
     uint64_t lamp_glass(const SceneObject &object, const SceneryAsset &asset) const;
+    // Lamps of ours where the game has no flame (lamps_models: a dark copy of a lantern), whose glass lamp_glass finds as
+    // a flame's. A changed list has each piece's glass found again as it is next drawn.
+    void set_model_lamp_places(const std::vector<DirectX::XMFLOAT3> &places);
+    std::vector<DirectX::XMFLOAT3> model_lamp_places;
     void lamp_places_fresh() const;
     mutable uint32_t lamp_places_version=UINT32_MAX, lamp_places_stamp=0;   // (the list's version and size it was made from)
     mutable size_t lamp_places_size=0;

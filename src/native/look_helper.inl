@@ -748,6 +748,7 @@ void look_lamps_frame(bool own) {
             zone_lights_.clear(); lamp_kinds_.clear(); flame_by_.clear(); lights_with_flame_.clear(); added_lamps_.clear(); lamp_pairing_version_=UINT32_MAX;
             kind_gain_.clear(); crystal_kind_colours_.clear();
             piece_lamps_.clear(); piece_lamp_power_.clear(); piece_lamps_inputs_=UINT64_MAX; piece_lamps_said_="-";
+            scenery_->registry.set_model_lamp_places({});
             bounce_lamp_epoch_=sun_epoch_;
         }
         // A town's part swapped: the second pool's light references now stand for the new part's lights, and a record
@@ -1012,10 +1013,11 @@ void look_lamps_frame(bool own) {
             uint64_t inputs=1469598103934665603ull;
             for (const uint64_t v:{uint64_t(scenery_->registry.full_passes),uint64_t(registry->flames_version()),uint64_t(zone_lights_.size()),
                 uint64_t(lights_with_flame_.size()),uint64_t(look_used_.lamps_add ? added_lamps_.size()+1 : 0)}) inputs=(inputs^v)*1099511628211ull;
-            if (!look_used_.lamps_models) { piece_lamps_.clear(); piece_lamps_inputs_=UINT64_MAX; }
+            if (!look_used_.lamps_models) { piece_lamps_.clear(); piece_lamps_inputs_=UINT64_MAX; scenery_->registry.set_model_lamp_places({}); }
             else if (piece_lamps_inputs_!=inputs) {
                 piece_lamps_inputs_=inputs;
                 LARGE_INTEGER started; QueryPerformanceCounter(&started);
+                ULONG64 cycles_from=0; QueryThreadCycleTime(GetCurrentThread(),&cycles_from);   // (its own work, apart from waits for the processor)
                 static thread_local std::vector<LampModelPiece> pieces;
                 static thread_local std::vector<uint64_t> keys;
                 static thread_local std::vector<DirectX::XMFLOAT3> lit,all_flames,lights;
@@ -1042,14 +1044,20 @@ void look_lamps_frame(bool own) {
                     for (size_t k=strlen(l.model);k && l.model[k-1]==' ';--k) l.model[k-1]=0;   // (the game pads its names)
                     piece_lamps_.push_back(l); ++models[l.model];
                 }
+                {   // (their glass found as a flame's: lamps_body lights it evenly, as their lit copies')
+                    std::vector<DirectX::XMFLOAT3> places;
+                    for (const PieceLamp &l:piece_lamps_) places.push_back(l.at);
+                    scenery_->registry.set_model_lamp_places(places);
+                }
                 LARGE_INTEGER ended,rate; QueryPerformanceCounter(&ended); QueryPerformanceFrequency(&rate);
+                ULONG64 cycles_to=0; QueryThreadCycleTime(GetCurrentThread(),&cycles_to);
                 const double took=double(ended.QuadPart-started.QuadPart)*1000.0/double(rate.QuadPart);
                 ++piece_lamps_runs_; piece_lamps_most_ms_=(std::max)(piece_lamps_most_ms_,took);
                 std::string which;
                 for (const auto &[name,count]:models) which+=(which.empty() ? "" : ", ")+name+" x"+std::to_string(count);
                 if (which!=piece_lamps_said_) {   // (once a zone, and again when they change)
-                    log("native: lamps you see: %zu lamps the game leaves dark on copies of a lamp's model given a light%s%s (of %zu pieces and %zu lit lamps, in %.2f ms)",
-                        found.size(),which.empty() ? "" : ": ",which.c_str(),pieces.size(),lit.size(),took);
+                    log("native: lamps you see: %zu lamps the game leaves dark on copies of a lamp's model given a light%s%s (of %zu pieces and %zu lit lamps, in %.2f ms, %.2f million processor cycles of its own)",
+                        found.size(),which.empty() ? "" : ": ",which.c_str(),pieces.size(),lit.size(),took,double(cycles_to-cycles_from)/1e6);
                     piece_lamps_said_=which;
                 }
             }
