@@ -444,7 +444,7 @@ Ambient occlusion by itself on white, to see where it falls. Path tracing (which
 Show Light Sources=显示所有光源球体
 Every lamp light near you as a ball of its color, where its light comes from, through walls too. Dark rim: the game's light; white rim: moved to the visible flame; green rim: added by XIris.=用彩色发光球标出附近每个灯具的光源位置（可透墙）：深边=原版灯、白边=已对齐火苗、绿边=XIris 补全。
 Material Map Coverage=材质贴图覆盖率检查
-Green over scenery whose texture has material maps, red where the pack has none for it (an HD pack's texture without a names file, or one the pack never had). Works with Material Maps at 0% too.=绿色表示已匹配材质贴图，红色表示材质包中缺失对应贴图（材质贴图强度 0% 时也可用）。
+With surface shine set by the surface, colours show the built-in material class. Grey marks unassigned scenery and green marks active pack maps. In the pack-only view, green marks matches and red marks textures missing from the pack.=反光按表面材质决定时，不同颜色表示内置材质类别。灰色表示尚未分类的场景表面，绿色表示正在使用材质包中的贴图。仅查看材质包时，绿色表示已匹配，红色表示包中缺少对应的贴图。
 Time of Day=时间控制（仅视觉）
 Hold Sun & Moon at an Hour=锁定太阳与月亮时刻
 The sun and moon, the light's color, the fog, the sky and the lamps that light at night as at the hour below, whatever the game's clock says. NPCs and everything else keep the game's time.=将日月位置、光色、雾色、天空与夜间路灯锁定为下方时刻，不影响游戏实际时间与 NPC 日程。

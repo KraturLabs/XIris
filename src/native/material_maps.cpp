@@ -47,6 +47,24 @@ const std::wstring &material_pack_dir() {
     return dir;
 }
 
+MaterialLabel material_label(uint64_t identity, const char (&model)[17]) {
+    if (!identity) return {};
+    static const MaterialIndex labels = [] {
+        MaterialIndex index;
+        std::vector<uint8_t> bytes;
+        if (read_file(dll_dir() + L"\\material-labels.bin", bytes))
+            index.read(bytes, "XMLB");
+        log("native: %zu surface material labels", index.content.size());
+        return index;
+    }();
+    // Unknown, stone, wood, metal, sand, soil, snow, fabric, paper, vegetation.
+    // Ice, ceramic and water imagery have no trial finish.
+    static constexpr uint8_t roughness[] = {0, 158, 204, 61, 230, 230, 230, 255, 255, 255};
+    uint64_t kind;
+    if (!labels.find_surface(identity, model, kind) || kind >= sizeof roughness) return {};
+    return {uint8_t(kind), roughness[kind]};
+}
+
 void MaterialMaps::open(Renderer &r, const std::wstring &dir) {
     if (dir == dir_ && tried_)
         return;

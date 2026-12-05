@@ -687,9 +687,9 @@ std::vector<Row> checks(const C &c) {
         toggle("lamps_balls", "Show Light Sources", "Every lamp light near you as a ball of its color, where its light comes "
             "from, through walls too. Dark rim: the game's light; white rim: moved to the visible flame; green rim: added by XIris.")
             .check().rays(),
-        toggle("material_check", "Material Map Coverage", "Green over scenery whose texture has material maps, red where the "
-            "pack has none for it (an HD pack's texture without a names file, or one the pack never had). Works with "
-            "Material Maps at 0% too.").check(),
+        toggle("material_check", "Material Map Coverage", "With surface shine set by the surface, colours show the built-in "
+            "material class. Grey marks unassigned scenery and green marks active pack maps. In the pack-only view, "
+            "green marks matches and red marks textures missing from the pack.").check(),
         heading("Time of Day"),
         toggle("sun_stage", "Hold Sun & Moon at an Hour", "The sun and moon, the light's color, the fog, the sky and the "
             "lamps that light at night as at the hour below, whatever the game's clock says. NPCs and everything else keep "
