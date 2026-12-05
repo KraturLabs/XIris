@@ -355,6 +355,14 @@ std::vector<uint8_t> flame_by_;
 std::vector<const LampLight *> lights_with_flame_;
 std::vector<AddedLamp> added_lamps_;
 std::vector<uint32_t> crystal_lamps_;   // glowing crystals of a kind the game lights none of: a light of their own (lamps_crystals)
+// Lamps the game leaves dark on copies of a lamp's model (lamps_models; model_lamps): each in its scene piece (its key and
+// model), where, and its twin (a light of zone_lights_); worked out anew when the lamp pairing or the zone's pieces change.
+struct PieceLamp { uint64_t piece=0; uint32_t twin=0; DirectX::XMFLOAT3 at{}; char model[17]{}; };
+std::vector<PieceLamp> piece_lamps_;
+uint64_t piece_lamps_inputs_=UINT64_MAX;   // (what they were worked out from: the scene's full pass, the flames, the lights)
+std::unordered_map<uint64_t,float> piece_lamp_power_;   // each one's power (by its piece's key), eased
+std::string piece_lamps_said_="-";   // (what the log last said of them: once a zone, and again when they change)
+uint32_t piece_lamps_runs_=0; double piece_lamps_most_ms_=0;   // (since the last 600-frame line: how often worked out, the slowest)
 // A glowing crystal's light is a ball this many units across at its pictures' place, nothing in which blocks it (the
 // shaders' lamp_stop): the crystal around that place.
 static constexpr float kCrystalWidth=3.f;
@@ -739,6 +747,8 @@ void look_lamps_frame(bool own) {
             bounce_lamp_power_.clear(); lamp_kept_.clear(); lamp_kind_.clear(); lamp_last_.clear(); added_lamp_power_.clear(); added_at_once_.clear(); crystal_npc_power_.clear();
             zone_lights_.clear(); lamp_kinds_.clear(); flame_by_.clear(); lights_with_flame_.clear(); added_lamps_.clear(); lamp_pairing_version_=UINT32_MAX;
             kind_gain_.clear(); crystal_kind_colours_.clear();
+            piece_lamps_.clear(); piece_lamp_power_.clear(); piece_lamps_inputs_=UINT64_MAX; piece_lamps_said_="-";
+            scenery_->registry.set_model_lamp_places({});
             bounce_lamp_epoch_=sun_epoch_;
         }
         // A town's part swapped: the second pool's light references now stand for the new part's lights, and a record
@@ -996,6 +1006,61 @@ void look_lamps_frame(bool own) {
             // carries the same light when its part is not loaded.
             for (const LampLight *z:lights_with_flame_) if (z->part && z->lit && z->full>0 && z->colour[0]+z->colour[1]+z->colour[2]>0)
                 for (unsigned k=0;k<z->lamp_flame_count;++k) registry->flame_light(z->lamp_flames[k],z->light.Range,z->full,z->colour,z->always);
+            // Lamps the game leaves dark on copies of a lamp's model (lamps_models): a lantern whose other copies in the zone
+            // hold a lit lamp at one place of the model (each lit lamp at the flame its light is lit from, or the flame of a
+            // lamp of ours), where a copy has neither picture nor light (model_lamps). Upper Jeuno's wall lanterns: 5 of 16.
+            // (Not every time the pairing is: a ship's light that moves asks for that twice a second.)
+            uint64_t inputs=1469598103934665603ull;
+            for (const uint64_t v:{uint64_t(scenery_->registry.full_passes),uint64_t(registry->flames_version()),uint64_t(zone_lights_.size()),
+                uint64_t(lights_with_flame_.size()),uint64_t(look_used_.lamps_add ? added_lamps_.size()+1 : 0)}) inputs=(inputs^v)*1099511628211ull;
+            if (!look_used_.lamps_models) { piece_lamps_.clear(); piece_lamps_inputs_=UINT64_MAX; scenery_->registry.set_model_lamp_places({}); }
+            else if (piece_lamps_inputs_!=inputs) {
+                piece_lamps_inputs_=inputs;
+                LARGE_INTEGER started; QueryPerformanceCounter(&started);
+                ULONG64 cycles_from=0; QueryThreadCycleTime(GetCurrentThread(),&cycles_from);   // (its own work, apart from waits for the processor)
+                static thread_local std::vector<LampModelPiece> pieces;
+                static thread_local std::vector<uint64_t> keys;
+                static thread_local std::vector<DirectX::XMFLOAT3> lit,all_flames,lights;
+                static thread_local std::vector<uint32_t> twins;
+                pieces.clear(); keys.clear(); lit.clear(); all_flames.clear(); lights.clear(); twins.clear();
+                for (const SceneObject *o:scenery_->registry.slots) {   // (a moving zone's pieces, a ship's, are left out)
+                    if (!o || o->moving || (o->family!=SceneFamily::Scenery && o->family!=SceneFamily::Wind)) continue;
+                    const SceneryAsset *a=o->lods[0].get();
+                    if (!a || !a->covered || a->empty || !(a->bounds.min.x<=a->bounds.max.x)) continue;
+                    pieces.push_back({a->name,o->world,a->bounds.min,a->bounds.max}); keys.push_back(o->key);
+                }
+                for (const auto &[key,z]:zone_lights_) if (z.scenery) {
+                    lights.push_back(z.at);
+                    if (z.flame>=0 && size_t(z.flame)<flames.size()) { lit.push_back(flames[size_t(z.flame)].at); twins.push_back(key); }
+                }
+                if (look_used_.lamps_add) for (const AddedLamp &a:added_lamps_) { lit.push_back(flames[a.flame].at); twins.push_back(a.twin); }
+                for (const LampFlame &f:flames) all_flames.push_back(f.at);
+                const auto found=model_lamps(pieces,lit,all_flames,lights);
+                piece_lamps_.clear();
+                std::map<std::string,uint32_t> models;
+                for (const ModelLamp &m:found) {
+                    PieceLamp l{keys[m.piece],twins[m.twin],m.at};
+                    strncpy_s(l.model,pieces[m.piece].model,_TRUNCATE);
+                    for (size_t k=strlen(l.model);k && l.model[k-1]==' ';--k) l.model[k-1]=0;   // (the game pads its names)
+                    piece_lamps_.push_back(l); ++models[l.model];
+                }
+                {   // (their glass found as a flame's: lamps_body lights it evenly, as their lit copies')
+                    std::vector<DirectX::XMFLOAT3> places;
+                    for (const PieceLamp &l:piece_lamps_) places.push_back(l.at);
+                    scenery_->registry.set_model_lamp_places(places);
+                }
+                LARGE_INTEGER ended,rate; QueryPerformanceCounter(&ended); QueryPerformanceFrequency(&rate);
+                ULONG64 cycles_to=0; QueryThreadCycleTime(GetCurrentThread(),&cycles_to);
+                const double took=double(ended.QuadPart-started.QuadPart)*1000.0/double(rate.QuadPart);
+                ++piece_lamps_runs_; piece_lamps_most_ms_=(std::max)(piece_lamps_most_ms_,took);
+                std::string which;
+                for (const auto &[name,count]:models) which+=(which.empty() ? "" : ", ")+name+" x"+std::to_string(count);
+                if (which!=piece_lamps_said_) {   // (once a zone, and again when they change)
+                    log("native: lamps you see: %zu lamps the game leaves dark on copies of a lamp's model given a light%s%s (of %zu pieces and %zu lit lamps, in %.2f ms, %.2f million processor cycles of its own)",
+                        found.size(),which.empty() ? "" : ": ",which.c_str(),pieces.size(),lit.size(),took,double(cycles_to-cycles_from)/1e6);
+                    piece_lamps_said_=which;
+                }
+            }
             // (A glowing crystal's light, the game's or ours, is as wide as the crystal: nothing inside it blocks it.)
             const auto width_of=[](const LampFlame &f) { return f.glow==GlowCrystal ? kCrystalWidth : 0.f; };
             if (look_used_.lamps_place) for (Near &e:nearest) for (const LampLight *z:lights_with_flame_) if (d2(z->at,e.point)<=kMoved) {
@@ -1004,16 +1069,17 @@ void look_lamps_frame(bool own) {
                 e.kind=1; ++moved;
                 break;
             }
+            // The twin's light at full strength, times its schedule's share now: its kind's newest reading (its own may
+            // be as old as the last time the game ran it), 1 for a light with no schedule.
+            const auto share=[&](uint64_t kind,float fallback) { const auto g=kind_gain_.find(kind); return g!=kind_gain_.end() ? g->second : fallback; };
+            const auto share_of=[&](const LampLight &t) { return t.always ? 1.f : t.flame>=0 && size_t(t.flame)<flames.size() ? share(kind_of(flames[size_t(t.flame)]),t.gain) : t.gain; };
             if (look_used_.lamps_add) for (const AddedLamp &a:added_lamps_) {
                 const LampFlame &f=flames[a.flame];
                 if (f.switched && !f.ran) continue;   // (one the server switches, not seen lit since the zone was entered)
                 const auto twin=zone_lights_.find(a.twin);
                 if (twin==zone_lights_.end() || !twin->second.lit) continue;
                 const LampLight &t=twin->second;
-                // The twin's light at full strength, times its schedule's share now: its kind's newest reading (its own may
-                // be as old as the last time the game ran it), 1 for a light with no schedule.
-                const auto share=[&](uint64_t kind,float fallback) { const auto g=kind_gain_.find(kind); return g!=kind_gain_.end() ? g->second : fallback; };
-                const float twin_share=t.always ? 1.f : t.flame>=0 && size_t(t.flame)<flames.size() ? share(kind_of(flames[size_t(t.flame)]),t.gain) : t.gain;
+                const float twin_share=share_of(t);
                 float raw=t.full*twin_share,reach=t.light.Range,colour[3]{t.colour[0],t.colour[1],t.colour[2]};
                 if (!(reach>0) || !std::isfinite(raw) || !(colour[0]+colour[1]+colour[2]>0)) continue;
                 if (f.own_power>0) {   // a part's lamp: the light the game gives it when its part is loaded, on its own schedule
@@ -1025,6 +1091,20 @@ void look_lamps_frame(bool own) {
                 power+=(raw-power)*ease;
                 if (!(power>1e-4f)) continue;
                 nearest.push_back({0.f,{{f.at.x,f.at.y,f.at.z},reach,{colour[0]*power,colour[1]*power,colour[2]*power},width_of(f)},f.at,2});
+                ++added;
+            }
+            for (const PieceLamp &l:piece_lamps_) {   // (lamps_models: its twin's light, as a lamp without a light's; not while its piece is hidden)
+                const auto piece=scenery_->registry.objects.find(l.piece);
+                const auto twin=zone_lights_.find(l.twin);
+                if (piece==scenery_->registry.objects.end() || piece->second.hidden || twin==zone_lights_.end() || !twin->second.lit) continue;
+                const LampLight &t=twin->second;
+                const float raw=t.full*share_of(t),reach=t.light.Range;
+                if (!(reach>0) || !std::isfinite(raw) || !(t.colour[0]+t.colour[1]+t.colour[2]>0)) continue;
+                float &power=piece_lamp_power_.try_emplace(l.piece,0.f).first->second;   // (from dark, it fades in)
+                power+=(raw-power)*ease;
+                if (!(power>1e-4f)) continue;
+                const float width=t.flame>=0 && size_t(t.flame)<flames.size() ? width_of(flames[size_t(t.flame)]) : 0.f;
+                nearest.push_back({0.f,{{l.at.x,l.at.y,l.at.z},reach,{t.colour[0]*power,t.colour[1]*power,t.colour[2]*power},width},l.at,2});
                 ++added;
             }
             // A crystal's own light: always on, a little weaker and shorter than a street torch's (reach 10, power 7), in
@@ -1092,6 +1172,13 @@ void look_lamps_frame(bool own) {
                         !(flame_by_[i]&4) ? ", not a light source's kind" : (flame_by_[i]&10)==8 ? ", its lamp has a light" : "",
                         !ours ? ((flame_by_[i]&14)==4 ? " (a lamp of ours stands within 2 units)" : "") :
                         f.switched && !f.ran ? ", the server switches it and it has not been seen lit" : ", GIVEN A LIGHT",ran);
+                }
+                for (const PieceLamp &l:piece_lamps_) {
+                    const float away=sqrtf(d2(l.at,light_centre_));
+                    const auto twin=zone_lights_.find(l.twin);
+                    if (away<=40.f && twin!=zone_lights_.end())
+                        log("native: lamps you see: list: a copy of lamp model %s at %.2f %.2f %.2f, %.1f units from you, dark in the game: GIVEN A LIGHT "
+                            "(its twin's, at %.1f %.1f %.1f)",l.model,l.at.x,l.at.y,l.at.z,away,twin->second.at.x,twin->second.at.y,twin->second.at.z);
                 }
             }
         }
@@ -2719,6 +2806,9 @@ bool look_sun_frame(const SceneRegistry &scene,const DirectX::XMFLOAT3 &eye,cons
                         lamp_flames_known_,lamps->files(),lamps->files_whole(),lamps->flames_recalled(),lamp_flame_kinds_,lamp_flame_lamp_kinds_,lamps->flames_checked(),
                         lamps->flames_odd(),lamps_moved_least_,lamps_moved_most_,lamps_added_least_,lamps_added_most_);
             }
+            if (piece_lamps_runs_) log("native: lamps you see: %zu lamps the game leaves dark on copies of a lamp's model have a light; worked out %u "
+                "times since the last line, the slowest in %.2f ms",piece_lamps_.size(),piece_lamps_runs_,piece_lamps_most_ms_);
+            piece_lamps_runs_=0; piece_lamps_most_ms_=0;
             lamps_moved_least_=lamps_added_least_=UINT32_MAX; lamps_moved_most_=lamps_added_most_=0;
             lamp_list_due_=look_used_.lamps_balls!=0;
             light_centre_switches_=bounce_cells_moved_=0;

@@ -396,6 +396,73 @@ uint64_t lamp_glass_surfaces(const std::vector<std::vector<XMFLOAT3>> &surfaces,
     for(const int i:which) if(i>=0) mask|=uint64_t(1)<<i;
     return mask;
 }
+std::vector<ModelLamp> model_lamps(const std::vector<LampModelPiece> &pieces,const std::vector<XMFLOAT3> &lamps,
+    const std::vector<XMFLOAT3> &flames,const std::vector<XMFLOAT3> &lights) {
+    constexpr float kMargin=0.1f,kAgree=0.3f,kLong=8.f,kAcross=3.2f,kSame=2.f,kOwn=4.f;
+    constexpr size_t kCopies=3,kDarkEach=8;
+    const auto d2=[](const XMFLOAT3 &a,const XMFLOAT3 &b) { const float x=a.x-b.x,y=a.y-b.y,z=a.z-b.z; return x*x+y*y+z*z; };
+    const auto near_any=[&](const std::vector<XMFLOAT3> &list,const XMFLOAT3 &at,float reach) {
+        return std::any_of(list.begin(),list.end(),[&](const XMFLOAT3 &p) { return d2(p,at)<=reach*reach; });
+    };
+    const auto axis=[](const LampModelPiece &p,int a) { return sqrtf(p.world.m[a][0]*p.world.m[a][0]+p.world.m[a][1]*p.world.m[a][1]+p.world.m[a][2]*p.world.m[a][2]); };
+    const auto origin=[](const LampModelPiece &p) { return XMFLOAT3{p.world._41,p.world._42,p.world._43}; };
+    std::map<std::string,std::vector<uint32_t>> models;   // the lamp-sized models: their copies (in order: the same lamps every time)
+    for(uint32_t i=0;i<pieces.size();++i) {
+        const auto &p=pieces[i];
+        if(!p.model || !p.model[0]) continue;
+        float side[3]{axis(p,0)*(p.hi.x-p.lo.x),axis(p,1)*(p.hi.y-p.lo.y),axis(p,2)*(p.hi.z-p.lo.z)};
+        std::sort(side,side+3);
+        if(side[0]>=0 && side[2]<=kLong && side[1]<=kAcross) models[p.model].push_back(i);
+    }
+    struct Held { uint32_t piece,lamp; XMFLOAT3 local; };
+    struct Place { XMFLOAT3 local; std::vector<Held> holders; };
+    std::vector<Held> held;
+    std::vector<Place> places;
+    std::vector<ModelLamp> out;
+    for(const auto &[name,copies]:models) {
+        if(copies.size()<=kCopies) continue;   // (3 copies lit and one dark at least)
+        held.clear(); places.clear();
+        for(const uint32_t i:copies) {   // the lit lamps each copy holds, where in the model
+            const auto &p=pieces[i];
+            const XMMATRIX world=XMLoadFloat4x4(&p.world);
+            XMVECTOR det;
+            const XMMATRIX inverse=XMMatrixInverse(&det,world);
+            if(!(fabsf(XMVectorGetX(det))>1e-12f)) continue;
+            const float m[3]{kMargin/axis(p,0),kMargin/axis(p,1),kMargin/axis(p,2)};
+            const float fx=(std::max)(fabsf(p.lo.x),fabsf(p.hi.x))*axis(p,0),fy=(std::max)(fabsf(p.lo.y),fabsf(p.hi.y))*axis(p,1),
+                fz=(std::max)(fabsf(p.lo.z),fabsf(p.hi.z))*axis(p,2),reach=kMargin+sqrtf(fx*fx+fy*fy+fz*fz);   // (its box's farthest corner)
+            for(uint32_t k=0;k<lamps.size();++k) {
+                if(d2(lamps[k],origin(p))>reach*reach) continue;
+                XMFLOAT3 q; XMStoreFloat3(&q,XMVector3TransformCoord(XMLoadFloat3(&lamps[k]),inverse));
+                if(q.x>=p.lo.x-m[0] && q.x<=p.hi.x+m[0] && q.y>=p.lo.y-m[1] && q.y<=p.hi.y+m[1] && q.z>=p.lo.z-m[2] && q.z<=p.hi.z+m[2])
+                    held.push_back({i,k,q});
+            }
+        }
+        size_t holding=0;   // (the copies holding any lit lamp)
+        for(size_t k=0;k<held.size();++k) holding+=std::none_of(held.begin(),held.begin()+k,[&](const Held &x) { return x.piece==held[k].piece; });
+        for(const Held &h:held) {   // the places of the model 3 copies or more hold a lamp at
+            if(std::any_of(places.begin(),places.end(),[&](const Place &s) { return d2(s.local,h.local)<=kAgree*kAgree; })) continue;
+            Place s{h.local,{}};
+            for(const Held &g:held) if(d2(g.local,h.local)<=kAgree*kAgree &&
+                std::none_of(s.holders.begin(),s.holders.end(),[&](const Held &x) { return x.piece==g.piece; })) s.holders.push_back(g);
+            // ... more than half the copies holding a lamp anywhere in it (a box the game drops around this and that, a
+            // table or a wall, holds lamps all over), and at most 8 copies without one for each with (a column or pole
+            // placed 200 times, 3 of them with a lamp by them; a lamp's model: Gusgen Mines' 282 lamps, 112 lit).
+            if(s.holders.size()>=kCopies && 2*s.holders.size()>holding && copies.size()-s.holders.size()<=kDarkEach*s.holders.size())
+                places.push_back(std::move(s));
+        }
+        for(const uint32_t i:copies) for(const Place &s:places) {   // the copies dark there
+            if(std::any_of(s.holders.begin(),s.holders.end(),[&](const Held &x) { return x.piece==i; })) continue;
+            XMFLOAT3 at; XMStoreFloat3(&at,XMVector3TransformCoord(XMLoadFloat3(&s.local),XMLoadFloat4x4(&pieces[i].world)));
+            if(!std::isfinite(at.x+at.y+at.z) || near_any(flames,at,kSame) || near_any(lights,at,kOwn) ||
+                std::any_of(out.begin(),out.end(),[&](const ModelLamp &l) { return d2(l.at,at)<=kSame*kSame; })) continue;
+            const Held *twin=&s.holders[0];
+            for(const Held &x:s.holders) if(d2(origin(pieces[x.piece]),origin(pieces[i]))<d2(origin(pieces[twin->piece]),origin(pieces[i]))) twin=&x;
+            out.push_back({i,twin->lamp,at});
+        }
+    }
+    return out;
+}
 namespace {
 int64_t lamp_cell(float v) { return int64_t(std::floor(v*8.f)); }
 uint64_t lamp_key(int64_t x,int64_t y,int64_t z) { return uint64_t(x&0x1fffff)|uint64_t(y&0x1fffff)<<21|uint64_t(z&0x1fffff)<<42; }
@@ -410,6 +477,10 @@ void SceneRegistry::lamp_places_fresh() const {
     if(hash==lamp_places_hash && lamp_places_size==flames.size()) return;
     lamp_places_hash=hash; lamp_places_size=flames.size(); ++lamp_places_stamp; lamp_places.clear();
     for(uint32_t i=0;i<flames.size();++i) lamp_places.emplace(lamp_key(lamp_cell(flames[i].at.x),lamp_cell(flames[i].at.y),lamp_cell(flames[i].at.z)),i);
+}
+void SceneRegistry::set_model_lamp_places(const std::vector<XMFLOAT3> &places) {
+    if(places.size()==model_lamp_places.size() && (places.empty() || !memcmp(places.data(),model_lamp_places.data(),places.size()*sizeof(XMFLOAT3)))) return;
+    model_lamp_places=places; ++lamp_places_stamp;
 }
 uint64_t SceneRegistry::lamp_glass(const SceneObject &o,const SceneryAsset &asset) const {
     if(!lamp_glass_on || !lamps || o.moving) return 0;
@@ -429,9 +500,9 @@ uint64_t SceneRegistry::lamp_glass(const SceneObject &o,const SceneryAsset &asse
     }
     constexpr float kLocal=1.5f;
     std::vector<XMFLOAT3> near_lamps;
-    for(const auto &f:flames)
-        if(f.at.x>=lo.x-kLocal && f.at.x<=hi.x+kLocal && f.at.y>=lo.y-kLocal && f.at.y<=hi.y+kLocal && f.at.z>=lo.z-kLocal && f.at.z<=hi.z+kLocal)
-            near_lamps.push_back(f.at);
+    const auto within=[&](const XMFLOAT3 &a) { return a.x>=lo.x-kLocal && a.x<=hi.x+kLocal && a.y>=lo.y-kLocal && a.y<=hi.y+kLocal && a.z>=lo.z-kLocal && a.z<=hi.z+kLocal; };
+    for(const auto &f:flames) if(within(f.at)) near_lamps.push_back(f.at);
+    for(const auto &a:model_lamp_places) if(within(a)) near_lamps.push_back(a);   // (a dark copy's lamp of ours: its glass too)
     if(near_lamps.empty()) return 0;
     std::vector<std::vector<XMFLOAT3>> corners((std::min)(asset.surfaces.size(),size_t(64)));
     for(size_t i=0;i<corners.size();++i) {
