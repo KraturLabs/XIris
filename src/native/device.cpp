@@ -4095,8 +4095,8 @@ namespace xi12::native
 
 		// ---- drawing ------------------------------------------------------------------------------------------------
 		// A lit lantern's flame picture (flame_copies_now_, set by the effect dispatch): drawn as the game asked, then
-		// again in each dark copy of that lantern, moved by the copy's offset in the world. Screen-space and shader draws
-		// do not move with the world matrix and are left as they are. True: the draw is done.
+		// again in each dark copy of that lantern in the camera's view, moved by the copy's offset in the world. Screen-space
+		// and shader draws do not move with the world matrix and are left as they are. True: the draw is done.
 		template <class Draw> bool flame_copy_draws(Draw draw)
 		{
 			if (!flame_copies_now_ || flame_copying_ || recording_ || lamp_halo_hidden_) return false;
@@ -4104,12 +4104,14 @@ namespace xi12::native
 			draw();
 			if ((vs_ & 0x80000000) || (vs_ & D3DFVF_POSITION_MASK) == D3DFVF_XYZRHW) { ++flame_copy_unmoved_; flame_copying_ = false; return true; }
 			const D3DMATRIX world = xf_[10];
-			DirectX::XMFLOAT4X4 w, view, camera, moved;
-			memcpy(&w, &world, 64); memcpy(&view, &xf_[0], 64);
+			DirectX::XMFLOAT4X4 w, view, camera, projection, moved;
+			memcpy(&w, &world, 64); memcpy(&view, &xf_[0], 64); memcpy(&projection, &xf_[1], 64);
 			memcpy(&camera, glow_view_frame_ == r_.frame ? &glow_view_ : &camera_view_, 64);
+			constexpr float kFlameReach = 5.f;   // (a lantern's flame pictures and glow stand within a few units of it)
 			for (const FlameCopy &c : *flame_copies_now_) {
 				const auto piece = scenery_->registry.objects.find(c.piece);
 				if (piece == scenery_->registry.objects.end() || piece->second.hidden) continue;
+				if (!ball_in_view(c.at, kFlameReach, camera, projection)) { ++flame_copy_unseen_; continue; }
 				if (!moved_draw_world(w, view, camera, c.offset, moved)) continue;
 				memcpy(&xf_[10], &moved, 64); dirty_ |= DIRTY_FFVS;   // (not SetTransform: the glow-card hold is the game's draw's alone)
 				draw(); ++flame_copy_draws_;

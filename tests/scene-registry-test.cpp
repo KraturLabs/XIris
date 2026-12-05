@@ -153,6 +153,22 @@ int main(int argc,char **argv) {
             XMStoreFloat3(&want,XMLoadFloat3(&drawn)+XMLoadFloat3(&offset));
             CHECK(moved_draw_world(world,camera,camera,offset,moved) && close(point(moved),want));
         }
+        // A copy in the camera's view, or within its reach of a side of the view (FFXI's right-handed camera, 90 degrees
+        // wide, at 0 0 0 looking down -z; and a left-handed one looking down +z): drawn; wholly out of it: not.
+        {
+            XMFLOAT4X4 view,right,left,flat; XMStoreFloat4x4(&view,XMMatrixIdentity());
+            XMStoreFloat4x4(&right,XMMatrixPerspectiveFovRH(XM_PIDIV2,1.f,.1f,500.f));
+            XMStoreFloat4x4(&left,XMMatrixPerspectiveFovLH(XM_PIDIV2,1.f,.1f,500.f));
+            XMStoreFloat4x4(&flat,XMMatrixOrthographicRH(10,10,.1f,500.f));
+            CHECK(ball_in_view({0,0,-20},1,view,right) && ball_in_view({19,0,-20},1,view,right));   // ahead, and inside a side
+            CHECK(ball_in_view({21,0,-20},2,view,right) && !ball_in_view({25,0,-20},2,view,right));   // past it, by less than its reach, and by more
+            CHECK(!ball_in_view({0,30,-20},2,view,right) && !ball_in_view({0,0,20},2,view,right));   // above, and behind
+            CHECK(ball_in_view({0,0,1},2,view,right));   // behind the camera by less than its reach
+            CHECK(ball_in_view({0,0,20},1,view,left) && !ball_in_view({0,0,-20},1,view,left) && !ball_in_view({-30,0,20},2,view,left));
+            CHECK(ball_in_view({0,0,20},1,view,flat));   // not a perspective projection: kept
+            XMFLOAT4X4 camera; XMStoreFloat4x4(&camera,XMMatrixTranslation(-100,0,0));   // the camera at 100 0 0: the world moves with it
+            CHECK(ball_in_view({100,0,-20},1,camera,right) && !ball_in_view({0,0,-20},1,camera,right));
+        }
         auto flames=lamps; flames.push_back(at(pieces[4],{0,-.9f,0}));   // a picture of its own within 2 units: not dark
         CHECK(model_lamps(pieces,lamps,flames,{at(pieces[5],{0,2,0})}).empty());   // nor one with a scenery light within 4
         CHECK(model_lamps(pieces,{lamps[0],lamps[1]},lamps,{}).empty());   // two copies lit: not enough to call it a lamp's

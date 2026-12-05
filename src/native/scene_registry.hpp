@@ -257,6 +257,10 @@ bool lamp_copy_place(const DirectX::XMFLOAT4X4 &lit, const DirectX::XMFLOAT4X4 &
 // `camera` turns the offset into the camera's space. False: a view that cannot be undone.
 bool moved_draw_world(const DirectX::XMFLOAT4X4 &world, const DirectX::XMFLOAT4X4 &view, const DirectX::XMFLOAT4X4 &camera,
     const DirectX::XMFLOAT3 &offset, DirectX::XMFLOAT4X4 &out);
+// Whether a ball (`at` in the world, radius `reach`) can show on the screen of a camera with this view and perspective
+// projection (either hand): false only when it lies wholly behind the camera or beyond a side of the view. A projection
+// that is not a perspective one: true.
+bool ball_in_view(const DirectX::XMFLOAT3 &at, float reach, const DirectX::XMFLOAT4X4 &view, const DirectX::XMFLOAT4X4 &projection);
 struct SceneRegistry {
     std::unordered_map<uint64_t, SceneObject> objects;
     std::unordered_map<uint64_t, std::shared_ptr<SceneGeometry>> assets;

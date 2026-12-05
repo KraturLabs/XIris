@@ -479,6 +479,13 @@ bool moved_draw_world(const XMFLOAT4X4 &world,const XMFLOAT4X4 &view,const XMFLO
     XMStoreFloat4x4(&out,XMLoadFloat4x4(&world)*v*XMMatrixTranslationFromVector(seen)*back);
     return true;
 }
+bool ball_in_view(const XMFLOAT3 &at,float reach,const XMFLOAT4X4 &view,const XMFLOAT4X4 &projection) {
+    if(fabsf(projection._34)!=1.f) return true;
+    XMFLOAT4 c;   // (w: the distance ahead of the camera; a side of the view is the plane x = w, its normal (_11, _31 + _34))
+    XMStoreFloat4(&c,XMVector4Transform(XMVectorSetW(XMVector3TransformCoord(XMLoadFloat3(&at),XMLoadFloat4x4(&view)),1.f),XMLoadFloat4x4(&projection)));
+    const float x=reach*(fabsf(projection._11)+fabsf(projection._31)+1.f),y=reach*(fabsf(projection._22)+fabsf(projection._32)+1.f);
+    return c.w>-reach && c.x-c.w<=x && -c.x-c.w<=x && c.y-c.w<=y && -c.y-c.w<=y;
+}
 namespace {
 int64_t lamp_cell(float v) { return int64_t(std::floor(v*8.f)); }
 uint64_t lamp_key(int64_t x,int64_t y,int64_t z) { return uint64_t(x&0x1fffff)|uint64_t(y&0x1fffff)<<21|uint64_t(z&0x1fffff)<<42; }

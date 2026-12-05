@@ -367,14 +367,15 @@ uint32_t piece_lamps_runs_=0; double piece_lamps_most_ms_=0;   // (since the las
 // in the lamp registry's list) with, for each dark copy that copies that lamp, the copy's piece and how far the picture
 // moves to stand at the same place of the dark copy (lamp_copy_place). While the game draws such a picture, its draws are
 // drawn again moved by each (effect_order_dispatch sets flame_copies_now_; the draw calls: flame_copy_draws).
-struct FlameCopy { uint64_t piece=0; DirectX::XMFLOAT3 offset{}; };
+struct FlameCopy { uint64_t piece=0; DirectX::XMFLOAT3 offset{},at{}; };   // (at: where it stands, for the view test)
 std::unordered_map<uint32_t,std::vector<FlameCopy>> flame_copies_;
 uint32_t flame_copies_version_=0;   // (the lamp registry's list they index: none until it is worked out again once it changes)
 const std::vector<FlameCopy> *flame_copies_now_=nullptr;
 bool flame_copying_=false;
-// (since the last 600-frame line: the copies drawn, the lit pictures' draws they came from, and draws not copied: a draw
-// whose corners are on the screen already, or through a shader of the game's, does not move with its world matrix)
-uint64_t flame_copy_draws_=0,flame_copy_sources_=0,flame_copy_unmoved_=0;
+// (since the last 600-frame line: the copies drawn, the lit pictures' draws they came from, draws not copied: a draw
+// whose corners are on the screen already, or through a shader of the game's, does not move with its world matrix, and
+// copies left out as out of the camera's view)
+uint64_t flame_copy_draws_=0,flame_copy_sources_=0,flame_copy_unmoved_=0,flame_copy_unseen_=0;
 // The copies of the picture the game is drawing (`flame`: its index in the lamp registry's list), none: nullptr.
 const std::vector<FlameCopy> *flame_copies_of(int32_t flame) const {
     if (flame<0 || flame_copies_.empty() || !look_used_.look || !look_used_.lamps_models || !scenery_ || !scenery_->registry.lamps ||
@@ -1074,7 +1075,7 @@ void look_lamps_frame(bool own) {
                         if (d2(flames[i].at,source)>kOwnPictures*kOwnPictures) continue;
                         DirectX::XMFLOAT3 to;
                         if (!lamp_copy_place(pieces[m.from].world,pieces[m.piece].world,flames[i].at,to)) continue;
-                        flame_copies_[i].push_back({keys[m.piece],{to.x-flames[i].at.x,to.y-flames[i].at.y,to.z-flames[i].at.z}});
+                        flame_copies_[i].push_back({keys[m.piece],{to.x-flames[i].at.x,to.y-flames[i].at.y,to.z-flames[i].at.z},to});
                         ++copied;
                     }
                 }
@@ -2846,10 +2847,11 @@ bool look_sun_frame(const SceneRegistry &scene,const DirectX::XMFLOAT3 &eye,cons
             if (piece_lamps_runs_) log("native: lamps you see: %zu lamps the game leaves dark on copies of a lamp's model have a light; worked out %u "
                 "times since the last line, the slowest in %.2f ms",piece_lamps_.size(),piece_lamps_runs_,piece_lamps_most_ms_);
             if (flame_copy_sources_) log("native: lamps you see: the game's flame drawn in dark copies of lanterns %llu times since the last line "
-                "(%.1f a frame), from %llu draws of their lit copies' pictures; %llu of those draws not copied (on the screen already, or a shader's)",
+                "(%.1f a frame), from %llu draws of their lit copies' pictures; %llu of those draws not copied (on the screen already, or a shader's), "
+                "%llu copies left out as out of the camera's view",
                 static_cast<unsigned long long>(flame_copy_draws_),double(flame_copy_draws_)/600,static_cast<unsigned long long>(flame_copy_sources_),
-                static_cast<unsigned long long>(flame_copy_unmoved_));
-            piece_lamps_runs_=0; piece_lamps_most_ms_=0; flame_copy_draws_=flame_copy_sources_=flame_copy_unmoved_=0;
+                static_cast<unsigned long long>(flame_copy_unmoved_),static_cast<unsigned long long>(flame_copy_unseen_));
+            piece_lamps_runs_=0; piece_lamps_most_ms_=0; flame_copy_draws_=flame_copy_sources_=flame_copy_unmoved_=flame_copy_unseen_=0;
             lamps_moved_least_=lamps_added_least_=UINT32_MAX; lamps_moved_most_=lamps_added_most_=0;
             lamp_list_due_=look_used_.lamps_balls!=0;
             light_centre_switches_=bounce_cells_moved_=0;
