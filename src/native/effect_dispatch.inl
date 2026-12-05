@@ -61,7 +61,10 @@ static void __cdecl effect_order_dispatch(uintptr_t element) {
     const int32_t prior_crystal=self.effect_crystal_enter(element);   // (a glowing crystal's colour, for its light)
     const bool prior_halo=self.lamp_halo_hidden_;
     self.lamp_halo_hidden_=self.lamp_halo_card(element);   // (a lamp's glow card, lamp_halos off: its draws are dropped in prepare)
+    const auto *prior_copies=self.flame_copies_now_;   // (a lit lantern's flame: its draws drawn again in the lantern's dark copies)
+    self.flame_copies_now_=self.flame_copies_.empty() ? nullptr : self.flame_copies_of(LampRegistry::flame_of(effect_generator(element)));
     reinterpret_cast<void(__thiscall *)(uintptr_t)>(method)(element);
+    self.flame_copies_now_=prior_copies;
     self.lamp_halo_hidden_=prior_halo;
     self.effect_crystal_=prior_crystal;
     self.effect_light_kind_=prior_light;

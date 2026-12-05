@@ -4062,8 +4062,33 @@ namespace xi12::native
 		}
 
 		// ---- drawing ------------------------------------------------------------------------------------------------
+		// A lit lantern's flame picture (flame_copies_now_, set by the effect dispatch): drawn as the game asked, then
+		// again in each dark copy of that lantern, moved by the copy's offset in the world. Screen-space and shader draws
+		// do not move with the world matrix and are left as they are. True: the draw is done.
+		template <class Draw> bool flame_copy_draws(Draw draw)
+		{
+			if (!flame_copies_now_ || flame_copying_ || recording_ || lamp_halo_hidden_) return false;
+			flame_copying_ = true; ++flame_copy_sources_;
+			draw();
+			if ((vs_ & 0x80000000) || (vs_ & D3DFVF_POSITION_MASK) == D3DFVF_XYZRHW) { ++flame_copy_unmoved_; flame_copying_ = false; return true; }
+			const D3DMATRIX world = xf_[10];
+			DirectX::XMFLOAT4X4 w, view, camera, moved;
+			memcpy(&w, &world, 64); memcpy(&view, &xf_[0], 64);
+			memcpy(&camera, glow_view_frame_ == r_.frame ? &glow_view_ : &camera_view_, 64);
+			for (const FlameCopy &c : *flame_copies_now_) {
+				const auto piece = scenery_->registry.objects.find(c.piece);
+				if (piece == scenery_->registry.objects.end() || piece->second.hidden) continue;
+				if (!moved_draw_world(w, view, camera, c.offset, moved)) continue;
+				memcpy(&xf_[10], &moved, 64); dirty_ |= DIRTY_FFVS;   // (not SetTransform: the glow-card hold is the game's draw's alone)
+				draw(); ++flame_copy_draws_;
+			}
+			xf_[10] = world; dirty_ |= DIRTY_FFVS;
+			flame_copying_ = false;
+			return true;
+		}
 		HRESULT STDMETHODCALLTYPE DrawPrimitive(D3DPRIMITIVETYPE type, UINT start, UINT prims) override
 		{
+			if (flame_copy_draws([&] { DrawPrimitive(type, start, prims); })) return D3D_OK;
 #ifdef XI12_SCENE_DEBUG
 			env_audit_native(prims);
 #endif
@@ -4115,8 +4140,9 @@ namespace xi12::native
 			return D3D_OK;
 		}
 
-		HRESULT STDMETHODCALLTYPE DrawIndexedPrimitive(D3DPRIMITIVETYPE type, UINT min_vertex, UINT, UINT start, UINT prims) override
+		HRESULT STDMETHODCALLTYPE DrawIndexedPrimitive(D3DPRIMITIVETYPE type, UINT min_vertex, UINT vertices, UINT start, UINT prims) override
 		{
+			if (flame_copy_draws([&] { DrawIndexedPrimitive(type, min_vertex, vertices, start, prims); })) return D3D_OK;
 #ifdef XI12_SCENE_DEBUG
 			env_audit_native(prims);
 #endif
@@ -4165,6 +4191,7 @@ namespace xi12::native
 
 		HRESULT STDMETHODCALLTYPE DrawPrimitiveUP(D3DPRIMITIVETYPE type, UINT prims, const void *data, UINT stride) override
 		{
+			if (flame_copy_draws([&] { DrawPrimitiveUP(type, prims, data, stride); })) return D3D_OK;
 #ifdef XI12_SCENE_DEBUG
 			env_audit_native(prims);
 #endif
@@ -4211,6 +4238,7 @@ namespace xi12::native
 		HRESULT STDMETHODCALLTYPE DrawIndexedPrimitiveUP(D3DPRIMITIVETYPE type, UINT min_index, UINT num_vertices, UINT prims, const void *idx,
 			D3DFORMAT ifmt, const void *data, UINT stride) override
 		{
+			if (flame_copy_draws([&] { DrawIndexedPrimitiveUP(type, min_index, num_vertices, prims, idx, ifmt, data, stride); })) return D3D_OK;
 #ifdef XI12_SCENE_DEBUG
 			env_audit_native(prims);
 #endif

@@ -363,6 +363,25 @@ uint64_t piece_lamps_inputs_=UINT64_MAX;   // (what they were worked out from: t
 std::unordered_map<uint64_t,float> piece_lamp_power_;   // each one's power (by its piece's key), eased
 std::string piece_lamps_said_="-";   // (what the log last said of them: once a zone, and again when they change)
 uint32_t piece_lamps_runs_=0; double piece_lamps_most_ms_=0;   // (since the last 600-frame line: how often worked out, the slowest)
+// ... and the game's flame in them: each picture of a lit copy's lamp (the game's flames within 1 unit of it, by their index
+// in the lamp registry's list) with, for each dark copy that copies that lamp, the copy's piece and how far the picture
+// moves to stand at the same place of the dark copy (lamp_copy_place). While the game draws such a picture, its draws are
+// drawn again moved by each (effect_order_dispatch sets flame_copies_now_; the draw calls: flame_copy_draws).
+struct FlameCopy { uint64_t piece=0; DirectX::XMFLOAT3 offset{}; };
+std::unordered_map<uint32_t,std::vector<FlameCopy>> flame_copies_;
+uint32_t flame_copies_version_=0;   // (the lamp registry's list they index: none until it is worked out again once it changes)
+const std::vector<FlameCopy> *flame_copies_now_=nullptr;
+bool flame_copying_=false;
+// (since the last 600-frame line: the copies drawn, the lit pictures' draws they came from, and draws not copied: a draw
+// whose corners are on the screen already, or through a shader of the game's, does not move with its world matrix)
+uint64_t flame_copy_draws_=0,flame_copy_sources_=0,flame_copy_unmoved_=0;
+// The copies of the picture the game is drawing (`flame`: its index in the lamp registry's list), none: nullptr.
+const std::vector<FlameCopy> *flame_copies_of(int32_t flame) const {
+    if (flame<0 || flame_copies_.empty() || !look_used_.look || !look_used_.lamps_models || !scenery_ || !scenery_->registry.lamps ||
+        scenery_->registry.lamps->flames_version()!=flame_copies_version_) return nullptr;
+    const auto found=flame_copies_.find(uint32_t(flame));
+    return found!=flame_copies_.end() ? &found->second : nullptr;
+}
 // A glowing crystal's light is a ball this many units across at its pictures' place, nothing in which blocks it (the
 // shaders' lamp_stop): the crystal around that place.
 static constexpr float kCrystalWidth=3.f;
@@ -747,7 +766,7 @@ void look_lamps_frame(bool own) {
             bounce_lamp_power_.clear(); lamp_kept_.clear(); lamp_kind_.clear(); lamp_last_.clear(); added_lamp_power_.clear(); added_at_once_.clear(); crystal_npc_power_.clear();
             zone_lights_.clear(); lamp_kinds_.clear(); flame_by_.clear(); lights_with_flame_.clear(); added_lamps_.clear(); lamp_pairing_version_=UINT32_MAX;
             kind_gain_.clear(); crystal_kind_colours_.clear();
-            piece_lamps_.clear(); piece_lamp_power_.clear(); piece_lamps_inputs_=UINT64_MAX; piece_lamps_said_="-";
+            piece_lamps_.clear(); piece_lamp_power_.clear(); piece_lamps_inputs_=UINT64_MAX; piece_lamps_said_="-"; flame_copies_.clear();
             scenery_->registry.set_model_lamp_places({});
             bounce_lamp_epoch_=sun_epoch_;
         }
@@ -1013,7 +1032,7 @@ void look_lamps_frame(bool own) {
             uint64_t inputs=1469598103934665603ull;
             for (const uint64_t v:{uint64_t(scenery_->registry.full_passes),uint64_t(registry->flames_version()),uint64_t(zone_lights_.size()),
                 uint64_t(lights_with_flame_.size()),uint64_t(look_used_.lamps_add ? added_lamps_.size()+1 : 0)}) inputs=(inputs^v)*1099511628211ull;
-            if (!look_used_.lamps_models) { piece_lamps_.clear(); piece_lamps_inputs_=UINT64_MAX; scenery_->registry.set_model_lamp_places({}); }
+            if (!look_used_.lamps_models) { piece_lamps_.clear(); piece_lamps_inputs_=UINT64_MAX; flame_copies_.clear(); scenery_->registry.set_model_lamp_places({}); }
             else if (piece_lamps_inputs_!=inputs) {
                 piece_lamps_inputs_=inputs;
                 LARGE_INTEGER started; QueryPerformanceCounter(&started);
@@ -1044,6 +1063,21 @@ void look_lamps_frame(bool own) {
                     for (size_t k=strlen(l.model);k && l.model[k-1]==' ';--k) l.model[k-1]=0;   // (the game pads its names)
                     piece_lamps_.push_back(l); ++models[l.model];
                 }
+                // The game's flame in them: the pictures of the lit copy each copies (within 1 unit of its lamp: a lantern's
+                // flame and glow card stand 0 to 1 unit apart, mostly within 0.5), at the same place of the dark copy.
+                constexpr float kOwnPictures=1.f;
+                flame_copies_.clear(); flame_copies_version_=registry->flames_version();
+                size_t copied=0;
+                for (const ModelLamp &m:found) {
+                    const DirectX::XMFLOAT3 &source=lit[m.twin];
+                    for (uint32_t i=0;i<flames.size();++i) {
+                        if (d2(flames[i].at,source)>kOwnPictures*kOwnPictures) continue;
+                        DirectX::XMFLOAT3 to;
+                        if (!lamp_copy_place(pieces[m.from].world,pieces[m.piece].world,flames[i].at,to)) continue;
+                        flame_copies_[i].push_back({keys[m.piece],{to.x-flames[i].at.x,to.y-flames[i].at.y,to.z-flames[i].at.z}});
+                        ++copied;
+                    }
+                }
                 {   // (their glass found as a flame's: lamps_body lights it evenly, as their lit copies')
                     std::vector<DirectX::XMFLOAT3> places;
                     for (const PieceLamp &l:piece_lamps_) places.push_back(l.at);
@@ -1056,8 +1090,9 @@ void look_lamps_frame(bool own) {
                 std::string which;
                 for (const auto &[name,count]:models) which+=(which.empty() ? "" : ", ")+name+" x"+std::to_string(count);
                 if (which!=piece_lamps_said_) {   // (once a zone, and again when they change)
-                    log("native: lamps you see: %zu lamps the game leaves dark on copies of a lamp's model given a light%s%s (of %zu pieces and %zu lit lamps, in %.2f ms, %.2f million processor cycles of its own)",
-                        found.size(),which.empty() ? "" : ": ",which.c_str(),pieces.size(),lit.size(),took,double(cycles_to-cycles_from)/1e6);
+                    log("native: lamps you see: %zu lamps the game leaves dark on copies of a lamp's model given a light%s%s, and the game's flame "
+                        "as their lit copies' (%zu copies of %zu pictures) (of %zu pieces and %zu lit lamps, in %.2f ms, %.2f million processor cycles of its own)",
+                        found.size(),which.empty() ? "" : ": ",which.c_str(),copied,flame_copies_.size(),pieces.size(),lit.size(),took,double(cycles_to-cycles_from)/1e6);
                     piece_lamps_said_=which;
                 }
             }
@@ -2810,7 +2845,11 @@ bool look_sun_frame(const SceneRegistry &scene,const DirectX::XMFLOAT3 &eye,cons
             }
             if (piece_lamps_runs_) log("native: lamps you see: %zu lamps the game leaves dark on copies of a lamp's model have a light; worked out %u "
                 "times since the last line, the slowest in %.2f ms",piece_lamps_.size(),piece_lamps_runs_,piece_lamps_most_ms_);
-            piece_lamps_runs_=0; piece_lamps_most_ms_=0;
+            if (flame_copy_sources_) log("native: lamps you see: the game's flame drawn in dark copies of lanterns %llu times since the last line "
+                "(%.1f a frame), from %llu draws of their lit copies' pictures; %llu of those draws not copied (on the screen already, or a shader's)",
+                static_cast<unsigned long long>(flame_copy_draws_),double(flame_copy_draws_)/600,static_cast<unsigned long long>(flame_copy_sources_),
+                static_cast<unsigned long long>(flame_copy_unmoved_));
+            piece_lamps_runs_=0; piece_lamps_most_ms_=0; flame_copy_draws_=flame_copy_sources_=flame_copy_unmoved_=0;
             lamps_moved_least_=lamps_added_least_=UINT32_MAX; lamps_moved_most_=lamps_added_most_=0;
             lamp_list_due_=look_used_.lamps_balls!=0;
             light_centre_switches_=bounce_cells_moved_=0;

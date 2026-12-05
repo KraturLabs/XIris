@@ -127,6 +127,29 @@ int main(int argc,char **argv) {
         auto found=model_lamps(pieces,lamps,lamps,{});
         CHECK(found.size()==2 && found[0].piece==4 && close(found[0].at,at(pieces[4],flame)) && found[0].twin==3);   // the nearest lit copy's
         CHECK(found.size()==2 && found[1].piece==5 && close(found[1].at,at(pieces[5],flame)));   // a larger copy: its flame as far in
+        CHECK(found.size()==2 && found[0].from==3 && found[1].from==found[1].twin);   // (the lit copy's piece: lamp i is in piece i)
+        // The lit copy's pictures, drawn again in a dark copy: at the same place of the dark copy, turned and scaled with it.
+        {
+            const XMFLOAT3 spark{.1f,-.3f,.08f};
+            XMFLOAT3 to;
+            CHECK(lamp_copy_place(pieces[3].world,pieces[4].world,at(pieces[3],spark),to) && close(to,at(pieces[4],spark)));
+            CHECK(lamp_copy_place(pieces[3].world,pieces[5].world,at(pieces[3],spark),to) && close(to,at(pieces[5],spark)));
+            XMFLOAT4X4 flat{}; CHECK(!lamp_copy_place(flat,pieces[4].world,spark,to));   // (a lit copy with no size: none)
+        }
+        // A draw moved by a world offset: in the effect pass (identity view, the world matrix placing it in the camera's
+        // space) the offset turns with the camera; in a pass whose view is the camera, it is the offset itself.
+        {
+            XMFLOAT4X4 camera,world,view,moved; const XMFLOAT3 offset{3,-1,2},p{.2f,.5f,-.3f};
+            XMStoreFloat4x4(&camera,XMMatrixRotationRollPitchYaw(.4f,-2.1f,.2f)*XMMatrixTranslation(-4,5,2));
+            XMStoreFloat4x4(&world,XMMatrixRotationY(.7f)*XMMatrixTranslation(1,2,9));
+            XMStoreFloat4x4(&view,XMMatrixIdentity());
+            const auto point=[&](const XMFLOAT4X4 &m) { XMFLOAT3 r; XMStoreFloat3(&r,XMVector3TransformCoord(XMLoadFloat3(&p),XMLoadFloat4x4(&m))); return r; };
+            const XMFLOAT3 drawn=point(world);
+            XMFLOAT3 want; XMStoreFloat3(&want,XMLoadFloat3(&drawn)+XMVector3TransformNormal(XMLoadFloat3(&offset),XMLoadFloat4x4(&camera)));
+            CHECK(moved_draw_world(world,view,camera,offset,moved) && close(point(moved),want));
+            XMStoreFloat3(&want,XMLoadFloat3(&drawn)+XMLoadFloat3(&offset));
+            CHECK(moved_draw_world(world,camera,camera,offset,moved) && close(point(moved),want));
+        }
         auto flames=lamps; flames.push_back(at(pieces[4],{0,-.9f,0}));   // a picture of its own within 2 units: not dark
         CHECK(model_lamps(pieces,lamps,flames,{at(pieces[5],{0,2,0})}).empty());   // nor one with a scenery light within 4
         CHECK(model_lamps(pieces,{lamps[0],lamps[1]},lamps,{}).empty());   // two copies lit: not enough to call it a lamp's
