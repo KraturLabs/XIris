@@ -444,7 +444,7 @@ Ambient occlusion by itself on white, to see where it falls. Path tracing (which
 Show Light Sources=光源位置を球で表示
 Every lamp light near you as a ball of its color, where its light comes from, through walls too. Dark rim: the game's light; white rim: moved to the visible flame; green rim: added by XIris.=周辺ランプの光源位置を色球で表示（黒縁=元、白縁=炎位置移動、緑縁=XIris 追加）。
 Material Map Coverage=マテリアルマップ適用状況
-Green over scenery whose texture has material maps, red where the pack has none for it (an HD pack's texture without a names file, or one the pack never had). Works with Material Maps at 0% too.=マテリアルマップ適用済みを緑、未対応を赤で表示します（強度 0% でも確認可）。
+With surface shine set by the surface, colours show the built-in material class. Grey marks unassigned scenery and green marks active pack maps. In the pack-only view, green marks matches and red marks textures missing from the pack.=表面ごとに反射を決める設定では、色で組み込みの材質分類を表示します。灰色は未分類の背景、緑は適用中のパックのマップです。パックのみの表示では、緑は一致、赤は対応するテクスチャがパックにないことを示します。
 Time of Day=時刻コントロール（見た目のみ）
 Hold Sun & Moon at an Hour=太陽・月の時刻を固定
 The sun and moon, the light's color, the fog, the sky and the lamps that light at night as at the hour below, whatever the game's clock says. NPCs and everything else keep the game's time.=太陽・月・空・霧・街灯を下の時刻で固定します（ゲーム内時計や NPC には影響しません）。

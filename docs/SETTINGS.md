@@ -11,6 +11,16 @@ back at once (it asks first); the VR tab's headset placement settings are kept. 
 character another character's settings. While the mouse is over the panel, its clicks and wheel stay with the panel and
 never reach the game. Where you drag the panel is kept in `xiris\settings\panel-layout.ini`.
 
+A few settings also switch from the chat, without opening the panel (in Windower, `//xiris`). Each is kept for the
+character, as a click in the panel is, and reaches only the game it is typed in:
+
+| Command | Setting |
+| --- | --- |
+| `/xiris off`, `/xiris on` (or `/xiris graphics off`, `on`) | XIris Graphics. Off shows the game's own picture: everything XIris adds waits, except V-Sync, Max FPS and Maximum LOD |
+| `/xiris preset off`, `low`, `medium`, `high`, `ultra` | Quality Preset. Off: none of XIris's added lighting (shadows, GI, local lights, AO, volumetric lighting, and path tracing with them) |
+| `/xiris pt off`, `/xiris pt on` | Path Tracing. Where it cannot run, its row in the panel says what it needs |
+| `/xiris cel off`, `/xiris cel on` | Cel Shading |
+
 Several games at once (multiboxing) each keep their own settings: a change in one game never reaches another, even when
 they all start from the same folder. A character who has no saved settings yet starts from the ones saved before XIris
 saved per character (`settings.txt`, in the same folder).
@@ -96,3 +106,5 @@ XIris needs no settings file. For problem solving, a text file `xiris.ini` besid
 | `native.framegen_by` | `auto` (default), `dlss`, `fsr` | Who makes frame generation's frames: NVIDIA's, or AMD's FSR (2x, on any card). |
 | `native.fsr_framegen` | `auto` (default), or a version such as `3.1` | Which version of AMD's frame generation runs. `auto`: AMD picks, on a Radeon RX 9000 its newer machine-learned one; `3.1`: the older one every card has. `xiris-helper.log` lists the versions for your card. |
 | `d3d12_debug` | `0` (default), `1` | Direct3D's own checks, written to `xiris.log`. Slow. |
+| `dred` | `0` (default), `1` | When the graphics card is lost, what it was doing, written to `xiris.log`; and each model's name as XIris takes it over. |
+| `native.leave_models` | model names, separated by commas | Models XIris leaves to the game's own drawing. When the graphics card is lost, `xiris.log` prints this line with the models XIris took over just before. |

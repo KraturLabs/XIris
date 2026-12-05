@@ -40,6 +40,7 @@ Open the settings panel with `/xiris` in Ashita or `//xiris` in Windower. Under 
 - **Day and night lighting:** Smooth sunrises and sunsets, moving shadows and adjustable nighttime darkness, while lamps and torches retain their light.
 - **Atmospheric effects:** Volumetric lighting (light shafts), god rays, optional ground mist, weather-based fog and light halos.
 - **Extended light-effect draw distance:** Keeps lantern flames, glows and their fixtures visible farther away, rather than disappearing partway across a room or street.
+- **Scenery surface finishes.** With path-traced surface reflections enabled and shine set by the surface, XIris uses a built-in material table for identified opaque scenery. The game’s original bump maps still provide surface detail. A contributing material pack supplies its own roughness. On reviewed mixed textures, a built-in 32 × 32 grid gives each part its own finish. XIris matches the grid to the loaded artwork, including supported NextHD repaints. Cells without an assignment use the ordinary scenery rule. The standard table targets stock textures. For NextHD, copy the supplied `material-labels-NextHD.bin` over `material-labels.bin` beside `d3d8.dll` before starting the game. Restore the standard table from the download when switching back to stock.
 - **Material map support:** Normal and roughness maps give surfaces such as stone, sand and wood more detail in how they respond to light and reflections. Material maps work with enhanced lighting, with or without path tracing. XIris doesn't include material maps yet: for now, you provide your own.
 
 Indoor zones can retain their original lighting style.
@@ -102,6 +103,7 @@ Updating from 1.0.8 or before: the helper and NVIDIA's and AMD's files used to s
 | Copy into | Ashita's `addons` folder | Windower's `addons` folder |
 | Load in-game | `/addon load xiris` | `//lua load xiris` |
 | Open settings | `/xiris` | `//xiris` |
+| Switch XIris's graphics off or on | `/xiris off`, `/xiris on` | `//xiris off`, `//xiris on` |
 | Load automatically | Add `/addon load xiris` to your startup script | Add `lua load xiris` to `scripts\init.txt` |
 
 XIris draws the settings panel itself, the same under Ashita and Windower; the add-on opens it and says which character is

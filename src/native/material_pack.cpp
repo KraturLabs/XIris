@@ -49,7 +49,7 @@ bool MaterialIndex::read(const std::vector<uint8_t> &b, const char *magic) {
     if (b.size() < 8 || std::memcmp(b.data(), magic, 4))
         return false;
     const size_t n = u32(b, 4);
-    if (b.size() - 8 < n * 16)
+    if (n > (b.size() - 8) / 16)
         return false;
     content.resize(n);
     map.resize(n);
@@ -63,6 +63,18 @@ bool MaterialIndex::read(const std::vector<uint8_t> &b, const char *magic) {
         }
     }
     return !content.empty();
+}
+
+// Model-specific entries extend the texture identity with a separator and the model's 16 display bytes.
+bool MaterialIndex::find_surface(uint64_t identity, const char (&model)[17], uint64_t &kind) const {
+    if (model[0]) {
+        constexpr uint64_t prime = 0x100000001B3ull;
+        uint64_t piece = (identity ^ 0xffu) * prime;
+        for (size_t i = 0; i < 16; ++i)
+            piece = (piece ^ uint8_t(model[i])) * prime;
+        if (find(piece, kind)) return true;
+    }
+    return find(identity, kind);
 }
 
 bool MaterialIndex::find(uint64_t key, uint64_t &out) const {
