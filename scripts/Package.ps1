@@ -48,7 +48,7 @@ if ($signature.Status -ne 'Valid' -or $signature.SignerCertificate.Subject -notm
 $framegen = Join-Path $dlss 'lib\Windows_x86_64\rel\nvngx_dlssg.dll'
 $signature = Get-AuthenticodeSignature -LiteralPath $framegen
 if ($signature.Status -ne 'Valid' -or $signature.SignerCertificate.Subject -notmatch 'O=NVIDIA Corporation') { throw "NVIDIA's signature on $framegen is not valid" }
-Copy-Item -LiteralPath "$built\d3d8.dll" -Destination $out
+Copy-Item -LiteralPath "$built\d3d8.dll","$built\material-labels.bin" -Destination $out
 Copy-Item -LiteralPath $cache.FullName -Destination "$out\shader-cache.bin"
 # The helper with NVIDIA's and AMD's DLLs, in the xiris folder that goes beside d3d8.dll (look_helper.inl's helper_dir).
 Copy-Item -LiteralPath (@("$built\xiris-helper.exe", $library, $denoiser, $framegen) + $amd) -Destination "$out\xiris"

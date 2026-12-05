@@ -40,7 +40,7 @@ cbuffer Object : register(b0) {
                     // game's light is kept there (the indoor dial), w: the check view's open sky edge (0: off)
  float4 least;      // bounce light: the least light anywhere, a colour (minimum brightness; 0 none), meters or not
  float4 maps;       // material maps (material_maps.hpp): x their tilt's strength on this draw (0: none); y the check view:
-                    // 1 this texture has maps (green), 2 the pack has none for it (red), 0 neither
+                    // 1 maps, 2 missing from pack, 3 + class for labelled scenery (class 0 unassigned). z is its roughness byte.
 };
 Texture2D base_map : register(t0); Texture2D normal_map : register(t1);
 Texture2D mat_normal : register(t2); Texture2D mat_rm : register(t3);   // the material maps (empty views without)
@@ -326,7 +326,7 @@ OwnOut ps_sun_own(OwnVertex o) {
  r.depth=o.v.p.z;
  // ... and the material maps' roughness (1 to 255 in 255ths; 0: no maps) in the lowest 4 bits of each half of the true
  // face (a 2 048th of its range: every reader may ignore it; look_bounce.hlsl's truth_pixel reads it for the shine).
- const uint rough=mapped ? clamp(uint(map_rough*255+.5),1u,255u) : 0u;
+ const uint rough=mapped ? clamp(uint(map_rough*255+.5),1u,255u) : uint(maps.z);
  r.surface=uint2(asuint(o.at.w),(oct16(n)&0xFFF0FFF0u)|(rough&15)|((rough>>4)<<16));
  // Lamps and torches as our own lights (written only where the lamp surface is a target): what the helper lights this
  // pixel by: the surface's own colour (its texture times its painted colour, half of what a light of 1 shows), the
@@ -334,7 +334,14 @@ OwnOut ps_sun_own(OwnVertex o) {
  float3 own_colour=((!bump && material.z<.5) ? float3(0,0,0) : base_map.Sample(sampler0,v.uv).rgb)*v.color.rgb;
  // The material maps' check: green where this texture has maps, red where the pack has none for it, over the picture and
  // over the own colour path tracing lights.
- if(maps.y>.5) {
+ if(maps.y>=3) {
+  // Unassigned, stone, wood, metal, sand, soil, snow, fabric, paper and vegetation.
+  static const float3 classes[10]={float3(.22,.22,.22),float3(.52,.60,.72),float3(.66,.32,.12),
+    float3(.12,.78,.93),float3(.93,.73,.25),float3(.46,.22,.12),float3(.8,.94,1),
+    float3(.70,.26,.75),float3(.91,.78,.62),float3(.25,.70,.18)};
+  const float3 tint=classes[uint(maps.y)-3];
+  r.color.rgb=tint; own_colour=tint*.5;
+ } else if(maps.y>.5) {
   const float3 tint=maps.y<1.5 ? float3(.1,.85,.1) : float3(.9,.1,.1);
   r.color.rgb=lerp(r.color.rgb,tint,.55); own_colour=lerp(own_colour,tint*.5,.6);
  }
@@ -1003,7 +1010,12 @@ bool SceneryRenderer::render(const SceneRegistry &scene,const SceneryTarget &tar
         // (the check: 1 green, maps; 2 red, the pack has none for this texture; 0 not looked up)
         const float check=!material_check_ || !maps || !mappable(o,s) ? 0.f : mapped ? 1.f :
                           static_cast<Texture8 *>(s.texture.Get())->img.material_state==1 ? 2.f : 0.f;
-        c.maps={mapped ? material_strength_ : 0.f,check,0,0};
+        const bool labels=material_labels_ && mappable(o,s) && !s.blend && !s.water && !s.water_sheet;
+        // In the class view 3 means unassigned, 4 and up select the class colour.
+        // A contributing pack retains its roughness and its existing green check.
+        const bool pack_finish=mapped && material_strength_>0;
+        c.maps={mapped ? material_strength_ : 0.f,material_check_ && labels && !pack_finish ? 3.f+s.label.kind : check,
+                labels && !pack_finish ? float(s.label.roughness) : 0.f,0};
         if(!o.area_input || !o.area_input->ready) {complete=false;continue;}
         const auto &environment=*o.area_input;
         XMStoreFloat4x4(&c.view,world*XMLoadFloat4x4(&view));

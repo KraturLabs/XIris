@@ -49,7 +49,7 @@ bool MaterialIndex::read(const std::vector<uint8_t> &b, const char *magic) {
     if (b.size() < 8 || std::memcmp(b.data(), magic, 4))
         return false;
     const size_t n = u32(b, 4);
-    if (b.size() - 8 < n * 16)
+    if (n > (b.size() - 8) / 16)
         return false;
     content.resize(n);
     map.resize(n);

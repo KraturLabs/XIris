@@ -42,6 +42,7 @@ if ($Tests) {
 }
 Build-Project 'src\rtworker' 'helper' 'x64' @() @('xiris-helper')
 foreach ($folder in $out) {
+    Copy-Item -LiteralPath (Join-Path $repo 'src\native\material-labels.bin') -Destination (Join-Path $repo $folder) -Force
     foreach ($f in 'xiris-helper.exe', 'xiris-helper.pdb') {   # Release links no pdb
         $from = Join-Path $repo "build\helper\$Config\$f"
         if (Test-Path -LiteralPath $from) { Copy-Item -LiteralPath $from -Destination (Join-Path $repo $folder) -Force }

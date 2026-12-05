@@ -28,6 +28,10 @@ struct MaterialIndex {
     bool read(const std::vector<uint8_t> &file, const char *magic = "VMIX");
     bool find(uint64_t content_key, uint64_t &map_key) const;
 };
+// Built-in scenery finish, resolved once when the texture is identified. Zero uses the renderer's surface guess.
+struct MaterialLabel { uint8_t kind = 0, roughness = 0; };
+MaterialLabel material_label(uint64_t identity);
+
 // maps/<first two hex digits>/<16 hex digits>.vmat: "VMAT", version 1, width, height, levels, then the normal map's BC5
 // levels (x, y; DirectX: green toward +v), then the roughness / metal map's. Both sides a multiple of 4, the last level
 // at least 4 texels a side.
