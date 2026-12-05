@@ -259,8 +259,10 @@ namespace xi12::native
 			sl.PlacedFootprint.Offset = up.offset;
 			r.list->CopyTextureRegion(&dl, 0, 0, 0, &sl, nullptr);
 			dirty[s] = 0;
-			if (s == 0)
+			if (s == 0) {
 				material_state = 0;   // its top level written anew: its material maps looked up again
+				material_grid = -1;
+			}
 
 		}
 		any_dirty = false;
