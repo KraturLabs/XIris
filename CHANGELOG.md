@@ -1,10 +1,12 @@
 # Changes
 
-## Unreleased
+## 1.0.12
 
-- Sun and moon shadows can use shadow maps on cards with or without ray tracing. Buildings, characters, foliage and
-  fences cast shadows. Choose Use Shadow Maps on the Sun & Moon tab to use them on a ray-tracing card. The Low preset
-  keeps crisp foliage and fence shadows.
+- Sun and moon shadows on graphics cards without ray tracing: XIris draws them from shadow maps, chosen on its own when
+  the card cannot ray-trace. Buildings, characters, foliage and fences cast shadows, with soft edges and light shafts.
+  Global illumination, ambient occlusion, ray-traced local lights and path tracing still need ray tracing, and the
+  panel greys their settings. On a ray-tracing card, Use Shadow Maps on the Sun & Moon tab switches to them. The Low
+  preset keeps crisp foliage and fence shadows.
 - New setting **Light Dark Lantern Copies** (Ray-Traced Local Lights, on by default; `/look lamps models on|off`,
   `native.rt_lamps_models` in `xiris.ini`): some lanterns, torches and lamp posts are drawn unlit by the game while other
   copies of the same model in the zone are lit, such as five of the sixteen wall lanterns in Upper Jeuno. Each now gets
@@ -12,6 +14,14 @@
   twin is), and with Lanterns Glow From Within its glass glows as theirs does. A model counts as a lamp when three or
   more of its copies hold a lit lamp at the same spot and it is no bigger than a lamp post; a house or wall that carries
   a lamp is left alone.
+- The settings panel is translated into Simplified Chinese and Japanese, by zanglikun (#57). Language on the Display
+  tab: Auto (at first) follows Windows' display language; `/xiris lang auto|en|zh|ja` sets it too. It is kept for every
+  character, in `xiris\settings\language.txt`. The translations are in `xiris\lang\`; a file of the same name in
+  `xiris\settings\lang\` overrides single lines.
+- The settings panel greys a setting only when it cannot work. Without ray tracing, or with the sun's shadows off, Cel
+  Shading and its sliders, Distant Glows, Stabilize Distant Glows, PS2-Style Gear Shine, Light Effect Draw Distance and
+  the diagnostics' views and held hour stay usable; before, their whole tabs were greyed. Volumetric Lighting, Ground
+  Mist, Weather-Based Fog and God Rays are greyed while Sun & Moon Shadows is off, with a line saying so.
 
 ## 1.0.11
 
