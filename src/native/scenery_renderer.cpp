@@ -253,7 +253,10 @@ OwnOut ps_sun_own(OwnVertex o) {
  // map (its top at the surface) to where it first meets it, and that texel is drawn here instead, its colour and every
  // map. The frame as bend()'s, from the slopes (the meshes carry no tangents); the walk's samples keep the pixel's own
  // slopes, so the map's level does not jump at the steps. Edges, depth and the traced light keep the flat surface.
- [branch] if(relief.x>0) {
+ // It fades out where the height map's texels shrink under a pixel (its level 1 to 3): there it cannot show, and its
+ // steps would only smear the far ground.
+ const float near=relief.x>0 ? saturate(1.5-.5*mat_height.CalculateLevelOfDetail(sampler0,o.v.uv)) : 0;
+ [branch] if(near>0) {
   float3 f=cross(dp2,dp1); f=dot(f,f)>0 ? normalize(f) : -normalize(o.at.xyz);
   const float3 e=normalize(o.at.xyz); if(dot(f,e)>0) f=-f;
   const float3 p2=cross(dp2,f),p1=cross(f,dp1); const float s=dot(cross(dp1,dp2),f)<0 ? -1 : 1;
@@ -261,12 +264,15 @@ OwnOut ps_sun_own(OwnVertex o) {
   const float len=max(dot(t,t),dot(b,b));
   if(len>1e-20) {
    // the uv the ray moves going the whole depth down (at a grazing look no more than 5 times the depth)
-   const float facing=max(-dot(e,f),.2); const float2 down=float2(dot(t,e),dot(b,e))*rsqrt(len)/facing*relief.x;
+   const float facing=max(-dot(e,f),.2); const float2 down=float2(dot(t,e),dot(b,e))*rsqrt(len)/facing*relief.x*near;
    const float dz=1/lerp(24,8,facing);   // more steps the lower the look
-   float depth=0,under=1-mat_height.SampleGrad(sampler0,o.v.uv,du1,du2).r,above=under;
+   // Depth below the surface: the height less its broad slope here (its last level, as the tilt above), with the middle
+   // at half the depth, so a tile's whole rise and fall does not slide the picture across it, only its stones and joints.
+   const float broad=.5+mat_height.SampleLevel(sampler0,o.v.uv,16).r;
+   float depth=0,under=saturate(broad-mat_height.SampleGrad(sampler0,o.v.uv,du1,du2).r),above=under;
    [loop] for(int i=0;i<25 && depth<under;++i) {
     above=under-depth; depth+=dz;
-    under=1-mat_height.SampleGrad(sampler0,o.v.uv+down*depth,du1,du2).r;
+    under=saturate(broad-mat_height.SampleGrad(sampler0,o.v.uv+down*depth,du1,du2).r);
    }
    // between the last two steps, where the ray crossed the height
    if(depth>0) o.v.uv+=down*(depth-dz*(depth-under)/max(depth-under+above,1e-5));
