@@ -148,6 +148,7 @@ struct R : Row {
     R &dlaa(const std::string &s) { Row::dlaa = trs(s); return *this; }
     R &headset() { Row::headset = true; return *this; }
     R &check() { Row::check = true; return *this; }
+    R &any_card() { Row::any_card = true; return *this; }
 };
 R row(Kind kind, const std::string &key, const std::string &label, const std::string &help) {
     R r;
@@ -493,7 +494,7 @@ std::vector<Row> lamps(const C &c) {
             "shadows are. 0: a point of light, hard edges.").indent(1).off(off).step(0.05),
         slider("lamps_far", "Light Effect Draw Distance", 100, 500, PCT, 100, "How far away the game keeps showing a lamp's "
             "flame, glow and crystal, and the glass they hang in (Port Jeuno's wall lanterns go out at about 25 units, "
-            "the room in plain sight). 100%: the game's distances.").step(50),
+            "the room in plain sight). 100%: the game's distances.").step(50).any_card(),
         heading("Spells & Halos"),
         slider("spell_light", "Spell & Ability Lighting", 0, 300, PCT, 100, "Spells, job abilities, weapon skills and "
             "monster moves light what is around them, with shadows, while they show. 0%: none.").indent(1).off(off).step(25),
@@ -553,46 +554,50 @@ std::vector<Row> traced(const C &c) {
     };
 }
 
+// The air (shafts, mist, streaks) is the helper's sun pass: it needs the sun's switch, not our own light. Lamp glow cards
+// are hidden only beside our own lamps (lamp_halo_card), which need our own light. The rest is any card's.
 std::vector<Row> effects(const C &c) {
+    const bool sun = c.on("sun");
     return {
+        state(sun || c.is("state_rt", "no") ? "" : "Volumetric Lighting, Ground Mist, Weather-Based Fog and God Rays need Ray-Traced Sun & Moon Shadows (the Sun & Moon tab)."),
         toggle("shafts", "Volumetric Lighting", "The air glows where the sun or moon reaches it and stays dark behind what "
-            "blocks it: light shafts through trees, arches and gaps. Not in caves or rooms with fixed light."),
-        slider("shaft_strength", "Volumetric Intensity", 0, 200, PCT, 100, "How much the lit air glows.").indent(1).off(!c.on("shafts")).step(10),
+            "blocks it: light shafts through trees, arches and gaps. Not in caves or rooms with fixed light.").off(!sun),
+        slider("shaft_strength", "Volumetric Intensity", 0, 200, PCT, 100, "How much the lit air glows.").indent(1).off(!sun || !c.on("shafts")).step(10),
         slider("mist", "Ground Mist", 0, 100, PCT, 100, "Low-lying mist in the zone's own fog color, thicker below you and "
-            "brighter toward the sun. 0%: none."),
+            "brighter toward the sun. 0%: none.").off(!sun),
         slider("air_fog", "Weather-Based Fog", 0, 100, PCT, 100, "How thick the air is for Volumetric Lighting and Ground "
-            "Mist: at 100% it follows the game's fog (thick on a foggy day). 0%: the same air everywhere."),
+            "Mist: at 100% it follows the game's fog (thick on a foggy day). 0%: the same air everywhere.").off(!sun),
         slider("streaks", "God Rays", 0, 100, PCT, 100, "The bright sky near the sun streaks out past roof edges and through "
-            "branches. Only with the sun in front of you (a screen effect, apart from Volumetric Lighting)."),
+            "branches. Only with the sun in front of you (a screen effect, apart from Volumetric Lighting).").off(!sun),
         choice("glows", "Distant Glows", { { 0, "Hidden" }, { 1, "Shown" } }, "The orange light the game draws around far "
             "houses and towers (Jeuno's residential area): big flat cards turned to the screen, so each swings through "
-            "the buildings as you turn the camera. Hidden: not drawn. Small glows (flames, sparks, spells) never change."),
+            "the buildings as you turn the camera. Hidden: not drawn. Small glows (flames, sparks, spells) never change.").any_card(),
         toggle("glows_still", "Stabilize Distant Glows", "Each big card faces your character instead, at the lean it has "
             "from the usual camera height, so its light holds still. Off: as the game draws them.")
-            .indent(1).off(c.num("glows") == 0).vr_why("Not in VR: each eye turns them to itself"),
+            .indent(1).off(c.num("glows") == 0).vr_why("Not in VR: each eye turns them to itself").any_card(),
         toggle("lamp_halos", "Lamp Glow Cards", "The game's flat orange glow around lamps and torches: a card turned to "
             "face the camera, so it swings as you turn. Off: only the lamp's own light and flame. Needs Ray-Traced Local "
-            "Lights (without them, the cards are all the light a lamp has).").off(!c.on("lamps_own")),
+            "Lights (without them, the cards are all the light a lamp has).").off(!c.on("lamps_own") || !sun || !c.on("sun_own")),
         toggle("gear_shine", "PS2-Style Gear Shine", "Reflective gear (plate, helmets) shines as the PS2 drew it. Off: the "
-            "PC game's own, which adds half.").part("Partly: only in reflections"),
+            "PC game's own, which adds half.").part("Partly: only in reflections").any_card(),
         heading("Cel Shading"),
         toggle("cel", "Cel Shading (Toon)", "A drawn look: inked outlines and light painted in flat tones. Off: none of "
-            "it, whatever the settings below. Menus and names are not affected.").vr_why(CEL_VR),
+            "it, whatever the settings below. Menus and names are not affected.").vr_why(CEL_VR).any_card(),
         slider("cel_outline", "Outline Strength", 0, 100, PCT, 100, "Inked lines around characters, buildings and scenery. "
-            "100%: bold black lines. Lower: finer, lighter lines. 0%: no outlines.").vr_why(CEL_VR).off(!c.on("cel")),
+            "100%: bold black lines. Lower: finer, lighter lines. 0%: no outlines.").vr_why(CEL_VR).off(!c.on("cel")).any_card(),
         slider("cel_width", "Outline Width", 0.5, 4, "%.1f", 1, "How thick the lines are at 100%. They grow with the "
             "window, so a width looks the same at 1080p and 4K. Characters keep the full width; folds in the ground "
-            "and far shapes get finer lines.").vr_why(CEL_VR).off(!c.on("cel") || !c.on("cel_outline")).step(0.25),
+            "and far shapes get finer lines.").vr_why(CEL_VR).off(!c.on("cel") || !c.on("cel_outline")).step(0.25).any_card(),
         slider("cel_detail", "Detail Lines", 0, 100, PCT, 100, "Finer lines where a surface folds: ledges, door "
             "frames, armour plates, crests in the ground. 0%: outer shapes only.")
-            .vr_why(CEL_VR).off(!c.on("cel") || !c.on("cel_outline")),
+            .vr_why(CEL_VR).off(!c.on("cel") || !c.on("cel_outline")).any_card(),
         slider("cel_fade", "Line Distance", 0, 200, "%.0f", 1, "Beyond this distance lines thin out, so far trees "
             "and crowds are not covered in them. Lower: they thin out nearer. 200: never.")
-            .vr_why(CEL_VR).off(!c.on("cel") || !c.on("cel_outline")).step(5),
+            .vr_why(CEL_VR).off(!c.on("cel") || !c.on("cel_outline")).step(5).any_card(),
         slider("cel_shade", "Flat Shading", 0, 100, PCT, 100, "Light and shade painted in a few flat tones, like a cel. "
-            "Textures and the sky are not affected. 0%: the normal shading.").vr_why(CEL_VR).off(!c.on("cel")),
+            "Textures and the sky are not affected. 0%: the normal shading.").vr_why(CEL_VR).off(!c.on("cel")).any_card(),
         slider("cel_tones", "Shading Tones", 2, 8, "%.0f", 1, "How many tones from dark to light. Fewer: flatter and "
-            "bolder. More: closer to the normal picture.").vr_why(CEL_VR).off(!c.on("cel") || !c.on("cel_shade")).step(1),
+            "bolder. More: closer to the normal picture.").vr_why(CEL_VR).off(!c.on("cel") || !c.on("cel_shade")).step(1).any_card(),
     };
 }
 
@@ -633,6 +638,9 @@ std::vector<Row> checks(const C &c) {
         "how XIris draws it. One view at a time: choosing one here, a Path Tracing View or AO Only sets the others back "
         "to normal. The line below says what the chosen one shows. Path tracing pauses under every view but GI Only.");
     view.items = VIEWS;
+    if (c.is("state_rt", "no"))   // (the sun's and GI's views and the path-traced reference need rays)
+        view.items.erase(std::remove_if(view.items.begin(), view.items.end(), [](const Item &i) { return i.value >= 5 && i.value <= 12; }),
+                         view.items.end());
     for (Item &it : view.items) {
         it.label = trs(it.label);
         if (!it.group.empty()) it.group = trs(it.group);
@@ -649,8 +657,8 @@ std::vector<Row> checks(const C &c) {
             send("view off");   // (the Path Tracing View and AO Only with it: one view at a time)
             for (const char *k : to_off) set(k, "0");
             for (const char *k : to_on) set(k, "1");
-        }),
-        view.check().vr_note("In VR, Path-Traced Reference, Motion Error and Generated Frames Only are not drawn"),
+        }).any_card(),
+        view.check().any_card().vr_note("In VR, Path-Traced Reference, Motion Error and Generated Frames Only are not drawn"),
         state(shows ? shows : ""),
         choice("traced_view", "Path Tracing View", { { 0, "Normal Picture" }, { 1, "Direct Light" }, { 2, "Indirect Light" },
             { 3, "Minimum Brightness Share" }, { 4, "Probe Light per Pixel" }, { 5, "Albedo (Surface Color)" },
@@ -667,15 +675,15 @@ std::vector<Row> checks(const C &c) {
         heading("Time of Day"),
         toggle("sun_stage", "Hold Sun & Moon at an Hour", "The sun and moon, the light's color, the fog, the sky and the "
             "lamps that light at night as at the hour below, whatever the game's clock says. NPCs and everything else keep "
-            "the game's time.").check(),
+            "the game's time.").check().any_card(),
         slider("sun_hour", "Hour", 0, 24, "%.2f h", 1, "The hour held, or the one a running day starts from: 0 to 24 (18.5 is "
-            "18:30). Dawn is near 6, dusk near 18.").indent(1).off(!(c.on("sun_stage") || c.on("sun_run"))).step(0.25).check(),
+            "18:30). Dawn is near 6, dusk near 18.").indent(1).off(!(c.on("sun_stage") || c.on("sun_run"))).step(0.25).check().any_card(),
         toggle("sun_run", "Speed Up the Day", "From the hour above, the sun and moon, the light's color, the fog, the "
             "sky and the lamps that light at night go through a whole day in the minutes below, round and round until turned off. For filming; the "
-            "game's clock is untouched.").check(),
+            "game's clock is untouched.").check().any_card(),
         slider("sun_day_minutes", "Minutes for a Whole Day", 0.25, 10, "%.2f min", 1, "How many real minutes a whole day "
             "takes: 1 is a day each minute. Can be changed while it runs. (The game's own day is 57.6 minutes.)")
-            .indent(1).off(!c.on("sun_run")).step(0.25).check(),
+            .indent(1).off(!c.on("sun_run")).step(0.25).check().any_card(),
         state(stage && stage->compare(0, 11, "unavailable") == 0 ? f(tr("Unavailable %s."), stage->substr(std::min<size_t>(12, stage->size())).c_str()) : ""),
         heading("Compare Lighting"),
         toggle("sun_tuning", "Apply My Shadow Darkness", "Off shows Shadow Darkness and Character Shadow Darkness at 0% for "
@@ -782,16 +790,16 @@ std::vector<Row> rows(const std::string &tab, const Values &v) {
     const bool lit = c.on("sun") && c.on("sun_own");
     const bool no_rt = c.is("state_rt", "no") && tab != "display" && tab != "dlss" && tab != "vr";
     const bool away = tab == "vr" && !c.vr;   // (the VR tab outside the headset: shown, greyed)
-    // Tabs whose rows all need our own sun and moon light (the lighting): greyed, with a line saying so, while it is off.
-    // (Not the diagnostics: a view left on must always be switchable back.)
-    const bool needs_own = tab == "bounce" || tab == "shade" || tab == "lamps" || tab == "traced" || tab == "effects" || tab == "experimental";
+    // Tabs whose rows need our own sun and moon light (the lighting): greyed, with a line saying so, while it is off.
+    // (Not the diagnostics: a view left on must always be switchable back.) Rows marked any_card are greyed for neither.
+    const bool needs_own = tab == "bounce" || tab == "shade" || tab == "lamps" || tab == "traced" || tab == "experimental";
     if (no_rt) list.insert(list.begin(), state(f(tr("Ray tracing is unavailable: %s. The game's original lighting is used."), c.str("state_rt_why", "?").c_str())));
     else if (needs_own && !lit) list.insert(list.begin(), state("Needs Ray-Traced Sun & Moon Shadows and Enhanced Sun & Moon Lighting (the Sun & Moon tab)."));
     else if (away) list.insert(list.begin(), state("VR only: start XIris VR to use these."));
     for (Row &r : list) {
         if (r.kind == Kind::State && r.label.empty()) continue;
         // (in the headset: what it turns off greyed, with why on its line; the headset's own settings need the renderer's)
-        r.off = r.off || no_rt || (needs_own && !lit) || (c.pt && !r.why.empty()) || away ||
+        r.off = r.off || (!r.any_card && (no_rt || (needs_own && !lit))) || (c.pt && !r.why.empty()) || away ||
             (r.headset && !c.is("headset_ready", "1")) || (c.vr && !r.vr_why.empty());
         if (c.vr && !r.vr_why.empty()) r.note = r.vr_why;
         else if (c.pt && !r.why.empty()) r.note = r.why;

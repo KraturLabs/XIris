@@ -35,7 +35,8 @@ struct Row {
     std::string vr_note;       // a note in the headset
     bool headset = false;      // one of the headset's own settings (needs headset_ready)
     bool check = false;        // a diagnostic: sent, never saved
-    std::string note;          // the line under it, worked out by rows()
+    bool any_card = false;     // works without ray tracing and our own light: never greyed for them by rows()
+    std::string note;         // the line under it, worked out by rows()
     std::function<void(const Set &, const Send &)> act;   // Button
 };
 

@@ -501,6 +501,7 @@ The game lays see-through sunlit copies of the floor and walls at doorways, cave
 # ---- Tab-level notices & helper_stopped ----
 Ray tracing is unavailable: %s. The game's original lighting is used.=光线追踪不可用：%s，当前使用游戏原版光照。
 Needs Ray-Traced Sun & Moon Shadows and Enhanced Sun & Moon Lighting (the Sun & Moon tab).=需先在“太阳与月亮”页签开启“光追太阳与月亮阴影”和“增强太阳与月亮光照”（或在“显示”页签选择画质预设）。
+Volumetric Lighting, Ground Mist, Weather-Based Fog and God Rays need Ray-Traced Sun & Moon Shadows (the Sun & Moon tab).=体积光、地面薄雾、天气联动雾效和耶稣光需先在“太阳与月亮”页签开启“光追太阳与月亮阴影”。
 VR only: start XIris VR to use these.=仅限 VR 模式：请启动 XIris VR 使用此页签。
 Ray-traced lighting and upscaling have stopped: xiris-helper.exe is not in the xiris folder beside d3d8.dll. Copy that folder there from the XIris download (or restore the file if your antivirus removed it), then press Restart Lighting & Upscaling.=光追光照与超分辨率已停止：d3d8.dll 同级的 xiris 文件夹中缺少 xiris-helper.exe。请从 XIris 压缩包复制该文件夹（或检查杀毒软件隔离区），然后点击“重启光照与超分辨率”。
 Ray-traced lighting and upscaling have stopped: xiris-helper.exe and d3d8.dll are from different XIris versions. Close the game, copy both from one download, and start it again.=光追光照与超分辨率已停止：xiris-helper.exe 与 d3d8.dll 版本不匹配。请关闭游戏，从同一版 XIris 中替换这两个文件后再启动。
