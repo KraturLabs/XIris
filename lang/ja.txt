@@ -509,6 +509,7 @@ The game lays see-through sunlit copies of the floor and walls at doorways, cave
 Sun shadows are unavailable. %s=太陽・月の影は利用できません。%s
 Controls that require ray tracing are unavailable with Shadow Maps.=シャドウマップ使用中は、レイトレーシングが必要な設定は利用できません。
 Lighting controls need Sun & Moon Shadows and Enhanced Sun & Moon Lighting.=照明設定には「太陽・月シャドウ」と「強化太陽・月ライティング」が必要です（「太陽と月」タブ）。
+Volumetric Lighting, Ground Mist, Weather-Based Fog and God Rays need Sun & Moon Shadows (the Sun & Moon tab).=ボリューメトリックライト、地霧、天候連動フォグ、ゴッドレイには「太陽と月」タブの「太陽・月シャドウ」が必要です。
 VR only: start XIris VR to use these.=VR 専用：使用するには XIris VR を起動してください。
 Ray-traced lighting and upscaling have stopped: xiris-helper.exe is not in the xiris folder beside d3d8.dll. Copy that folder there from the XIris download (or restore the file if your antivirus removed it), then press Restart Lighting & Upscaling.=レイトレース照明と超解像が停止しました：d3d8.dll 横の xiris フォルダに xiris-helper.exe が見つかりません。復元後に再起動を押してください。
 Ray-traced lighting and upscaling have stopped: xiris-helper.exe and d3d8.dll are from different XIris versions. Close the game, copy both from one download, and start it again.=レイトレース照明と超解像が停止しました：xiris-helper.exe と d3d8.dll のバージョンが一致しません。同じ配布物から両方コピーして再起動してください。
