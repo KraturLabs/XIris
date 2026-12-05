@@ -81,6 +81,16 @@ int main(int argc,char **argv) {
   relative=own;CHECK(!discover_pad_search(text,taken) && taken.search==pad.search);
   CHECK(VirtualProtect(reinterpret_cast<void *>(pad.call+1),4,was,&was));
  }
+ {   // A lit lantern's copied flame: the generators' own op stream (its first six bytes whole instructions, for the hook)
+     // and the model drawer's view test, its one call leading to it; a call someone else redirected is not taken
+  const auto run=discover_generator_run(text);CHECK(run && text.matches(run,"83 EC 4C 53 55 56"));
+  uintptr_t site=0,test=0;CHECK(!discover_model_view(text,site,test) && site && text.branch(site)==test);
+  DWORD was;CHECK(VirtualProtect(reinterpret_cast<void *>(site+1),4,PAGE_READWRITE,&was));
+  auto &relative=*reinterpret_cast<uint32_t *>(site+1);const auto own=relative;relative=0x70000000u-uint32_t(site);
+  uintptr_t taken_site=0,taken_test=0;CHECK(discover_model_view(text,taken_site,taken_test) && !taken_site);
+  relative=own;CHECK(!discover_model_view(text,taken_site,taken_test) && taken_site==site && taken_test==test);
+  CHECK(VirtualProtect(reinterpret_cast<void *>(site+1),4,was,&was));
+ }
  {   // The game's clock: the two tick functions 0x30 apart, both and movement on the app object the divisor setter names, the
      // frame timing among the game's own code; a tick function already taken (another tool's jump in its padding) is left alone
   GameClockSites clock{};CHECK(!discover_game_clock(text,clock));

@@ -244,6 +244,24 @@ const char *discover_legacy_shadow_branch(ClientText text, uintptr_t &branch) {
     return nullptr;
 }
 
+uintptr_t discover_generator_run(ClientText text) {
+    // sub esp,4Ch; push ebx; push ebp; push esi | mov esi,ecx; push edi; mov byte [esp+13h],0; test byte [esi+0DCh],1; je
+    return text.find("83 EC 4C 53 55 56 8B F1 57 C6 44 24 13 00 F6 86 DC 00 00 00 01 74 0C");
+}
+
+const char *discover_model_view(ClientText text, uintptr_t &site, uintptr_t &test) {
+    // The drawer passes the model's box (+0x70) and the world matrix it built; a non-zero answer skips the whole draw.
+    const auto at = text.find("8D 4D 70 8D 54 24 5C 51 8B 4C 24 14 52 E8 ?? ?? ?? ?? 85 C0 0F 85");
+    if (!at)
+        return "model view test call not found";
+    const auto target = text.branch(at + 0xd);
+    if (!target || !text.matches(target, "83 EC 60 53 56 8B 74 24 6C 57 8B 7C 24 74 33 C9 D9 06 D8 0F"))
+        return "model view test not matched";
+    site = at + 0xd;
+    test = target;
+    return nullptr;
+}
+
 const char *discover_environment_hooks(ClientText text, EnvironmentHooks &out) {
     const auto environment = text.find("81 EC 10 01 00 00 A1 ?? ?? ?? ?? 53 55 56 8B 40 0C 33 DB 57 8B E9 8B 08 53 53 50 FF 91 F4 00 00 00 8B 15 ?? ?? ?? ?? BF 01 00 00 00");
     const auto call = text.find("8B 83 ?? ?? ?? ?? 5E 85 C0 74 ?? 8B CB E8 ?? ?? ?? ?? EB ?? 8B CB E8 ?? ?? ?? ?? 8B 83 ?? ?? ?? ?? 8B CB 89 83 ?? ?? ?? ?? E8");

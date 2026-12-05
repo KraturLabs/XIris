@@ -1963,10 +1963,12 @@ namespace xi12::native
 				s.fixed_patched=true;
 			} else log("native: fixed-list scenery call not found; door and lever leaves stay on the original path");
 			log("native: owned scenery enabled; drawn into the game's own picture and depth buffer");
-			// The effect patches below change nothing on the flat screen (inventory section 5): install them only when eyes
-			// are configured, with the same test as the eye effect installs further down. A flat session never has them.
+			// The effect mesh patches below change nothing on the flat screen (inventory section 5): install them only when
+			// eyes are configured, with the same test as the eye effect installs further down. A flat session never has them.
+			// The view-box test and view gate are installed flat too: there they keep only a lit lantern's flame copied into
+			// its dark copies in view (flame_kept).
 			const bool effect_eyes=stereo_.mode || stereo_.producer.configured();
-			if(!effect_eyes) log("native: no eyes configured; effect mesh, view-box, view-gate and billboard patches not installed");
+			if(!effect_eyes) log("native: no eyes configured; effect mesh patches not installed");
 			if(effect_eyes && cfg_inspection_int("native.effect_mesh_view",1)) {
 				if(const auto missing=discover_effect_view(text)) log("native: effect meshes keep the game's camera test (%s)",missing);
 				else {
@@ -1998,7 +2000,7 @@ namespace xi12::native
 #ifdef XI12_SCENE_DEBUG
 			if(cfg_int("native.effect_alloc_census",0)) install_effect_alloc_census(text);
 #endif
-			if(effect_eyes && (view_box_mode=cfg_inspection_int("native.effect_view_generators",1))!=0) {
+			if((view_box_mode=cfg_inspection_int("native.effect_view_generators",1))!=0) {
 				const auto base=uintptr_t(GetModuleHandleW(L"FFXiMain.dll"));
 				if(const auto missing=discover_view_box(text)) { log("native: effect generators keep the game's view test (%s)",missing); view_box=0; }
 				else {
@@ -2030,7 +2032,14 @@ namespace xi12::native
 			if(const auto missing=install_lamp_emitter(text)) log("native: lamp emitter range %s; zone lamps' generators keep the game's range",missing);
 			else log("native: lamp emitter range hooked at +0x%x (zone lamps' generators keep making their flames farther away)",
 				unsigned(lamp_emitter_site-uintptr_t(GetModuleHandleW(L"FFXiMain.dll"))));
-			if(effect_eyes && (element_gate_mode=cfg_inspection_int("native.effect_view_elements",1))!=0) {
+			if(const auto missing=discover_model_view(text,model_view_site,model_view)) log("native: effect models keep the game's view test (%s)",missing);
+			else {
+				const auto relative=uint32_t(uintptr_t(&effect_model_view)-model_view_site-5);
+				if(game::write_code(model_view_site+1,&relative,4)) log("native: effect model view test call at +0x%x (test +0x%x)",
+					unsigned(model_view_site-uintptr_t(GetModuleHandleW(L"FFXiMain.dll"))),unsigned(model_view-uintptr_t(GetModuleHandleW(L"FFXiMain.dll"))));
+				else { log("native: effect model view test patch failed"); model_view_site=model_view=0; }
+			}
+			if((element_gate_mode=cfg_inspection_int("native.effect_view_elements",1))!=0) {
 				const auto base=uintptr_t(GetModuleHandleW(L"FFXiMain.dll"));
 				if(const auto missing=discover_element_gate(text)) { log("native: effect elements keep the game's view gate (%s)",missing); element_gate=0; }
 				else {
@@ -2145,6 +2154,10 @@ namespace xi12::native
 			if(view_box) {
 				for(auto &site:view_box_sites) if(site) { const auto relative=uint32_t(view_box-site-5); game::write_code(site+1,&relative,4); site=0; }
 				view_box=0; view_box_all=false;
+			}
+			if(model_view_site) {
+				const auto relative=uint32_t(model_view-model_view_site-5);
+				game::write_code(model_view_site+1,&relative,4); model_view_site=model_view=0;
 			}
 			if(element_gate) {
 				for(auto &site:element_gate_sites) if(site) { const auto relative=uint32_t(element_gate-site-5); game::write_code(site+1,&relative,4); site=0; }
@@ -2506,11 +2519,17 @@ namespace xi12::native
 		// elements with flag 0x40000 in +0x10c, which it tests against the GAME camera's frustum (a sphere at the
 		// element's origin): outside, the element is not drawn, although it keeps existing and updating. So effects
 		// behind the player were missing from the eyes. While the eyes are active (native.effect_view_elements = 1,
-			// default) the gate answers yes. Flat mode always retains the original gate. The game's update,
+			// default) the gate answers yes. Flat, it answers yes only for a lit lantern's flame copied into its dark copies
+		// (flame_kept), and is the game's for everything else. The game's update,
 		// emission and timing are untouched. Two call sites (the two update variants), found by pattern and checked.
 		static inline uintptr_t element_gate_sites[2]{}, element_gate=0;
+		// A lit lantern's flame copied into its dark copies (`flame`: its index in the lamp registry's list; look_helper.inl's
+		// flame_copies_): the game's view tests keep it in view, so its pictures are made and drawn, and copied, wherever
+		// the camera turns, as the dark copies may be on screen while the lit lantern is not.
+		static bool flame_kept(int32_t flame) { return flame>=0 && active_scenery_device && active_scenery_device->flame_copies_of(flame); }
 		// The original distance getter returns zero behind the game camera, causing op 2e/48 to erase opacity
-		// before the submit gate. In VR use that getter's own vector-length helper for either direction;
+		// before the submit gate. In VR, and for a lit lantern's copied flame (flame_kept), use that getter's own
+		// vector-length helper for either direction;
 		// the op's distance thresholds and lifetime rules still run unchanged. Other virtual getters stay original.
 		struct EffectDistanceSite { uintptr_t address=0; std::array<uint8_t,7> saved{}; };
 		static inline std::array<EffectDistanceSite,2> effect_distance_sites{};
@@ -2520,7 +2539,7 @@ namespace xi12::native
 			const auto table=*reinterpret_cast<const uintptr_t *>(element);
 			const auto getter=*reinterpret_cast<const uintptr_t *>(table+0x44);
 			float d;
-			if(element_gate_all && getter==effect_distance_getter) {
+			if(getter==effect_distance_getter && (element_gate_all || flame_kept(LampRegistry::running_flame_index()))) {
 				const auto math=*reinterpret_cast<const uintptr_t *>(effect_distance_math);
 				const auto methods=*reinterpret_cast<const uintptr_t *>(math);
 				d=reinterpret_cast<float(__thiscall *)(uintptr_t,const float *)>(*reinterpret_cast<const uintptr_t *>(methods+0x94))(
@@ -2548,7 +2567,7 @@ namespace xi12::native
 				*reinterpret_cast<const float *>(element+0x188),*reinterpret_cast<const float *>(element+0x18c),*reinterpret_cast<const float *>(element+0x190));
 #endif
 			if(element_gate_all) return true;
-			return reinterpret_cast<bool(__thiscall *)(uintptr_t)>(element_gate)(element);
+			return reinterpret_cast<bool(__thiscall *)(uintptr_t)>(element_gate)(element) || flame_kept(LampRegistry::flame_of(effect_generator(element)));
 		}
 		static const char *discover_element_gate(const ClientText &t) {
 			const auto a=t.find("8B CE E8 ?? ?? ?? ?? 84 C0 74 07 8B CE E8 ?? ?? ?? ?? 5F 5E 32 C0");
@@ -2568,7 +2587,9 @@ namespace xi12::native
 		// active (native.effect_view_generators = 1, default), a "not in view" from the game becomes "in
 		// view" when the box's origin (the matrix translation, in game-camera space) lies within the game camera's far
 		// distance: only the view part is lifted, the distance part still applies, and every other generator condition
-		// is the game's own. The generator interpreter starts no sound or script; nothing server-visible depends on it.
+		// is the game's own. Flat, and in VR too, it is "in view" for a lit lantern's flame copied into its dark copies
+		// (flame_kept: the generator being run is that flame's). The generator interpreter starts no sound or script;
+		// nothing server-visible depends on it.
 		static inline uintptr_t view_box_sites[2]{}, view_box=0;
 		static inline bool view_box_all=false;
 		static inline int view_box_mode=0;
@@ -2576,12 +2597,21 @@ namespace xi12::native
 		static bool __cdecl effect_view_box(const float *matrix,const void *box,uint32_t flag,void *occlusion) {
 			const bool game=reinterpret_cast<bool(__cdecl *)(const float *,const void *,uint32_t,void *)>(view_box)(matrix,box,flag,occlusion);
 			const float d=matrix?std::sqrt(matrix[12]*matrix[12]+matrix[13]*matrix[13]+matrix[14]*matrix[14]):-1.f;
-			const bool answer=game || (view_box_all && matrix && camera_far_>0 && d<=camera_far_);
+			const bool answer=game || (view_box_all && matrix && camera_far_>0 && d<=camera_far_) || flame_kept(LampRegistry::running_flame_index());
 #ifdef XI12_SCENE_DEBUG
 			if(element_census_file && active_scenery_device) fprintf(element_census_file,"frame %llu viewbox caller %08x game %u answer %u distance %.2f far %.2f\n",
 				static_cast<unsigned long long>(active_scenery_device->r_.frame),unsigned(uintptr_t(_ReturnAddress())),unsigned(game),unsigned(answer),d,camera_far_);
 #endif
 			return answer;
+		}
+		// An effect picture drawn as a model (an element with +0x179 set, as a lamp's big glow): the model drawer tests the
+		// model's box against the game camera's view and draws nothing out of it. For a lit lantern's flame copied into its
+		// dark copies (flame_copies_now_, while the effect dispatch draws it) the answer is "in view": the copies need the
+		// draws. One call site (client_discovery's discover_model_view).
+		static inline uintptr_t model_view_site=0, model_view=0;
+		static uint32_t __fastcall effect_model_view(uintptr_t drawer,void *,const float *matrix,const void *box) {
+			const uint32_t game=reinterpret_cast<uint32_t(__thiscall *)(uintptr_t,const float *,const void *)>(model_view)(drawer,matrix,box);
+			return game && active_scenery_device && active_scenery_device->flame_copies_now_ ? 0 : game;
 		}
 		static const char *discover_view_box(const ClientText &t) {
 			const auto a=t.find("80 E1 01 51 8B CB E8 ?? ?? ?? ?? 50 55 E8 ?? ?? ?? ?? 8B 6C 24 28 83 C4 10 84 C0");
