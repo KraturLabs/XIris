@@ -128,7 +128,7 @@ int main() {
         CHECK(s.sun_bounce == 1 && s.bounce_strength == 0.75f && s.bounce_sky == 1.f && s.bounce_colour == 0.75f && s.bounce_floor == 0.35f &&
               s.bounce_lamps == 1 && s.bounce_lamp_strength == 1.5f && s.bounce_caves == 1 && s.bounce_ours == 1 && s.bounce_fill == 0.f && s.min_light == 0.75f && s.glow_light == 0.5f);
         CHECK(s.lamps_own == 1 && s.lamp_strength == 1.75f && s.lamp_reach == 3.f && s.lamp_size == 0.f && s.lamps_place == 1 &&
-              s.lamps_add == 1 && s.lamps_body == 1 && s.lamps_single == 1 && s.lamps_all == 0 && s.lamps_indoors == 1 &&
+              s.lamps_add == 1 && s.lamps_body == 1 && s.lamps_single == 1 && s.lamps_models == 1 && s.lamps_all == 0 && s.lamps_indoors == 1 &&
               s.lamps_indoor_light == 0.5f && s.lamps_marked == 1 && s.lamps_balls == 0 && s.lamps_plants == 0);
         CHECK(s.ao == 1 && s.ao_strength == 1.f && s.ao_radius == 2.5f && s.shafts == 0 && s.glows == 0 && s.glows_still == 1 && s.eyes == 0);
         // The quality presets: each sets only its own keys (never DLSS, path tracing's switch, the frame limit or a look
@@ -799,6 +799,19 @@ int main() {
             CHECK(look_apply_command(ls, "lamps add on") && look_effective(ls).lamps_single == 1 && look_describe(ls).find("(one light a lamp)") != npos);
             for (auto bad : {"lamps single", "lamps single maybe"}) {
                 LookOptions before = ls; CHECK(!look_apply_command(ls, bad) && ls == before);
+            }
+        }
+        // Dark copies of a lamp's model lit: off at first, on from XIris's start; with lamps as our own lights, placed or added.
+        CHECK(LookOptions{}.lamps_models == 0 && look_start().lamps_models == 1 && look_values(LookOptions{}).find("\nlamps_models=0\n") != npos);
+        {
+            LookOptions lm = s;
+            CHECK(look_apply_command(lm, "sun on") && look_apply_command(lm, "sun own on") && look_apply_command(lm, "lamps on") &&
+                  look_apply_command(lm, "lamps models on") && lm.lamps_models == 1 && look_effective(lm).lamps_models == 0);   // (neither placed nor added)
+            CHECK(look_apply_command(lm, "lamps place on") && look_effective(lm).lamps_models == 1 &&
+                  look_describe(lm).find("lanterns the game leaves dark lit") != npos && look_values(lm).find("\nlamps_models=1\n") != npos);
+            CHECK(look_apply_command(lm, "lamps off") && look_effective(lm).lamps_models == 0);
+            for (auto bad : {"lamps models", "lamps models maybe"}) {
+                LookOptions before = lm; CHECK(!look_apply_command(lm, bad) && lm == before);
             }
         }
         // Which glowing things are lamps: plants and mushrooms not at the start, crystals and windows yes; each a switch,

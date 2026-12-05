@@ -181,10 +181,12 @@ bool LookLink::start(ID3D12Device *dev, ID3D12Fence *own, const std::wstring &ex
         PROCESS_INFORMATION process{};
         // The helper's alone: copied into its environment, then cleared (no later child of the game inherits it).
         SetEnvironmentVariableW(L"XI12_LOOK_TIMES", times_ ? L"1" : nullptr);
+        SetEnvironmentVariableW(L"XI12_FSR_FG", fsr_framegen_.empty() ? nullptr : fsr_framegen_.c_str());
         const BOOL created = CreateProcessW(exe.c_str(), command.data(), nullptr, nullptr, FALSE, CREATE_NO_WINDOW | CREATE_SUSPENDED,
                                             nullptr, nullptr, &startup, &process);
         const DWORD error = GetLastError();
         SetEnvironmentVariableW(L"XI12_LOOK_TIMES", nullptr);
+        SetEnvironmentVariableW(L"XI12_FSR_FG", nullptr);
         if (!created) {
             hr = HRESULT_FROM_WIN32(error);
             missing_ = error == ERROR_FILE_NOT_FOUND || error == ERROR_PATH_NOT_FOUND;

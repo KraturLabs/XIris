@@ -2,8 +2,22 @@
 
 ## Unreleased
 
-- Sun and moon shadows can use shadow maps on cards with or without ray tracing. Buildings, characters, foliage and fences cast shadows. Choose Use Shadow Maps on the Sun & Moon tab to use them on a ray-tracing card. The Low preset keeps crisp foliage and fence shadows.
+- Sun and moon shadows can use shadow maps on cards with or without ray tracing. Buildings, characters, foliage and
+  fences cast shadows. Choose Use Shadow Maps on the Sun & Moon tab to use them on a ray-tracing card. The Low preset
+  keeps crisp foliage and fence shadows.
+- New setting **Light Dark Lantern Copies** (Ray-Traced Local Lights, on by default; `/look lamps models on|off`,
+  `native.rt_lamps_models` in `xiris.ini`): some lanterns, torches and lamp posts are drawn unlit by the game while other
+  copies of the same model in the zone are lit, such as five of the sixteen wall lanterns in Upper Jeuno. Each now gets
+  the light of its nearest lit copy, from the same place in the lantern, on the same schedule (dark by day where its
+  twin is), and with Lanterns Glow From Within its glass glows as theirs does. A model counts as a lamp when three or
+  more of its copies hold a lit lamp at the same spot and it is no bigger than a lamp post; a house or wall that carries
+  a lamp is left alone.
 
+## 1.0.11
+
+- New setting for AMD's frame generation: on a Radeon RX 9000, AMD runs its newer machine-learned frame generation by
+  default. The line `native.fsr_framegen = 3.1` in `xiris.ini` (beside `d3d8.dll`) runs the older FSR 3.1 one instead,
+  which every card has; without the line, nothing changes. Read when the game starts. For KraturLabs/XIris#56.
 - The download comes with its shaders already compiled (`shader-cache.bin`, beside `d3d8.dll`). After installing or
   updating XIris, the first zones no longer freeze for up to a second or more while XIris compiles them. Copy it over
   the one in your game folder: the old one only holds the shaders of earlier versions.
