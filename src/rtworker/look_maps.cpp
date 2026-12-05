@@ -12,9 +12,11 @@
 
 namespace xi12::look {
 namespace {
-// Each cascade's half width in world units, round a point a little ahead of the camera.
-constexpr float kReach[LookMaps::kCascades] = {16.f, 64.f, 256.f, 1024.f};
-constexpr float kAhead = 0.4f;     // the cascade's middle this share of its half width ahead of the camera
+// Each cascade's half width in world units, round a point ahead of the camera. The second and third stay small so the
+// handover from the near map's fine texels is a short step (2048-texel maps: 3.9 cm and 15.6 cm squares, not 6.3
+// and 25), and the near map reaches about 20 units past a character in third person.
+constexpr float kReach[LookMaps::kCascades] = {16.f, 40.f, 160.f, 1024.f};
+constexpr float kAhead = 0.75f;    // the cascade's middle this share of its half width ahead of the camera
 constexpr float kAbove = 1500.f;   // casters this far toward the light from the middle keep their depth (farther: 0, still casting)
 constexpr float kBelow = 300.f;    // receivers this far past the cascade's own depth
 constexpr UINT kInstance = 52;     // a placement's three rows and its fade
@@ -233,21 +235,15 @@ D3D12_GPU_VIRTUAL_ADDRESS LookMaps::draw(ID3D12GraphicsCommandList *list, const 
                                          FILE *log) {
     if (!ready() || r >= kRing)
         return 0;
-    // Toward the light, and the camera: the view (row vectors, no scale) is rotation rows then the translation.
+    // Toward the light, and the camera (look_map_axes.hpp).
     float toward[3] = {-slot.sun_light[0], -slot.sun_light[1], -slot.sun_light[2]};
     const float length = std::sqrt(dot3(toward, toward));
     if (!(length > 1e-6f))
         return 0;
     for (float &t : toward)
         t /= length;
-    const float *v = slot.view;
-    const float shift[3] = {v[12], v[13], v[14]};
     float eye[3], ahead[3];
-    for (int i = 0; i < 3; ++i) {
-        const float row[3] = {v[i * 4], v[i * 4 + 1], v[i * 4 + 2]};
-        eye[i] = -dot3(shift, row);
-        ahead[i] = v[i * 4 + 2];   // the view's +z in the world
-    }
+    map_camera(slot.view, slot.projection, eye, ahead);
     // The light's own axes: across (x, the axis of the light's path), up (y), toward the light (z).
     float across[3], up[3];
     map_axes(toward, across, up);

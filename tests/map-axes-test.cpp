@@ -1,5 +1,6 @@
 // The shadow maps' axes (src/rtworker/look_map_axes.hpp), offline: on the game's path for the sun and moon, at XIris's
-// tilts, the maps' columns stay put as the light moves; the axes are square to each other and to the light.
+// tilts, the maps' columns stay put as the light moves; the axes are square to each other and to the light. And the
+// camera's place and the way it looks, for a right-handed view (FFXI's) and a left-handed one.
 #include "look_map_axes.hpp"
 #include <cmath>
 #include <cstdio>
@@ -41,6 +42,27 @@ int main() {
         float across[3], up[3];
         map_axes(toward, across, up);
         CHECK(std::fabs(dot(across, across) - 1) < 1e-5f && std::fabs(dot(across, toward)) < 1e-5f && std::fabs(dot(up, toward)) < 1e-5f);
+    }
+    // The camera: a view looking from `eye` at `at`, built as D3DX's LookAtRH (FFXI's, with P._34 = -1) and LookAtLH
+    // (P._34 = 1). Either way the maps go toward what it looks at (taking the view's +z put them behind FFXI's camera).
+    const float eye[3] = {1, 2, 3}, at[3] = {4, 2, 7}, world_up[3] = {0, -1, 0};
+    for (float hand : {-1.f, 1.f}) {
+        float z[3] = {hand * (at[0] - eye[0]), hand * (at[1] - eye[1]), hand * (at[2] - eye[2])}, x[3], y[3];
+        const float zl = std::sqrt(dot(z, z));
+        for (float &c : z) c /= zl;
+        x[0] = world_up[1] * z[2] - world_up[2] * z[1], x[1] = world_up[2] * z[0] - world_up[0] * z[2], x[2] = world_up[0] * z[1] - world_up[1] * z[0];
+        const float xl = std::sqrt(dot(x, x));
+        for (float &c : x) c /= xl;
+        y[0] = z[1] * x[2] - z[2] * x[1], y[1] = z[2] * x[0] - z[0] * x[2], y[2] = z[0] * x[1] - z[1] * x[0];
+        const float view[16] = {x[0], y[0], z[0], 0, x[1], y[1], z[1], 0, x[2], y[2], z[2], 0,
+                                -dot(x, eye), -dot(y, eye), -dot(z, eye), 1};
+        float projection[16] = {};
+        projection[11] = hand;
+        float place[3], ahead[3];
+        map_camera(view, projection, place, ahead);
+        const float to[3] = {(at[0] - eye[0]) / 5, (at[1] - eye[1]) / 5, (at[2] - eye[2]) / 5};   // (3, 0, 4) over its length
+        CHECK(std::fabs(place[0] - eye[0]) < 1e-4f && std::fabs(place[1] - eye[1]) < 1e-4f && std::fabs(place[2] - eye[2]) < 1e-4f);
+        CHECK(dot(ahead, to) > 0.9999f);
     }
     std::printf("map axes: %u checks passed\n", checks);
     return 0;

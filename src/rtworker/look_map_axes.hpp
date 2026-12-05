@@ -21,4 +21,15 @@ inline void map_axes(const float toward[3], float across[3], float up[3]) {
     up[1] = toward[2] * across[0] - toward[0] * across[2];
     up[2] = toward[0] * across[1] - toward[1] * across[0];
 }
+// The camera's place and the way it looks, in the world, from the view (row vectors, no scale: rotation rows, then the
+// translation) and the projection: the view's +z with a left-handed projection (P._34 = 1), -z with FFXI's right-handed
+// one (P._34 = -1). The maps are placed ahead of it.
+inline void map_camera(const float view[16], const float projection[16], float eye[3], float ahead[3]) {
+    const float facing = projection[11] < 0.f ? -1.f : 1.f;
+    for (int i = 0; i < 3; ++i) {
+        const float *row = view + i * 4;
+        eye[i] = -(view[12] * row[0] + view[13] * row[1] + view[14] * row[2]);
+        ahead[i] = facing * row[2];
+    }
+}
 }

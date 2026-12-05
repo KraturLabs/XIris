@@ -100,7 +100,8 @@ cbuffer job : register(b0) {
     // (gate.z, gate.w: contact shading's reach in units, and the view distance it stops at; gate.x there: 1 where the
     // characters wrote their lamp surface, with its normal, this frame. Its `occlusion` program only.)
     float4 gate;             // x: the turned faces' rule, its gate in units (0 off; 0.25 to 20); y: soft edges (with our
-                             // own light, in the picture): the nearest blocker for look_soft.hlsl's filter
+                             // own light, in the picture): the nearest blocker for look_soft.hlsl's filter; its value
+                             // 2 tan(half the light's size), 0 off
     float self_pass;         // how much of a plant's shadow on its own cards is left out: 0 none (as it was), 1 all
     float edge;              // lens-edge lighting (VR; edge_block()): its angle's tangent squared; 0 off
     float streaks;           // screen streaks from the sun (`shafts`; flat play): 0 none, else gathered
@@ -286,9 +287,10 @@ float map_cover(uint c, float4 h, float2 uv, float footprint, bool leaf, out flo
 }
 // The maps' answer at world point `p` (map_cover's): the finest map that holds p answers, its outer tenth fading into
 // the next map's answer so a shadow does not sharpen in one step as you walk up to it; outside them all the light
-// gets through.
+// gets through. `spread` (soft edges: 2 / gate.y): a shadowed point's blocker is put at least this many texel widths
+// away, so the soft-edge filter widens the edge to two of the answering map's texels and its steps blend away.
 static const float kMapBlend = 0.1;
-float map_shadow(float3 p, float footprint, out float distance, bool leaf = false) {
+float map_shadow(float3 p, float footprint, out float distance, bool leaf = false, float spread = 0) {
     distance = 0;
     const uint count = maps.Load(0);
     const float4 h = float4(p, 1);
@@ -298,12 +300,18 @@ float map_shadow(float3 p, float footprint, out float distance, bool leaf = fals
         if (inside < 0)
             continue;
         float cover = map_cover(c, h, uv, footprint, leaf, distance);
+        float texel = asfloat(maps.Load(16 + c * 64 + 48));
         if (inside < kMapBlend && c + 1 < count) {
             const float2 next = map_uv(c + 1, h);
             float far;
-            if (map_inside(c + 1, next) >= 0)
-                cover = lerp(map_cover(c + 1, h, next, footprint, leaf, far), cover, smoothstep(0, kMapBlend, inside));
+            if (map_inside(c + 1, next) >= 0) {
+                const float near = smoothstep(0, kMapBlend, inside);
+                cover = lerp(map_cover(c + 1, h, next, footprint, leaf, far), cover, near);
+                texel = lerp(asfloat(maps.Load(16 + (c + 1) * 64 + 48)), texel, near);
+            }
         }
+        if (cover > 0)
+            distance = max(distance, spread * texel);
         return cover;
     }
     return 0;
@@ -315,13 +323,15 @@ float blocked(RayDesc ray, float footprint, uint2 px, inout uint candidates, ino
     return map_shadow(ray.Origin + ray.Direction * max(ray.TMin, body_gap), footprint, distance);
 }
 // From a face turned from the light: half a unit toward it first, past the face's own rock at its edge (shortcut: a fixed
-// step where the rays pass the rock's own faces one by one; a thicker rock shades the face).
+// step where the rays pass the rock's own faces one by one; a thicker rock shades the face). These two give the soft
+// edges' blocker (`map_spread`); only the sun pass's main build calls them here.
+float map_spread() { return gate.y > 0 ? 2 / gate.y : 0; }
 float beyond(RayDesc ray, float footprint, uint2 px, inout uint candidates, inout uint body_rays, out float distance) {
-    return map_shadow(ray.Origin + ray.Direction * (ray.TMin + 0.5), footprint, distance);
+    return map_shadow(ray.Origin + ray.Direction * (ray.TMin + 0.5), footprint, distance, false, map_spread());
 }
 float nearest(RayDesc ray, float footprint, uint2 px, inout uint candidates, inout uint body_rays, out float distance, float body_gap = 0,
              uint own = no_plant, bool cutouts = true) {
-    return map_shadow(ray.Origin + ray.Direction * max(ray.TMin, body_gap), footprint, distance);
+    return map_shadow(ray.Origin + ray.Direction * max(ray.TMin, body_gap), footprint, distance, false, map_spread());
 }
 #else
 // One ray toward the light: the scenery's casters, an alpha-tested one kept when it casts at this pixel
@@ -518,7 +528,7 @@ float2 sun_pixel(uint2 xy) {
 #ifdef SHADOW_MAPS
             if (marked && gap == 0) {
                 float distance;
-                hit = map_shadow(ray.Origin, footprint, distance, true);
+                hit = map_shadow(ray.Origin, footprint, distance, true, map_spread());
                 if (soft) shaded = float2(hit, distance);
             } else
 #endif

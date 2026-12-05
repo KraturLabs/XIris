@@ -2,8 +2,8 @@
 // The sun's and moon's shadow without ray tracing: shadow maps. Each job that asks for them, before its sun pass, this
 // draws from the light what the rays would meet: the placements the renderer sent with the picture's frame
 // (LookScene::casters: our scenery, its cut-outs by the ray's own rule, each fading cut-out by its fade) and the bodies
-// our main view drew (the bodies pool, look_bodies.hpp), into kCascades depth maps round the camera, each four times as
-// wide as the one before. look_sun.hlsl's SHADOW_MAPS build then asks the maps where a ray would have gone: the same
+// our main view drew (the bodies pool, look_bodies.hpp), into kCascades depth maps ahead of the camera, each wider
+// than the one before. look_sun.hlsl's SHADOW_MAPS build then asks the maps where a ray would have gone: the same
 // light, strength, soft edges and light shafts, only the test for a blocker changes. Used on a card without ray tracing,
 // or on any card when the renderer asks for it (Slot::sun_maps).
 //
