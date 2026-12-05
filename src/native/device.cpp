@@ -2863,7 +2863,7 @@ namespace xi12::native
 			if(draw_flat && !look_in_eyes() && look_sun_frame(s.registry,eye,light,color,sun_targets))
 			{
 				s.color.rock_soft(look_used_.rock_soft); s.color.night(night_ambient_,night_moon_);
-				s.color.material_maps(look_used_.material_maps,material_pack_dir(),look_used_.material_check!=0,
+				s.color.material_maps(look_used_.material_maps,look_used_.material_depth,material_pack_dir(),look_used_.material_check!=0,
 				    look_traced_wanted() && look_used_.traced_surfaces && look_used_.traced_shine>0);
 				s.color.sun_targets(sun_targets,look_used_.sun_cutouts!=0,look_used_.view==ViewSunOnly,look_used_.sun_rock==RockFlat,look_used_.sun_darkness,
 					look_used_.game_light!=0,1.f-look_used_.paint_shade,sun_all_on_,sun_fixed_kept_,

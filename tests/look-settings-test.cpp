@@ -1388,6 +1388,8 @@ int main() {
               look_values(w).find("\ntraced_water=0.700\n") != std::string::npos && look_apply_command(w, "traced water 0"));
         CHECK(start.material_maps == 0.f && look_apply_command(w, "traced maps 1.5") && w.material_maps == 1.5f && !look_apply_command(w, "traced maps 4") &&
               look_values(w).find("\nmaterial_maps=1.500\n") != std::string::npos && look_apply_command(w, "traced maps 0"));
+        CHECK(start.material_depth == 0.f && look_apply_command(w, "traced depth 0.5") && w.material_depth == 0.5f && !look_apply_command(w, "traced depth 4") &&
+              look_values(w).find("\nmaterial_depth=0.500\n") != std::string::npos && look_apply_command(w, "traced depth 0"));
         CHECK(start.material_check == 0 && look_apply_command(w, "traced mapscheck on") && w.material_check == 1 &&
               look_values(w).find("\nmaterial_check=1\n") != std::string::npos && look_apply_command(w, "traced mapscheck off"));
         // The air by the game's fog range: off at start.

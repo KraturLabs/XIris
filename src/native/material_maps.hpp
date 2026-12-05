@@ -36,14 +36,18 @@ MaterialLabel material_label(uint64_t identity, const char (&model)[17]);
 // maps/<first two hex digits>/<16 hex digits>.vmat: "VMAT", version 1, width, height, levels, then the normal map's BC5
 // levels (x, y; DirectX: green toward +v), then the roughness / metal map's. Both sides a multiple of 4, the last level
 // at least 4 texels a side.
+// Beside it, optional, <16 hex digits>.vhgt (Texture Foundry's normal_maps.write_xiris_pack): "VHGT", version 1, the same
+// width, height and levels, then the height map's BC4 levels (white high, each texture stretched to its whole range).
 struct MaterialFile {
     uint32_t width = 0, height = 0, levels = 0;
     const uint8_t *normal = nullptr, *rough_metal = nullptr;   // into the file's bytes
+    const uint8_t *height_map = nullptr;                       // into the .vhgt's bytes (read_height; none: no depth)
     size_t chain = 0;                                          // the bytes of each map's levels
     bool read(const std::vector<uint8_t> &file);
+    bool read_height(const std::vector<uint8_t> &file);       // after read: false (and none) unless it fits this map
     static size_t level_bytes(uint32_t w, uint32_t h) { return size_t((w + 3) / 4) * ((h + 3) / 4) * 16; }
 };
-std::wstring material_path(const std::wstring &dir, uint64_t map_key);
+std::wstring material_path(const std::wstring &dir, uint64_t map_key, const wchar_t *kind = L".vmat");
 // The pack's folder: `native.material_pack` in xiris.ini, or `materials` beside the renderer (resolved once).
 const std::wstring &material_pack_dir();
 
@@ -64,11 +68,11 @@ class MaterialMaps {
     // At the start of a colour pass, where a submission is safe: a new frame's reading budget; maps no frame has
     // needed for about a minute are let go.
     void begin(Renderer &r);
-    // `image`'s maps: its two views (normal, roughness / metal). Found by the picture's bytes, else by `identity` (the
+    // `image`'s maps: its views (normal, roughness / metal, height; the height's ptr 0 where the pack has none). Found by the picture's bytes, else by `identity` (the
     // texture's name as the game holds it; 0: unknown) in the names file. With `may_read` (before the pass's draws, where a
     // submission is safe), read and put on the GPU at its first use while the frame's budget lasts. False: none (no pack,
     // a texture the pack does not know, its picture still being written, or not read yet).
-    bool prepare(Renderer &r, Image &image, D3D12_CPU_DESCRIPTOR_HANDLE (&views)[2], bool may_read, uint64_t identity);
+    bool prepare(Renderer &r, Image &image, D3D12_CPU_DESCRIPTOR_HANDLE (&views)[3], bool may_read, uint64_t identity);
     uint64_t spent() const { return spent_; }   // the bytes read this frame
     // The frame's draws of our own light (for the log): all, the game's bump pieces, cut-outs, those without a texture.
     void census(unsigned draws, unsigned bump, unsigned cut, unsigned plain) { census_[0] = draws, census_[1] = bump, census_[2] = cut, census_[3] = plain; }
@@ -76,8 +80,8 @@ class MaterialMaps {
 
   private:
     struct Map {
-        ID3D12Resource *res[2]{};
-        unsigned srv[2]{~0u, ~0u};
+        ID3D12Resource *res[3]{};
+        unsigned srv[3]{~0u, ~0u, ~0u};
         uint64_t used = 0;
     };
     bool load(Renderer &r, uint64_t key, Map &out);
@@ -87,6 +91,6 @@ class MaterialMaps {
     bool tried_ = false;
     std::unordered_map<uint64_t, Map> maps_;
     uint64_t spent_ = 0, frame_ = 0, swept_ = 0;
-    unsigned known_ = 0, by_name_ = 0, unknown_ = 0, failed_ = 0, logged_ = 0, census_[4]{}, waiting_ = 0;
+    unsigned known_ = 0, by_name_ = 0, unknown_ = 0, failed_ = 0, bad_heights_ = 0, logged_ = 0, census_[4]{}, waiting_ = 0;
 };
 } // namespace xi12::native

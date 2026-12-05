@@ -314,6 +314,9 @@ struct LookOptions {
     // bounces, mirrors and grain remover; with surface shine, each texel's roughness makes its mirror sharper or blurrier,
     // stronger or weaker. Their tilt: 0 none (the start), 1 as the pack made it, to 3.
     float material_maps = 0.f;
+    // ... their depth: the pack's height maps (Texture Foundry's) sunk into the surface by parallax, 0 none (the start),
+    // 1 the whole height 3% of the texture's width deep (scenery_renderer.hpp kMaterialDepth), to 3.
+    float material_depth = 0.f;
     // ... and their check (not remembered by the add-on): green over our scenery where its texture has maps, red where the
     // pack has none for it; the textures are looked up with the dial at 0 too.
     uint32_t material_check = 0;
@@ -407,7 +410,7 @@ inline bool LookOptions::operator==(const LookOptions &o) const {
         && traced == o.traced && traced_bounces == o.traced_bounces && traced_characters == o.traced_characters && traced_view == o.traced_view
         && traced_lamps == o.traced_lamps && traced_preset == o.traced_preset && spell_light == o.spell_light && spell_reach == o.spell_reach
         && traced_shine == o.traced_shine && traced_rough == o.traced_rough && traced_dlss == o.traced_dlss && traced_surfaces == o.traced_surfaces && traced_screen == o.traced_screen && traced_water == o.traced_water
-        && material_maps == o.material_maps && material_check == o.material_check
+        && material_maps == o.material_maps && material_depth == o.material_depth && material_check == o.material_check
         && traced_sky == o.traced_sky;
 }
 // Darker nights' share of the night by the Vana'diel minute of the day (0 to 1440): none from 07:00 to 17:00, rising to all

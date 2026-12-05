@@ -111,6 +111,7 @@ const std::unordered_map<std::string, Form> &commands() {
         { "traced_shine", cmd_number("traced shine") },
         { "traced_rough", cmd_number("traced rough") }, { "traced_surfaces", cmd_switch("traced surfaces") }, { "traced_water", cmd_number("traced water") },
         { "traced_screen", cmd_switch("traced screen") }, { "material_maps", cmd_number("traced maps") },
+        { "material_depth", cmd_number("traced depth") },
         { "shafts", cmd_switch("shafts") }, { "glows", cmd_switch("glows") }, { "glows_still", cmd_switch("glows still") },
         { "lamp_halos", cmd_switch("glows lamps") }, { "shaft_strength", cmd_number("shafts strength") }, { "air_fog", cmd_number("shafts fog") },
         { "streaks", cmd_number("shafts streaks") }, { "mist", cmd_number("mist") }, { "gear_shine", cmd_switch("sun gearshine") },
@@ -380,7 +381,10 @@ std::vector<Row> sun(const C &c) {
             "stone, sand, wood and gear catch the sun, moon and lamps in their grain; with Path Tracing reflections, "
             "smooth spots reflect more than rough ones. Needs the pack in the \"materials\" folder beside XIris. 0%: off.")
             .indent(1).off(!own).step(10),
-        state(c.num("material_maps") > 0 && c.has("state_materials") && !c.is("state_materials", "off")
+        slider("material_depth", "Material Depth", 0, 300, PCT, 100, "Depth from the material pack's height maps: stones, "
+            "bricks and planks look sunk in and hide what lies behind them as you pass. Needs a pack with height maps "
+            "(Texture Foundry makes them). 0%: off.").indent(1).off(!own).step(10),
+        state((c.num("material_maps") > 0 || c.num("material_depth") > 0) && c.has("state_materials") && !c.is("state_materials", "off")
             ? f(tr("Material maps: %s."), c.get("state_materials")->c_str()) : ""),
         state("Characters cast shadows while on screen. Indoor zones can keep their original lighting on the Local Lights tab."),
     };
@@ -859,7 +863,7 @@ const std::vector<std::string> &order() {
         "lamps_indoor_light", "lamps_indoors", "lamps_marked", "lamps_own", "ao_strength", "ao_radius", "ao_bodies", "bodies_pixel", "dlss_effects",
         "traced_bounces", "traced_characters", "traced_lamps", "traced_preset", "traced_shine", "traced_rough", "traced_sky",
         "traced_dlss", "traced", "spell_light", "spell_reach", "paint_shade", "air_fog", "streaks", "halos", "mist", "gear_shine",
-        "traced_dome", "traced_surfaces", "traced_screen", "traced_water", "traced_regen", "material_maps", "ao", "shaft_strength", "shafts",
+        "traced_dome", "traced_surfaces", "traced_screen", "traced_water", "traced_regen", "material_maps", "material_depth", "ao", "shaft_strength", "shafts",
         "glows_still", "glows", "lamp_halos", "sun_own",
         "sun_strength", "sun_darkness", "sun_characters_shade", "sun", "upscaler", "dlss", "vr_dlss", "vr_edge", "vr_spacewarp", "framegen_by",
         "framegen", "show_fps", "panel_size" };

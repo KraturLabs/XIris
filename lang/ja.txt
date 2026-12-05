@@ -203,6 +203,8 @@ How high above the horizon the fade starts. Higher: a longer, gentler dawn and d
 Surfaces=マテリアル表面
 Material Maps=マテリアルマップ強度
 Surface detail from a material pack (none is included): stone, sand, wood and gear catch the sun, moon and lamps in their grain; with Path Tracing reflections, smooth spots reflect more than rough ones. Needs the pack in the "materials" folder beside XIris. 0%: off.=外部マテリアルパック（同梱なし）の法線・粗さ情報で石・砂・木・装備の質感を高めます。XIris 横の materials フォルダに配置してください。0% でオフ。
+Material Depth=マテリアルの深さ
+Depth from the material pack's height maps: stones, bricks and planks look sunk in and hide what lies behind them as you pass. Needs a pack with height maps (Texture Foundry makes them). 0%: off.=マテリアルパックの高さ情報で石・レンガ・板に奥行きを付け、手前のものが奥を隠すように見せます。高さマップ入りのパックが必要です（Texture Foundry で作成）。0% でオフ。
 Material maps: %s.=マテリアルマップ：%s。
 Characters cast shadows while on screen. Indoor zones can keep their original lighting on the Local Lights tab.=キャラクターは画面内にいる間だけ影を落とします。屋内エリアは「ローカルライト」タブで元のライティングのままにできます。
 

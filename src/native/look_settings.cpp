@@ -230,6 +230,7 @@ void look_read_ini(LookOptions &o, const std::function<std::string(const char *k
         {"native.rt_paint_shade", 0, 1, &LookOptions::paint_shade}, {"native.air_fog", 0, 1, &LookOptions::air_fog},
         {"native.rt_streaks", 0, 1, &LookOptions::streaks}, {"native.rt_halos", 0, 1, &LookOptions::halos},
         {"native.rt_traced_water", 0, 1, &LookOptions::traced_water}, {"native.material_maps", 0, 3, &LookOptions::material_maps},
+        {"native.material_depth", 0, 3, &LookOptions::material_depth},
         {"native.rt_traced_characters", 0.5f, 3, &LookOptions::traced_characters},
         {"native.rt_traced_shine", 0, 1, &LookOptions::traced_shine}, {"native.rt_traced_rough", 0.05f, 1, &LookOptions::traced_rough},
         {"native.rt_traced_sky", 0, 1, &LookOptions::traced_sky},
@@ -521,6 +522,8 @@ bool look_apply_command(LookOptions &o, const char *line) {
         ok = number(count, 0.05f, 1, next.traced_rough);
     } else if (n == 3 && is(verb, "traced") && is(word, "maps")) {   // ... the material maps' tilt, 0 (none) to 3
         ok = number(count, 0, 3, next.material_maps);
+    } else if (n == 3 && is(verb, "traced") && is(word, "depth")) {   // ... their height maps' depth, 0 (none) to 3
+        ok = number(count, 0, 3, next.material_depth);
     } else if (n == 3 && is(verb, "traced") && is(word, "mapscheck")) {   // ... and their check: which textures have them
         ok = flag(count, "off", "on", next.material_check);
     } else if (n == 3 && is(verb, "traced") && is(word, "sky")) {   // ... the sky by direction, 0 to 1
@@ -1029,9 +1032,9 @@ std::string look_values(const LookOptions &o) {
              o.traced_shine, o.traced_rough, o.traced_dlss, o.traced_sky, o.paint_shade, o.air_fog, o.gear_shine, o.traced_dome,
              o.traced_surfaces, o.streaks, o.traced_screen, o.halos, o.traced_water, o.lamps_far, o.cel, o.cel_outline, o.cel_width, o.cel_detail, o.cel_fade, o.cel_shade, o.cel_tones);
     char maps[640];   // (the held time of day added: room to spare)
-    snprintf(maps, sizeof maps, "material_maps=%.3f\nmaterial_check=%u\nfps_limit=%u\nfps_background=%u\ncutscene_speed=%u\nframegen=%u\nvr_spacewarp=%u\n"
+    snprintf(maps, sizeof maps, "material_maps=%.3f\nmaterial_depth=%.3f\nmaterial_check=%u\nfps_limit=%u\nfps_background=%u\ncutscene_speed=%u\nframegen=%u\nvr_spacewarp=%u\n"
              "preset=%u\npreset_keys=%s\nupscaler=%u\nframegen_by=%u\ntraced_regen=%u\nsun_stage=%u\nsun_hour=%.3f\nsun_run=%u\nsun_day_minutes=%.3f\nsun_maps=%u\n",
-             o.material_maps, o.material_check, o.fps_limit, o.fps_background, o.cutscene_speed, o.framegen, o.vr_spacewarp,
+             o.material_maps, o.material_depth, o.material_check, o.fps_limit, o.fps_background, o.cutscene_speed, o.framegen, o.vr_spacewarp,
              look_preset_of(o), look_preset_keys(), o.upscaler, o.framegen_by, o.traced_regen, o.sun_stage, o.sun_hour, o.sun_run, o.sun_day_minutes,
              o.sun_maps);
     std::string on, off;   // what the chosen diagnostics check holds (the panel's Diagnostics tab says so)

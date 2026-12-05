@@ -203,6 +203,8 @@ How high above the horizon the fade starts. Higher: a longer, gentler dawn and d
 Surfaces=材质表面
 Material Maps=材质贴图强度 (Material Maps)
 Surface detail from a material pack (none is included): stone, sand, wood and gear catch the sun, moon and lamps in their grain; with Path Tracing reflections, smooth spots reflect more than rough ones. Needs the pack in the "materials" folder beside XIris. 0%: off.=使用外部法线/粗糙度材质包（XIris 不自带）增强石材、沙地、木材与装备质感；需将材质包放于 XIris 同级 materials 文件夹。0% 为关闭。
+Material Depth=材质深度 (Material Depth)
+Depth from the material pack's height maps: stones, bricks and planks look sunk in and hide what lies behind them as you pass. Needs a pack with height maps (Texture Foundry makes them). 0%: off.=使用材质包的高度贴图让石块、砖块与木板呈现凹凸深度，并在移动时遮挡其后的部分；需带高度贴图的材质包（可由 Texture Foundry 生成）。0% 为关闭。
 Material maps: %s.=材质贴图状态：%s。
 Characters cast shadows while on screen. Indoor zones can keep their original lighting on the Local Lights tab.=角色仅在屏幕内时投射阴影。室内区域可在“局部光源”页签保留原版光照。
 

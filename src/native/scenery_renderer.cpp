@@ -41,9 +41,11 @@ cbuffer Object : register(b0) {
  float4 least;      // bounce light: the least light anywhere, a colour (minimum brightness; 0 none), meters or not
  float4 maps;       // material maps (material_maps.hpp): x their tilt's strength on this draw (0: none); y the check view:
                     // 1 maps, 2 missing from pack, 3 + class for labelled scenery (class 0 unassigned). z is its roughness byte.
+ float4 relief;     // material depth: x the height map's whole depth in the texture's own size (0: none, or no height map)
 };
 Texture2D base_map : register(t0); Texture2D normal_map : register(t1);
 Texture2D mat_normal : register(t2); Texture2D mat_rm : register(t3);   // the material maps (empty views without)
+Texture2D mat_height : register(t4);   // ... and their height map (Texture Foundry's .vhgt; white high)
 SamplerState sampler0 : register(s0); SamplerState sampler1 : register(s1);
 )" R"(
 // Bounce light: the helper's light meters, and how they are read (the same
@@ -246,6 +248,30 @@ OwnOut ps_sun_own(OwnVertex o) {
  // strength, less its average tilt (its last level: ground tiles laid at different turns lit each tile apart, Vana's
  // checkerboard), and never past 72 degrees. Empty views (no maps) give none.
  const float3 dp1=ddx(o.at.xyz),dp2=ddy(o.at.xyz); const float2 du1=ddx(o.v.uv),du2=ddy(o.v.uv);
+)" R"(
+ // Material depth (parallax occlusion): the view's ray, entering the surface at this pixel, walks down through the height
+ // map (its top at the surface) to where it first meets it, and that texel is drawn here instead, its colour and every
+ // map. The frame as bend()'s, from the slopes (the meshes carry no tangents); the walk's samples keep the pixel's own
+ // slopes, so the map's level does not jump at the steps. Edges, depth and the traced light keep the flat surface.
+ [branch] if(relief.x>0) {
+  float3 f=cross(dp2,dp1); f=dot(f,f)>0 ? normalize(f) : -normalize(o.at.xyz);
+  const float3 e=normalize(o.at.xyz); if(dot(f,e)>0) f=-f;
+  const float3 p2=cross(dp2,f),p1=cross(f,dp1); const float s=dot(cross(dp1,dp2),f)<0 ? -1 : 1;
+  const float3 t=(p2*du1.x+p1*du2.x)*s,b=(p2*du1.y+p1*du2.y)*s;
+  const float len=max(dot(t,t),dot(b,b));
+  if(len>1e-20) {
+   // the uv the ray moves going the whole depth down (at a grazing look no more than 5 times the depth)
+   const float facing=max(-dot(e,f),.2); const float2 down=float2(dot(t,e),dot(b,e))*rsqrt(len)/facing*relief.x;
+   const float dz=1/lerp(24,8,facing);   // more steps the lower the look
+   float depth=0,under=1-mat_height.SampleGrad(sampler0,o.v.uv,du1,du2).r,above=under;
+   [loop] for(int i=0;i<25 && depth<under;++i) {
+    above=under-depth; depth+=dz;
+    under=1-mat_height.SampleGrad(sampler0,o.v.uv+down*depth,du1,du2).r;
+   }
+   // between the last two steps, where the ray crossed the height
+   if(depth>0) o.v.uv+=down*(depth-dz*(depth-under)/max(depth-under+above,1e-5));
+  }
+ }
  float2 tilt=(mat_normal.Sample(sampler0,o.v.uv).rg-mat_normal.SampleLevel(sampler0,o.v.uv,16).rg)*2*maps.x;
  if(dot(tilt,tilt)>.9025) tilt*=.95*rsqrt(dot(tilt,tilt));
  float map_rough=0;
@@ -403,6 +429,7 @@ struct Constants {
  XMFLOAT4 closed;   // ... and closed-in places
  XMFLOAT4 least;    // ... and the least light anywhere
  XMFLOAT4 maps;     // the material maps' strength on this draw (0: none)
+ XMFLOAT4 relief;   // material depth on this draw (0: none)
 };
 static_assert(offsetof(Constants,bounce)%16==0 && sizeof(Constants)%16==0,"the shader's Object block");
 XMFLOAT4 unpack_color(DWORD value) { return {float((value>>16)&255)/255,float((value>>8)&255)/255,float(value&255)/255,float(value>>24)/255}; }
@@ -412,8 +439,8 @@ bool SceneryRenderer::pipeline() {
     if (root_) return true;
     if (pipeline_attempted_) return false;
     pipeline_attempted_ = true;
-    // (the base map, the game's bump map, and the material maps' two)
-    D3D12_DESCRIPTOR_RANGE textures{D3D12_DESCRIPTOR_RANGE_TYPE_SRV,4,0,0,0}, sampler{D3D12_DESCRIPTOR_RANGE_TYPE_SAMPLER,2,0,0,0}, shadows{D3D12_DESCRIPTOR_RANGE_TYPE_SRV,2,8,0,0};
+    // (the base map, the game's bump map, and the material maps' three)
+    D3D12_DESCRIPTOR_RANGE textures{D3D12_DESCRIPTOR_RANGE_TYPE_SRV,5,0,0,0}, sampler{D3D12_DESCRIPTOR_RANGE_TYPE_SAMPLER,2,0,0,0}, shadows{D3D12_DESCRIPTOR_RANGE_TYPE_SRV,2,8,0,0};
     D3D12_DESCRIPTOR_RANGE bounce_pictures{D3D12_DESCRIPTOR_RANGE_TYPE_SRV,2,36,0,0};   // bounce light: the meters' light and reach
     D3D12_ROOT_PARAMETER parameters[5]{};
     parameters[0].ParameterType=D3D12_ROOT_PARAMETER_TYPE_CBV;
@@ -890,14 +917,14 @@ bool SceneryRenderer::render_depth(const SceneRegistry &scene,const SceneryTarge
             if(e.buffer!=d.buffer || e.pose!=d.pose || cut(e)!=cut(d)) break;
         }
         const auto &s=d.asset->surfaces[d.surface]; const auto &b=*d.buffer;
-        D3D12_CPU_DESCRIPTOR_HANDLE textures[4]{r_->null_srv_2d,r_->null_srv_2d,r_->null_srv_2d,r_->null_srv_2d};
+        D3D12_CPU_DESCRIPTOR_HANDLE textures[5]{r_->null_srv_2d,r_->null_srv_2d,r_->null_srv_2d,r_->null_srv_2d,r_->null_srv_2d};
         if(cut(d) && s.texture) {
             auto &image=static_cast<Texture8 *>(s.texture.Get())->img; image.upload_dirty(device_);
             if(!image.res || image.srv==UINT_MAX) continue;
             r_->transition(image.res,image.state,D3D12_RESOURCE_STATE_PIXEL_SHADER_RESOURCE); textures[0]=r_->srv_cpu.at(image.srv);
         }
         if(int(cut(d))!=bound_cut) {bound_cut=int(cut(d)); r_->list->SetGraphicsRootConstantBufferView(0,constants.gpu+block*bound_cut);}
-        if(textures[0].ptr!=bound_texture) {r_->list->SetGraphicsRootDescriptorTable(1,r_->gpu_srv_table(textures,4)); bound_texture=textures[0].ptr;}
+        if(textures[0].ptr!=bound_texture) {r_->list->SetGraphicsRootDescriptorTable(1,r_->gpu_srv_table(textures,5)); bound_texture=textures[0].ptr;}
         const D3D12_VERTEX_BUFFER_VIEW streams[]{b.positions[d.pose],b.attributes,
             {clips.gpu+first*sizeof(XMFLOAT4X4),UINT((end-first)*sizeof(XMFLOAT4X4)),UINT(sizeof(XMFLOAT4X4))}};
         r_->list->IASetVertexBuffers(0,3,streams); r_->list->IASetIndexBuffer(&b.indices); r_->list->DrawIndexedInstanced(b.count,UINT(end-first),0,0,0);
@@ -953,14 +980,14 @@ bool SceneryRenderer::render(const SceneRegistry &scene,const SceneryTarget &tar
     // Material maps on our own light's pieces (the bump pieces' in place of the game's own): read and put on the GPU here,
     // before the pass sets its state (a large upload may submit the list), as far as the frame's budget goes; a piece
     // whose maps wait draws without them this frame.
-    const bool maps=sun_own_ && (material_strength_>0 || material_check_) && materials_.ready();
+    const bool maps=sun_own_ && (material_strength_>0 || material_depth_>0 || material_check_) && materials_.ready();
     if(sun_own_ && material_labels_ && (!material_grids_.res || material_grids_.any_dirty))
         prepare_material_grids(material_grids_,device_);
     const bool grids=material_grids_.srv!=UINT_MAX && !material_grids_.any_dirty;
     const auto mappable=[](const SceneObject &o,const ScenerySurface &s) { return s.texture && o.alpha_mode!=1; };
     if(maps) {
         materials_.begin(*r_);
-        D3D12_CPU_DESCRIPTOR_HANDLE views[2];
+        D3D12_CPU_DESCRIPTOR_HANDLE views[3];
         unsigned bump=0,cut=0,plain=0;
         for(const auto &d:opaque) {
             const auto &s=d.asset->surfaces[d.surface];
@@ -994,7 +1021,7 @@ bool SceneryRenderer::render(const SceneRegistry &scene,const SceneryTarget &tar
     // Descriptor tables and the pipeline are set only when they differ from the previous draw. The two sampler
     // tables (wrap, and clamp for alpha mode 2) are built once.
     ID3D12PipelineState *bound_pso=nullptr;
-    SIZE_T bound_textures[4]{SIZE_MAX,SIZE_MAX,SIZE_MAX,SIZE_MAX},bound_shadow[2]{SIZE_MAX,SIZE_MAX}; int bound_sampler=-1;
+    SIZE_T bound_textures[5]{SIZE_MAX,SIZE_MAX,SIZE_MAX,SIZE_MAX,SIZE_MAX},bound_shadow[2]{SIZE_MAX,SIZE_MAX}; int bound_sampler=-1;
     D3D12_GPU_DESCRIPTOR_HANDLE sampler_tables[2]{}; bool sampler_ready[2]{};
     for(const auto &draw:opaque) {
         const auto &o=*draw.object; const auto &s=draw.asset->surfaces[draw.surface]; const auto &b=*draw.buffer;
@@ -1003,7 +1030,7 @@ bool SceneryRenderer::render(const SceneRegistry &scene,const SceneryTarget &tar
         // The transport drawer sets the opaque bias once for all its parts (discover_rigid_model).
         const auto bias=*reinterpret_cast<const DWORD *>(scene.scenery_layout.bias[!rigid && s.blend?1:0]) & 31;
         auto *pso=state(target.color,target.depth,s,o.reverse_cull,bias,false,rigid,o.alpha_mode!=1); if(!pso) {complete=false;continue;}
-        D3D12_CPU_DESCRIPTOR_HANDLE textures[4]{r_->null_srv_2d,r_->null_srv_2d,r_->null_srv_2d,r_->null_srv_2d};
+        D3D12_CPU_DESCRIPTOR_HANDLE textures[5]{r_->null_srv_2d,r_->null_srv_2d,r_->null_srv_2d,r_->null_srv_2d,r_->null_srv_2d};
         bool ready=true; unsigned slot=0;
         for(auto *t:{s.texture.Get(),s.normal_map.Get()}) {
             if(t) {
@@ -1016,9 +1043,10 @@ bool SceneryRenderer::render(const SceneRegistry &scene,const SceneryTarget &tar
         }
         if(!ready) {complete=false;continue;}
         // (its maps as read above; none is read here, mid-pass)
-        D3D12_CPU_DESCRIPTOR_HANDLE map_views[2];
+        D3D12_CPU_DESCRIPTOR_HANDLE map_views[3];
         const bool mapped=maps && mappable(o,s) && materials_.prepare(*r_,static_cast<Texture8 *>(s.texture.Get())->img,map_views,false,s.texture_identity);
-        if(mapped) { textures[2]=map_views[0]; textures[3]=map_views[1]; }
+        if(mapped) { textures[2]=map_views[0]; textures[3]=map_views[1]; if(map_views[2].ptr) textures[4]=map_views[2]; }
+        const bool deep=mapped && map_views[2].ptr && material_depth_>0;
         Constants c{}; XMStoreFloat4x4(&c.clip,world*XMLoadFloat4x4(&vp)); XMStoreFloat4x4(&c.normal,XMMatrixTranspose(inverse));
         // (the check: 1 green, maps; 2 red, the pack has none for this texture; 0 not looked up)
         const float check=!material_check_ || !maps || !mappable(o,s) ? 0.f : mapped ? 1.f :
@@ -1033,6 +1061,7 @@ bool SceneryRenderer::render(const SceneRegistry &scene,const SceneryTarget &tar
         if(tile) textures[3]=r_->srv_cpu.at(material_grids_.srv);
         c.maps={mapped ? material_strength_ : 0.f,material_check_ && labels && !pack_finish ? 3.f+s.label.kind : check,
                 labels && !pack_finish ? float(s.label.roughness) : 0.f,float(o.alpha_mode==2 ? -tile : tile)};
+        c.relief={deep ? material_depth_*kMaterialDepth : 0.f,0,0,0};
         if(!o.area_input || !o.area_input->ready) {complete=false;continue;}
         const auto &environment=*o.area_input;
         XMStoreFloat4x4(&c.view,world*XMLoadFloat4x4(&view));
@@ -1217,9 +1246,10 @@ bool SceneryRenderer::render(const SceneRegistry &scene,const SceneryTarget &tar
         }
         if(pso!=bound_pso) {r_->list->SetPipelineState(pso); bound_pso=pso;}
         r_->list->SetGraphicsRootConstantBufferView(0,constants.gpu);
-        if(textures[0].ptr!=bound_textures[0] || textures[1].ptr!=bound_textures[1] || textures[2].ptr!=bound_textures[2] || textures[3].ptr!=bound_textures[3]) {
-            r_->list->SetGraphicsRootDescriptorTable(1,r_->gpu_srv_table(textures,4));
-            for(unsigned i=0;i<4;++i) bound_textures[i]=textures[i].ptr;
+        if(textures[0].ptr!=bound_textures[0] || textures[1].ptr!=bound_textures[1] || textures[2].ptr!=bound_textures[2] || textures[3].ptr!=bound_textures[3] ||
+           textures[4].ptr!=bound_textures[4]) {
+            r_->list->SetGraphicsRootDescriptorTable(1,r_->gpu_srv_table(textures,5));
+            for(unsigned i=0;i<5;++i) bound_textures[i]=textures[i].ptr;
         }
         if(clamp!=bound_sampler) {r_->list->SetGraphicsRootDescriptorTable(2,sampler_tables[clamp]); bound_sampler=clamp;}
         if(shadow_textures[0].ptr!=bound_shadow[0] || shadow_textures[1].ptr!=bound_shadow[1]) {
