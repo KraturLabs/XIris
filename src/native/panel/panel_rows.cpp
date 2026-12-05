@@ -1,4 +1,5 @@
 #include "panel_rows.hpp"
+#include "panel_i18n.hpp"
 #include <algorithm>
 #include <cctype>
 #include <cmath>
@@ -138,30 +139,34 @@ struct C {
 struct R : Row {
     R &indent(int n) { Row::indent = n; return *this; }
     R &off(bool b) { Row::off = b; return *this; }
-    R &why(const std::string &s) { Row::why = s; return *this; }
-    R &part(const std::string &s) { Row::part = s; return *this; }
-    R &vr_why(const std::string &s) { Row::vr_why = s; return *this; }
-    R &vr_note(const std::string &s) { Row::vr_note = s; return *this; }
+    R &why(const std::string &s) { Row::why = trs(s); return *this; }
+    R &part(const std::string &s) { Row::part = trs(s); return *this; }
+    R &vr_why(const std::string &s) { Row::vr_why = trs(s); return *this; }
+    R &vr_note(const std::string &s) { Row::vr_note = trs(s); return *this; }
     R &step(double s) { Row::step = s; return *this; }
-    R &none(const std::string &s) { Row::none = s; return *this; }
-    R &dlaa(const std::string &s) { Row::dlaa = s; return *this; }
+    R &none(const std::string &s) { Row::none = trs(s); return *this; }
+    R &dlaa(const std::string &s) { Row::dlaa = trs(s); return *this; }
     R &headset() { Row::headset = true; return *this; }
     R &check() { Row::check = true; return *this; }
 };
 R row(Kind kind, const std::string &key, const std::string &label, const std::string &help) {
     R r;
-    r.kind = kind, r.key = key, r.label = label, r.help = help;
+    r.kind = kind, r.key = key, r.label = trs(label), r.help = trs(help);
     return r;
 }
 R toggle(const char *key, const char *label, const std::string &help) { return row(Kind::Toggle, key, label, help); }
 // Sliders show value * scale through fmt; `step` is the Windower panel's.
 R slider(const char *key, const char *label, double lo, double hi, const char *fmt, double scale, const std::string &help) {
     R r = row(Kind::Slider, key, label, help);
-    r.lo = lo, r.hi = hi, r.fmt = fmt, r.scale = scale, r.Row::step = (hi - lo) / 20;
+    r.lo = lo, r.hi = hi, r.fmt = fmt ? tr(fmt) : "", r.scale = scale, r.Row::step = (hi - lo) / 20;
     return r;
 }
 R choice(const char *key, const char *label, std::vector<Item> items, const std::string &help) {
     R r = row(Kind::Choice, key, label, help);
+    for (Item &it : items) {
+        it.label = trs(it.label);
+        if (!it.group.empty()) it.group = trs(it.group);
+    }
     r.items = std::move(items);
     return r;
 }
@@ -193,7 +198,7 @@ std::vector<Row> display(const C &c) {
             "keeps its normal speed at any rate. Match Display: the refresh rate with V-Sync, a little under it without "
             "(for G-Sync). With Frame Generation it counts the frames shown. Outside the game world: 60 at most.")
             + (c.vr ? " In VR: the headset's refresh." : "")).off(timing_off),
-        state(timing_off ? "The game keeps its own timing: " + c.str("state_timing_why", "?") + "." : ""),
+        state(timing_off ? f(tr("The game keeps its own timing: %s."), c.str("state_timing_why", "?").c_str()) : ""),
         choice("fps_background", "Background FPS", { { 0, "Same as Max FPS" }, { 15, "15 FPS" }, { 30, "30 FPS" }, { 60, "60 FPS" } },
             "The frame rate while another window is in front.").indent(1).off(timing_off),
         toggle("show_fps", "FPS Counter", "The game's FPS in a small box at the top left (it can be dragged); under it the "
@@ -202,8 +207,11 @@ std::vector<Row> display(const C &c) {
             { 100, "100%" }, { 110, "110%" }, { 125, "125%" }, { 150, "150%" }, { 175, "175%" }, { 200, "200%" } },
             "The size of this panel and the FPS counter. 100% is as big as Windows' display scaling for this screen makes "
             "other programs (Windows' Settings, Display, Scale)."),
-        state(c.is("state_timing", "on") && c.has("state_smooth") ? "Smooth motion: " + c.str("state_smooth", "") + " of the game's routines given each "
-            "frame's own share of time." : ""),
+        choice("panel_lang", "Language", { { 0, "Auto (System)" }, { 1, "English" }, { 2, "Chinese (Simplified)" }, { 3, "Japanese" } },
+            "Panel display language (saved per PC, kept across characters and Reset to Defaults). Auto follows Windows' "
+            "display language. Custom overrides can be placed in xiris\\settings\\lang\\<code>.txt (also /xiris lang auto|en|zh|ja)."),
+        state(c.is("state_timing", "on") && c.has("state_smooth")
+            ? f(tr("Smooth motion: %s of the game's routines given each frame's own share of time."), c.str("state_smooth", "").c_str()) : ""),
         choice("cutscene_speed", "Cutscene Speed", { { 1, "Normal Speed" }, { 2, "2x Speed" }, { 3, "3x Speed" },
             { 4, "4x Speed" }, { 5, "5x Speed" }, { 6, "6x Speed" } }, "Plays cutscenes faster: walking, talking and their "
             "effects together. Their choice menus (answers, items shown, yes and no) stay at normal speed while open.").off(timing_off),
@@ -213,7 +221,7 @@ std::vector<Row> display(const C &c) {
             "slower. Menus and names are not affected.").off(upscaled).vr_why("In VR: VR Render Scale and VR DLSS set it"),
         state(!c.vr && upscaled ? "Set by DLSS while Quality, Balanced or Performance is on." : ""),
         state(!c.vr && c.has("state_world") && c.has("state_window")
-            ? f("Render resolution %s, window %s.", c.get("state_world")->c_str(), c.get("state_window")->c_str()) : ""),
+            ? f(tr("Render resolution %s, window %s."), c.get("state_world")->c_str(), c.get("state_window")->c_str()) : ""),
         toggle("detail", "Maximum Level of Detail (LOD)", "Scenery always uses its most detailed models at any distance, "
             "so trees, arches and gates no longer change shape as you move."),
         state(c.is("state_detail", "unavailable") ? "Only XIris's scenery: the game's own detail setting was not found in this game build."
@@ -241,20 +249,20 @@ std::vector<Row> dlss(const C &c) {
     rows.push_back(choice("upscaler", "Upscaler", { { 0, "Automatic" }, { 1, "NVIDIA DLSS" }, { 2, "AMD FSR" } }, "Which upscaler runs the "
         "modes below. Automatic: DLSS where it runs, else FSR. DLSS needs an NVIDIA RTX card; FSR runs on any card. Path "
         "Tracing works with both."));
-    if (c.is("state_dlss_available", "no") && chosen != 2) rows.push_back(state("DLSS is unavailable: " + c.str("state_dlss_why", "?") + "."));
-    if (c.is("state_fsr_available", "no") && chosen != 1) rows.push_back(state("FSR is unavailable: " + c.str("state_fsr_why", "?") + "."));
-    rows.push_back(row(Kind::Modes, "dlss", u.fsr ? "AMD FSR / Native AA" : "NVIDIA DLSS / DLAA", std::string(u.dlaa)
-        + " smooths edges at full resolution. Quality, Balanced and Performance draw the world smaller and "
-        "upscale it for more FPS. Menus and names stay sharp.").off(u.blocked).dlaa(u.dlaa).vr_why("In VR: VR DLSS, on the VR tab"));
+    if (c.is("state_dlss_available", "no") && chosen != 2) rows.push_back(state(f(tr("DLSS is unavailable: %s."), c.str("state_dlss_why", "?").c_str())));
+    if (c.is("state_fsr_available", "no") && chosen != 1) rows.push_back(state(f(tr("FSR is unavailable: %s."), c.str("state_fsr_why", "?").c_str())));
+    rows.push_back(row(Kind::Modes, "dlss", u.fsr ? "AMD FSR / Native AA" : "NVIDIA DLSS / DLAA",
+        f(tr("%s smooths edges at full resolution. Quality, Balanced and Performance draw the world smaller and upscale it for more FPS. Menus and names stay sharp."), tr(u.dlaa)))
+        .off(u.blocked).dlaa(u.dlaa).vr_why("In VR: VR DLSS, on the VR tab"));
     double mode;
     const std::string *drawn = c.get("state_dlss_mode");
     if (!c.vr && c.str("state_fallback", "") != "" && c.num("dlss") >= 2 && !(drawn && tonumber(*drawn, mode) && mode == c.num("dlss")))
-        rows.push_back(state("Using " + std::string(u.dlaa) + " instead: the world could not be drawn at this mode's size ("
-            + *c.get("state_fallback") + ")."));
+        rows.push_back(state(f(tr("Using %s instead: the world could not be drawn at this mode's size (%s)."),
+            tr(u.dlaa), c.get("state_fallback")->c_str())));
     rows.push_back(state(s == "on" ? (c.num("dlss") == 0 ? "Active for Path Tracing (its own DLSS mode)." : "Active.")
         : s == "making" ? "Starting (a few seconds the first time)." : s == "stalled"
         ? "Paused: its last frame was refused; the plain picture until it recovers." : s == "failed"
-        ? "Failed (code " + c.str("state_dlss_code", "?") + ")." : ""));
+        ? f(tr("Failed (code %s)."), c.str("state_dlss_code", "?").c_str()) : ""));
     if (s == "failed") {
         const char *key = c.vr ? "vr_dlss" : "dlss";
         const std::string value = tostring(c.num(key));
@@ -272,16 +280,16 @@ std::vector<Row> dlss(const C &c) {
         { 2, "AMD FSR Frame Generation" } }, "Who makes the frames. Automatic: NVIDIA's where it runs, else AMD's.")
         .indent(1).vr_why("Not in VR: use Spacewarp (the VR tab)"));
     if (!c.vr) {
-        rows.push_back(state(c.is("state_framegen_available", "no") ? "Frame Generation is unavailable: " + c.str("state_framegen_why", "?") + "." : ""));
+        rows.push_back(state(c.is("state_framegen_available", "no") ? f(tr("Frame Generation is unavailable: %s."), c.str("state_framegen_why", "?").c_str()) : ""));
         const double most = c.num("state_framegen_most"), asked = c.num("framegen");
         std::string line;
         if (c.on("framegen")) {
-            if (fg == "on") line = "Active (" + tostring(c.num("state_framegen_made", 1) + 1) + "x" + (fsr_fg ? ", AMD FSR)." : ").")
-                + (most > 0 && asked > most ? (fsr_fg ? std::string(" AMD's makes 2x.") : " This card makes " + tostring(most + 1) + "x at most.") : "")
-                + (c.is("state_framegen_vrr", "0") ? " No G-Sync on this screen: the frames follow its refresh." : "");
+            if (fg == "on") line = f(tr(fsr_fg ? "Active (%sx, AMD FSR)." : "Active (%sx)."), tostring(c.num("state_framegen_made", 1) + 1).c_str())
+                + (most > 0 && asked > most ? (fsr_fg ? std::string(tr(" AMD's makes 2x.")) : f(tr(" This card makes %sx at most."), tostring(most + 1).c_str())) : "")
+                + (c.is("state_framegen_vrr", "0") ? std::string(tr(" No G-Sync on this screen: the frames follow its refresh.")) : "");
             else if (fg == "making") line = "Starting (a few seconds the first time).";
             else if (fg == "waiting") line = "Paused: no generated frame this frame (outside the game world, a diagnostic view, or the picture is changing).";
-            else if (fg == "failed") line = "Failed (code " + c.str("state_framegen_code", "?") + "); showing the game's own frames.";
+            else if (fg == "failed") line = f(tr("Failed (code %s); showing the game's own frames."), c.str("state_framegen_code", "?").c_str());
         }
         rows.push_back(state(line));
     }
@@ -295,15 +303,15 @@ std::vector<Row> sun(const C &c) {
     return {
         toggle("sun", "Ray-Traced Sun & Moon Shadows", "Buildings, walls and hills cast real shadows from the sun and moon. "
             "Off: the game's original lighting, and every lighting tab with it.").part(GATE),
-        state(s == "on" ? f("Active: %s objects near you cast shadows (%s shapes built).", c.str("state_sun_casters", "?").c_str(),
+        state(s == "on" ? f(tr("Active: %s objects near you cast shadows (%s shapes built)."), c.str("state_sun_casters", "?").c_str(),
                 c.str("state_sun_shapes", "?").c_str())
-            : s == "waiting" ? "Paused this moment: " + c.str("state_sun_why", "") + "."
-            : s == "unavailable" ? "Unavailable in the helper (code " + c.str("state_sun_code", "?") + ")."
+            : s == "waiting" ? f(tr("Paused this moment: %s."), c.str("state_sun_why", "").c_str())
+            : s == "unavailable" ? f(tr("Unavailable in the helper (code %s)."), c.str("state_sun_code", "?").c_str())
             : s == "starting" ? "Starting." : ""),
         toggle("sun_cutouts", "Foliage & Fence Shadows", "Trees, bushes, grass, fences and grilles cast shadows too, through "
             "the gaps between their leaves and bars.").indent(1).off(!on),
-        state(s == "on" && c.on("sun_cutouts") ? f("Of them %s trees, plants and fences%s.", c.str("state_sun_cutouts", "?").c_str(),
-            over > 0 ? f(", %lld farther ones left out (the limit)", (long long)over).c_str() : "") : ""),
+        state(s == "on" && c.on("sun_cutouts") ? f(tr("Of them %s trees, plants and fences%s."), c.str("state_sun_cutouts", "?").c_str(),
+            over > 0 ? f(tr(", %lld farther ones left out (the limit)"), (long long)over).c_str() : "") : ""),
         slider("plant_self", "Foliage Self-Shadowing", 0, 100, PCT, 100, "How strongly a plant or fence shades itself. "
             "100%: every leaf shades the leaves behind it (half a bush in shade under a low sun). 0%: evenly lit, as the "
             "game drew it; it still casts its shadow on everything else.").indent(2).off(!own || !c.on("sun_cutouts")),
@@ -355,7 +363,7 @@ std::vector<Row> sun(const C &c) {
             "smooth spots reflect more than rough ones. Needs the pack in the \"materials\" folder beside XIris. 0%: off.")
             .indent(1).off(!own).step(10),
         state(c.num("material_maps") > 0 && c.has("state_materials") && !c.is("state_materials", "off")
-            ? "Material maps: " + *c.get("state_materials") + "." : ""),
+            ? f(tr("Material maps: %s."), c.get("state_materials")->c_str()) : ""),
         state("Not shadowed yet: characters off screen, and indoor zones."),
     };
 }
@@ -368,7 +376,7 @@ std::vector<Row> bounce(const C &c) {
         toggle("sun_bounce", "Global Illumination (GI)", "Light bounces off what it lands on and lights what is around it: a "
             "sunlit wall brightens the shade opposite, light comes in through doorways, and the open sky lights only what "
             "can see it. It replaces the game's flat light.").part(GATE),
-        state(c.on("sun_bounce") && s != "on" && s != "off" ? "GI: " + s + "." : ""),
+        state(c.on("sun_bounce") && s != "on" && s != "off" ? f(tr("GI: %s."), s.c_str()) : ""),
         slider("bounce_strength", "GI Intensity", 0, 300, PCT, 100, "How bright the bounced light is. 100%: as measured.").indent(1).off(b),
         slider("bounce_sky", "Skylight Intensity", 0, 300, PCT, 100, "The light of the open sky, only where the sky can be "
             "seen. 100% makes open ground about as bright as the game draws it.").indent(1).off(b),
@@ -382,7 +390,7 @@ std::vector<Row> bounce(const C &c) {
             "probes see, so their light spreads into covered streets and corners. The nearest 32 at a time.")
             .indent(1).off(b).part(probes),
         state(c.on("sun_bounce") && !bl && s == "on"
-            ? f("%lld lamps and torches near you light the probes.", (long long)c.num("state_bounce_lamps")) : ""),
+            ? f(tr("%lld lamps and torches near you light the probes."), (long long)c.num("state_bounce_lamps")) : ""),
         slider("bounce_lamp_strength", "Lamp GI Intensity", 0, 300, PCT, 100, "How strong lamp and torch light is in the "
             "probes. 100%: the game's own strength.").indent(2).off(b || bl).part(probes),
         heading("Ambient Light"),
@@ -504,11 +512,11 @@ std::vector<Row> traced(const C &c) {
         toggle("traced", "Path Tracing", "Every pixel sends rays each frame (sun or moon, lamps, sky, bounced light); Ray "
             "Reconstruction (DLSS) or XIris's grain filter (FSR) removes the grain. The most demanding lighting. Needs "
             "Enhanced Sun & Moon Lighting, GI, Ambient Light Through GI, Ray-Traced Local Lights and an upscaling mode."),
-        state(c.on("traced") && s && *s != "on" && *s != "off" ? "Not running: " + *s + "." : ""),
+        state(c.on("traced") && s && *s != "on" && *s != "off" ? f(tr("Not running: %s."), s->c_str()) : ""),
         choice("traced_dlss", "Path Tracing Upscaling Mode", { { 0, "Same as Upscaling Tab" }, { 1, u.dlaa }, { 2, "Quality" },
-            { 3, "Balanced" }, { 4, "Performance" } }, std::string("The upscaling mode while path tracing runs; a mode here also lets it "
-            "run with the Upscaling tab Off. Removing the grain costs far more at full size: Quality is about twice as fast as ")
-            + u.dlaa + ".").indent(1).off(off).vr_why("In VR: the VR tab's upscaling mode"),
+            { 3, "Balanced" }, { 4, "Performance" } }, f(tr("The upscaling mode while path tracing runs; a mode here also lets it "
+            "run with the Upscaling tab Off. Removing the grain costs far more at full size: Quality is about twice as fast as %s."), tr(u.dlaa)))
+            .indent(1).off(off).vr_why("In VR: the VR tab's upscaling mode"),
         choice("traced_bounces", "Light Bounces", { { 1, "1 (Least Grain)" }, { 2, "2 Bounces" }, { 3, "3 Bounces" } },
             "How many bounces are traced ray by ray before the light probes take over. More: finer bounced light, more "
             "grain and cost. Leaves, grass and fences use the probes alone, so they stay steady as you move.")
@@ -625,13 +633,17 @@ std::vector<Row> checks(const C &c) {
         "how XIris draws it. One view at a time: choosing one here, a Path Tracing View or AO Only sets the others back "
         "to normal. The line below says what the chosen one shows. Path tracing pauses under every view but GI Only.");
     view.items = VIEWS;
+    for (Item &it : view.items) {
+        it.label = trs(it.label);
+        if (!it.group.empty()) it.group = trs(it.group);
+    }
     const char *shows = at(VIEW_KEYS, 1, c.num("view"));
     const std::string *stage = c.get("state_sun_stage");
     return {
         state("For comparing: not saved, back to normal at every start. Each check turns on what it needs while it shows "
             "(your settings are kept), and puts it back when it is off."),
-        state(on != "" ? "Turned on while it shows: " + on + "." : ""),
-        state(off != "" ? "Turned off while it shows: " + off + "." : ""),
+        state(on != "" ? f(tr("Turned on while it shows: %s."), on.c_str()) : ""),
+        state(off != "" ? f(tr("Turned off while it shows: %s."), off.c_str()) : ""),
         button("Turn All Diagnostics Off", "Every view, overlay and comparison on this tab back to "
             "normal, the held hour and the sped-up day too.", [to_off, to_on](const Set &set, const Send &send) {
             send("view off");   // (the Path Tracing View and AO Only with it: one view at a time)
@@ -664,7 +676,7 @@ std::vector<Row> checks(const C &c) {
         slider("sun_day_minutes", "Minutes for a Whole Day", 0.25, 10, "%.2f min", 1, "How many real minutes a whole day "
             "takes: 1 is a day each minute. Can be changed while it runs. (The game's own day is 57.6 minutes.)")
             .indent(1).off(!c.on("sun_run")).step(0.25).check(),
-        state(stage && stage->compare(0, 11, "unavailable") == 0 ? "Unavailable " + stage->substr(std::min<size_t>(12, stage->size())) + "." : ""),
+        state(stage && stage->compare(0, 11, "unavailable") == 0 ? f(tr("Unavailable %s."), stage->substr(std::min<size_t>(12, stage->size())).c_str()) : ""),
         heading("Compare Lighting"),
         toggle("sun_tuning", "Apply My Shadow Darkness", "Off shows Shadow Darkness and Character Shadow Darkness at 0% for "
             "comparing; your values are kept.").check(),
@@ -735,10 +747,18 @@ double num(const Values &v, const std::string &key) {
 // The tabs: the word that opens each (/xiris <word>) and its title. The words stay as they were, so old shortcuts work;
 // tab_of adds the new names' words.
 const std::vector<Tab> &tabs() {
-    static const std::vector<Tab> list = { { "display", "Display" }, { "dlss", "Upscaling" }, { "sun", "Sun & Moon" }, { "bounce", "GI" },
+    static const std::vector<Tab> base = { { "display", "Display" }, { "dlss", "Upscaling" }, { "sun", "Sun & Moon" }, { "bounce", "GI" },
         { "shade", "Shadows & AO" }, { "lamps", "Local Lights" }, { "traced", "Path Tracing" }, { "effects", "Effects" },
         { "experimental", "Experimental" }, { "checks", "Diagnostics" }, { "vr", "VR", true } };
-    return list;
+    static unsigned cached_gen = 0;
+    static std::vector<Tab> localized;
+    const unsigned gen = lang_generation();
+    if (cached_gen != gen || localized.empty()) {
+        localized = base;
+        for (Tab &t : localized) t.title = trs(t.title);
+        cached_gen = gen;
+    }
+    return localized;
 }
 int tab_of(const std::string &word) {
     static const std::unordered_map<std::string, std::string> words = { { "upscaling", "dlss" }, { "fsr", "dlss" }, { "gi", "bounce" },
@@ -765,7 +785,7 @@ std::vector<Row> rows(const std::string &tab, const Values &v) {
     // Tabs whose rows all need our own sun and moon light (the lighting): greyed, with a line saying so, while it is off.
     // (Not the diagnostics: a view left on must always be switchable back.)
     const bool needs_own = tab == "bounce" || tab == "shade" || tab == "lamps" || tab == "traced" || tab == "effects" || tab == "experimental";
-    if (no_rt) list.insert(list.begin(), state("Ray tracing is unavailable: " + c.str("state_rt_why", "?") + ". The game's original lighting is used."));
+    if (no_rt) list.insert(list.begin(), state(f(tr("Ray tracing is unavailable: %s. The game's original lighting is used."), c.str("state_rt_why", "?").c_str())));
     else if (needs_own && !lit) list.insert(list.begin(), state("Needs Ray-Traced Sun & Moon Shadows and Enhanced Sun & Moon Lighting (the Sun & Moon tab)."));
     else if (away) list.insert(list.begin(), state("VR only: start XIris VR to use these."));
     for (Row &r : list) {
@@ -837,15 +857,15 @@ const std::vector<std::string> *headset_actions(const std::string &key) {
 std::string helper_stopped(const Values &v, bool &restart) {
     restart = true;
     if (is(v, "state_helper_why", "missing"))
-        return "Ray-traced lighting and upscaling have stopped: xiris-helper.exe is not in the xiris folder beside d3d8.dll. "
+        return tr("Ray-traced lighting and upscaling have stopped: xiris-helper.exe is not in the xiris folder beside d3d8.dll. "
             "Copy that folder there from the XIris download (or restore the file if your antivirus removed it), then press "
-            "Restart Lighting & Upscaling.";
+            "Restart Lighting & Upscaling.");
     if (is(v, "state_helper_why", "other version")) {
         restart = false;
-        return "Ray-traced lighting and upscaling have stopped: xiris-helper.exe and d3d8.dll are from different XIris "
-            "versions. Close the game, copy both from one download, and start it again.";
+        return tr("Ray-traced lighting and upscaling have stopped: xiris-helper.exe and d3d8.dll are from different XIris "
+            "versions. Close the game, copy both from one download, and start it again.");
     }
-    return "Ray-traced lighting and upscaling have stopped. They restart by themselves within a minute.";
+    return tr("Ray-traced lighting and upscaling have stopped. They restart by themselves within a minute.");
 }
 // So the next start gives the preset, then only what is changed after it.
 void after_preset(std::unordered_map<std::string, std::string> &saved, const Values &v) {

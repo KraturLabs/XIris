@@ -41,6 +41,7 @@ set(D3D8TO9_SOURCE
   ../native/vr/vr_settings.cpp
   ../native/look_settings.cpp
   ../native/panel/panel.cpp
+  ../native/panel/panel_i18n.cpp
   ../native/panel/panel_rows.cpp
   ../../third_party/imgui/imgui.cpp
   ../../third_party/imgui/imgui_draw.cpp
@@ -99,7 +100,7 @@ target_compile_definitions(
 if(MSVC)
   # One file per CPU thread: each compile takes under 1 GB (a braced 65536-element array in a header once made that
   # 10 GB, see frame_times.hpp, and 16 compiles at once then filled the RAM).
-  target_compile_options(d3d8to9 PRIVATE /W3 /MP)
+  target_compile_options(d3d8to9 PRIVATE /W3 /MP /utf-8)
   target_link_options(d3d8to9 PRIVATE /DEF:${CMAKE_CURRENT_SOURCE_DIR}/res/d3d8.def "/PDBALTPATH:%_PDB%")   # (the PDB's name only, not the build folder)
 else()
   target_compile_options(d3d8to9 PRIVATE -Wall -Wno-delete-non-virtual-dtor -Wno-unknown-pragmas)
@@ -154,17 +155,22 @@ if(XI12_SCENE_DEBUG)
   add_executable(body-fade-tests ../../tests/body-fade-test.cpp)
   add_executable(vr-camera-tests ../../tests/vr-camera-test.cpp)
   target_include_directories(vr-camera-tests PRIVATE ../native ../native/vr)
-  add_executable(look-settings-tests ../../tests/look-settings-test.cpp ../native/look_settings.cpp ../native/vr/vr_settings.cpp ../native/panel/panel_rows.cpp)
+  add_executable(look-settings-tests ../../tests/look-settings-test.cpp ../native/look_settings.cpp ../native/vr/vr_settings.cpp ../native/panel/panel_i18n.cpp ../native/panel/panel_rows.cpp)
   target_include_directories(look-settings-tests PRIVATE ../native)
   target_compile_definitions(look-settings-tests PRIVATE _CRT_SECURE_NO_WARNINGS)
   add_executable(vr-settings-tests ../../tests/vr-settings-test.cpp ../native/vr/vr_settings.cpp)
   target_include_directories(vr-settings-tests PRIVATE ../native ../native/vr)
   target_compile_definitions(vr-settings-tests PRIVATE _CRT_SECURE_NO_WARNINGS)
   #: the settings panel: its tabs and rows, and what it saves, sends at login and brings over, on a stand-in renderer, offline.
-  add_executable(panel-tests ../../tests/panel-test.cpp ../native/panel/panel.cpp ../native/panel/panel_rows.cpp ../../third_party/imgui/imgui.cpp
+  add_executable(panel-tests ../../tests/panel-test.cpp ../native/panel/panel.cpp ../native/panel/panel_i18n.cpp ../native/panel/panel_rows.cpp ../../third_party/imgui/imgui.cpp
     ../../third_party/imgui/imgui_draw.cpp ../../third_party/imgui/imgui_tables.cpp ../../third_party/imgui/imgui_widgets.cpp)
   target_include_directories(panel-tests PRIVATE source ../front ../native ../../third_party/imgui)
-  target_compile_definitions(panel-tests PRIVATE _CRT_SECURE_NO_WARNINGS)
+  target_compile_definitions(panel-tests PRIVATE _CRT_SECURE_NO_WARNINGS
+    "XI12_LANG_DIR=L\"${CMAKE_CURRENT_SOURCE_DIR}/../../lang\""
+    "XI12_PANEL_CPP=L\"${CMAKE_CURRENT_SOURCE_DIR}/../native/panel/panel.cpp\"")
+  if(MSVC)
+    target_compile_options(panel-tests PRIVATE /utf-8)
+  endif()
   #: the real look helper driven by the renderer's own link code (run with the helper's path).
   add_executable(look-helper-tests ../../tests/look-helper-test.cpp ../native/look_link.cpp)
   target_include_directories(look-helper-tests PRIVATE ../native)
