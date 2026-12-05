@@ -47,7 +47,7 @@ const std::wstring &material_pack_dir() {
     return dir;
 }
 
-MaterialLabel material_label(uint64_t identity) {
+MaterialLabel material_label(uint64_t identity, const char (&model)[17]) {
     if (!identity) return {};
     static const MaterialIndex labels = [] {
         MaterialIndex index;
@@ -61,7 +61,7 @@ MaterialLabel material_label(uint64_t identity) {
     // Ice, ceramic and water imagery have no trial finish.
     static constexpr uint8_t roughness[] = {0, 158, 204, 61, 230, 230, 230, 255, 255, 255};
     uint64_t kind;
-    if (!labels.find(identity, kind) || kind >= sizeof roughness) return {};
+    if (!labels.find_surface(identity, model, kind) || kind >= sizeof roughness) return {};
     return {uint8_t(kind), roughness[kind]};
 }
 

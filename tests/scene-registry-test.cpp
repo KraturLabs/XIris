@@ -34,7 +34,7 @@ std::wstring dll_dir() { wchar_t folder[MAX_PATH]{}; GetTempPathW(MAX_PATH,folde
 }
 #include "native.hpp"
 namespace xi12::native {   // (the long-frame breakdown's timers are renderer.cpp's: here they time nothing)
-MaterialLabel material_label(uint64_t) { return {}; }   // registry fixtures have no texture label table
+MaterialLabel material_label(uint64_t, const char (&)[17]) { return {}; }   // registry fixtures have no texture label table
 HitchTimes g_hitch;
 HitchScope::HitchScope(double &s) : slot(s) {}
 HitchScope::~HitchScope() {}

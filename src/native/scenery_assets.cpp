@@ -399,7 +399,7 @@ bool refresh_scenery_textures(SceneryAsset &asset, const WorldCasterLayout &w, c
     for (size_t i = 0; i < bound.size(); ++i) {
         asset.surfaces[i].texture = bound[i].first; asset.surfaces[i].normal_map = bound[i].second;
         auto &surface = asset.surfaces[i];
-        if (surface.texture_identity != identities[i]) surface.label = material_label(identities[i]);
+        if (surface.texture_identity != identities[i]) surface.label = material_label(identities[i], asset.name);
         surface.texture_identity = identities[i]; surface.water_sheet = sheets[i];
     }
     asset.pending_texture_slots = std::move(pending);
@@ -479,7 +479,7 @@ std::shared_ptr<SceneryAsset> read_scenery_asset(uintptr_t a, const WorldCasterL
             if ((base && base->GetType() != D3DRTYPE_TEXTURE) || (normal && normal->GetType() != D3DRTYPE_TEXTURE)) return fail("unsupported scenery texture type");
             ScenerySurface surface; surface.texture = base; surface.normal_map = normal; surface.bump = bump;
             surface.texture_identity = base ? scenery_texture_identity(rd<uintptr_t>(part + l.texture)) : 0;
-            surface.label = material_label(surface.texture_identity);
+            surface.label = material_label(surface.texture_identity, result->name);
             surface.water_sheet = base && scenery_texture_water(rd<uintptr_t>(part + l.texture));
             surface.blend = rd<int16_t>(part + w.mesh_blend) != 0; surface.two_sided = rd<int16_t>(part + l.two_sided) != 0;
             surface.vertices.resize(vertices);
