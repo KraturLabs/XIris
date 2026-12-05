@@ -133,6 +133,21 @@ float3 world_point(int2 px) {
     px = clamp(px, int2(0, 0), int2(size.xy) - 1);
     return point_at(px, view_w(depth.Load(int3(px, 0))));
 }
+// The facing of the surface pixel `px` shows (its point `p`), from its neighbours, each way the one nearer in depth (not
+// across an edge); at the picture's border, the one inside it. Turned to the side the camera sees; toward the camera
+// where the depths give none.
+float3 seen_face(int2 px, float3 p) {
+    const float3 l = world_point(px - int2(1, 0)), r = world_point(px + int2(1, 0));
+    const float3 u = world_point(px - int2(0, 1)), b = world_point(px + int2(0, 1));
+    const bool use_r = px.x == 0 || (px.x < int(size.x) - 1 && dot(r - p, r - p) < dot(p - l, p - l));
+    const bool use_b = px.y == 0 || (px.y < int(size.y) - 1 && dot(b - p, b - p) < dot(p - u, p - u));
+    const float3 dx = use_r ? r - p : p - l;
+    const float3 dy = use_b ? b - p : p - u;
+    const float3 eye = inverse_view[3].xyz;
+    float3 n = cross(dy, dx);
+    n = dot(n, n) > 0 ? normalize(n) : normalize(eye - p);
+    return dot(n, eye - p) < 0 ? -n : n;
+}
 // Our raster's true face normal (view space), from its octahedral 16 + 16 bits (x low, y high; scenery_renderer.cpp).
 float3 unoct(uint q) {
     const float2 e = float2(asint(uint2(q << 16, q)) >> 16) / 32767;
@@ -570,18 +585,7 @@ float2 sun_pixel(uint2 xy) {
         if (asuint(sd) >> 31)
             ray.Origin = p + light.xyz * (0.02 + 4 * error);
         else {
-            // The surface's facing from its neighbours, each way the one nearer in depth (not across an edge); at the
-            // picture's border, the one inside it.
-            const float3 l = world_point(px - int2(1, 0)), r = world_point(px + int2(1, 0));
-            const float3 u = world_point(px - int2(0, 1)), b = world_point(px + int2(0, 1));
-            const bool use_r = px.x == 0 || (px.x < int(size.x) - 1 && dot(r - p, r - p) < dot(p - l, p - l));
-            const bool use_b = px.y == 0 || (px.y < int(size.y) - 1 && dot(b - p, b - p) < dot(p - u, p - u));
-            const float3 dx = use_r ? r - p : p - l;
-            const float3 dy = use_b ? b - p : p - u;
-            float3 n = cross(dy, dx);
-            const float3 eye = inverse_view[3].xyz;
-            n = dot(n, n) > 0 ? normalize(n) : normalize(eye - p);
-            if (dot(n, eye - p) < 0) n = -n;   // the side the camera sees
+            const float3 n = seen_face(px, p), eye = inverse_view[3].xyz;
             const float facing = dot(n, light.xyz);
             traced = facing > 0;
             ray.Origin = p + n * (0.02 + 4 * error);
@@ -976,6 +980,10 @@ float2 ao_pixel(uint2 xy) {
             ray_goes = !card_at(int2(xy), w, at, plane);   // (a cut-out's card: none, as before)
             p = world_point(int2(xy));
             n = normalize(mul(float4(unoct(sun_lamps[uint3(xy, 0)].y), 0), inverse_view).xyz);
+            // A normal behind the face the camera sees (a book's page whose normal points into the book, issue 77)
+            // mirrored in front of it: its ray would start inside the model and meet it at once.
+            const float3 face = seen_face(int2(xy), p);
+            n = normalize(n - 2 * min(dot(n, face), 0) * face);
             lift += 4 * w * w * depth_map.w / abs(depth_map.x);
             gap = 0.05;
         } else {
