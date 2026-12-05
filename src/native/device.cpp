@@ -31,6 +31,7 @@
 #include "scene_registry.hpp"
 #include "actor_scheduler.hpp"
 #include "scenery_renderer.hpp"
+#include "screen_art.hpp"
 #ifdef XI12_ACTOR_HANDOFF
 #include "owned_actor_renderer.hpp"
 #include "character_eye_visibility.hpp"
@@ -5123,6 +5124,13 @@ namespace xi12::native
 				dirty_ |= DIRTY_VSCOMMON;
 			}
 			look_world_draw(*decl);   // the camera shift and texture sharpness of a world draw
+			{   // the game's 2D art (screen_art.hpp): a screen draw's stages that read an ordinary texture, not one of its pictures
+				uint8_t art = 0;
+				if (decl->rhw)
+					for (UINT s = 0; s < 4; ++s)
+						if (const Image *t = image_of(tex_[s]); t && !t->rt) art |= uint8_t(1u << s);
+				if (art != art_bound_) { art_bound_ = art; dirty_ |= DIRTY_SAMPLERS; }
+			}
 			eye_layer_ = false;
 			sun_draw_mask_ = sun_body_draw(*decl, vso != nullptr);   // a character's sun share beside its colour
 			sun_layer_ = false;
@@ -5726,6 +5734,7 @@ namespace xi12::native
 					sampler_desc(s, sd[s]);
 					add_mip_bias(sd[s], bias_bound_);   // world texture sharpness (0: off)
 					add_aniso(sd[s], aniso_bound_ && !(tss_[s][D3DTSS_TEXTURETRANSFORMFLAGS] & D3DTTFF_PROJECTED));
+					smooth_screen_art(sd[s], (art_bound_ >> s) & 1);
 				}
 				cur_sampler_table_ = r_.gpu_sampler_table(sd, 4);
 				l->SetGraphicsRootDescriptorTable(5, cur_sampler_table_);
@@ -6705,6 +6714,7 @@ namespace xi12::native
 		StateBlock *recording_ = nullptr;
 
 		bool ui_batch_ = cfg_int("native.ui_batch", 1) != 0;
+		uint8_t art_bound_ = 0;   // the bound samplers' stages that read the game's 2D art (screen_art.hpp)
 		UINT ui_count_ = 0;
 		uint64_t ui_quads_ = 0, ui_batches_ = 0;
 		std::array<uint8_t, 256 * 6 * 28> ui_vertices_{};

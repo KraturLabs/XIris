@@ -205,6 +205,9 @@ if(XI12_SCENE_DEBUG)
   #: the sun and moon's clock (every millisecond of a day) and the live switch's minute rule, offline.
   add_executable(celestial-time-tests ../../tests/celestial-time-test.cpp)
   target_include_directories(celestial-time-tests PRIVATE ../native)
+  #: the game's 2D art (fonts, the title logo) shrunk with 16x filtering where the game asks for linear (issue 79), offline.
+  add_executable(screen-art-tests ../../tests/screen-art-test.cpp)
+  target_include_directories(screen-art-tests PRIVATE ../native)
   #: the logs' size limit (past 10 MB, the newest 8 MB kept in the same file), offline.
   add_executable(log-trim-tests ../../tests/log-trim-test.cpp)
   target_include_directories(log-trim-tests PRIVATE ../front)
