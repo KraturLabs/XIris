@@ -132,6 +132,7 @@ void FramePresenter::until(LARGE_INTEGER when) {
 
 bool FramePresenter::present(ID3D12Resource *picture) {
     Renderer &r = *renderer_;
+    if (fence_->GetCompletedValue() == UINT64_MAX) { ++failed_; return false; }   // a lost device: nothing more sent to it (issue 87)
     const unsigned i = ring_++ % kLists;
     while (fence_->GetCompletedValue() < alloc_value_[i]) {
         fence_->SetEventOnCompletion(alloc_value_[i], fence_event_);

@@ -254,7 +254,7 @@ namespace xi12::native
 		ID3D12Fence *fence_ = nullptr;
 		ID3D12InfoQueue *info_ = nullptr;
 		uint64_t debug_messages_ = 0;
-		bool removed_logged_ = false;
+		bool lost_ = false;   // the device is lost: logged once, and no more work is sent to it
 		HANDLE event_ = nullptr;
 		uint64_t fence_value = 0;
 		unsigned handoffs_ = 0, handoffs_last_ = 0;   // hand-off submissions this frame and the last (the throttle)
