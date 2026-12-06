@@ -1131,7 +1131,8 @@ namespace xi12::native
 				transition(backbuffer, bb_state, D3D12_RESOURCE_STATE_PIXEL_SHADER_RESOURCE);
 				const D3D12_CPU_DESCRIPTOR_HANDLE view = srv_cpu.at(screen_srv_);
 				dev->CreateShaderResourceView(backbuffer, nullptr, view);
-				to_screen(list, target, rtv_cpu.at(screen_rtv_), gpu_srv_table(&view, 1));
+				const D3D12_GPU_DESCRIPTOR_HANDLE picture = gpu_srv_table(&view, 1);
+				to_screen(list, target, rtv_cpu.at(screen_rtv_), picture, hdr_world.ptr ? gpu_srv_table(&hdr_world, 1) : D3D12_GPU_DESCRIPTOR_HANDLE{});
 			} else {
 				transition(backbuffer, bb_state, D3D12_RESOURCE_STATE_COPY_SOURCE);
 				transition(target, target_state, D3D12_RESOURCE_STATE_COPY_DEST);
@@ -1139,6 +1140,7 @@ namespace xi12::native
 				transition(target, target_state, D3D12_RESOURCE_STATE_PRESENT);
 			}
 			target->Release();
+			hdr_world = {};   // (each frame's own)
 		}
 		if (frame_times) {   // (on the eye list when it has draws: it runs last)
 			ID3D12GraphicsCommandList *last = last_list();

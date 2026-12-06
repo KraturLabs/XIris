@@ -57,7 +57,7 @@ float4 resized(float2 pos) {
         sum += w * src.Load(int3(clamp(t, 0, src_size - 1), 0));
         weight += w;
     }
-    return saturate(sum / weight);
+    return max(sum / weight, 0);   // (the caller clamps: an HDR world keeps what is above white)
 }
 // Contrast-adaptive sharpening (after AMD's FidelityFX CAS, MIT): the pixel pushed away from its four neighbours by a
 // share that shrinks where the neighbourhood is already near black or white, so edges sharpen without clipping halos.
@@ -107,9 +107,9 @@ float view_distance(float d) {
 // keeps its hue and its texture. Below the darkest tone and above the brightest nothing changes (nights stay dark,
 // lights stay bright), and the sky keeps its gradients.
 float brightness(float3 c) { return dot(saturate(c), float3(0.299, 0.587, 0.114)); }
-float3 toned(float2 pos, float3 colour) {
+float toned(float2 pos, float3 colour) {   // the factor the colour is multiplied by
     const float c = depth_at(pos);
-    if (c >= 1) return colour;
+    if (c >= 1) return 1;
     const float here = brightness(colour), nearness = max(1 - c, 1e-7), reach = 5.0 * dst_size.y / 1080.0;
     static const float2 ring[8] = { float2(1, 0), float2(0.7071, 0.7071), float2(0, 1), float2(-0.7071, 0.7071),
                                     float2(-1, 0), float2(-0.7071, -0.7071), float2(0, -1), float2(0.7071, -0.7071) };
@@ -127,7 +127,7 @@ float3 toned(float2 pos, float3 colour) {
         const float u = t - 0.5, f = floor(u);
         tone = (f + 0.5 + smoothstep(0.42, 0.58, u - f)) / bands;
     }
-    return saturate(colour * lerp(1.0, clamp(tone / max(smooth, 1e-3), 0.25, 4.0), cel));
+    return lerp(1.0, clamp(tone / max(smooth, 1e-3), 0.25, 4.0), cel);
 }
 // One direction: x, a break in depth with this pixel on its far side (the line lies on the background, around the nearer
 // shape); y, a fold in one surface (a ledge, a plate's edge, a crest in the ground).
@@ -254,11 +254,16 @@ float ps_steady(float4 pos : SV_Position) : SV_Target {
     const float blend = lerp(history_blend, 1, saturate(length(step) / 8));
     return lerp(clamp(ink_before_at(from), lo, top), ink, blend);
 }
-float4 ps_window(float4 pos : SV_Position) : SV_Target {
+)" R"(   // (another literal: the compiler's limit for one)
+// above: an HDR world's light above white (the helper's float result), taken through the same multiplies as the picture;
+// the picture itself is the same as without it.
+float4 window_colour(float4 pos, out float3 above) {
     float4 c = resized(pos.xy);
-    if (sharpen > 0 && all(src_size == dst_size)) c.rgb = sharpened(int2(pos.xy), saturate(c.rgb));   // (1:1: DLSS's output)
-    if (cel > 0) c.rgb = toned(pos.xy, c.rgb);
-    if (outline > 0) c.rgb *= 1 - ink_picture.Load(int3(pos.xy, 0));
+    above = max(c.rgb - 1, 0);
+    c = saturate(c);
+    if (sharpen > 0 && all(src_size == dst_size)) c.rgb = sharpened(int2(pos.xy), c.rgb);   // (1:1: DLSS's output)
+    if (cel > 0) { const float f = toned(pos.xy, c.rgb); c.rgb = saturate(c.rgb * f); above *= f; }
+    if (outline > 0) { const float f = 1 - ink_picture.Load(int3(pos.xy, 0)); c.rgb *= f; above *= f; }
     if (names != 0) {   // premultiplied names layer over the world, before the game's colour multiply (fades)
         float4 n = 0;
         if (names_moved > 0) {
@@ -278,14 +283,27 @@ float4 ps_window(float4 pos : SV_Position) : SV_Target {
             if (!found && owner(pos.xy, count) < 0) n = layer.Load(int3(pos.xy, 0));
         } else n = layer.Load(int3(pos.xy, 0));
         c = float4(c.rgb * (1 - n.a) + n.rgb, c.a * (1 - n.a) + n.a);
+        above *= 1 - n.a;
     }
     c.rgb = saturate(c.rgb * tint);
+    above *= tint;
     if (layers != 0) {   // the game's interface over this picture as it went over the real frame's (every blend linear in it)
         const int3 p = int3(pos.xy, 0);
-        const float3 b = on_black.Load(p).rgb;
-        c.rgb = saturate(b + (on_white.Load(p).rgb - b) * c.rgb);
+        const float3 b = on_black.Load(p).rgb, w = on_white.Load(p).rgb;
+        c.rgb = saturate(b + (w - b) * c.rgb);
+        above *= max(w - b, 0);
     }
     return c;
+}
+float4 ps_window(float4 pos : SV_Position) : SV_Target { float3 above; return window_colour(pos, above); }
+// With an HDR world: the picture, and the world's own light beside it (the picture plus what is above white).
+struct Both { float4 picture : SV_Target0; float4 world : SV_Target1; };
+Both ps_window_hdr(float4 pos : SV_Position) {
+    Both o;
+    float3 above;
+    o.picture = window_colour(pos, above);
+    o.world = float4(o.picture.rgb + above, 1);
+    return o;
 }
 // DLSS's effects mask: where the finished world picture (src) differs from the picture before the game's first effect
 // (layer), by its largest channel less a step of 8 bits, times the gain (`sharp`).
@@ -411,7 +429,7 @@ bool LookPasses::init(Renderer &r) {
     params[3].Descriptor = {1, 0};
     params[3].ShaderVisibility = D3D12_SHADER_VISIBILITY_PIXEL;
     D3D12_ROOT_SIGNATURE_DESC desc{4, params, 0, nullptr, D3D12_ROOT_SIGNATURE_FLAG_NONE};
-    ComPtr<ID3DBlob> blob, error, vs, ps_window, ps_depth, ps_mask, ps_interface, ps_ink, ps_steady, cs_clear, cs_move, cs_fill;
+    ComPtr<ID3DBlob> blob, error, vs, ps_window, ps_window_hdr, ps_depth, ps_mask, ps_interface, ps_ink, ps_steady, cs_clear, cs_move, cs_fill;
     if (FAILED(D3D12SerializeRootSignature(&desc, D3D_ROOT_SIGNATURE_VERSION_1, &blob, &error)) ||
         FAILED(r.dev->CreateRootSignature(0, blob->GetBufferPointer(), blob->GetBufferSize(), IID_PPV_ARGS(&root_)))) {
         log("native: look passes root signature failed");
@@ -439,6 +457,16 @@ bool LookPasses::init(Renderer &r) {
     p.NumRenderTargets = 1;
     p.RTVFormats[0] = DXGI_FORMAT_B8G8R8A8_UNORM;   // W is the game's A8R8G8B8
     if (FAILED(r.dev->CreateGraphicsPipelineState(&p, IID_PPV_ARGS(&window_pso_)))) { log("native: look window pass failed"); return false; }
+    if (compile("ps_window_hdr", "ps_5_0", ps_window_hdr)) {   // with an HDR world: its light beside the picture
+        p.PS = {ps_window_hdr->GetBufferPointer(), ps_window_hdr->GetBufferSize()};
+        p.BlendState.RenderTarget[1].RenderTargetWriteMask = D3D12_COLOR_WRITE_ENABLE_ALL;
+        p.NumRenderTargets = 2;
+        p.RTVFormats[1] = DXGI_FORMAT_R16G16B16A16_FLOAT;
+        if (FAILED(r.dev->CreateGraphicsPipelineState(&p, IID_PPV_ARGS(&window_hdr_pso_)))) log("native: the HDR world's window pass failed; the world at white");
+        p.BlendState.RenderTarget[1].RenderTargetWriteMask = 0;
+        p.NumRenderTargets = 1;
+        p.RTVFormats[1] = DXGI_FORMAT_UNKNOWN;
+    }
     p.PS = {ps_interface->GetBufferPointer(), ps_interface->GetBufferSize()};
     if (FAILED(r.dev->CreateGraphicsPipelineState(&p, IID_PPV_ARGS(&interface_pso_)))) log("native: frame generation's interface pass failed; no made frames");
     p.PS = {ps_mask->GetBufferPointer(), ps_mask->GetBufferSize()};
@@ -539,7 +567,8 @@ bool LookPasses::lay_interface(D3D12_CPU_DESCRIPTOR_HANDLE target, UINT width, U
 
 void LookPasses::window(D3D12_CPU_DESCRIPTOR_HANDLE target, UINT width, UINT height, D3D12_CPU_DESCRIPTOR_HANDLE world,
                         UINT world_width, UINT world_height, const D3D12_CPU_DESCRIPTOR_HANDLE *names, bool sharp, const float *tint,
-                        float sharpen, const D3D12_CPU_DESCRIPTOR_HANDLE *layers, const MovedNames *moved, const Outline *outline) {
+                        float sharpen, const D3D12_CPU_DESCRIPTOR_HANDLE *layers, const MovedNames *moved, const Outline *outline,
+                        bool hdr) {
     const bool move = names && moved && moved->count;
     float c[kConstants]{float(world_width), float(world_height), float(width), float(height), sharp ? 1.f : 0.f, names ? 1.f : 0.f,
                       sharpen, layers ? 1.f : 0.f, tint ? tint[0] : 1.f, tint ? tint[1] : 1.f, tint ? tint[2] : 1.f,
@@ -556,11 +585,20 @@ void LookPasses::window(D3D12_CPU_DESCRIPTOR_HANDLE target, UINT width, UINT hei
     if (!outline) for (Picture *p : {&shapes_, &moved_depth_, &moved_kind_}) drop(*p);
     D3D12_CPU_DESCRIPTOR_HANDLE ink{};
     if (outline && outline->strength > 0.f && !lines(*outline, width, height, c, ink)) c[12] = 0;   // (no lines this frame)
-    r_->list->OMSetRenderTargets(1, &target, FALSE, nullptr);
+    hdr = hdr && window_hdr_pso_ && make(hdr_, width, height, DXGI_FORMAT_R16G16B16A16_FLOAT, false);
+    if (hdr) r_->transition(hdr_.res.Get(), hdr_.state, D3D12_RESOURCE_STATE_RENDER_TARGET);
+    const D3D12_CPU_DESCRIPTOR_HANDLE targets[2]{target, hdr ? r_->rtv_cpu.at(hdr_.view) : target};
+    r_->list->OMSetRenderTargets(hdr ? 2 : 1, targets, FALSE, nullptr);
     bind(width, height, world, names ? *names : r_->null_srv_2d, c, layers, move ? moved : nullptr, outline ? &outline->depth : nullptr,
          outline && outline->has_kind ? &outline->kind : nullptr, nullptr, ink.ptr ? &ink : nullptr);
-    r_->list->SetPipelineState(window_pso_.Get());
+    r_->list->SetPipelineState(hdr ? window_hdr_pso_.Get() : window_pso_.Get());
     r_->list->DrawInstanced(3, 1, 0, 0);
+}
+
+D3D12_CPU_DESCRIPTOR_HANDLE LookPasses::hdr_world() {
+    if (!hdr_.res) return {};
+    r_->transition(hdr_.res.Get(), hdr_.state, D3D12_RESOURCE_STATE_PIXEL_SHADER_RESOURCE);
+    return r_->srv_cpu.at(hdr_.srv);
 }
 
 bool LookPasses::make(Picture &p, UINT w, UINT h, DXGI_FORMAT format, bool writes) {

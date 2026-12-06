@@ -801,7 +801,11 @@ namespace xi12::native
 			{
 				HitchScope hitch(g_hitch.present);
 				if (presenter_.running()) framegen_present(bb, producer);
-				else { framegen_between_wait(true); r_.present(bb->res, bb->state, producer); }   // (frame generation just stopped)
+				else {   // (frame generation just stopped)
+					framegen_between_wait(true);
+					if (r_.hdr && hdr_world_frame_ == r_.frame) r_.hdr_world = look_passes_.hdr_world();   // (this frame's HDR world)
+					r_.present(bb->res, bb->state, producer);
+				}
 			}
 			FrameLimit frame_limit;   // (game_time_.frame at the end of Present: the wait as close to the next frame as it can be)
 			frame_limit.shown = presenter_.running() ? 1 + framegen_made_frame_ : 1;   // frame generation: the limit counts what is shown

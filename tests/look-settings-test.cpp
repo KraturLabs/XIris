@@ -1458,22 +1458,24 @@ int main() {
     {   // HDR output: off at start and outside the master; its switch, Paper White's range (0: Windows' own, else 80 to
         // 480 nits), the values list, the description and the ini keys.
         const LookOptions start = look_start();
-        CHECK(start.hdr == 0 && start.hdr_white == 0.f && LookOptions{}.hdr == 0);
+        CHECK(start.hdr == 0 && start.hdr_white == 0.f && start.hdr_peak == 0.f && LookOptions{}.hdr == 0);
         LookOptions w = start;
         CHECK(look_apply_command(w, "hdr on") && w.hdr == 1 && look_apply_command(w, "hdr white 250") && w.hdr_white == 250.f);
         CHECK(!look_apply_command(w, "hdr white 50") && !look_apply_command(w, "hdr white 500") && w.hdr_white == 250.f);
         CHECK(look_apply_command(w, "hdr white 0") && w.hdr_white == 0.f && look_apply_command(w, "hdr white 80") && w.hdr_white == 80.f);
+        CHECK(look_apply_command(w, "hdr peak 1000") && w.hdr_peak == 1000.f && !look_apply_command(w, "hdr peak 100") &&
+              !look_apply_command(w, "hdr peak 20000") && w.hdr_peak == 1000.f && look_apply_command(w, "hdr peak 0") && w.hdr_peak == 0.f);
         CHECK(look_values(w).find("\nhdr=1\nhdr_white=80\n") != std::string::npos);
-        CHECK(look_describe(w).find("HDR on an HDR screen (paper white 80 nits)") != std::string::npos);
+        CHECK(look_describe(w).find("HDR on an HDR screen (paper white 80 nits, peak the screen's own)") != std::string::npos);
         LookOptions off = w; off.look = 0;
         CHECK(look_effective(off).hdr == 1 && look_effective(off).hdr_white == 80.f);
         CHECK(look_apply_command(w, "hdr off") && w.hdr == 0 && look_describe(w).find("HDR") == std::string::npos);
         LookOptions read = LookOptions{};
         look_read_ini(read, [](const char *key) -> std::string {
             const std::string k = key;
-            return k == "native.hdr" ? "1" : k == "native.hdr_white" ? "300" : "";
+            return k == "native.hdr" ? "1" : k == "native.hdr_white" ? "300" : k == "native.hdr_peak" ? "800" : "";
         }, [](const std::string &) {});
-        CHECK(read.hdr == 1 && read.hdr_white == 300.f);
+        CHECK(read.hdr == 1 && read.hdr_white == 300.f && read.hdr_peak == 800.f);
     }
     {   // The headset's own settings through the look's command file (the Windower panel): refused until XIris VR's settings
         // are configured, then passed on, and reported in the values under the panels' keys.

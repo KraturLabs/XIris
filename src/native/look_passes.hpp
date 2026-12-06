@@ -43,7 +43,11 @@ public:
                 UINT world_width, UINT world_height, const D3D12_CPU_DESCRIPTOR_HANDLE *names, bool sharp,
                 const float *tint = nullptr, float sharpen = 0.f,   // sharpen: after DLSS, 0 to 1 (1:1 only)
                 const D3D12_CPU_DESCRIPTOR_HANDLE *layers = nullptr, const MovedNames *moved = nullptr,
-                const Outline *outline = nullptr);
+                const Outline *outline = nullptr,
+                bool hdr = false);   // hdr: the world's light also into the HDR world picture (floats: above white kept)
+    // The HDR world picture the last window pass with `hdr` wrote (the window's size), ready to read; none: {}.
+    D3D12_CPU_DESCRIPTOR_HANDLE hdr_world();
+    void drop_hdr() { drop(hdr_); }   // once no HDR world is wanted (88 MB at 5120 x 2160)
     // DLSS's effects mask into `target` (R8): where `after` differs from `before` (both the world picture's size), times `gain`.
     bool mask(D3D12_CPU_DESCRIPTOR_HANDLE target, UINT width, UINT height, D3D12_CPU_DESCRIPTOR_HANDLE after,
               D3D12_CPU_DESCRIPTOR_HANDLE before, float gain);
@@ -71,9 +75,9 @@ private:
     bool lines(const Outline &o, UINT w, UINT h, const float *constants, D3D12_CPU_DESCRIPTOR_HANDLE &out);
     Renderer *r_ = nullptr;
     Microsoft::WRL::ComPtr<ID3D12RootSignature> root_, move_root_;
-    Microsoft::WRL::ComPtr<ID3D12PipelineState> window_pso_, depth_pso_, mask_pso_, interface_pso_, ink_pso_, steady_pso_,
+    Microsoft::WRL::ComPtr<ID3D12PipelineState> window_pso_, window_hdr_pso_, depth_pso_, mask_pso_, interface_pso_, ink_pso_, steady_pso_,
         clear_pso_, move_pso_, fill_pso_;
-    Picture ink_, steady_[2], shapes_, moved_depth_, moved_kind_;
+    Picture ink_, steady_[2], shapes_, moved_depth_, moved_kind_, hdr_;
     unsigned steady_now_ = 0;                  // the history: steady_[steady_now_]
     uint64_t steady_frame_ = UINT64_MAX;       // the frame it was written
 };

@@ -909,7 +909,7 @@ float2 lamp_pixel(uint2 xy, bool trace) {
     }
     if (some) {
         const float4 c = lit[xy];
-        lit[xy] = float4(saturate(c.rgb + light), c.a);
+        lit[xy] = float4(max(c.rgb + light, 0), c.a);   // (an 8-bit picture's store clamps at white; an HDR world's keeps it)
     }
     return float2(0, 0);
 }

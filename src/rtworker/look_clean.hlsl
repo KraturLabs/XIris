@@ -35,7 +35,7 @@ RWTexture2D<float4> history[2] : register(u0);  // the light added up (rgb), and
 RWTexture2D<float2> moments[2] : register(u2);  // its brightness and brightness squared, added up the same way
 RWTexture2D<float4> surface[2] : register(u4);  // the world normal and 1 / the view distance (0: not ours)
 RWTexture2D<float4> smoothed[2] : register(u6); // the light (rgb) and its grain (a), one smoothing step to the next
-RWTexture2D<unorm float4> picture : register(u8);
+RWTexture2D<float4> picture : register(u8);   // 8-bit, or float in an HDR world
 RWTexture2D<float> regen_depth : register(u9);   // (AMD's Ray Regeneration only: `prepare`)
 struct Job {
     float4 size;        // width, height, 1/width, 1/height
@@ -221,10 +221,10 @@ void smooth(uint3 id : SV_DispatchThreadID) {
 void finish(uint3 id : SV_DispatchThreadID) {
     if (id.x >= (uint)job.size.x || id.y >= (uint)job.size.y) return;
     const uint2 px = id.xy;
-    if (!ours(px)) { picture[px] = float4(saturate(traced[px].rgb), 1); return; }
+    if (!ours(px)) { picture[px] = float4(max(traced[px].rgb, 0), 1); return; }   // (an 8-bit store clamps at white)
     float3 c = smoothed[(job.step.w >> 2) & 1][px].rgb * reflects(px);
     if (job.step.w & 2) c = effects(c, px);
-    picture[px] = float4(saturate(c), 1);
+    picture[px] = float4(max(c, 0), 1);
 }
 
 // AMD's pictures from ours: the light without the pixel's colour and a typical bounce's reach (history[0]: rgb, a), the

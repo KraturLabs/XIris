@@ -224,6 +224,7 @@ bool helper_rearm_=false;                       // a new try asked for after a f
 unsigned helper_auto_tries_=0;                  // new tries made unasked since the last one asked for (three at most)
 ULONGLONG helper_dead_since_=0;                 // when the helper was first seen stopped (GetTickCount64; 0: it is not)
 bool helper_handed_=false;                      // this frame's window pass reads the helper's result
+bool helper_hdr_=false;                         // the helper's pictures are an HDR world's (GenerationHdr: the result float)
 const char *helper_gate_="off";                 // the gate's last answer (one log line when it changes)
 uint64_t helper_frames_=0, helper_handoffs_=0;  // frames that wanted the helper, and those handed off
 uint64_t helper_last_frame_=UINT64_MAX;         // the frame of the last hand-off (a gap means the history starts fresh)
@@ -1557,7 +1558,7 @@ void helper_drop() {
     for (UINT &srv:eye_colour_srv_) { if (srv!=UINT_MAX) r_.srv_cpu.release(srv); srv=UINT_MAX; }
     if (helper_result_srv_!=UINT_MAX) r_.srv_cpu.release(helper_result_srv_);
     helper_result_srv_=UINT_MAX; helper_tex_.generation=0; helper_result_state_=D3D12_RESOURCE_STATE_COMMON;
-    helper_size_[0]=helper_size_[1]=helper_result_[0]=helper_result_[1]=0; helper_format_=DXGI_FORMAT_UNKNOWN; helper_sr_mode_=0;
+    helper_size_[0]=helper_size_[1]=helper_result_[0]=helper_result_[1]=0; helper_format_=DXGI_FORMAT_UNKNOWN; helper_sr_mode_=0; helper_hdr_=false;
 }
 
 // At Present, once the next frame's look and world size are settled: a new try, the lazy start, the link's checks, and
@@ -1641,24 +1642,28 @@ void helper_frame_end(const LookOptions &want) {
     unsigned made=framegen_on(want) ? (std::min)(want.framegen,look::max_between) : 1u;
     if (const unsigned most=link.between_most(); most && made>most) made=most;
     if (want.framegen_by==UpscalerFsr) made=1;   // (AMD's makes one frame between two)
+    // An HDR world: on an HDR screen, the light above white kept to the screen (not with frame generation yet: its made
+    // frames would be SDR between HDR ones).
+    const bool hdr_world=r_.hdr && !framegen_on(want) && want.view!=ViewBetween;
     const uint32_t key=traced_key | (want.view==ViewBetween || framegen_on(want) ? look::GenerationBetween |
-        (made-1)<<look::GenerationBetweenShift | (want.framegen_by==UpscalerFsr ? look::GenerationBetweenFsr : 0u) : 0u);
+        (made-1)<<look::GenerationBetweenShift | (want.framegen_by==UpscalerFsr ? look::GenerationBetweenFsr : 0u) : 0u) |
+        (hdr_world ? look::GenerationHdr : 0u);
     if (helper_tex_.generation && helper_size_[0]==w && helper_size_[1]==h && helper_result_[0]==rw && helper_result_[1]==rh &&
         helper_sr_mode_==mode && helper_format_==d.Format && !helper_sr_retry_ && helper_sr_published_==helper_sr_armed_ &&
         helper_traced_key_==key && helper_upscaler_==want.upscaler) return;
     helper_drop();   // the old textures go once our GPU is past every frame that used them
     look::Generation g{};
     g.colour_format=d.Format; g.render_width=w; g.render_height=h; g.result_width=rw; g.result_height=rh;
-    g.result_format=DXGI_FORMAT_R8G8B8A8_UNORM;
+    g.result_format=hdr_world ? DXGI_FORMAT_R16G16B16A16_FLOAT : DXGI_FORMAT_R8G8B8A8_UNORM;
     g.dlss=mode;
     g.sun=1;
     g.before=key | (want.upscaler==UpscalerFsr ? look::GenerationFsr : 0u);
     if (!link.publish(g,helper_tex_)) return;
-    helper_traced_key_=key; helper_upscaler_=want.upscaler; helper_framegen_by_=want.framegen_by;
+    helper_traced_key_=key; helper_upscaler_=want.upscaler; helper_framegen_by_=want.framegen_by; helper_hdr_=hdr_world;
     helper_size_[0]=w; helper_size_[1]=h; helper_result_[0]=rw; helper_result_[1]=rh; helper_format_=d.Format; helper_sr_mode_=mode;
     helper_sr_published_=helper_sr_armed_; helper_sr_retry_=false;
     D3D12_SHADER_RESOURCE_VIEW_DESC s{};
-    s.Format=DXGI_FORMAT_R8G8B8A8_UNORM; s.ViewDimension=D3D12_SRV_DIMENSION_TEXTURE2D;
+    s.Format=DXGI_FORMAT(g.result_format); s.ViewDimension=D3D12_SRV_DIMENSION_TEXTURE2D;
     s.Shader4ComponentMapping=D3D12_DEFAULT_SHADER_4_COMPONENT_MAPPING; s.Texture2D.MipLevels=1;
     helper_result_srv_=r_.srv_cpu.alloc();
     r_.dev->CreateShaderResourceView(helper_tex_.result.Get(),&s,r_.srv_cpu.at(helper_result_srv_));
@@ -1671,8 +1676,8 @@ void helper_frame_end(const LookOptions &want) {
             helper_between_more_srv_[i]=r_.srv_cpu.alloc();
             r_.dev->CreateShaderResourceView(helper_tex_.between_more[i].Get(),&s,r_.srv_cpu.at(helper_between_more_srv_[i]));
         }
-    log("native: look helper: shared pictures %ux%u, result %ux%u, %s mode %u%s (generation %llu)",w,h,rw,rh,upscaler_name(want.upscaler),mode,
-        helper_tex_.between ? ", frame generation's check" : "",static_cast<unsigned long long>(helper_tex_.generation));
+    log("native: look helper: shared pictures %ux%u, result %ux%u%s, %s mode %u%s (generation %llu)",w,h,rw,rh,hdr_world ? " (an HDR world: floats)" : "",
+        upscaler_name(want.upscaler),mode,helper_tex_.between ? ", frame generation's check" : "",static_cast<unsigned long long>(helper_tex_.generation));
 }
 
 // The frame's light for the helper, the same for every view (the flat view, or both eyes): set once `slot.sun`,

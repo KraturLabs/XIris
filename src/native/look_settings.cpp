@@ -221,7 +221,7 @@ void look_read_ini(LookOptions &o, const std::function<std::string(const char *k
         {"native.rt_sun_size", 0.1f, 2, &LookOptions::sun_size}, {"native.vr_edge", 0, 60, &LookOptions::vr_edge},
         {"native.rt_sun_rocksoft", 0, 1, &LookOptions::rock_soft}, {"native.rt_sun_plantself", 0, 1, &LookOptions::plant_self},
         {"native.rt_sun_horizon_height", 2, 30, &LookOptions::sun_horizon_height}, {"native.rt_sun_path", 0.3f, 1, &LookOptions::sun_path},
-        {"native.rt_sun_tilt", -45, 45, &LookOptions::sun_tilt}, {"native.night", 0, 1, &LookOptions::night}, {"native.mist", 0, 1, &LookOptions::mist}, {"native.sharpen", 0, 1, &LookOptions::sharpen}, {"native.hdr_white", 0, 480, &LookOptions::hdr_white},
+        {"native.rt_sun_tilt", -45, 45, &LookOptions::sun_tilt}, {"native.night", 0, 1, &LookOptions::night}, {"native.mist", 0, 1, &LookOptions::mist}, {"native.sharpen", 0, 1, &LookOptions::sharpen}, {"native.hdr_white", 0, 480, &LookOptions::hdr_white}, {"native.hdr_peak", 0, 10000, &LookOptions::hdr_peak},
         {"native.cel_outline", 0, 1, &LookOptions::cel_outline}, {"native.cel_width", 0.5f, 4, &LookOptions::cel_width},
         {"native.cel_detail", 0, 1, &LookOptions::cel_detail}, {"native.cel_fade", 0, 200, &LookOptions::cel_fade},
         {"native.cel_shade", 0, 1, &LookOptions::cel_shade}, {"native.cel_tones", 2, 8, &LookOptions::cel_tones},
@@ -544,6 +544,10 @@ bool look_apply_command(LookOptions &o, const char *line) {
         float white = 0;
         ok = number(count, 0, 480, white) && (white == 0 || white >= 80);
         if (ok) next.hdr_white = white;
+    } else if (n == 3 && is(verb, "hdr") && is(word, "peak")) {   // the world's brightest: 0 (the screen's own) or 200 to 10000 nits
+        float peak = 0;
+        ok = number(count, 0, 10000, peak) && (peak == 0 || peak >= 200);
+        if (ok) next.hdr_peak = peak;
     } else if (n == 3 && is(verb, "fps") && is(word, "background")) {   // behind other windows: off or 5 to 1000
         ok = look_parse_fps(count, 5, next.fps_background);
     } else if (n == 3 && is(verb, "dlss") && is(word, "effects")) {   // DLSS's effects mask
@@ -860,10 +864,11 @@ std::string look_describe(const LookOptions &o) {
     if (!held_off.empty()) s += " (held off for it: " + held_off + ")";
     s += o.vsync ? ". Vsync on" : ". Vsync off";
     if (o.hdr) {
-        char white[64];
-        if (o.hdr_white > 0) std::snprintf(white, sizeof white, ", HDR on an HDR screen (paper white %.0f nits)", o.hdr_white);
-        else std::snprintf(white, sizeof white, ", HDR on an HDR screen (paper white as Windows has it)");
-        s += white;
+        char white[32] = "as Windows has it", peak[32] = "the screen's own", both[112];
+        if (o.hdr_white > 0) std::snprintf(white, sizeof white, "%.0f nits", o.hdr_white);
+        if (o.hdr_peak > 0) std::snprintf(peak, sizeof peak, "%.0f nits", o.hdr_peak);
+        std::snprintf(both, sizeof both, ", HDR on an HDR screen (paper white %s, peak %s)", white, peak);
+        s += both;
     }
     char fps[96];
     if (o.fps_limit >= 20) std::snprintf(fps, sizeof fps, ", the frame rate held at %u", unsigned(o.fps_limit));
@@ -1041,9 +1046,9 @@ std::string look_values(const LookOptions &o) {
              o.traced_shine, o.traced_rough, o.traced_dlss, o.traced_sky, o.paint_shade, o.air_fog, o.gear_shine, o.traced_dome,
              o.traced_surfaces, o.streaks, o.traced_screen, o.halos, o.traced_water, o.lamps_far, o.cel, o.cel_outline, o.cel_width, o.cel_detail, o.cel_fade, o.cel_shade, o.cel_tones);
     char maps[640];   // (the held time of day added: room to spare)
-    snprintf(maps, sizeof maps, "material_maps=%.3f\nmaterial_check=%u\nfps_limit=%u\nfps_background=%u\ncutscene_speed=%u\nframegen=%u\nvr_spacewarp=%u\nhdr=%u\nhdr_white=%.0f\n"
+    snprintf(maps, sizeof maps, "material_maps=%.3f\nmaterial_check=%u\nfps_limit=%u\nfps_background=%u\ncutscene_speed=%u\nframegen=%u\nvr_spacewarp=%u\nhdr=%u\nhdr_white=%.0f\nhdr_peak=%.0f\n"
              "preset=%u\npreset_keys=%s\nupscaler=%u\nframegen_by=%u\ntraced_regen=%u\nsun_stage=%u\nsun_hour=%.3f\nsun_run=%u\nsun_day_minutes=%.3f\nsun_maps=%u\n",
-             o.material_maps, o.material_check, o.fps_limit, o.fps_background, o.cutscene_speed, o.framegen, o.vr_spacewarp, o.hdr, o.hdr_white,
+             o.material_maps, o.material_check, o.fps_limit, o.fps_background, o.cutscene_speed, o.framegen, o.vr_spacewarp, o.hdr, o.hdr_white, o.hdr_peak,
              look_preset_of(o), look_preset_keys(), o.upscaler, o.framegen_by, o.traced_regen, o.sun_stage, o.sun_hour, o.sun_run, o.sun_day_minutes,
              o.sun_maps);
     std::string on, off;   // what the chosen diagnostics check holds (the panel's Diagnostics tab says so)

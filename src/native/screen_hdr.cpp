@@ -30,16 +30,30 @@ float sdr_white(const wchar_t *device) {
 // One full-screen triangle. The picture as a gamma 2.2 screen shows it (BT.709 colours, 1 = paper white), into BT.2020
 // and the PQ curve (SMPTE ST 2084, 1 = 10 000 nits). `white`: paper white / 10 000.
 const char kShader[] = R"(
-cbuffer C : register(b0) { float white; };
+// white, peak: paper white and the screen's brightest over 10000 nits; world: an HDR world at t1 (else 0), whose light is
+// shown where the picture is that world as the game copied it (times `tint`): the game drew nothing over it there.
+cbuffer C : register(b0) { float3 tint; float white; float peak; float world_on; };   // (a float3 starts a 16-byte row)
 Texture2D<float4> picture : register(t0);
+Texture2D<float4> world : register(t1);
 float4 vs_main(uint id : SV_VertexID) : SV_Position {
     const float2 uv = float2((id << 1) & 2, id & 2);
     return float4(uv * float2(2, -2) + float2(-1, 1), 0, 1);
 }
 float4 ps_main(float4 pos : SV_Position) : SV_Target {
-    const float3 shown = pow(saturate(picture.Load(int3(pos.xy, 0)).rgb), 2.2);
+    const int3 p = int3(pos.xy, 0);
+    float3 v = saturate(picture.Load(p).rgb);
+    bool lit = false;
+    if (world_on > 0) {   // (the copy rounds twice to 8 bits: within 1.5 steps is the same)
+        const float3 h = max(world.Load(p).rgb * tint, 0);
+        if (all(abs(saturate(h) - v) < 1.5 / 255)) { v = h; lit = true; }
+    }
     const float3x3 to2020 = {0.627404, 0.329283, 0.043313, 0.069097, 0.919540, 0.011362, 0.016391, 0.088013, 0.895595};
-    const float3 y = pow(max(mul(to2020, shown) * white, 0), 0.1593017578125);
+    float3 l = max(mul(to2020, pow(v, 2.2)) * white, 0);
+    if (lit) {   // the world's brightest channel rolled off from a knee toward the screen's peak (paper white never touched)
+        const float m = max(l.r, max(l.g, l.b)), knee = min(max(0.6 * peak, white), peak), room = peak - knee;
+        if (m > knee) l *= (room > 0 ? knee + room * (1 - exp(-(m - knee) / room)) : knee) / m;
+    }
+    const float3 y = pow(l, 0.1593017578125);
     return float4(pow((0.8359375 + 18.8515625 * y) / (1 + 18.6875 * y), 78.84375), 1);
 }
 )";
@@ -77,15 +91,17 @@ bool Renderer::set_hdr(bool on) {
     if (on == hdr) return true;
     if (!swap) return false;
     if (on && !screen_pso_) {   // the pass, once
-        D3D12_DESCRIPTOR_RANGE range{D3D12_DESCRIPTOR_RANGE_TYPE_SRV, 1, 0, 0, 0};
-        D3D12_ROOT_PARAMETER params[2]{};
+        const D3D12_DESCRIPTOR_RANGE range[2]{{D3D12_DESCRIPTOR_RANGE_TYPE_SRV, 1, 0, 0, 0}, {D3D12_DESCRIPTOR_RANGE_TYPE_SRV, 1, 1, 0, 0}};
+        D3D12_ROOT_PARAMETER params[3]{};
         params[0].ParameterType = D3D12_ROOT_PARAMETER_TYPE_32BIT_CONSTANTS;
-        params[0].Constants.Num32BitValues = 1;
+        params[0].Constants.Num32BitValues = 6;
         params[0].ShaderVisibility = D3D12_SHADER_VISIBILITY_PIXEL;
-        params[1].ParameterType = D3D12_ROOT_PARAMETER_TYPE_DESCRIPTOR_TABLE;
-        params[1].DescriptorTable = {1, &range};
-        params[1].ShaderVisibility = D3D12_SHADER_VISIBILITY_PIXEL;
-        const D3D12_ROOT_SIGNATURE_DESC desc{2, params, 0, nullptr, D3D12_ROOT_SIGNATURE_FLAG_NONE};
+        for (int i = 1; i < 3; ++i) {   // t0 the picture, t1 the HDR world
+            params[i].ParameterType = D3D12_ROOT_PARAMETER_TYPE_DESCRIPTOR_TABLE;
+            params[i].DescriptorTable = {1, &range[i - 1]};
+            params[i].ShaderVisibility = D3D12_SHADER_VISIBILITY_PIXEL;
+        }
+        const D3D12_ROOT_SIGNATURE_DESC desc{3, params, 0, nullptr, D3D12_ROOT_SIGNATURE_FLAG_NONE};
         Microsoft::WRL::ComPtr<ID3DBlob> blob, error;
         ID3DBlob *vs = shaders ? shaders->compile(kShader, "vs_main", "vs_5_0", nullptr, D3DCOMPILE_OPTIMIZATION_LEVEL3) : nullptr;
         ID3DBlob *ps = shaders ? shaders->compile(kShader, "ps_main", "ps_5_0", nullptr, D3DCOMPILE_OPTIMIZATION_LEVEL3) : nullptr;
@@ -132,7 +148,7 @@ HRESULT Renderer::hdr_space() {
 }
 
 void Renderer::to_screen(ID3D12GraphicsCommandList *l, ID3D12Resource *target, D3D12_CPU_DESCRIPTOR_HANDLE rtv,
-                         D3D12_GPU_DESCRIPTOR_HANDLE picture) {
+                         D3D12_GPU_DESCRIPTOR_HANDLE picture, D3D12_GPU_DESCRIPTOR_HANDLE world) {
     D3D12_RESOURCE_BARRIER b{};
     b.Type = D3D12_RESOURCE_BARRIER_TYPE_TRANSITION;
     b.Transition = {target, D3D12_RESOURCE_BARRIER_ALL_SUBRESOURCES, D3D12_RESOURCE_STATE_PRESENT, D3D12_RESOURCE_STATE_RENDER_TARGET};
@@ -141,9 +157,10 @@ void Renderer::to_screen(ID3D12GraphicsCommandList *l, ID3D12Resource *target, D
     l->OMSetRenderTargets(1, &rtv, FALSE, nullptr);
     l->SetGraphicsRootSignature(screen_root_);
     l->SetPipelineState(screen_pso_);
-    const float white = hdr_white / 10000.f;
-    l->SetGraphicsRoot32BitConstants(0, 1, &white, 0);
+    const float c[6]{hdr_tint[0], hdr_tint[1], hdr_tint[2], hdr_white / 10000.f, hdr_peak / 10000.f, world.ptr ? 1.f : 0.f};
+    l->SetGraphicsRoot32BitConstants(0, 6, c, 0);
     l->SetGraphicsRootDescriptorTable(1, picture);
+    l->SetGraphicsRootDescriptorTable(2, world.ptr ? world : picture);   // (unread without a world)
     const D3D12_RESOURCE_DESC d = target->GetDesc();
     const D3D12_VIEWPORT viewport{0, 0, float(d.Width), float(d.Height), 0, 1};
     const D3D12_RECT scissor{0, 0, LONG(d.Width), LONG(d.Height)};

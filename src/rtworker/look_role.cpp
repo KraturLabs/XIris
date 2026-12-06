@@ -75,7 +75,7 @@ void main(uint3 id : SV_DispatchThreadID) {
     const uint2 at = id.xy * uint2(source_width, source_height) / uint2(width, height);
     float4 c = (mode & 8) ? dlss[id.xy] : (mode & 16) ? sunlit[at] : colour[at];
     if (m == 2 && id.x < 64 && id.y < 64) c = float4(1, 0, 1, 1);
-    if (eye) c.rgb = saturate(c.rgb * asfloat(eye));   // eyes that adapt: the whole picture brighter or darker
+    if (eye) c.rgb *= asfloat(eye);   // eyes that adapt: the whole picture brighter or darker (an 8-bit store clamps it)
     result[id.xy] = c;
 }
 // The eye's measure of the job's picture before DLSS (the game's, or the sun pass's): each thread one cell of the grid,
@@ -87,7 +87,7 @@ void measure(uint3 id : SV_DispatchThreadID) {
         for (uint i = 0; i < 4; ++i) {
             const uint2 at = min(uint2((float2(id.xy * 4 + uint2(i, j)) + 0.5) / float2(128, 72) * float2(source_width, source_height)),
                                  uint2(source_width, source_height) - 1);
-            sum += dot((mode & 16) ? sunlit[at].rgb : colour[at].rgb, float3(0.299, 0.587, 0.114));
+            sum += dot(saturate((mode & 16) ? sunlit[at].rgb : colour[at].rgb), float3(0.299, 0.587, 0.114));   // (an HDR world's as its SDR picture's)
         }
     seen[seen_at + id.y * 32 + id.x] = sum / 16;
 }
@@ -201,6 +201,10 @@ constexpr uint32_t kBounceRays = 128;   // look_bounce.hlsl's RAYS
 // (the view's 1 / P._11 and 1 / P._22, the way toward the light in the view's space, the haze's lean, the light's colour
 // times the shafts' dial), then ground mist's and the air's (the game's fog colour and the mist's strength; the world's
 // up, -y, in the view's space and how thick the air is; the sun's or moon's colour).
+// The sun pass's picture: 8-bit, or float in an HDR world (its light above white kept).
+DXGI_FORMAT lit_format(const Generation &g) {
+    return g.before & GenerationHdr ? DXGI_FORMAT_R16G16B16A16_FLOAT : DXGI_FORMAT_R8G8B8A8_UNORM;
+}
 void air_steps(const Slot &slot, const SunJob &j, const SoftJob &sj, ComposeSteps &steps) {
     SoftJob hj = sj;
     hj.depth_map[2] = 1.f / j.projection[0];
@@ -733,7 +737,8 @@ void Helper::open_sr(const Generation &g, unsigned view) {
     collect(r);
     alloc_[r]->Reset();
     list_[r]->Reset(alloc_[r].Get(), nullptr);
-    const bool made = up->create(list_[r].Get(), g.render_width, g.render_height, g.result_width, g.result_height, g.dlss);
+    const bool made = up->create(list_[r].Get(), g.render_width, g.render_height, g.result_width, g.result_height, g.dlss,
+                                 (g.before & GenerationHdr) != 0);
     const HRESULT closed = list_[r]->Close();
     if (!made || FAILED(closed)) {   // nothing of the creation runs: a failed or unclosable list is never executed
         const unsigned result = made ? unsigned(closed) : up->result();
@@ -1652,6 +1657,7 @@ bool Helper::sun_pass(ID3D12GraphicsCommandList2 *list, Opened &g, const Slot &s
     ComposeSteps steps{};
     steps.sun = sj, steps.lamp = lsj, steps.ao = aj;
     air_steps(slot, j, sj, steps);
+    if (g.desc.before & GenerationHdr) steps.mask[3] |= 2;   // an HDR world: nothing clipped at white
     // Lamps that write the picture themselves (hard lamp shadows, the lamp ball check) follow the sun's last step; else
     // every ray pass runs back to back, each into its own pictures (they read the same depth and surfaces, and fill the
     // card's idle time), and the filters after them.
@@ -2650,6 +2656,7 @@ bool Helper::traced_air(ID3D12GraphicsCommandList2 *list, Opened &g, const Slot 
     std::memcpy(sj.size, j.size, sizeof sj.size);
     ComposeSteps steps{};
     air_steps(slot, j, sj, steps);
+    if (g.desc.before & GenerationHdr) steps.mask[3] |= 2;   // an HDR world: nothing clipped at white
     steps.mask[1] = g.desc.result_width, steps.mask[2] = g.desc.result_height;
     const UINT64 offset = (UINT64(r) * kComposeSlots + (g.view & 1) * 2) * kComposeBlock;   // (this view's first block: no `compose` ran)
     std::memcpy(compose_constant_values_ + offset, &steps, sizeof steps);
@@ -2935,7 +2942,7 @@ HRESULT Helper::open_generation(const Generation &g, Opened &out, unsigned view)
         d.Width = g.render_width;
         d.Height = g.render_height;
         d.DepthOrArraySize = d.MipLevels = 1;
-        d.Format = DXGI_FORMAT_R8G8B8A8_UNORM;
+        d.Format = lit_format(g);
         d.SampleDesc.Count = 1;
         d.Flags = D3D12_RESOURCE_FLAG_ALLOW_UNORDERED_ACCESS;
         const D3D12_HEAP_PROPERTIES heap{D3D12_HEAP_TYPE_DEFAULT};
@@ -3026,7 +3033,7 @@ HRESULT Helper::open_generation(const Generation &g, Opened &out, unsigned view)
                 dev_->CreateShaderResourceView(read[i], &sv, at);
             }
             ID3D12Resource *written[4] = {which == 3 ? out.sr_out.Get() : out.sun_lit.Get(), crossed, tiles, edges};
-            const DXGI_FORMAT written_format[4] = {which == 3 ? DXGI_FORMAT(g.result_format) : DXGI_FORMAT_R8G8B8A8_UNORM, DXGI_FORMAT_R16G16_FLOAT,
+            const DXGI_FORMAT written_format[4] = {which == 3 ? DXGI_FORMAT(g.result_format) : lit_format(g), DXGI_FORMAT_R16G16_FLOAT,
                                                    DXGI_FORMAT_R32_UINT, DXGI_FORMAT_R32_UINT};
             D3D12_UNORDERED_ACCESS_VIEW_DESC uv{};
             uv.ViewDimension = D3D12_UAV_DIMENSION_TEXTURE2D;
@@ -3085,7 +3092,7 @@ HRESULT Helper::open_generation(const Generation &g, Opened &out, unsigned view)
                 D3D12_UNORDERED_ACCESS_VIEW_DESC uv{};
                 uv.ViewDimension = D3D12_UAV_DIMENSION_TEXTURE2D;
                 for (unsigned i = 0; i < 10; ++i, at.ptr += srv_size_) {   // (u8 the picture; u9 AMD's view distance, or none)
-                    uv.Format = i < 8 ? kept[i] : i == 8 ? DXGI_FORMAT_R8G8B8A8_UNORM : DXGI_FORMAT_R32_FLOAT;
+                    uv.Format = i < 8 ? kept[i] : i == 8 ? lit_format(g) : DXGI_FORMAT_R32_FLOAT;
                     dev_->CreateUnorderedAccessView(i < 8 ? out.clean[i].Get() : i == 8 ? out.sun_lit.Get() : out.clean[8].Get(), nullptr, &uv, at);
                 }
             } else {
@@ -3130,7 +3137,7 @@ HRESULT Helper::open_generation(const Generation &g, Opened &out, unsigned view)
                     dev_->CreateShaderResourceView(inputs[i], &sv, entry(i));
                 }
                 D3D12_UNORDERED_ACCESS_VIEW_DESC uv{};
-                uv.Format = DXGI_FORMAT_R8G8B8A8_UNORM;
+                uv.Format = lit_format(g);
                 uv.ViewDimension = D3D12_UAV_DIMENSION_TEXTURE2D;
                 dev_->CreateUnorderedAccessView(out.sun_lit.Get(), nullptr, &uv, entry(4));
                 const D3D12_SHADER_RESOURCE_VIEW_DESC surface = slice_view(DXGI_FORMAT_R32G32_UINT, view);
@@ -3179,7 +3186,7 @@ HRESULT Helper::open_generation(const Generation &g, Opened &out, unsigned view)
         sv.Format = DXGI_FORMAT(g.result_format);
         dev_->CreateShaderResourceView(out.sr_out.Get(), &sv, at);   // DLSS's output, or an empty view
         at.ptr += srv_size_;
-        sv.Format = DXGI_FORMAT_R8G8B8A8_UNORM;   // the sun pass's picture, or an empty view
+        sv.Format = lit_format(g);   // the sun pass's picture, or an empty view
         dev_->CreateShaderResourceView(out.sun_lit.Get(), &sv, at);
         at.ptr += srv_size_;
         D3D12_UNORDERED_ACCESS_VIEW_DESC uv{};

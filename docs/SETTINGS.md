@@ -103,6 +103,7 @@ XIris needs no settings file. For problem solving, a text file `xiris.ini` besid
 | `native.vsync` | `0` (default), `1` | Vertical sync from the first frame. |
 | `native.hdr` | `0` (default), `1` | HDR output from the first frame, while Windows' HDR is on for the screen. |
 | `native.hdr_white` | `0` (default: Windows' own), or 80 to 480 | HDR's Paper White in nits: where the game's white goes. |
+| `native.hdr_peak` | `0` (default: the screen's own), or 200 to 10000 | HDR's Peak Brightness in nits: the most XIris lighting's highlights reach. |
 | `native.fps_limit` | `screen` (default), `off`, or 20 to 1000 | The frame limit from the first frame. |
 | `native.nvidia_dir` | a folder | Where `nvngx_dlss.dll` (and `nvngx_dlssd.dll`, `nvngx_dlssg.dll`) is, when it is not beside `xiris-helper.exe`. |
 | `native.upscaler` | `auto` (default), `dlss`, `fsr` | Which upscaler runs the upscaling modes. AMD's files are always beside `xiris-helper.exe`. |
