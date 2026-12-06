@@ -837,7 +837,7 @@ bool lamp_light(uint2 px, bool softly, bool trace, out float3 light, out float s
                                                                      : max(d2, 1e-2) / toward));
         gives /= max(1, max(gives.r, max(gives.g, gives.b)));
         if (ball > 0)
-            gives *= spell_ball_share(i, ball, dot(n, way));
+            gives *= spell_ball_share(i, ball);
         const float stop = lamp_stop(i);
         if (trace && !body && ball < 1 && gap > stop + 0.05 + lift) {
             if (marked)
