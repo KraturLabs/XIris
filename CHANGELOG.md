@@ -2,6 +2,20 @@
 
 ## Unreleased
 
+- A new settings panel layout. **Lighting**, at the top, picks Off (the game's own lighting), Shadow Maps, Ray Tracing or
+  Path Tracing; Quality Preset, under it, sets what that lighting costs. The lighting's settings sit on one tab named after
+  it, in Light, Shadows, Brightness, Surfaces and (with path tracing) Quality, and each mode shows only what it can use.
+  Each setting keeps one value in every mode: switching changes no value. Finer settings wait in a Fine-tune fold where a
+  section has three or more; a changed setting shows a reset mark (↺) that puts it back to its preset's value; on-off
+  switches sit two to a line; help is a small `?` after a setting's name.
+- Path tracing always has its own upscaling mode, starting at Quality, also when the Upscaling tab is off. A character
+  saved with it following the Upscaling tab takes that tab's mode, or Quality if it was off.
+- Sharpening starts at 10 % (was 30 %). A saved 30 % becomes 10 %; any other value stays.
+- Character Self-Glow is now Avatar & Monster Glow, with help that says what it is: the glow some avatars, trusts and
+  monsters have in the game, kept under XIris's light. Players are not affected.
+- PS2-Style Gear Shine, Ambient Light Through GI, Minimum Light (Older Mode) and GI in Caves & Indoor Zones are gone from
+  the panel: Gear Shine stays off and Ambient Light Through GI on, as they started; the other two only worked with it off.
+
 - In caves and indoor zones (Gusgen Mines, for one) with Original Lighting in Indoor Zones on, XIris's lamps and
   torches now light characters as they light the walls around them, as they already did everywhere else. Before,
   characters there kept only the game's light. Off with Local Lighting on Characters & Foliage.

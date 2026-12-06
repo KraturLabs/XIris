@@ -36,7 +36,7 @@ float scale_now = 0;
 LARGE_INTEGER ticks_per_second{}, last_tick{};
 
 bool open = false;
-int select_tab = -1;
+int select_tab = -1, select_sub = -1;
 Values values;
 ULONGLONG values_at = 0;
 Saved saved;
@@ -114,28 +114,42 @@ bool read_values() {
     for (const auto &k : order())   // (the panel's own, beside the renderer's)
         if (local(k)) { auto it = saved.find(k); v[k] = it == saved.end() ? local_start(k) : it->second; }
     v["panel_lang"] = text(panel_lang_setting());   // PC-wide: independent of character settings
+    v["lighting"] = text(lighting(v));               // (the Lighting choice: the sun's, shadow maps' and path tracing's switches)
     values = std::move(v);
     values_at = GetTickCount64();
     return value("ready") == "1";
 }
 
 std::wstring character_file(const std::string &name) { return folder + L"characters\\" + wide(name) + L".txt"; }
+// A file from before the lighting choice (no format line): what its values meant then.
+void from_older(Saved &s) {
+    // Sharpening started at 30 %, now 10 %: the old start moves with it, any other value stays.
+    if (const auto it = s.find("sharpen"); it != s.end() && same(it->second, "0.3")) it->second = "0.1";
+    // Path tracing's upscaling mode "same as the Upscaling tab" (0, the old start) is now always a mode of its own: that
+    // tab's mode, or Quality with it off.
+    const auto t = s.find("traced_dlss");
+    const double dlss = num(s, "dlss");
+    if ((t == s.end() && dlss >= 1) || (t != s.end() && num(s, "traced_dlss") == 0)) s["traced_dlss"] = text(dlss >= 1 && dlss <= 4 ? dlss : 2);
+}
 bool read_into(const std::wstring &path, Saved &into) {
     FILE *f = _wfopen(path.c_str(), L"r");
     if (!f) return false;
     char line[512];
+    int format = 1;
     while (fgets(line, sizeof line, f)) {
         const char *eq = std::strchr(line, '=');
         if (!eq) continue;
         std::string key(line, size_t(eq - line)), v(eq + 1);
         v.resize(std::strcspn(v.c_str(), " \t\r\n"));
         double n;
+        if (key == "format" && number(v, n)) { format = int(n); continue; }
         // Path tracing's Character Brightness saved before it took in the sun's share (traced_characters): that 1.3 is
         // today's 1, so it comes over divided by 1.3 and the character looks as it did.
         if (key == "traced_characters" && number(v, n)) key = "traced_bodies", v = text(std::clamp(n / 1.3, 0.5, 3.0));
         if (remembered(key) && number(v, n)) into[key] = v;
     }
     fclose(f);
+    if (format < 2) from_older(into);
     return true;
 }
 void write_saved() {
@@ -144,6 +158,7 @@ void write_saved() {
     FILE *f = _wfopen(aside.c_str(), L"w");
     save_failed = !f;   // said in the panel
     if (!f) return;
+    fprintf(f, "format=2\n");   // (read_into: what a file without it meant)
     for (const auto &k : order())
         if (auto it = saved.find(k); it != saved.end()) fprintf(f, "%s=%s\n", k.c_str(), it->second.c_str());
     // written aside, then put in place: a game stopped halfway never leaves half a file
@@ -170,8 +185,14 @@ void set(const std::string &key, const std::string &v, bool keep = true) {
         if (keep) send("headset save");
         return;
     }
-    // Off is the sun's switch in the renderer, and saved as that: the preset saved before stays what the sun comes back to.
-    if (key == "preset" && std::strtod(v.c_str(), nullptr) == native::LookPresetOff) { set("sun", "0", keep); return; }
+    // The Lighting choice: the sun's, shadow maps' and path tracing's switches, each saved as itself.
+    if (key == "lighting") {
+        for (const auto &[k, x] : lighting_keys(int(std::strtod(v.c_str(), nullptr)))) set(k, x, keep);
+        values[key] = text(lighting(values));
+        return;
+    }
+    // A preset of Off (an older word for it) is the Lighting choice's Off: the preset saved before stays.
+    if (key == "preset" && std::strtod(v.c_str(), nullptr) == native::LookPresetOff) { set("lighting", "0", keep); return; }
     if (send(command(key, v))) values[key] = v;
     if (key == "preset") after_preset(saved, values);
     if (keep && remembered(key)) { saved[key] = v; write_saved(); }
@@ -262,15 +283,17 @@ void import_from(const std::wstring &from) {
 }
 
 // A setting from the chat: "on" and "off" (or "graphics on|off") switch XIris Graphics, "cel on|off" Cel Shading, "pt
-// on|off" Path Tracing, "preset off|low|medium|high|ultra" the Quality Preset. Set as its row in the panel sets it, so it is
-// kept for the character. False for any other words.
+// on|off" Path Tracing (on: the Lighting choice's; off: back to ray tracing), "preset off|low|medium|high|ultra" the Quality
+// Preset (off: the Lighting choice's Off). Set as its row in the panel sets it, so it is kept for the character. False for
+// any other words.
 bool chat_setting(const std::string &words) {
     char a[16]{}, b[16]{}, extra[2]{};
     const int n = std::sscanf(words.c_str(), "%15s %15s %1s", a, b, extra);
     const std::string name = n == 2 ? a : n == 1 ? "graphics" : "", word = n == 2 ? b : a;
     static const std::unordered_map<std::string, std::string> switches = { { "graphics", "look" }, { "cel", "cel" }, { "pt", "traced" } };
     if (const auto s = switches.find(name); s != switches.end() && (word == "on" || word == "off")) {
-        set(s->second, word == "on" ? "1" : "0");
+        if (name == "pt" && word == "on") set("lighting", "3");
+        else set(s->second, word == "on" ? "1" : "0");
         return true;
     }
     static const std::vector<std::string> presets = { "low", "medium", "high", "ultra", "off" };   // (the row's values from 1)
@@ -303,8 +326,8 @@ void run(const std::string &words) {
         set_character(words.substr(10));
     } else if (!words.compare(0, 7, "import ")) {
         import_from(wide(words.substr(7), CP_ACP));   // (the add-ons' paths are in the game's code page)
-    } else if (const int tab = tab_of(words); tab >= 0) {
-        open = true, select_tab = tab, values_at = 0;
+    } else if (int sub = -1, tab = tab_of(words, &sub); tab >= 0) {
+        open = true, select_tab = tab, select_sub = sub, values_at = 0;
     } else {
         open = !open;   // (any other word: as the command alone)
     }
@@ -503,7 +526,7 @@ void mouse_in(unsigned width, unsigned height) {
 void help(const std::string &text) {
     if (text.empty()) return;
     ImGui::SameLine();
-    ImGui::TextDisabled("(?)");
+    ImGui::TextDisabled("?");   // (small, after the name: hovering it shows the help)
     if (ImGui::BeginItemTooltip()) {
         ImGui::PushTextWrapPos(ImGui::GetFontSize() * 28);
         ImGui::TextUnformatted(text.c_str());
@@ -512,13 +535,61 @@ void help(const std::string &text) {
     }
 }
 bool right_clicked(const Row &r) { return !r.off && ImGui::IsItemClicked(ImGuiMouseButton_Right); }
+// A value as its row shows it: a slider's through its format, a switch's on or off, a choice's or a mode's name.
+std::string shown(const Row &r, const std::string &v) {
+    double n = 0;
+    if (!number(v, n)) return v;
+    char s[96];
+    switch (r.kind) {
+    case Kind::Toggle: return tr(n != 0 ? "On" : "Off");
+    case Kind::Slider: snprintf(s, sizeof s, r.fmt.empty() ? "%.3g" : r.fmt.c_str(), n * r.scale); return s;
+    case Kind::Modes: return n == 1 && !r.dlaa.empty() ? r.dlaa : n >= 0 && n <= 4 ? tr(DLSS_NAMES[int(n)]) : v;
+    case Kind::Choice:
+        for (const Item &it : r.items) if (it.value == n) return it.label;
+        return v;
+    default: return v;
+    }
+}
+// The reset mark beside a setting changed from its default: a small circling arrow; a click puts the default back.
+void reset_mark(const Row &r) {
+    if (!r.reset) return;
+    ImGui::SameLine();
+    const float size = ImGui::GetTextLineHeight(), height = ImGui::GetFrameHeight();
+    const ImVec2 at = ImGui::GetCursorScreenPos();
+    const bool hit = ImGui::InvisibleButton(("##reset_" + r.key).c_str(), ImVec2(size, height));
+    const bool hover = ImGui::IsItemHovered();
+    ImDrawList *draw = ImGui::GetWindowDrawList();
+    const ImU32 colour = ImGui::GetColorU32(hover ? ImGuiCol_Text : ImGuiCol_TextDisabled);
+    const ImVec2 mid(at.x + size * 0.5f, at.y + height * 0.5f);
+    const float pi = 3.14159265f, radius = size * 0.3f, from = -pi * 0.5f + 0.7f, line = (std::max)(1.0f, size * 0.09f);
+    draw->PathArcTo(mid, radius, from, from + pi * 1.6f, 16);
+    draw->PathStroke(colour, 0, line);
+    // the arrow at the arc's start, pointing back along it (anticlockwise)
+    const ImVec2 tip(mid.x + radius * std::cos(from), mid.y + radius * std::sin(from));
+    const ImVec2 along(std::sin(from), -std::cos(from)), out(std::cos(from), std::sin(from));
+    const float a = size * 0.22f;
+    draw->AddTriangleFilled(ImVec2(tip.x + along.x * a, tip.y + along.y * a), ImVec2(tip.x + out.x * a * 0.7f, tip.y + out.y * a * 0.7f),
+                            ImVec2(tip.x - out.x * a * 0.7f, tip.y - out.y * a * 0.7f), colour);
+    const std::string start = local(r.key) ? local_start(r.key) : r.key == "panel_lang" ? "0" : value("default_" + r.key);
+    if (hover) {
+        char tip_text[256];
+        snprintf(tip_text, sizeof tip_text, tr("Reset to %s"), shown(r, start).c_str());
+        ImGui::SetTooltip("%s", tip_text);
+    }
+    if (hit) to_default(r.key);
+}
 const Set set_fn = [](const std::string &key, const std::string &v) { set(key, v); };
 const Send send_fn = [](const std::string &line) { send(line); };
 
 void row(const Row &r) {
-    if (r.kind == Kind::Heading) { ImGui::Separator(); ImGui::TextUnformatted(r.label.c_str()); return; }
+    if (r.kind == Kind::Heading) { ImGui::Spacing(); ImGui::SeparatorText(r.label.c_str()); return; }
     if (r.kind == Kind::State) { ImGui::TextDisabled("%s", r.label.c_str()); return; }
-    const float indent = r.indent * 16 * scale_now;
+    if (r.pair) {   // beside the switch before it, at the panel's middle when that is free
+        ImGui::SameLine();
+        const float x = ImGui::GetWindowPos().x + ImGui::GetStyle().WindowPadding.x + 300 * scale_now;
+        if (ImGui::GetCursorScreenPos().x < x) ImGui::SetCursorScreenPos(ImVec2(x, ImGui::GetCursorScreenPos().y));
+    }
+    const float indent = r.pair ? 0 : r.indent * 16 * scale_now;
     if (indent > 0) ImGui::Indent(indent);
     ImGui::BeginDisabled(r.off);
     const double current = num(values, r.key);
@@ -543,7 +614,8 @@ void row(const Row &r) {
         const bool opened = ImGui::BeginCombo(r.label.c_str(), preview.c_str());
         if (right_clicked(r)) to_default(r.key);
         if (opened) {
-            for (const Item &it : r.items) if (ImGui::Selectable(it.label.c_str(), it.value == current)) pick(r.key, it.value);
+            for (const Item &it : r.items)
+                if (ImGui::Selectable(it.label.c_str(), it.value == current, it.off ? ImGuiSelectableFlags_Disabled : 0)) pick(r.key, it.value);
             ImGui::EndCombo();
         }
         break;
@@ -575,8 +647,23 @@ void row(const Row &r) {
     }
     ImGui::EndDisabled();
     help(r.help);
+    reset_mark(r);
     if (!r.note.empty()) ImGui::TextDisabled("    %s", r.note.c_str());
     if (indent > 0) ImGui::Unindent(indent);
+}
+
+// A tab's rows; a fold's open or shut (its rows marked fine after it).
+void draw(const std::vector<Row> &list) {
+    bool fold = false, shut = false;
+    for (const Row &r : list) {
+        if (fold && !r.fine) { if (!shut) ImGui::TreePop(); fold = shut = false; }
+        if (r.kind == Kind::Fold) {
+            fold = true, shut = !ImGui::TreeNode((r.label + "###" + r.key).c_str());
+            continue;
+        }
+        if (!(r.fine && shut)) row(r);
+    }
+    if (fold && !shut) ImGui::TreePop();
 }
 
 void copy_row(ULONGLONG now) {
@@ -623,22 +710,39 @@ void panel_window(ULONGLONG now) {
                 ImGui::TextWrapped("%s", t.c_str());
                 if (restart && ImGui::Button(tr("Restart Lighting & Upscaling"))) send("helper on");
             }
+            draw(rows("top", values));   // XIris Graphics, Lighting, Quality
+            ImGui::Spacing();
+            const int mode = lighting(values);
             if (ImGui::BeginTabBar("##xiris_tabs")) {
                 const auto &all = tabs();
                 for (int i = 0; i < int(all.size()); ++i) {
+                    const bool lit = all[i].word == "lighting";   // (the lighting chosen: its name, and no tab while it is Off)
+                    if (lit && !mode) continue;
                     const bool away = all[i].vr && value("state_vr") != "1";   // (the VR tab outside the headset: there, greyed)
                     ImGui::BeginDisabled(away);
-                    const std::string tab_label = all[i].title + "###tab_" + all[i].word;
+                    const std::string tab_label = (lit ? lighting_name(mode) : all[i].title) + "###tab_" + all[i].word;
                     const bool shown = ImGui::BeginTabItem(tab_label.c_str(), nullptr, select_tab == i ? ImGuiTabItemFlags_SetSelected : 0);
                     ImGui::EndDisabled();
-                    if (shown) {
-                        for (const Row &r : rows(all[i].word, values)) row(r);
-                        ImGui::EndTabItem();
+                    if (!shown) continue;
+                    if (lit && ImGui::BeginTabBar("##xiris_lighting")) {
+                        const auto &subs = subtabs();
+                        for (int j = 0; j < int(subs.size()); ++j) {
+                            if (subs[j].word == "quality" && mode != 3) continue;   // (path tracing's own)
+                            const std::string sub_label = subs[j].title + "###sub_" + subs[j].word;
+                            if (ImGui::BeginTabItem(sub_label.c_str(), nullptr, select_sub == j ? ImGuiTabItemFlags_SetSelected : 0)) {
+                                draw(rows(subs[j].word, values));
+                                ImGui::EndTabItem();
+                            }
+                        }
+                        ImGui::EndTabBar();
+                    } else if (!lit) {
+                        draw(rows(all[i].word, values));
                     }
+                    ImGui::EndTabItem();
                 }
                 ImGui::EndTabBar();
             }
-            select_tab = -1;
+            select_tab = select_sub = -1;
             ImGui::Separator();
             ImGui::TextDisabled("%s", save_failed ? tr("Changes could not be saved for the next start.")
                                       : character.empty() ? tr("Changes apply at once. Log in to save them for your character.")
