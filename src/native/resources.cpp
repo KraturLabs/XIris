@@ -400,6 +400,7 @@ namespace xi12::native
 				return;
 			rb_size = total;
 		}
+		r.ensure_open();   // (a second read in a row finds the picture in COPY_SOURCE already: no transition to open the list)
 		r.transition(res, state, D3D12_RESOURCE_STATE_COPY_SOURCE);
 		D3D12_TEXTURE_COPY_LOCATION sl = {}, dl = {};
 		sl.pResource = res;

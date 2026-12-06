@@ -81,6 +81,14 @@ int main(int argc,char **argv) {
         SceneRegistry r; r.layout.placement_step=1; r.layout.pool_step=16;
         ZoneLight light{}; light.player=1; light.renderer=0x60;
         CHECK(!r.begin_guarded(&light,1) && r.read_faults==1 && !r.in_world);
+        // Faults in a row: read again the next frame, then 2, then 4 frames later, never a whole read each frame.
+        CHECK(!r.begin_guarded(&light,2) && r.read_faults==2);
+        CHECK(!r.begin_guarded(&light,3) && r.read_faults==2);              // waited out, not read
+        CHECK(!r.begin_guarded(&light,4) && r.read_faults==3);
+        for(uint64_t f=5;f<8;++f) CHECK(!r.begin_guarded(&light,f) && r.read_faults==3);
+        CHECK(!r.begin_guarded(&light,8) && r.read_faults==4);
+        light.player=0; CHECK(!r.begin_guarded(&light,15) && r.read_faults==4);   // (still waiting: frame 16 is next)
+        CHECK(r.begin_guarded(&light,16) && r.read_run==0);                 // a read that went through: the count starts over
     }
     // A lamp's glass: of a piece's lantern-sized surfaces, the one nearest each lamp (within half a unit).
     {

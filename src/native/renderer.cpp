@@ -68,7 +68,14 @@ namespace xi12::native
 			free_list.pop_back();
 			return i;
 		}
-		return next < capacity ? next++ : UINT(-1);
+		if (next < capacity)
+			return next++;
+		if (!full_said)
+		{
+			full_said = true;
+			log("native: a table of %u views is full: new ones are left out", capacity);
+		}
+		return UINT(-1);
 	}
 
 	void DescriptorHeapCpu::release(UINT i)
@@ -83,12 +90,39 @@ namespace xi12::native
 	{
 		D3D12_DESCRIPTOR_HEAP_DESC d = {};
 		d.Type = type;
-		d.NumDescriptors = n;
+		d.NumDescriptors = n + 1;   // one spare, for DescriptorHeapCpu::at
 		if (FAILED(dev->CreateDescriptorHeap(&d, IID_PPV_ARGS(&h.heap))))
 			return false;
 		h.inc = dev->GetDescriptorHandleIncrementSize(type);
 		h.capacity = n;
 		return true;
+	}
+
+	// An upload buffer of `bytes`, mapped for as long as it lives. One that cannot be mapped (the 32-bit game out of
+	// address space) is let go: kept with a null address, its pieces would be handed out as addresses near zero.
+	static ID3D12Resource *mapped_upload(ID3D12Device *dev, UINT64 bytes, uint8_t *&cpu)
+	{
+		D3D12_HEAP_PROPERTIES hp = {};
+		hp.Type = D3D12_HEAP_TYPE_UPLOAD;
+		D3D12_RESOURCE_DESC rd = {};
+		rd.Dimension = D3D12_RESOURCE_DIMENSION_BUFFER;
+		rd.Width = bytes;
+		rd.Height = 1;
+		rd.DepthOrArraySize = 1;
+		rd.MipLevels = 1;
+		rd.SampleDesc.Count = 1;
+		rd.Layout = D3D12_TEXTURE_LAYOUT_ROW_MAJOR;
+		ID3D12Resource *r = nullptr;
+		cpu = nullptr;
+		if (FAILED(dev->CreateCommittedResource(&hp, D3D12_HEAP_FLAG_NONE, &rd, D3D12_RESOURCE_STATE_GENERIC_READ, nullptr, IID_PPV_ARGS(&r))))
+			return nullptr;
+		if (FAILED(r->Map(0, nullptr, reinterpret_cast<void **>(&cpu))) || !cpu)
+		{
+			r->Release();
+			cpu = nullptr;
+			return nullptr;
+		}
+		return r;
 	}
 
 	bool Renderer::init(HWND w, UINT wd, UINT ht, bool vsync)
@@ -193,22 +227,23 @@ namespace xi12::native
 		}
 		D3D12_COMMAND_QUEUE_DESC qd = {};
 		qd.Type = D3D12_COMMAND_LIST_TYPE_DIRECT;
-		dev->CreateCommandQueue(&qd, IID_PPV_ARGS(&queue));
-		dev->CreateFence(0, D3D12_FENCE_FLAG_NONE, IID_PPV_ARGS(&fence_));
-		if (frame_times) frame_times->gpu_init(dev, queue);
+		bool made = SUCCEEDED(dev->CreateCommandQueue(&qd, IID_PPV_ARGS(&queue))) && SUCCEEDED(dev->CreateFence(0, D3D12_FENCE_FLAG_NONE, IID_PPV_ARGS(&fence_)));
+		if (made && frame_times) frame_times->gpu_init(dev, queue);
 		event_ = CreateEventW(nullptr, FALSE, FALSE, nullptr);
-		for (auto &a : alloc_)
-			dev->CreateCommandAllocator(D3D12_COMMAND_LIST_TYPE_DIRECT, IID_PPV_ARGS(&a));
-		dev->CreateCommandList(0, D3D12_COMMAND_LIST_TYPE_DIRECT, alloc_[0], nullptr, IID_PPV_ARGS(&list));
-		list->Close();
-		for (auto &a : eye_alloc_)
-			dev->CreateCommandAllocator(D3D12_COMMAND_LIST_TYPE_DIRECT, IID_PPV_ARGS(&a));
-		dev->CreateCommandList(0, D3D12_COMMAND_LIST_TYPE_DIRECT, eye_alloc_[0], nullptr, IID_PPV_ARGS(&eye_list_));
-		eye_list_->Close();
-		for (auto &a : pre_alloc_)
-			dev->CreateCommandAllocator(D3D12_COMMAND_LIST_TYPE_DIRECT, IID_PPV_ARGS(&a));
-		dev->CreateCommandList(0, D3D12_COMMAND_LIST_TYPE_DIRECT, pre_alloc_[0], nullptr, IID_PPV_ARGS(&pre_list_));
-		pre_list_->Close();
+		const auto closed_list = [&](ID3D12CommandAllocator *(&allocators)[kAllocators], ID3D12GraphicsCommandList *&l) {
+			for (auto &a : allocators)
+				made = made && SUCCEEDED(dev->CreateCommandAllocator(D3D12_COMMAND_LIST_TYPE_DIRECT, IID_PPV_ARGS(&a)));
+			made = made && SUCCEEDED(dev->CreateCommandList(0, D3D12_COMMAND_LIST_TYPE_DIRECT, allocators[0], nullptr, IID_PPV_ARGS(&l))) && SUCCEEDED(l->Close());
+		};
+		closed_list(alloc_, list);
+		closed_list(eye_alloc_, eye_list_);
+		closed_list(pre_alloc_, pre_list_);
+		if (!made)
+		{
+			log("native: the device's queue and command lists could not be made");
+			factory->Release();
+			return false;
+		}
 
 		// swapchain
 		BOOL allow_tearing = FALSE;
@@ -239,33 +274,28 @@ namespace xi12::native
 
 		// upload ring
 		ring_size_ = UINT64(cfg_int("native.upload_mb", 96)) << 20;
-		D3D12_HEAP_PROPERTIES hp = {};
-		hp.Type = D3D12_HEAP_TYPE_UPLOAD;
-		D3D12_RESOURCE_DESC rd = {};
-		rd.Dimension = D3D12_RESOURCE_DIMENSION_BUFFER;
-		rd.Width = ring_size_;
-		rd.Height = 1;
-		rd.DepthOrArraySize = 1;
-		rd.MipLevels = 1;
-		rd.SampleDesc.Count = 1;
-		rd.Layout = D3D12_TEXTURE_LAYOUT_ROW_MAJOR;
-		if (FAILED(dev->CreateCommittedResource(&hp, D3D12_HEAP_FLAG_NONE, &rd, D3D12_RESOURCE_STATE_GENERIC_READ, nullptr, IID_PPV_ARGS(&ring_))))
+		ring_ = mapped_upload(dev, ring_size_, ring_cpu_);
+		if (!ring_)
+		{
+			log("native: no memory for the %llu MB upload ring", static_cast<unsigned long long>(ring_size_ >> 20));
 			return false;
-		ring_->Map(0, nullptr, reinterpret_cast<void **>(&ring_cpu_));
+		}
 
 		// descriptor heaps
-		make_cpu_heap(dev, srv_cpu, D3D12_DESCRIPTOR_HEAP_TYPE_CBV_SRV_UAV, 65536);
-		make_cpu_heap(dev, rtv_cpu, D3D12_DESCRIPTOR_HEAP_TYPE_RTV, 4096);
-		make_cpu_heap(dev, dsv_cpu, D3D12_DESCRIPTOR_HEAP_TYPE_DSV, 1024);
-		make_cpu_heap(dev, sampler_cpu_, D3D12_DESCRIPTOR_HEAP_TYPE_SAMPLER, 16);
 		D3D12_DESCRIPTOR_HEAP_DESC gd = {};
 		gd.Type = D3D12_DESCRIPTOR_HEAP_TYPE_CBV_SRV_UAV;
 		gd.NumDescriptors = srv_cap_ = 262144;
 		gd.Flags = D3D12_DESCRIPTOR_HEAP_FLAG_SHADER_VISIBLE;
-		dev->CreateDescriptorHeap(&gd, IID_PPV_ARGS(&srv_gpu));
-		gd.Type = D3D12_DESCRIPTOR_HEAP_TYPE_SAMPLER;
-		gd.NumDescriptors = 2048;
-		dev->CreateDescriptorHeap(&gd, IID_PPV_ARGS(&sampler_gpu));
+		D3D12_DESCRIPTOR_HEAP_DESC sampler_heap = gd;
+		sampler_heap.Type = D3D12_DESCRIPTOR_HEAP_TYPE_SAMPLER;
+		sampler_heap.NumDescriptors = 2048;
+		if (!make_cpu_heap(dev, srv_cpu, D3D12_DESCRIPTOR_HEAP_TYPE_CBV_SRV_UAV, 65536) || !make_cpu_heap(dev, rtv_cpu, D3D12_DESCRIPTOR_HEAP_TYPE_RTV, 4096) ||
+			!make_cpu_heap(dev, dsv_cpu, D3D12_DESCRIPTOR_HEAP_TYPE_DSV, 1024) || !make_cpu_heap(dev, sampler_cpu_, D3D12_DESCRIPTOR_HEAP_TYPE_SAMPLER, 16) ||
+			FAILED(dev->CreateDescriptorHeap(&gd, IID_PPV_ARGS(&srv_gpu))) || FAILED(dev->CreateDescriptorHeap(&sampler_heap, IID_PPV_ARGS(&sampler_gpu))))
+		{
+			log("native: the device's view tables could not be made");
+			return false;
+		}
 		srv_inc_ = dev->GetDescriptorHandleIncrementSize(D3D12_DESCRIPTOR_HEAP_TYPE_CBV_SRV_UAV);
 		smp_inc_ = dev->GetDescriptorHandleIncrementSize(D3D12_DESCRIPTOR_HEAP_TYPE_SAMPLER);
 
@@ -586,43 +616,17 @@ namespace xi12::native
 		UploadAlloc a;
 		if (cls > kPage)
 		{
-			// Dedicated slice for very large buffers.
-			D3D12_HEAP_PROPERTIES hp = {};
-			hp.Type = D3D12_HEAP_TYPE_UPLOAD;
-			D3D12_RESOURCE_DESC rd = {};
-			rd.Dimension = D3D12_RESOURCE_DIMENSION_BUFFER;
-			rd.Width = cls;
-			rd.Height = 1;
-			rd.DepthOrArraySize = 1;
-			rd.MipLevels = 1;
-			rd.SampleDesc.Count = 1;
-			rd.Layout = D3D12_TEXTURE_LAYOUT_ROW_MAJOR;
-			ID3D12Resource *r = nullptr;
-			if (FAILED(dev->CreateCommittedResource(&hp, D3D12_HEAP_FLAG_NONE, &rd, D3D12_RESOURCE_STATE_GENERIC_READ, nullptr, IID_PPV_ARGS(&r))))
-				return a;
-			r->Map(0, nullptr, reinterpret_cast<void **>(&a.cpu));
-			a.res = r;
-			a.gpu = r->GetGPUVirtualAddress();
-			dyn_pages_.push_back({ r, a.cpu, cls });
+			// Dedicated slice for very large buffers (its own buffer: the open page below stays the open page).
+			if ((a.res = mapped_upload(dev, cls, a.cpu)) != nullptr)
+				a.gpu = a.res->GetGPUVirtualAddress();
 			return a;
 		}
-		if (dyn_pages_.empty() || dyn_pages_.back().used + cls > kPage || dyn_pages_.back().used == UINT64(-1))
+		if (dyn_pages_.empty() || dyn_pages_.back().used + cls > kPage)
 		{
-			D3D12_HEAP_PROPERTIES hp = {};
-			hp.Type = D3D12_HEAP_TYPE_UPLOAD;
-			D3D12_RESOURCE_DESC rd = {};
-			rd.Dimension = D3D12_RESOURCE_DIMENSION_BUFFER;
-			rd.Width = kPage;
-			rd.Height = 1;
-			rd.DepthOrArraySize = 1;
-			rd.MipLevels = 1;
-			rd.SampleDesc.Count = 1;
-			rd.Layout = D3D12_TEXTURE_LAYOUT_ROW_MAJOR;
-			ID3D12Resource *r = nullptr;
-			if (FAILED(dev->CreateCommittedResource(&hp, D3D12_HEAP_FLAG_NONE, &rd, D3D12_RESOURCE_STATE_GENERIC_READ, nullptr, IID_PPV_ARGS(&r))))
-				return a;
 			uint8_t *cpu = nullptr;
-			r->Map(0, nullptr, reinterpret_cast<void **>(&cpu));
+			ID3D12Resource *r = mapped_upload(dev, kPage, cpu);
+			if (!r)
+				return a;
 			dyn_pages_.push_back({ r, cpu, 0 });
 		}
 		DynPage &p = dyn_pages_.back();
@@ -1130,9 +1134,8 @@ namespace xi12::native
 	void Renderer::present(ID3D12Resource *backbuffer, D3D12_RESOURCE_STATES &bb_state, VrProducer *producer)
 	{
 		ensure_open();
-		if (swap) {
-			ID3D12Resource *target = nullptr;
-			swap->GetBuffer(swap->GetCurrentBackBufferIndex(), IID_PPV_ARGS(&target));
+		ID3D12Resource *target = nullptr;
+		if (swap && SUCCEEDED(swap->GetBuffer(swap->GetCurrentBackBufferIndex(), IID_PPV_ARGS(&target))) && target) {   // (none: a lost card)
 			D3D12_RESOURCE_STATES target_state = D3D12_RESOURCE_STATE_PRESENT;
 			transition(backbuffer, bb_state, D3D12_RESOURCE_STATE_COPY_SOURCE);
 			transition(target, target_state, D3D12_RESOURCE_STATE_COPY_DEST);
@@ -1180,12 +1183,14 @@ namespace xi12::native
 	bool Renderer::resize(UINT w, UINT h)
 	{
 		wait_idle();
-		width = w;
-		height = h;
 		const HRESULT hr = swap ? swap->ResizeBuffers(3, w, h, DXGI_FORMAT_B8G8R8A8_UNORM, tearing ? DXGI_SWAP_CHAIN_FLAG_ALLOW_TEARING : 0)
 		                        : DXGI_ERROR_DEVICE_REMOVED;
 		log("native: swapchain resized to %ux%u -> 0x%08X", w, h, hr);
-		return SUCCEEDED(hr);
+		if (FAILED(hr))
+			return false;   // (the old size stays the known one: the next Reset to this size tries again)
+		width = w;
+		height = h;
+		return true;
 	}
 
 	bool Renderer::swap_onto(ID3D12CommandQueue *onto)

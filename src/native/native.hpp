@@ -78,8 +78,10 @@ namespace xi12::native
 		ID3D12DescriptorHeap *heap = nullptr;
 		UINT inc = 0, capacity = 0, next = 0;
 		std::vector<UINT> free_list;
-		D3D12_CPU_DESCRIPTOR_HANDLE at(UINT i) const { D3D12_CPU_DESCRIPTOR_HANDLE h = heap->GetCPUDescriptorHandleForHeapStart(); h.ptr += SIZE_T(i) * inc; return h; }
-		UINT alloc();
+		// (An index past the table, alloc's UINT(-1) from a full one used unchecked, is the spare place after it.)
+		D3D12_CPU_DESCRIPTOR_HANDLE at(UINT i) const { D3D12_CPU_DESCRIPTOR_HANDLE h = heap->GetCPUDescriptorHandleForHeapStart(); h.ptr += SIZE_T((std::min)(i, capacity)) * inc; return h; }
+		UINT alloc();   // UINT(-1) when full (said once in the log)
+		bool full_said = false;
 		void release(UINT i);
 	};
 

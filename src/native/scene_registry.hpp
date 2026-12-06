@@ -502,6 +502,8 @@ struct SceneRegistry {
     // begin() with a fault in reading the game's memory caught: false, and the scene dropped (read anew next frame).
     bool begin_guarded(const ZoneLight *light, uint64_t current_frame);
     unsigned read_faults = 0;
+    unsigned read_run = 0;        // faults in a row (begin_guarded waits longer after each)
+    uint64_t read_retry = 0;      // the frame the scene is next read at
     const char *init_actors(ClientText text);
     void reset_entity(uintptr_t entity);
     void resource_retired(uintptr_t actor);
