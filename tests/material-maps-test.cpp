@@ -70,6 +70,10 @@ int main() {
     vmat[16] = 2;
     vmat.pop_back();
     CHECK(!f.read(vmat));   // cut short
+    // 20 bytes that say 65536 x 65536: in the 32-bit game that level's size wraps to 0, so only the side limit refuses it.
+    std::vector<uint8_t> huge{'V', 'M', 'A', 'T'};
+    for (uint32_t v : {1u, 65536u, 65536u, 1u}) put32(huge, v);
+    CHECK(!f.read(huge));
     CHECK(material_path(L"C:\\pack", 0x12ab00ull << 40) == L"C:\\pack\\maps\\12\\12ab000000000000.vmat");
     std::printf("material maps: %u checks passed\n", checks);
     return 0;
