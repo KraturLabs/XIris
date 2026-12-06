@@ -74,7 +74,8 @@ namespace xi12
 
 	// (g_log_mutex held) xiris.log starts fresh at each launch. Within a session it is capped (log_trim.hpp): past 10 MB
 	// (about two hours of play) it keeps its newest 8 MB, the lines a crash report needs, in the same file.
-	static void write_line(const char *fmt, va_list ap)
+	// `trim`: false from the crash record, which must take no memory (the cut reads the log's newest 8 MB into a string).
+	static void write_line(const char *fmt, va_list ap, bool trim = true)
 	{
 		if (!g_log)
 		{
@@ -88,7 +89,7 @@ namespace xi12
 		vfprintf(g_log, fmt, ap);
 		fputc('\n', g_log);
 		fflush(g_log);
-		if (ftell(g_log) >= log_cap)
+		if (trim && ftell(g_log) >= log_cap)
 			trim_log(g_log, (dll_dir() + L"\\" + g_log_name + L".log").c_str());
 	}
 
@@ -114,7 +115,7 @@ namespace xi12
 		}
 		va_list ap;
 		va_start(ap, fmt);
-		write_line(fmt, ap);
+		write_line(fmt, ap, false);
 		va_end(ap);
 		return true;
 	}
