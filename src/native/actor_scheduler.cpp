@@ -58,7 +58,7 @@ void ActorScheduler::init(SceneRegistry &registry, bool schedule) {
     }
     if (ready_.site && update_.install(discover_scene_actor_update(text), 6, uintptr_t(&update))) {
         update_original_ = update_.trampoline;
-        registry.schedule_actor_pose = registry.capture_actor_pose = true;
+        registry.schedule_actor_pose = true;
         if (discover_scene_actor_clock(text, clock_) && scene_.install(clock_.boundary, 6, uintptr_t(&scene))) {
             scene_original_ = scene_.trampoline;
             registry.actor_frame_steps = reinterpret_cast<float(__cdecl *)()>(clock_.delta);
@@ -79,7 +79,7 @@ void ActorScheduler::finish_init() {
         actor_view_fade_init(*registry_);
     } else {
         scene_.remove(); update_.remove(); ready_.remove();
-        registry_->schedule_actor_pose = registry_->capture_actor_pose = false;
+        registry_->schedule_actor_pose = false;
         log("native: scene actor scheduling unavailable (lifetime observer failed)");
     }
 #endif

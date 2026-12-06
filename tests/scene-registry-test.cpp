@@ -81,6 +81,14 @@ int main(int argc,char **argv) {
         SceneRegistry r; r.layout.placement_step=1; r.layout.pool_step=16;
         ZoneLight light{}; light.player=1; light.renderer=0x60;
         CHECK(!r.begin_guarded(&light,1) && r.read_faults==1 && !r.in_world);
+        // Faults in a row: read again the next frame, then 2, then 4 frames later, never a whole read each frame.
+        CHECK(!r.begin_guarded(&light,2) && r.read_faults==2);
+        CHECK(!r.begin_guarded(&light,3) && r.read_faults==2);              // waited out, not read
+        CHECK(!r.begin_guarded(&light,4) && r.read_faults==3);
+        for(uint64_t f=5;f<8;++f) CHECK(!r.begin_guarded(&light,f) && r.read_faults==3);
+        CHECK(!r.begin_guarded(&light,8) && r.read_faults==4);
+        light.player=0; CHECK(!r.begin_guarded(&light,15) && r.read_faults==4);   // (still waiting: frame 16 is next)
+        CHECK(r.begin_guarded(&light,16) && r.read_run==0);                 // a read that went through: the count starts over
     }
     // A lamp's glass: of a piece's lantern-sized surfaces, the one nearest each lamp (within half a unit).
     {
@@ -479,15 +487,14 @@ int main(int argc,char **argv) {
         OwnedActorView left{31,11,7,11,50},right=left;
         ++left.frame;CHECK(owned_actor_eye_mask(left,right,31,7,11)==2);
         --left.frame;++right.material_tick;CHECK(owned_actor_eye_mask(left,right,31,7,11)==1);
-        for(unsigned ready=0;ready<8;++ready) {
+        for(unsigned ready=0;ready<4;++ready) {
             OwnedActorBodyLedger ledger;
-            CHECK(ledger.require(ready&1,ready&2,ready&4)==(ready==7));
+            CHECK(ledger.require(ready&1,ready&2)==(ready==3));
             CHECK(ledger.candidates==1 && ledger.main_uncovered==!(ready&1) &&
-                ledger.eyes_uncovered==bool((ready&1) && !(ready&2)) &&
-                ledger.shadows_uncovered==bool((ready&3)==3 && !(ready&4)));
+                ledger.eyes_uncovered==bool((ready&1) && !(ready&2)));
         }
         OwnedActorBodyLedger ledger;
-        for(unsigned result=0;result<3;++result) {CHECK(ledger.require(true,true,true));ledger.result(result);}
+        for(unsigned result=0;result<3;++result) {CHECK(ledger.require(true,true));ledger.result(result);}
         CHECK(ledger.candidates==3 && ledger.pose_unavailable==1 && ledger.suppressed==2 && ledger.pose_failed==1);
     }
     OwnedActorAnimation owned_animation;

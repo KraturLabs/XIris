@@ -536,6 +536,7 @@ int main() {
         LookOptions held_off = held; held_off.look = 0;
         CHECK(look_effective(held_off).sun_stage == 1 && look_effective(held_off).sun_hour == 24.f);
         for (auto bad : {"sun hour 25", "sun hour -1", "sun hour 24:01", "sun hour 12:60", "sun hour 12:30x", "sun hour :30", "sun hour",
+                         "sun hour 71582789:00",   // (an hour whose minutes no longer fit a whole number)
                          "sun stage", "sun stage 1"}) {
             LookOptions before = held; CHECK(!look_apply_command(held, bad) && held == before);
         }
@@ -1490,7 +1491,12 @@ int main() {
                 // (a failed upscaler and every diagnostic on: the buttons only there then, each doing all it can)
                 const Values v = {{"ready", "1"}, {"state_vr", vr}, {"headset_ready", "1"}, {"state_dlss", "failed"}, {"lamps_balls", "1"},
                                   {"material_check", "1"}, {"sun_stage", "1"}, {"sun_run", "1"}};
-                for (const Row &r : rows(t.word, v))
+                for (const Row &r : rows(t.word, v)) {
+                    // Every row's setting is saved, or it would be lost at the next start: all but the diagnostics (they
+                    // reset at every start), the headset's own and the language (each kept in its own file).
+                    const bool kept = r.key.empty() || r.check || r.headset || r.key == "panel_lang" || remembered(r.key);
+                    if (!kept) std::printf("panel row %s is not saved: its key is not in order()\n", r.key.c_str());
+                    CHECK(kept);
                     switch (r.kind) {
                     case Kind::Toggle: set(r.key, "0"); set(r.key, "1"); break;
                     case Kind::Slider: for (double at : {r.lo, (r.lo + r.hi) / 2, r.hi}) set(r.key, number(at / r.scale)); break;
@@ -1500,6 +1506,7 @@ int main() {
                     case Kind::Button: r.act(set, bare); break;
                     default: break;
                     }
+                }
             }
         for (const std::string &key : order()) CHECK(keys.count(key));   // what is saved and sent at login: all of it on some row
         // (a headset slider let go, Restart Lighting & Upscaling, Reset to Defaults)

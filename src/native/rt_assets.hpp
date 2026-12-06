@@ -87,6 +87,8 @@ class RtAssets {
     bool ray_textures_=false;   // ... an opaque shape's go too (ray_textures)
     std::map<Key, Shared> assets_;
     std::set<Key> unsendable_;   // the sun's: assets send() refused this epoch (not tried every frame)
+    bool send_refused_ = false;  // the last failed send(): the model itself cannot go (true), or there was no room for it
+    uint64_t send_wait_ = 0;     // the scene frame sending starts again at, after a send that found no room
     // Each texture's average colour for bounce light (rt_texture_colour; by its alpha for a cut-out's shape), found once
     // per zone (cleared with the assets).
     std::map<std::pair<const Image *, bool>, uint32_t> colours_;

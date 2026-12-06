@@ -223,6 +223,7 @@ uint32_t helper_serial_=0;                      // the last "helper on|mark" act
 bool helper_rearm_=false;                       // a new try asked for after a failure
 unsigned helper_auto_tries_=0;                  // new tries made unasked since the last one asked for (three at most)
 ULONGLONG helper_dead_since_=0;                 // when the helper was first seen stopped (GetTickCount64; 0: it is not)
+ULONGLONG helper_ready_since_=0;                // ... and since when it has been at work (0: it is not)
 bool helper_handed_=false;                      // this frame's window pass reads the helper's result
 const char *helper_gate_="off";                 // the gate's last answer (one log line when it changes)
 uint64_t helper_frames_=0, helper_handoffs_=0;  // frames that wanted the helper, and those handed off
@@ -1641,6 +1642,11 @@ void helper_frame_end(const LookOptions &want) {
     // Stopped (it owed an answer for a second, or it ended): a new try by itself a minute later, three times at most
     // since the last one asked for, so one stall of the PC does not cost the lighting for the rest of the session.
     // A helper of another XIris version refuses every start: no new try of either kind until the game restarts.
+    // (Three in a row: a helper back at work for five minutes has earned its three again, or a fourth stall hours later
+    // would be the end of the lighting.)
+    if (link.state()!=LookLink::Ready) helper_ready_since_=0;
+    else if (!helper_ready_since_) helper_ready_since_=GetTickCount64();
+    else if (helper_auto_tries_ && GetTickCount64()-helper_ready_since_>=300000) helper_auto_tries_=0;
     if (link.state()!=LookLink::Dead) helper_dead_since_=0;
     else if (!helper_dead_since_) helper_dead_since_=GetTickCount64();
     else if (!helper_rearm_ && helper_auto_tries_<3 && !link.other_version() && GetTickCount64()-helper_dead_since_>=60000) {
