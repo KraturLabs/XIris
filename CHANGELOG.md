@@ -14,8 +14,8 @@
   gives the old look.
 - Path tracing's Character Brightness now changes the whole character, the sun and moon on them included, and starts at
   100 %, which looks the same as the old 130 %. Before, sunlit arms and faces hardly changed with it. In caves and
-  indoor zones where path tracing doesn't run, it is greyed and points to Indoor Character Brightness. If you set it
-  yourself before, set it again: the same number now gives a brighter character.
+  indoor zones where path tracing doesn't run, it is greyed and points to Indoor Character Brightness. A value you set
+  yourself before is converted to the new scale, so your characters look as they did.
 
 ## 1.0.13
 

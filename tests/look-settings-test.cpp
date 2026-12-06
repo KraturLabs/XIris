@@ -239,6 +239,15 @@ int main() {
               r.vr_dlss == DlssDlaa && r.world == 0 && r.vsync == 1 && r.game_shadows == 1 && r.helper == HelperMark &&
               r.sun_rock == RockFlat && r.sun_darkness == -0.5f && r.upscaler == UpscalerFsr && r.traced_regen == 1 && told.empty());
         CHECK(r.sun_own == 1 && r.ao == 1 && r.lamp_reach == 3.f);   // what the file leaves out stays the start's
+        // Path tracing's Character Brightness by its older name: that 1.3 is today's 1 (the newer name wins over it).
+        ini = {{"native.rt_traced_characters", "1.3"}};
+        r = look_start();
+        look_read_ini(r, get, complain);
+        CHECK(r.traced_characters > 0.999f && r.traced_characters < 1.001f && told.empty());
+        ini = {{"native.rt_traced_characters", "1.3"}, {"native.rt_traced_bodies", "2"}};
+        r = look_start();
+        look_read_ini(r, get, complain);
+        CHECK(r.traced_characters == 2.f && told.empty());
         // Minimum brightness: 0 with the look off (the picture as it was), a live control, in the values and the ini; only with
         // the game's light made ours (the old path keeps bounce_floor).
         CHECK(LookOptions{}.min_light == 0.f);

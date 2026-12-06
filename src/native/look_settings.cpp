@@ -230,7 +230,7 @@ void look_read_ini(LookOptions &o, const std::function<std::string(const char *k
         {"native.rt_paint_shade", 0, 1, &LookOptions::paint_shade}, {"native.air_fog", 0, 1, &LookOptions::air_fog},
         {"native.rt_streaks", 0, 1, &LookOptions::streaks}, {"native.rt_halos", 0, 1, &LookOptions::halos},
         {"native.rt_traced_water", 0, 1, &LookOptions::traced_water}, {"native.material_maps", 0, 3, &LookOptions::material_maps},
-        {"native.rt_traced_characters", 0.5f, 3, &LookOptions::traced_characters},
+        {"native.rt_traced_bodies", 0.5f, 3, &LookOptions::traced_characters},
         {"native.rt_traced_shine", 0, 1, &LookOptions::traced_shine}, {"native.rt_traced_rough", 0.05f, 1, &LookOptions::traced_rough},
         {"native.rt_traced_sky", 0, 1, &LookOptions::traced_sky},
         {"native.rt_spell_light", 0, 3, &LookOptions::spell_light}, {"native.rt_spell_reach", 3, 15, &LookOptions::spell_reach},
@@ -254,6 +254,12 @@ void look_read_ini(LookOptions &o, const std::function<std::string(const char *k
             std::snprintf(takes, sizeof takes, "%g to %g", double(n.lo), double(n.hi));
             bad(n.key, text, takes);
         }
+    }
+    // Path tracing's Character Brightness by its older name, from before it took in the sun's share: that 1.3 is today's 1.
+    if (const std::string text = get("native.rt_traced_characters"); !text.empty() && get("native.rt_traced_bodies").empty()) {
+        float old = 0;
+        if (number(text.c_str(), 0.5f, 3, old)) o.traced_characters = std::clamp(old / 1.3f, 0.5f, 3.f);
+        else bad("native.rt_traced_characters", text, "0.5 to 3");
     }
     // Whole numbers, 0 off and anything else on (as the renderer's other integer keys).
     static const struct { const char *key; uint32_t LookOptions::*field; } whole[] = {
@@ -1025,7 +1031,7 @@ std::string look_values(const LookOptions &o) {
              o.vsync, o.game_shadows, o.detail, o.aniso, o.sharpen,
              o.sun_horizon, o.sun_horizon_height, o.sun_path, o.sun_lowest, o.sun_hold, o.sun_tilt, o.night, o.mist, o.bounce_lamps, o.bounce_lamp_strength, o.lamps_own, o.lamp_strength, o.lamp_reach, o.bounce_caves, o.lamps_marked, o.lamp_size, o.ao, o.ao_strength, o.ao_radius, o.ao_view, o.ao_bodies, o.bodies_pixel, o.dlss_effects, o.shafts, o.shaft_strength, o.glows, o.glows_still, o.lamp_halos, o.rock_soft, o.plant_self, o.lamps_place, o.lamps_add, o.lamps_balls, o.lamps_all, o.lamps_single, o.lamps_plants, o.lamps_crystals, o.lamps_windows, o.lamps_body, o.lamps_indoors, o.lamps_indoor_light, o.lamps_indoor_characters, o.lamps_enclosed, o.bounce_ours, o.bounce_fill, o.vr_dlss, o.vr_edge, o.min_light, o.glow_light, o.sun_layers_drawn, o.lamps_models);
     char more[768];
-    snprintf(more, sizeof more, "traced=%u\ntraced_bounces=%u\ntraced_characters=%.3f\ntraced_view=%u\ntraced_lamps=%u\ntraced_preset=%u\n"
+    snprintf(more, sizeof more, "traced=%u\ntraced_bounces=%u\ntraced_bodies=%.3f\ntraced_view=%u\ntraced_lamps=%u\ntraced_preset=%u\n"
              "spell_light=%.3f\nspell_reach=%.3f\ntraced_shine=%.3f\ntraced_rough=%.3f\ntraced_dlss=%u\ntraced_sky=%.3f\n"
              "paint_shade=%.3f\nair_fog=%.3f\ngear_shine=%u\ntraced_dome=%u\ntraced_surfaces=%u\nstreaks=%.3f\ntraced_screen=%u\nhalos=%.3f\ntraced_water=%.3f\nlamps_far=%.3f\ncel=%u\ncel_outline=%.3f\ncel_width=%.3f\ncel_detail=%.3f\ncel_fade=%.3f\ncel_shade=%.3f\ncel_tones=%.3f\n",
              o.traced, o.traced_bounces, o.traced_characters, o.traced_view, o.traced_lamps, o.traced_preset, o.spell_light, o.spell_reach,

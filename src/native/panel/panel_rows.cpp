@@ -106,7 +106,7 @@ const std::unordered_map<std::string, Form> &commands() {
         { "spell_light", cmd_number("lamps spells") }, { "spell_reach", cmd_number("lamps spellreach") }, { "halos", cmd_number("lamps halos") },
         { "traced", cmd_switch("traced") },
         { "traced_dlss", cmd("dlss traced", word(0, { "same", "dlaa", "quality", "balanced", "performance" }, "same")) },
-        { "traced_bounces", cmd_number("traced bounces") }, { "traced_characters", cmd_number("traced characters") },
+        { "traced_bounces", cmd_number("traced bounces") }, { "traced_bodies", cmd_number("traced characters") },
         { "traced_lamps", cmd_number("traced lamps") }, { "traced_preset", cmd("traced preset", word(0, { "default", "d", "e", "f" }, "default")) },
         { "traced_sky", cmd_number("traced sky") }, { "traced_dome", cmd_switch("traced dome") }, { "traced_regen", cmd_switch("traced regen") },
         { "traced_shine", cmd_number("traced shine") },
@@ -545,7 +545,7 @@ std::vector<Row> traced(const C &c) {
             "How many bounces are traced ray by ray before the light probes take over. More: finer bounced light, more "
             "grain and cost. Leaves, grass and fences use the probes alone, so they stay steady as you move.")
             .indent(1).off(off),
-        slider("traced_characters", "Character Brightness", 50, 300, PCT, 100, "How bright characters are under path "
+        slider("traced_bodies", "Character Brightness", 50, 300, PCT, 100, "How bright characters are under path "
             "tracing, the sun and moon on them included. 100%: as bright as without path tracing.").indent(1).off(off || kept),
         state(!off && kept ? "Not in this zone: Indoor Character Brightness (Local Lights tab) sets characters here." : ""),
         choice("traced_lamps", "Local Light Sampling", { { 0, "Every Lamp in Range" }, { 1, "1 per Pixel" },
@@ -864,7 +864,7 @@ const std::vector<std::string> &order() {
         "bounce_fill", "min_light", "glow_light", "bounce_ours", "sun_bounce", "lamp_strength", "lamp_reach", "lamp_size", "lamps_far",
         "lamps_place", "lamps_add", "lamps_body", "lamps_single", "lamps_models", "lamps_plants", "lamps_crystals", "lamps_windows", "lamps_all",
         "lamps_indoor_light", "lamps_indoor_characters", "lamps_indoors", "lamps_marked", "lamps_own", "ao_strength", "ao_radius", "ao_bodies", "bodies_pixel", "dlss_effects",
-        "traced_bounces", "traced_characters", "traced_lamps", "traced_preset", "traced_shine", "traced_rough", "traced_sky",
+        "traced_bounces", "traced_bodies", "traced_lamps", "traced_preset", "traced_shine", "traced_rough", "traced_sky",
         "traced_dlss", "traced", "spell_light", "spell_reach", "paint_shade", "air_fog", "streaks", "halos", "mist", "gear_shine",
         "traced_dome", "traced_surfaces", "traced_screen", "traced_water", "traced_regen", "material_maps", "ao", "shaft_strength", "shafts",
         "glows_still", "glows", "lamp_halos", "sun_own",
