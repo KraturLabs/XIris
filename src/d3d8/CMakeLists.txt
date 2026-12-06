@@ -60,7 +60,6 @@ set(D3D8TO9_SOURCE
   ../native/scene_registry.cpp
   ../native/actor_scheduler.cpp
   ../native/scene_view_query.cpp
-  ../native/scene_debug_view.cpp
   ../native/scenery_assets.cpp
   ../native/lamps.cpp
   ../native/scenery_renderer.cpp
@@ -155,12 +154,13 @@ foreach(program "look_motion vs_full vs_5_0 kMotionVsFull /O3" "look_motion ps_c
   list(APPEND XI12_FXC_HEADERS "${header}")
 endforeach()
 target_sources(d3d8to9 PRIVATE ${XI12_FXC_HEADERS})
-target_compile_definitions(d3d8to9 PRIVATE _CRT_SECURE_NO_WARNINGS XI12_SCENE_INSPECTOR)
+target_compile_definitions(d3d8to9 PRIVATE _CRT_SECURE_NO_WARNINGS)
 target_link_libraries(d3d8to9 d3d12 dxgi d3dcompiler psapi dxguid version)
 
 option(XI12_SCENE_DEBUG "Build M1 registry inspection and detached flat camera" OFF)
 if(XI12_SCENE_DEBUG)
   target_compile_definitions(d3d8to9 PRIVATE XI12_SCENE_DEBUG)
+  target_sources(d3d8to9 PRIVATE ../native/scene_debug_view.cpp)
   add_executable(m1-scene-registry-tests ../../tests/scene-registry-test.cpp
     ../native/scene_registry.cpp ../native/scene_view_query.cpp ../native/scenery_assets.cpp ../native/lamps.cpp ../native/world_casters.cpp ../native/client_discovery.cpp ../front/game.cpp
     ../native/actor_view_fade.cpp ../native/owned_actor_animation.cpp ../native/owned_actor_assets.cpp ../native/owned_actor_deformation.cpp ../native/cpu_deform.cpp ../scene/recipes.cpp ../scene/animation.cpp ../scene/cloth.cpp)

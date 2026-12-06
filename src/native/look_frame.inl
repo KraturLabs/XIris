@@ -356,9 +356,6 @@ void look_frame_end() {
     r_.sync_interval=look_.vsync && !stereo_.mode && !stereo_.producer.configured() ? 1 : 0;
     if ((look_.detail!=0)!=detail_asked_) set_scenery_detail(look_.detail!=0);
     if (scenery_) scenery_->registry.full_detail=look_.detail!=0;
-#ifndef XI12_SCENE_DEBUG
-    if (inspection_) inspection_->registry.full_detail=look_.detail!=0;   // the normal build's inspection view: its own registry
-#endif
     // VR eyes configured: the look is drawn in the headset's eyes (look_eyes.inl), never through the flat cut (the eye
     // recipes own the game's final copy); the flat window's own parts (its size, the names after its copy) stay off.
     // The headset's own DLSS goes in before the rules that follow from DLSS (the helper and motion with it).

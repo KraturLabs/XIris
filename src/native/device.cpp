@@ -35,7 +35,9 @@
 #include "owned_actor_renderer.hpp"
 #include "character_eye_visibility.hpp"
 #include "lamps.hpp"
+#ifdef XI12_SCENE_DEBUG
 #include "scene_debug_view.hpp"
+#endif
 #include "client_discovery.hpp"
 #include "crash_record.hpp"
 #include "shutdown_diagnostics.hpp"
@@ -67,7 +69,9 @@
 
 namespace xi12::native
 {
+#ifdef XI12_SCENE_DEBUG
     static Device *play_device = nullptr;
+#endif
 	template <class T> static void safe_release(T *&p) { if (p) { p->Release(); p = nullptr; } }
 
 	// ---- state blocks ----------------------------------------------------------------------------------------------
@@ -254,16 +258,12 @@ namespace xi12::native
 			shutdown_diagnostics::checkpoint("wind-stopped");
 			stop_scenery();
 			shutdown_diagnostics::checkpoint("scenery-stopped");
-#ifndef XI12_SCENE_DEBUG
-			inspection_environment_active_=false; inspection_.reset(); inspection_environment_owned_=false;
-#endif
 			environment_.shutdown(); environment_installed_=false;
 			eye_visibility_.reset();
 			scenery_.reset();
 			shutdown_diagnostics::checkpoint("scenery-reset");
+#ifdef XI12_SCENE_DEBUG
 			if (play_device==this) play_device=nullptr;
-#ifndef XI12_SCENE_DEBUG
-			scene_inspection_failed(); scene_inspection_stopped();
 #endif
 			retire_actor_work();
 			shutdown_diagnostics::checkpoint("actor-retired");
@@ -440,9 +440,6 @@ namespace xi12::native
 					static_cast<Device &>(device).zone_light_frame(light);
 				}, layout, &transport);
 				if (environment_installed_) {
-#ifndef XI12_SCENE_DEBUG
-					inspection_layout_=layout; inspection_transport_=transport;
-#endif
 					scenery_->registry.layout=layout; scenery_->registry.transport=transport;
 #ifndef XI12_SCENE_DEBUG
 					scenery_->registry.transport_readers=stereo_.mode || stereo_.producer.configured();
@@ -1678,7 +1675,7 @@ namespace xi12::native
 			if(!reason) reason=discover_scenery_layout(text,s.registry.layout,s.registry.scenery_layout);
 			s.registry.scenery_layout.refresh_textures=true; // texture completion (the former switch native.scene_texture_completion)
 #ifndef XI12_SCENE_DEBUG
-			// The CPU shape copies are for the inspection view, which in this build keeps a registry of its own.
+			// The CPU shape copies are for the inspection view, which only the inspection build has.
 			s.registry.caster_copies=false;
 #endif
 			if(!reason) reason=discover_scenery_inputs(text,s.registry.scenery_layout,s.registry.input_layout);
@@ -1686,8 +1683,8 @@ namespace xi12::native
 			s.registry.view_requested=cfg_inspection_int("native.m1_view_select",1)!=0;
 #ifdef XI12_SCENE_DEBUG
 			s.registry.view_compare=s.registry.view_requested && cfg_int("native.m1_view_compare",0)!=0;
-#endif
 			if(s.registry.view_compare) s.registry.view_compare_path=dll_dir()+L"\\m1-view-match-"+std::to_wstring(GetCurrentProcessId())+L".csv";
+#endif
 			if(!reason && s.registry.view_requested) reason=discover_scene_view_layout(text,s.registry.view_layout);
 			if(!reason && s.registry.view_requested && s.registry.layout.pool_data<s.registry.view_layout.pool_data_field) reason="view selection pool relationship unresolved";
 			if(!reason && !(scene_wind_.start(r_,s.registry.layout) && scene_wind_.initializes())) reason="independent scenery wind updater unavailable";
@@ -3149,58 +3146,7 @@ namespace xi12::native
 			if (ds_) ds_->AddRef();
 			return ds_ ? D3D_OK : D3DERR_NOTFOUND;
 		}
-#ifndef XI12_SCENE_DEBUG
-        void scene_overlay() {
-            if (!scene_inspection_requested()) {
-                inspection_environment_active_=false;
-                if (inspection_) {
-                    inspection_.reset();
-                    if (!inspection_environment_owned_) environment_.restore_position_slot(inspection_previous_position_slot_);
-                }
-                scene_inspection_stopped();
-                return;
-            }
-            if (!inspection_) {
-                WorldCasterLayout layout{}; TransportCasterLayout transport{};
-                if (!environment_installed_) {
-                    inspection_environment_active_=true;
-                    environment_installed_=environment_.init(*this, [](IDirect3DDevice8 &,const ZoneLight &) {},layout,&transport,&inspection_environment_active_);
-                    inspection_environment_owned_=environment_installed_;
-                } else {
-                    layout=inspection_layout_; transport=inspection_transport_;
-                }
-                if (environment_installed_ && layout.placement_step) { inspection_layout_=layout; inspection_transport_=transport; }
-                if (!environment_installed_ || !layout.placement_step) {
-                    log("native: normal inspection unavailable (environment or scenery layout)");
-                    inspection_environment_active_=false; scene_inspection_failed(); scene_inspection_stopped(); return;
-                }
-                inspection_environment_active_=true;
-                inspection_previous_position_slot_=environment_.position_slot();
-                if (!environment_.enable_position()) {
-                    log("native: normal inspection unavailable (local position discovery)");
-                    inspection_environment_active_=false; scene_inspection_failed(); scene_inspection_stopped(); return;
-                }
-                inspection_=std::make_unique<InspectionState>();
-                inspection_->color.init(*this,r_);
-                if (!inspection_->view.init(*this,r_,layout,transport)) {
-                    inspection_.reset(); inspection_environment_active_=false;
-                    if (!inspection_environment_owned_) environment_.restore_position_slot(inspection_previous_position_slot_);
-                    scene_inspection_failed(); scene_inspection_stopped(); return;
-                }
-            }
-            flush_ui();
-            D3D12_SAMPLER_DESC samplers[2]; sampler_desc(0,samplers[0]); sampler_desc(1,samplers[1]);
-            inspection_->color.material_state(samplers); inspection_->color.fog_state(rs_[D3DRS_FOGENABLE]!=0);
-            const auto *light=environment_.light();
-            if (light) inspection_->view.begin(*light,r_.frame,xf_[0],xf_[1],*this);
-            Image *bb=backbuffer_->img;
-            if(inspection_->view.present(*bb,light)) {
-                r_.list->SetGraphicsRootSignature(r_.root);
-                dirty_=DIRTY_ALL; bound_pso_=nullptr; bound_topo_=D3D_PRIMITIVE_TOPOLOGY_UNDEFINED;
-                memset(bound_vb_,0,sizeof(bound_vb_)); memset(bound_stride_,0,sizeof(bound_stride_)); bound_ib_=0;
-            }
-        }
-#else
+#ifdef XI12_SCENE_DEBUG
         void scene_overlay() {
             if (!scenery_) return;
             flush_ui();
@@ -6289,19 +6235,6 @@ namespace xi12::native
             }
         };
         std::unique_ptr<SceneryState> scenery_;
-#ifndef XI12_SCENE_DEBUG
-        struct InspectionState {
-            SceneRegistry registry;
-            SceneryRenderer color;
-            SceneDebugView view{registry,color};
-            ~InspectionState() { view.shutdown(); color.shutdown(); }
-        };
-        std::unique_ptr<InspectionState> inspection_;
-        bool inspection_environment_active_=false, inspection_environment_owned_=false;
-        uint32_t inspection_previous_position_slot_=0;
-        WorldCasterLayout inspection_layout_{};
-        TransportCasterLayout inspection_transport_{};
-#endif
 		SceneWind scene_wind_;   // the ordinary scene's wind
 		bool environment_installed_ = false, torn_down_ = false;
 		Microsoft::WRL::ComPtr<IDirect3DSurface8> stereo_scene_, stereo_scene_depth_;
@@ -6463,12 +6396,11 @@ namespace xi12::native
 	Renderer &renderer_of(Device *d) { return d->renderer(); }
 	const D3DMATRIX &view_of(Device *d) { return d->view_transform(); }
 	IDirect3DDevice8 *iface_of(Device *d) { return d; }
+#ifdef XI12_SCENE_DEBUG
     extern "C" __declspec(dllexport) void __cdecl xi12_scene_overlay() {
-#ifndef XI12_SCENE_DEBUG
-        if (!scene_inspection_poll()) return;
-#endif
         if(play_device) play_device->scene_overlay();
     }
+#endif
 	bool supports_4444(Device *d) { return d->has4444(); }
 
 	HRESULT create_device(Direct3D8 *d3d, UINT adapter, D3DDEVTYPE type, HWND focus, DWORD behavior, D3DPRESENT_PARAMETERS8 *pp, IDirect3DDevice8 **out)
@@ -6484,7 +6416,9 @@ namespace xi12::native
 			return D3DERR_NOTAVAILABLE;
 		}
 		*out = d;
+#ifdef XI12_SCENE_DEBUG
         play_device = d;
+#endif
 		active_actor_device = d;
         if(cfg_int("native.m1_actor_entity",0) || d->bodies_on()) {
             const bool ready=install_actor_client();

@@ -6,12 +6,6 @@
 #include <wrl/client.h>
 
 namespace xi12::native {
-#ifndef XI12_SCENE_DEBUG
-bool scene_inspection_poll();
-bool scene_inspection_requested();
-void scene_inspection_stopped();
-void scene_inspection_failed();
-#endif
 // Debug-only GPU consumer of SceneRegistry. Never changes game transforms/input.
 class OwnedActorRenderer;
 class CharacterEyeVisibility;
@@ -25,17 +19,13 @@ struct SceneDebugView {
             memcpy(&reference_view_,&view,64); memcpy(&reference_projection_,&projection,64);
             api.GetMaterial(&reference_material_);
             api.GetRenderState(D3DRS_DIFFUSEMATERIALSOURCE,&diffuse_source_); api.GetRenderState(D3DRS_AMBIENTMATERIALSOURCE,&ambient_source_);
-#ifdef XI12_SCENE_DEBUG
             registry.begin(&light, frame);
-#endif
         }
     }
     bool present(Image &backbuffer, const ZoneLight *light);
     bool shows_owned_main() const {return !original_color && !camera_ && !reject_owned_frame;}
     class StereoViews *stereo = nullptr;
     CharacterEyeVisibility *eye_visibility = nullptr;
-#ifdef XI12_SCENE_DEBUG
-#endif
     bool sky_cards = true;
     int flare_consumer = 1; // 0 original mirrors, 1 GPU, 2 stable-camera native-alpha/CPU-glare oracle.
     int glow_consumer = 1; // 0 native mirrors, 1 GPU eye alpha, 2 debug native-color reference on private copies.
@@ -50,9 +40,7 @@ struct SceneDebugView {
     float name_scale = -1, cursor_scale = -1;
     bool original_color = false; // Main-view A/B only; never changes scene ownership.
     bool owned_color_ready = false;
-#ifdef XI12_SCENE_DEBUG
     uint32_t dump_geometry_id_=0; // Explicit inspection request; no per-frame export.
-#endif
     bool capture_pair = false;
     bool game_only = false; // Show only what the game still draws itself; ours stays hidden, covered draws stay suppressed.
     bool reject_owned_frame = false; // Exercise original-path fallback after a failed main render.

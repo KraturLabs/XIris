@@ -279,7 +279,7 @@ struct SceneRegistry {
     SceneryInputLayout input_layout{};
     SceneViewLayout view_layout{};
     SceneViewGrid view_grid{};
-    bool view_requested=false, view_ready=false, view_compare=false;
+    bool view_requested=false, view_ready=false;
 #ifdef XI12_SCENE_DEBUG
     // outside-keep.flag beside the DLL (inspection build): a piece wholly outside a view is not counted as decided, so
     // the game draws it itself; toggled at a fixed camera, two pictures show whether that rule ever hides pixels.
@@ -288,7 +288,6 @@ struct SceneRegistry {
     bool view_distance_only=false;   // ride zones: no camera-list grid; our view selects by distance like the game
     bool view_has_lists=false;
     bool view_error_logged=false;
-    std::wstring view_compare_path;
     float view_distance_scale=0, view_general_distance=0;
     uintptr_t view_native_list=0;
     DirectX::XMFLOAT3 view_native_eye{};
@@ -299,25 +298,27 @@ struct SceneRegistry {
     mutable uintptr_t view_list_found=0;
     mutable uint64_t view_lists_missed[3]{};
     bool view_eye_ready[2]{};
-    uint64_t view_compare_frame=UINT64_MAX;
     uint64_t view_audit_frame=UINT64_MAX;
+#ifdef XI12_SCENE_DEBUG
+    bool view_compare=false;
+    std::wstring view_compare_path;
+    uint64_t view_compare_frame=UINT64_MAX;
     uintptr_t view_compare_list=UINTPTR_MAX;
     DirectX::XMFLOAT3 view_compare_eye{};
     std::vector<uint8_t> view_native_drawn;
-#ifdef XI12_SCENE_DEBUG
     std::vector<uint8_t> view_native_visited;
     void compare_native_instance(uintptr_t placement);
-#endif
     std::vector<uint8_t> view_native_fallback;
+#endif
     // Pieces each owned view decided this frame: drawn, or found wholly outside the view (no pixels either way).
     mutable std::vector<uint8_t> view_owned_drawn;
     mutable std::vector<uint8_t> view_eye_drawn[2];
 #ifdef XI12_SCENE_DEBUG
     mutable std::vector<uint8_t> view_owned_stage;
     void record_view_stage(const SceneObject &object, uint8_t stage) const;
-#endif
     uint32_t view_native_instances=0,view_native_api_visits=0;
     mutable uint32_t view_owned_selection_visits=0;
+#endif
     class LampRegistry *lamps=nullptr;
     // A piece holding a zone lamp whose flame, glow or crystal the game is running (seen this frame or the one before) is
     // admitted though the camera's list leaves it out, by the distance rule alone, while lamp_pieces is set (Device: look's
@@ -523,15 +524,12 @@ struct SceneRegistry {
     // otherwise the first failing stage in plain words (census/diagnostics).
     const char *actor_cause(const SceneObject &object) const;
     void actor_assets_refused(uintptr_t actor, const char *cause);
-#if defined(XI12_SCENE_DEBUG) || defined(XI12_SCENE_INSPECTOR)
-    void begin_inspection(const ZoneLight *light, uint64_t current_frame);
+#ifdef XI12_SCENE_DEBUG
     void finish();
     void model_visit(uintptr_t actor);
     void actor_drawn(uintptr_t actor);
     void actor_interaction_proxy(uintptr_t actor);
-#ifdef XI12_SCENE_DEBUG
     void observe_draw(VertexBuffer8 *buffer, const D3DMATRIX &world);
-#endif
     void actor_geometry(uintptr_t actor, uintptr_t model, std::shared_ptr<SceneGeometry> geometry, uint64_t material);
     void dump(const std::wstring &path) const;
 #endif
@@ -548,15 +546,16 @@ struct SceneRegistry {
     // squared distance from its view origin within which the game draws it (FLT_MAX: none). The sun's cut-outs fade
     // toward it.
     bool view_admits_distance(const SceneObject &object, const DirectX::XMFLOAT3 &eye, float &limit_squared) const;
+#ifdef XI12_SCENE_DEBUG
     void compare_view();
     void compare_native_draw(uintptr_t placement, bool fallback=false);
+#endif
     void record_view_selection(const SceneObject &object, unsigned view) const;
     bool selected_for_view(const SceneObject &object, unsigned view) const;
     // The flat and eye lamp lists of a placement from its four lamp slots (once a frame per lit piece).
     void resolve_lights(SceneObject &object, uintptr_t placement);
 private:
     friend class ActorHandoff;
-    template<bool Inspection> void begin_impl(const ZoneLight *light, uint64_t current_frame);
     SceneObject *actor_record(uintptr_t actor);
     SceneObject &observe_actor(uintptr_t entity);
     SceneObject &observe_mount(uintptr_t entity, uintptr_t mount);
