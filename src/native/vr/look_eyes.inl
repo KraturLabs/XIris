@@ -41,9 +41,8 @@ Microsoft::WRL::ComPtr<ID3D12Resource> eye_names_depth_[2];
 D3D12_RESOURCE_STATES eye_names_depth_state_[2]{D3D12_RESOURCE_STATE_COMMON,D3D12_RESOURCE_STATE_COMMON};
 UINT eye_names_dsv_[2]{UINT_MAX,UINT_MAX};
 uint64_t eye_names_frame_[2]{UINT64_MAX,UINT64_MAX};
-uint64_t eye_names_frames_=0, eye_names_lost_=0;
 const char *eyes_gate_="off";
-uint64_t eyes_handoffs_=0, eyes_cuts_=0, eyes_cut_frame_=UINT64_MAX;
+uint64_t eyes_cut_frame_=UINT64_MAX;
 bool eyes_said_=false, eye_passes_tried_=false, eyes_format_said_=false;
 // DLSS's camera shift in the eyes (pixels, x right, y down): the same for both eyes, a Halton(2,3) point a frame while
 // DLSS runs for the eyes' pictures, put into the eye projections by StereoViews from the next frame on.
@@ -309,7 +308,6 @@ bool eyes_names_target(unsigned i,SceneryTarget &target) {
         r_.list->ClearRenderTargetView(layer.rtv_handle(this,0),clear,0,nullptr);
         invalidate_owned_state();
         eye_names_frame_[i]=r_.frame;
-        if (i==0) ++eye_names_frames_;
     }
     r_.transition(layer.res,layer.state,D3D12_RESOURCE_STATE_RENDER_TARGET);
     r_.transition(eye_names_depth_[i].Get(),eye_names_depth_state_[i],D3D12_RESOURCE_STATE_DEPTH_WRITE);
@@ -424,7 +422,6 @@ void eyes_cut() {
 void eyes_cut_look() {
     if (!look_in_eyes() || eyes_frame_!=r_.frame || eyes_cut_frame_==r_.frame) return;   // (once a frame)
     eyes_cut_frame_=r_.frame;
-    ++eyes_cuts_;
     const char *why=nullptr;
     const UINT w=stereo_.width,h=stereo_.height;
     if (!(why=eyes_gate())) {
@@ -546,7 +543,6 @@ void eyes_cut_look() {
                 r_.ensure_open();
                 if (handed) {
                     helper_after_hand_off(slot);
-                    ++eyes_handoffs_;
                     const UINT srvs[2]{helper_result_srv_,helper_result_srv_right_};   // (the headset's size when scaled)
                     for (unsigned i=0;i<2;++i) {
                         D3D12_RESOURCE_STATES state=D3D12_RESOURCE_STATE_COMMON;
@@ -562,7 +558,6 @@ void eyes_cut_look() {
             }
         }
     }
-    if (strcmp(why,"in use") && (eye_names_frame_[0]==r_.frame || eye_names_frame_[1]==r_.frame)) ++eye_names_lost_;
     // A tint kept for a cut that did not go through: mirrored now, as the final copy would have.
     if (strcmp(why,"in use") && eyes_tint_frame_==r_.frame) mirror_screen_copy(eyes_tint_);
     if (strcmp(why,eyes_gate_)) {
@@ -647,7 +642,6 @@ void eyes_effects_mask() {
 // DLSS upscaling without this frame's cut (the helper not ready, a frame it did not take): the eyes resized into the
 // headset's picture by our window pass (sharp), each eye through a plain copy our pass can read.
 Microsoft::WRL::ComPtr<IDirect3DTexture8> eye_plain_[2];
-uint64_t eyes_resized_=0;
 void eyes_resize_out() {
     if (stereo_.format!=DXGI_FORMAT_B8G8R8A8_UNORM) return;   // (our window pass draws B8G8R8A8 alone; such eyes are never drawn smaller)
     if (!look_passes_.ready() && (eye_passes_tried_ || (eye_passes_tried_=true,!look_passes_.init(r_)))) return;
@@ -665,7 +659,7 @@ void eyes_resize_out() {
         look_passes_.window(target,stereo_.out_width,stereo_.out_height,r_.srv_cpu.at(plain.srv),stereo_.width,stereo_.height,nullptr,true);
     }
     invalidate_owned_state();
-    if (ok) { stereo_.mark_out(r_.frame); ++eyes_resized_; }
+    if (ok) stereo_.mark_out(r_.frame);
 }
 
 // At Present, in VR (helper_frame_end): the helper's pictures for both eyes at the eyes' size (a generation of two

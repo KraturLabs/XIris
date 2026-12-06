@@ -2677,7 +2677,7 @@ bool look_sun_frame(const SceneRegistry &scene,const DirectX::XMFLOAT3 &eye,cons
         if (state!=look::PartReady) { sun_state(state==look::PartFailed ? "unavailable in the helper" : "the helper has no sun pass"); return false; }
     }
     if (sun_link_!=link.serial() || !sun_assets_) {   // a new helper: its ring is new, every asset goes again
-        sun_assets_=std::make_unique<RtAssets>(*this,r_,true);
+        sun_assets_=std::make_unique<RtAssets>(*this,r_);
         sun_service_.host(link.scene(),link.pid());
         sun_link_=link.serial();
     }

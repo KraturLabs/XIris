@@ -8,7 +8,6 @@
 #include <algorithm>
 #include <unordered_map>
 #include <vector>
-#include <tuple>
 #include <dxcapi.h>
 
 #pragma comment(lib, "d3d12.lib")
@@ -290,7 +289,7 @@ namespace xi12::native
 		sampler_heap.Type = D3D12_DESCRIPTOR_HEAP_TYPE_SAMPLER;
 		sampler_heap.NumDescriptors = 2048;
 		if (!make_cpu_heap(dev, srv_cpu, D3D12_DESCRIPTOR_HEAP_TYPE_CBV_SRV_UAV, 65536) || !make_cpu_heap(dev, rtv_cpu, D3D12_DESCRIPTOR_HEAP_TYPE_RTV, 4096) ||
-			!make_cpu_heap(dev, dsv_cpu, D3D12_DESCRIPTOR_HEAP_TYPE_DSV, 1024) || !make_cpu_heap(dev, sampler_cpu_, D3D12_DESCRIPTOR_HEAP_TYPE_SAMPLER, 16) ||
+			!make_cpu_heap(dev, dsv_cpu, D3D12_DESCRIPTOR_HEAP_TYPE_DSV, 1024) ||
 			FAILED(dev->CreateDescriptorHeap(&gd, IID_PPV_ARGS(&srv_gpu))) || FAILED(dev->CreateDescriptorHeap(&sampler_heap, IID_PPV_ARGS(&sampler_gpu))))
 		{
 			log("native: the device's view tables could not be made");
@@ -404,7 +403,6 @@ namespace xi12::native
 			// Each distinct message is logged a few times, then only counted (same message every draw floods the log).
 			static std::unordered_map<int, int> seen;
 			const int count = ++seen[m->ID];
-			++debug_messages_;
 			if (count <= 3)
 				log("native: d3d12 debug [sev %d, id %d, frame %llu]: %.*s", m->Severity, m->ID, static_cast<unsigned long long>(frame),
 					static_cast<int>(m->DescriptionByteLength), m->pDescription);
@@ -470,20 +468,6 @@ namespace xi12::native
 				log("native: DRED:   freed there lately: '%ls' (type %d)", a->ObjectNameW ? a->ObjectNameW : L"", int(a->AllocationType));
 		}
 		d->Release();
-	}
-
-	void Renderer::shutdown()
-	{
-		drain_debug_messages();
-		if (info_)
-			log("native: d3d12 debug layer: %llu messages in total", static_cast<unsigned long long>(debug_messages_));
-		wait_idle();
-		look_link.stop();   // after wait_idle: nothing is queued behind the helper
-		retire();
-		for (auto &r : releases_)
-			r.second->Release();
-		releases_.clear();
-		// The rest is kept: the process is usually exiting and D3D12 objects may still be referenced by the driver.
 	}
 
 	uint64_t Renderer::completed() { return fence_->GetCompletedValue(); }
@@ -705,11 +689,6 @@ namespace xi12::native
 			releases_.front().second->Release();
 			releases_.pop_front();
 		}
-		while (!callbacks_.empty() && std::get<0>(callbacks_.front()) <= done)
-		{
-			std::get<1>(callbacks_.front())(std::get<2>(callbacks_.front()));
-			callbacks_.pop_front();
-		}
 		std::lock_guard<std::mutex> arena_lock(arena_mutex_);
 		while (!arena_frees_.empty() && arena_frees_.front().first <= done)
 		{
@@ -930,12 +909,6 @@ namespace xi12::native
 		std::lock_guard<std::mutex> lock(lists_mutex_);
 		if (obj)
 			releases_.emplace_back(pending_value(), obj);
-	}
-
-	void Renderer::release_later(void (*fn)(void *), void *arg)
-	{
-		std::lock_guard<std::mutex> lock(lists_mutex_);
-		callbacks_.emplace_back(pending_value(), fn, arg);
 	}
 
 	UploadAlloc Renderer::upload(UINT64 size, UINT64 align)

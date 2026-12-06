@@ -42,13 +42,10 @@ private:
     std::vector<uintptr_t> prepared_, members_, scene_placements_;
     std::vector<size_t> groups_;
     WorldCasterPools scene_pools_{};
-    bool scene_listed_ = false, initialize_ = false, grouping_ = false, group_audit_ = false;
-    bool control_ = true, group_control_ = true, frozen_ = false, hold_ = false;
+    bool scene_listed_ = false, initialize_ = false, grouping_ = false, hold_ = false;
     uintptr_t renderer_object_ = 0;
     uint64_t frame_ = UINT64_MAX;
     uint64_t frames_ = 0, updates_ = 0, draw_skips_ = 0, initialized_ = 0, calls_ = 0;
-    uint64_t group_checks_ = 0, group_mismatches_ = 0;
-    double cpu_us_ = 0, qpc_to_us_ = 0;
 };
 
 } // namespace xi12::native

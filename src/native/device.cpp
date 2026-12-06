@@ -239,14 +239,8 @@ namespace xi12::native
 		{
 			d3d_->AddRef();
 		}
-		~Device()
-		{
-			teardown();
-			r_.shutdown();
-			d3d_->Release();
-		}
 		// The one teardown, run by the final Release (the Device shell itself stays alive on purpose: resources the game
-		// still holds call back into it) and by the destructor. Idempotent. Order matters: the zone-light hook publishes
+		// still holds call back into it). Idempotent. Order matters: the zone-light hook publishes
 		// into scenery_, so the environment is stopped before the scenery goes; a device whose start failed has no
 		// queue or fence, and the renderer's waits skip themselves then.
 		void teardown()
@@ -608,10 +602,10 @@ namespace xi12::native
 		void STDMETHODCALLTYPE GetGammaRamp(D3DGAMMARAMP *ramp) override { if (ramp) *ramp = gamma_; }
 		HRESULT STDMETHODCALLTYPE ValidateDevice(DWORD *passes) override { if (passes) *passes = 1; return D3D_OK; }
 		HRESULT STDMETHODCALLTYPE GetInfo(DWORD, void *, DWORD) override { return S_FALSE; }
-		HRESULT STDMETHODCALLTYPE SetPaletteEntries(UINT n, const PALETTEENTRY *e) override { if (e && n < 256) memcpy(palette_[n], e, sizeof(palette_[n])); return D3D_OK; }
-		HRESULT STDMETHODCALLTYPE GetPaletteEntries(UINT n, PALETTEENTRY *e) override { if (e && n < 256) memcpy(e, palette_[n], sizeof(palette_[n])); return D3D_OK; }
-		HRESULT STDMETHODCALLTYPE SetCurrentTexturePalette(UINT n) override { palette_index_ = n; return D3D_OK; }
-		HRESULT STDMETHODCALLTYPE GetCurrentTexturePalette(UINT *n) override { if (n) *n = palette_index_; return D3D_OK; }
+		HRESULT STDMETHODCALLTYPE SetPaletteEntries(UINT, const PALETTEENTRY *) override { return D3D_OK; }
+		HRESULT STDMETHODCALLTYPE GetPaletteEntries(UINT n, PALETTEENTRY *e) override { if (e && n < 256) memset(e, 0, 256 * sizeof(PALETTEENTRY)); return D3D_OK; }
+		HRESULT STDMETHODCALLTYPE SetCurrentTexturePalette(UINT) override { return D3D_OK; }
+		HRESULT STDMETHODCALLTYPE GetCurrentTexturePalette(UINT *n) override { if (n) *n = 0; return D3D_OK; }
 
 		// ---- swap chain, present, reset ------------------------------------------------------------------------
 		bool make_swap_images()
@@ -2742,9 +2736,9 @@ namespace xi12::native
 		{
 			environment_.log_stats();
 			if (stereo_.mode || stereo_.producer.configured())
-				log("native: stereo frame %llu mode=%u fixed=%llu translated=%llu native_actor=%llu eye_commands=%llu reference_commands=%llu staged_skips=%llu eye_list=%u eye_flushes=%llu submits=%llu",
+				log("native: stereo frame %llu mode=%u fixed=%llu translated=%llu native_actor=%llu eye_commands=%llu reference_commands=%llu eye_list=%u eye_flushes=%llu submits=%llu",
 					r_.frame, stereo_.mode, stereo_.fixed_draws, stereo_.translated_draws, stereo_.actor_draws,
-					stereo_.eye_commands, stereo_.reference_commands, stereo_.staged_skips, unsigned(r_.eye_enabled), r_.stats_eye_flushes, r_.stats_submits);
+					stereo_.eye_commands, stereo_.reference_commands, unsigned(r_.eye_enabled), r_.stats_eye_flushes, r_.stats_submits);
 			stereo_.producer.log_stats();
 			vr_camera_.log_stats();
 			if (vr_labels_installed_ || vr_ui_enabled_)
@@ -3866,7 +3860,7 @@ namespace xi12::native
 			}
 			if (type == D3DPT_TRIANGLEFAN)
 			{
-				if (!fan_indices(prims, nullptr, D3DFMT_UNKNOWN, 0))
+				if (!fan_indices(prims, nullptr, D3DFMT_UNKNOWN))
 					return D3D_OK;
 				draw_indexed(prims * 3, 0, start);
 			}
@@ -3903,7 +3897,7 @@ namespace xi12::native
 			{
 				const uint8_t *src = ib_->buf.dynamic ? ib_->buf.slice.cpu : ib_->buf.shadow.data();
 				const UINT isz = ib_->format == D3DFMT_INDEX32 ? 4 : 2;
-				if (!src || !fan_indices(prims, src + SIZE_T(start) * isz, ib_->format, 0))
+				if (!src || !fan_indices(prims, src + SIZE_T(start) * isz, ib_->format))
 					return D3D_OK;
 				draw_indexed(prims * 3, 0, base_vertex_);
 				dirty_ |= DIRTY_INDICES;
@@ -4008,7 +4002,7 @@ namespace xi12::native
 			bound_vb_[0] = 0;
 			if (fan)
 			{
-				if (!fan_indices(prims, static_cast<const uint8_t *>(idx), ifmt, 0))
+				if (!fan_indices(prims, static_cast<const uint8_t *>(idx), ifmt))
 					return D3D_OK;
 				draw_indexed(prims * 3, 0, 0);
 				return D3D_OK;
@@ -4545,7 +4539,7 @@ namespace xi12::native
 			bound_vb_[0] = 0;
 			if (type == D3DPT_TRIANGLEFAN)
 			{
-				if (!fan_indices(prims, nullptr, D3DFMT_UNKNOWN, 0))
+				if (!fan_indices(prims, nullptr, D3DFMT_UNKNOWN))
 					return D3D_OK;
 				draw_indexed(prims * 3, 0, 0);
 			}
@@ -4572,7 +4566,7 @@ namespace xi12::native
 			return false;   // (together more than the ring holds)
 		}
 
-		bool fan_indices(UINT prims, const uint8_t *src, D3DFORMAT fmt, UINT)
+		bool fan_indices(UINT prims, const uint8_t *src, D3DFORMAT fmt)
 		{
 			UploadAlloc a = r_.upload(UINT64(prims) * 3 * 4, 16);
 			if (!a.cpu)
@@ -6312,8 +6306,6 @@ namespace xi12::native
 		bool has4444_ = false;
 		BOOL cursor_ = FALSE;
 		D3DGAMMARAMP gamma_ = {};
-		PALETTEENTRY palette_[256][256] = {};
-		UINT palette_index_ = 0;
 
 		DWORD rs_[256] = {};
 		DWORD game_fill_ = D3DFILL_SOLID;

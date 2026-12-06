@@ -81,7 +81,6 @@ namespace xi12::native
 	{
 		FFVS_RHW = 1u << 0, FFVS_NORMAL = 1u << 1, FFVS_DIFFUSE = 1u << 2, FFVS_SPECULAR = 1u << 3,
 		FFVS_LIGHTING = 1u << 4, FFVS_SPECULAR_ON = 1u << 5, FFVS_LOCALVIEWER = 1u << 6, FFVS_NORMALIZE = 1u << 7,
-		FFVS_PSIZE = 1u << 8,
 		FFVS_EYE_LABEL = 1u << 9,
         FFVS_EYE_BATCH = 1u << 28, // input normal carries the native camera-space particle centre
 		// with FFVS_SUN_TERM on a character: its directional lights (the sun, the moon, the game's lamps made directional for
@@ -108,14 +107,13 @@ namespace xi12::native
 		ID3D12PipelineState *get(const DrawKey &k, const VertexDecl &decl, ShaderObj *vs, ShaderObj *ps);
 		size_t pso_count() const { return psos_.size(); }
 		double compile_ms = 0, pso_ms = 0;          // D3DCompile time, CreateGraphicsPipelineState time
-		uint64_t compiled = 0, from_disk = 0, psos_created = 0;
+		uint64_t compiled = 0, from_disk = 0;
 		// A shader through the cache pack beside the DLL (shader-cache.bin): compiled once per install, not once per
 		// session. Null when it fails (logged). The blob stays the cache's. Our own passes' too, by Renderer::shaders.
 		ID3DBlob *compile(const std::string &src, const char *entry, const char *target, const wchar_t *dxil_target = nullptr,
 			UINT flags = D3DCOMPILE_OPTIMIZATION_LEVEL2);
 	private:
 		Renderer *r_ = nullptr;
-		bool eye_fog_ = true;   // fixed-function eye draws fog on the eye's depth (former switch native.vr_eye_fog)
 		std::unordered_map<uint64_t, ID3D12PipelineState *> psos_;
 		std::unordered_map<uint64_t, ID3DBlob *> blobs_;
 		HRESULT compile_dxil(const std::string &src, const wchar_t *entry, const wchar_t *target, ID3DBlob **code, ID3DBlob **errors);

@@ -189,8 +189,6 @@ cbuffer VSCommon : register(b3) {
 	{
 		r_ = r;
 		r->shaders = this;
-		// Eye draws fog on the eye's own depth (the fix behind the former switch native.vr_eye_fog; eyes only, k.stereo).
-		eye_fog_ = true;
 		HMODULE m = LoadLibraryW(L"d3dcompiler_47.dll");
 		d3dcompile_ = m ? reinterpret_cast<pD3DCompile>(GetProcAddress(m, "D3DCompile")) : nullptr;
 		create_blob_ = m ? reinterpret_cast<HRESULT(WINAPI *)(SIZE_T, ID3DBlob **)>(GetProcAddress(m, "D3DCreateBlob")) : nullptr;
@@ -542,7 +540,7 @@ cbuffer VSCommon : register(b3) {
 		{
 			// D3D8 vertex fog runs on view depth. An eye's depth is its clip w; the game camera's (P.z) would fog the
 			// sky layers, backdrop and horizon by where the game camera looks, not where the eye looks.
-			const bool eye_depth = k.stereo && eye_fog_ && !(f & FFVS_RHW);
+			const bool eye_depth = k.stereo && !(f & FFVS_RHW);
 			s << (eye_depth ? " float fd = abs(o.pos.w);\n" : " float fd = abs(P.z);\n");
 			if (k.fog_mode == 1)
 				s << " o.fog = fogp.y != fogp.x ? saturate((fogp.y - fd) / (fogp.y - fogp.x)) : (fd < fogp.x ? 1 : 0);\n";
@@ -1071,7 +1069,6 @@ cbuffer VSCommon : register(b3) {
 		QueryPerformanceCounter(&t1);
 		QueryPerformanceFrequency(&qf);
 		pso_ms += 1000.0 * static_cast<double>(t1.QuadPart - t0.QuadPart) / static_cast<double>(qf.QuadPart);
-		++psos_created;
 		if (FAILED(hr))
 		{
 			static int logged = 0;

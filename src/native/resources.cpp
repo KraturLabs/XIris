@@ -72,7 +72,7 @@ namespace xi12::native
 		if (pool == D3DPOOL_SYSTEMMEM || pool == D3DPOOL_SCRATCH)
 			return true;   // CPU only
 		Renderer &r = renderer_of(d);
-		const bool expand = fi.convert_4444 || ((fmt == D3DFMT_A4R4G4B4 || fmt == D3DFMT_X4R4G4B4) && !supports_4444(d));
+		const bool expand = (fmt == D3DFMT_A4R4G4B4 || fmt == D3DFMT_X4R4G4B4) && !supports_4444(d);
 		D3D12_HEAP_PROPERTIES hp = {};
 		hp.Type = D3D12_HEAP_TYPE_DEFAULT;
 		D3D12_RESOURCE_DESC rd = {};

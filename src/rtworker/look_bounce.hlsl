@@ -611,18 +611,18 @@ static float3 truth_card = 0;
 float3 truth_off(float3 face, float3 l, bool along) {
     return any(truth_card != 0) ? (dot(truth_card, l) < 0 ? -truth_card : truth_card) : along ? l : face;
 }
-bool truth_glass_body(uint i, float gap) { return truth_glass && lamp_more.w != 0 && gap <= asfloat(lamp_more.w); }
+bool truth_glass_body(float gap) { return truth_glass && lamp_more.w != 0 && gap <= asfloat(lamp_more.w); }
 // A spell's ball of light (look_lamps.hlsli's spell_ball) on a character's pixel (truth_character, set by truth_pixel for
 // its own point; a bounce's point never): lit whichever way it faces, and a ray answers only for the share beyond it.
 static bool truth_character = false;
 float truth_spell_ball(uint i, float gap) { return truth_character ? spell_ball(i, gap) : 0; }
-float3 truth_lamp_gives(uint i, float3 p, float3 n, float3 face, bool along, float lift = 0) {
+float3 truth_lamp_gives(uint i, float3 p, float3 n, float3 face, bool along) {
     const float3 to = lamp_at[i].xyz - p;
     const float d2 = dot(to, to), reach = lamp_at[i].w;
     if (d2 >= reach * reach) return 0;
     const float gap = sqrt(d2);
     const float3 way = to / max(gap, 1e-4);
-    const bool body = truth_glass_body(i, gap);
+    const bool body = truth_glass_body(gap);
     const float ball = truth_spell_ball(i, gap);
     const float toward = body ? 1 : max(dot(n, way), ball);
     if (toward <= 0 || (!body && !along && dot(face, way) <= 0)) return 0;
@@ -634,7 +634,7 @@ float3 truth_lamp_gives(uint i, float3 p, float3 n, float3 face, bool along, flo
 bool truth_lamp_blocked(uint i, float3 p, float3 face, float lift, bool along, float body_gap, inout uint rng, uint own = 0xFFFFFFFF) {
     const float3 to = lamp_at[i].xyz - p;
     const float stop = lamp_stop(i);
-    if (length(to) <= stop + 0.05 + lift || truth_glass_body(i, length(to))) return false;
+    if (length(to) <= stop + 0.05 + lift || truth_glass_body(length(to))) return false;
     // (inside a spell's ball, free by its share: on the mean, the ball's share plus the rest as the ray finds it)
     const float ball = truth_spell_ball(i, length(to));
     if (ball > 0)
@@ -648,7 +648,7 @@ bool truth_lamp_blocked(uint i, float3 p, float3 face, float lift, bool along, f
     return truth_blocked(p + truth_off(face, aim, along) * lift, aim, (stop > 1 ? enter : far - 1) - lift, body_gap, rng, own);
 }
 float3 truth_lamp(uint i, float3 p, float3 n, float3 face, float lift, bool along, float body_gap, inout uint rng, uint own = 0xFFFFFFFF) {
-    const float3 gives = truth_lamp_gives(i, p, n, face, along, lift);
+    const float3 gives = truth_lamp_gives(i, p, n, face, along);
     return any(gives > 0) && !truth_lamp_blocked(i, p, face, lift, along, body_gap, rng, own) ? gives : 0;
 }
 // Two picks from one walk over the lamps: each pick its own draw at each lamp, so each takes a lamp by the same odds as a
@@ -659,7 +659,7 @@ float3 truth_lamps_two(LampWalk walk, float3 p, float3 n, float3 face, float lif
     uint a = 0, b = 0;
     for (uint k = 0; k < walk.count; ++k) {
         const uint i = lamp_of(walk, k);
-        const float3 gives = truth_lamp_gives(i, p, n, face, along, lift);
+        const float3 gives = truth_lamp_gives(i, p, n, face, along);
         const float w = gives.r + gives.g + gives.b;
         if (!(w > 0)) continue;
         all += gives;
@@ -690,7 +690,7 @@ float3 truth_lamps_picked(LampWalk walk, uint picks, float3 p, float3 n, float3 
         all = 0;
         for (uint k = 0; k < walk.count; ++k) {
             const uint i = lamp_of(walk, k);
-            const float3 gives = truth_lamp_gives(i, p, n, face, along, lift);
+            const float3 gives = truth_lamp_gives(i, p, n, face, along);
             const float w = gives.r + gives.g + gives.b;
             if (!(w > 0)) continue;
             all += gives;

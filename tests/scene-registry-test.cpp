@@ -1278,12 +1278,12 @@ int main(int argc,char **argv) {
         const float limits[3]{.6f, .4f, 1}; memcpy(look.limits[0], limits, sizeof limits); memcpy(look.limits[1], limits, sizeof limits);
         const float target[3]{2, 1.5f, 1}, eased[3]{0, 1, 3}; memcpy(look.target, target, 12); memcpy(look.eased, eased, 12);
         float stored[3]{};
-        const auto first = animate(1, rig, in, nullptr, stored);
+        const auto first = animate(1, rig, in, stored);
         AnimationData still = in; still.look.active = false;
         const auto plain = animate(1, rig, still);
         AnimationData replay = in; memcpy(replay.look.eased, stored, 12); replay.look.steps = 0;
         float again[3]{};
-        const auto second = animate(1, rig, replay, nullptr, again);
+        const auto second = animate(1, rig, replay, again);
         double turned = 0, replayed = 0, point = 0;
         for (size_t i = 0; i < first->matrices.size(); ++i) {
             turned = (std::max)(turned, double(std::abs(first->matrices[i] - plain->matrices[i])));
