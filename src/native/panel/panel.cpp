@@ -167,6 +167,8 @@ void set(const std::string &key, const std::string &v, bool keep = true) {
         if (keep) send("headset save");
         return;
     }
+    // Off is the sun's switch in the renderer, and saved as that: the preset saved before stays what the sun comes back to.
+    if (key == "preset" && std::strtod(v.c_str(), nullptr) == native::LookPresetOff) { set("sun", "0", keep); return; }
     if (send(command(key, v))) values[key] = v;
     if (key == "preset") after_preset(saved, values);
     if (keep && remembered(key)) { saved[key] = v; write_saved(); }
@@ -176,8 +178,8 @@ void remember(const std::string &key) {
     if (remembered(key) && values.count(key)) { saved[key] = values[key]; write_saved(); }
 }
 // A pick in a list or of a mode: sent when it changes the value; the value in use is only remembered (sending a DLSS mode
-// again would make DLSS anew).
-void pick(const std::string &key, double v) { if (num(values, key) != v) set(key, text(v)); else remember(key); }
+// again would make DLSS anew). A preset is set either way: Off in use is the sun's switch, not a preset to remember.
+void pick(const std::string &key, double v) { if (num(values, key) != v || key == "preset") set(key, text(v)); else remember(key); }
 // One setting back to its start value, and no longer saved; the headset's own are left as they are.
 void to_default(const std::string &key) {
     if (key == "panel_lang") { set("panel_lang", "0"); return; }
@@ -185,7 +187,7 @@ void to_default(const std::string &key) {
     auto d = values.find("default_" + key);
     const std::string start = local(key) ? local_start(key) : d == values.end() ? std::string() : d->second;
     if (!start.empty() && start != value(key)) set(key, start);
-    if (saved.erase(key)) write_saved();
+    if (key != "preset" && saved.erase(key)) write_saved();   // (the saved preset stays under Off, as when Off is picked)
 }
 void reset_all() {
     send("defaults");
@@ -193,11 +195,11 @@ void reset_all() {
     write_saved();
     values_at = 0;   // (read again at once)
 }
-// The character logged in, from the add-ons. At a switch to another, every setting goes back to its start value before
-// theirs are sent.
+// The character logged in, from the add-ons. Every setting goes back to its start value before theirs are sent: what was
+// changed before login, or by the character before, is not theirs.
 void set_character(const std::string &name) {
     if (name == character) return;
-    if (!character.empty()) { send("defaults"); values_at = 0; }
+    send("defaults"), values_at = 0;
     character = name, copy_from.clear(), others_at = 0;
     load_saved(name);
     applied = false, next_try = 0;
@@ -453,8 +455,9 @@ void scale_to(unsigned height) {
         else if (scale_now) return;   // (minimized: as it was)
     }
     const UINT dpi = dpi_of && window ? dpi_of(window) : 0;
-    const double size = num(saved, "panel_size");   // (as the FPS counter: the panel's own, at once)
-    const float s = (std::max)(0.25f, (dpi ? dpi : 96) / 96.0f * float(height) / float(lines) * float(size > 0 ? size : 100) / 100.0f);
+    // (as the FPS counter: the panel's own, at once; held to the row's 50% to 200%, whatever the file says)
+    const double saved_size = num(saved, "panel_size"), size = saved_size > 0 ? std::clamp(saved_size, 50.0, 200.0) : 100;
+    const float s = (std::max)(0.25f, (dpi ? dpi : 96) / 96.0f * float(height) / float(lines) * float(size) / 100.0f);
     if (std::fabs(s - scale_now) < 0.01f) return;
     scale_now = s;
     ImGuiStyle style;
@@ -696,6 +699,7 @@ void init(HWND w, const std::wstring &dll_folder) {
     mouse_file_name = dll_folder + L"\\look-command-" + std::to_wstring(GetCurrentProcessId()) + L".txt.mouse";   // (look_settings.cpp's own_file)
     follow_game_mouse();
     xi12::native::look_settings_panel(&command);
+    applied = false, next_try = 0;   // a new graphics device starts from the start values: the character's are sent again
 }
 
 void shutdown() {

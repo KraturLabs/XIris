@@ -62,9 +62,6 @@ bool SceneDebugView::init(Device &device, Renderer &renderer, const WorldCasterL
     log("native: scene surface discovery %s",surface_reason?surface_reason:"ready");
     const auto *input_reason=discover_scenery_inputs(text,registry.scenery_layout,registry.input_layout);
     log("native: scene original input discovery %s",input_reason?input_reason:"ready");
-#ifdef XI12_SCENE_ACTOR_POSE
-    registry.capture_actor_pose=cfg_int("native.m1_actor_pose_probe",0)!=0;
-#endif
     if (!registry.roster_ready) {
         if (scene_registry && scene_registry != &registry) {
             // An active scheduler already owns reset; borrow discovery, never install a second hook.
@@ -81,9 +78,7 @@ bool SceneDebugView::init(Device &device, Renderer &renderer, const WorldCasterL
 #ifdef XI12_SCENE_DEBUG
     { std::lock_guard<std::mutex> lock(play_mutex); play_enabled=true; play_commands.clear(); }
 #endif
-    play_features="\n\nRegistry: ON (textured owned scenery; diagnostic fallback)\nStartup settings (hook coverage: xiris.log)\nCPU deformation: "+std::to_string(cfg_int("native.cpu_deform",1))+
-        "\nSun/moon: "+std::to_string(cfg_int("native.sun_moon",0))+
-        "  Legacy shadows: "+std::to_string(cfg_int("native.legacy_shadows",1))+
+    play_features="\n\nRegistry: ON (textured owned scenery; diagnostic fallback)\nStartup settings (hook coverage: xiris.log)\nLegacy shadows: "+std::to_string(cfg_int("native.legacy_shadows",1))+
         "\nUI batching: "+std::to_string(cfg_int("native.ui_batch",1))+"  VR stereo: "+std::to_string(cfg_int("native.vr_stereo",0))+
         "  FPS cap: "+std::to_string(cfg_int("native.max_fps",0))+"\nStartup features are read-only; changing them needs a restart.";
     log("native: scene registry enabled; roster=%u; %s",registry.roster_ready,registry.coverage_reason);
@@ -147,8 +142,6 @@ void SceneDebugView::command(const char *line) {
         else if (!strcmp(op,"eyes-mono") && stereo) stereo->test_pose(0,0,0);
         else if (!strcmp(op,"eyes") && stereo && sscanf(line,"%*s %f %f",&a,&b)==2) stereo->test_pose(a,b);
 #endif
-        else if (!strcmp(op,"sun-merge") && sscanf(line,"%*s %f",&a)==1) sun_merged=a!=0;
-        else if (!strcmp(op,"sun-merge-moving") && sscanf(line,"%*s %f",&a)==1) sun_merged_moving=a!=0;
         else if (!strcmp(op,"sky-on")) sky_cards=true;
         else if (!strcmp(op,"sky-off")) sky_cards=false;
         else if (!strcmp(op,"flare-consumer") && sscanf(line,"%*s %f",&a)==1) flare_consumer=std::clamp(int(a),0,2);

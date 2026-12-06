@@ -45,7 +45,6 @@ namespace xi12::native
 		float tfactor[4];
 		float fog_color[4];
 		float alpha_ref[4];   // x = ref / 255
-		float sun_detail[4];  // global shadow XY to player detail XY
 	};
 
 	struct DrawKey
@@ -91,10 +90,6 @@ namespace xi12::native
 		// material sources, 2 bits each: 0 material, 1 vertex diffuse, 2 vertex specular
 		FFVS_SRC_DIFFUSE_SHIFT = 10, FFVS_SRC_AMBIENT_SHIFT = 12, FFVS_SRC_SPECULAR_SHIFT = 14, FFVS_SRC_EMISSIVE_SHIFT = 16,
 		FFVS_STAGES_SHIFT = 18,   // number of texture coordinate outputs (0-4), 3 bits
-		FFVS_SUN_SHADOW = 1u << 21,
-		VS_SUN_TERRAIN = 1u << 22,
-		PS_SUN_DETAIL = 1u << 23,
-		VS_SUN_CLIP_XYW = 1u << 24,
 		// a lit character draw into the world
 		// picture writes, beside its colour, its sun share (the colour minus the same colour without the lights weighted
 		// as sun copies, through the same stages and fog) and its depth as the depth buffer gets it, negated: three
@@ -103,7 +98,6 @@ namespace xi12::native
 		// the picture by (its alpha times aref.y, the fade); its depth as an opaque pass's.
 		FFVS_SUN_TERM = 1u << 25,
 		FFVS_SUN_TERM_FADED = 1u << 26,
-		PS_SUN_NEAR_WORLD = 1u << 27,
 	};
 
 	class Pipeline
@@ -138,7 +132,5 @@ namespace xi12::native
 	};
 
 	uint64_t fnv1a(const void *data, size_t n, uint64_t h = 1469598103934665603ull);
-	bool sun_moon_terrain_shader(const ShaderObj &shader);
 	extern const char *kHlslContract;
-	std::string scenery_shadow_hlsl(bool detail, bool near_world);
 }

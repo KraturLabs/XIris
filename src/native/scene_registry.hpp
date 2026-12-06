@@ -386,11 +386,9 @@ struct SceneRegistry {
     SceneMountLink mount_link{};
     uintptr_t empty_interaction_vtable = 0;
 #ifdef XI12_SCENE_ACTOR_POSE
-    bool capture_actor_pose = false, schedule_actor_pose = false;
+    bool schedule_actor_pose = false;
     bool actor_consumers = false, actor_eye_consumer = false;
     bool actor_gpu_skin = false;
-    bool actor_local_caster = false, actor_remote_caster = false, actor_npc_caster = false;
-    uintptr_t actor_local_entity = 0;
     bool actor_background_consumer(const SceneObject &o) const;
     // A light asks for a body as a shadow caster for this frame and the next (outside the game camera, eyes and sun
     // off): it is then posed, deformed and published like any other background consumer. Nothing asks yet.
@@ -439,7 +437,6 @@ struct SceneRegistry {
     void move_placement(SceneObject &o, uintptr_t placement);   // a moving-zone piece re-placed with this frame's matrix
     void place_bounds(SceneObject &o);
     uint64_t moving_reread = 0;
-    uint64_t moving_layout = 0; unsigned moving_active = 0;   // changes whenever the active moving pieces change identity or number
     int64_t moving_ticks = 0, moving_ticks_max = 0; unsigned moving_frames = 0;   // the pass's cost, logged every 600 ride frames
     uintptr_t renderer = 0;
     uint64_t epoch = 0, next_generation = 0, frame = 0, snapshot = 0;
@@ -463,7 +460,6 @@ struct SceneRegistry {
     std::vector<uintptr_t> toggled, areas;  // marker pieces; distinct area producers of the zone
     std::vector<uint64_t> transient;        // transport keys seen last frame
     SceneGrid grid;
-    CasterBounds static_bounds{}; bool static_bounds_any = false;
     float max_own_distance = 0;             // largest own view distance among grid pieces (squared, unscaled)
     uint32_t state_key = 0; bool state_key_ready = false, grid_view_ready = false;  // scene_state_passes at the last full pass
     uint64_t grid_epoch = UINT64_MAX, full_passes = 0, full_frame = UINT64_MAX;
@@ -505,6 +501,8 @@ struct SceneRegistry {
     // begin() with a fault in reading the game's memory caught: false, and the scene dropped (read anew next frame).
     bool begin_guarded(const ZoneLight *light, uint64_t current_frame);
     unsigned read_faults = 0;
+    unsigned read_run = 0;        // faults in a row (begin_guarded waits longer after each)
+    uint64_t read_retry = 0;      // the frame the scene is next read at
     const char *init_actors(ClientText text);
     void reset_entity(uintptr_t entity);
     void resource_retired(uintptr_t actor);

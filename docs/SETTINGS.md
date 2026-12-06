@@ -5,7 +5,7 @@ Use the panel: `/xiris` in Ashita or `//xiris` in Windower opens and closes it, 
 Ashita and Windower; the small `xiris` add-on only passes the command on and says which character is logged in. The
 panel shows what your PC can use; a row that cannot act is greyed with the reason beside it. What you change is
 remembered **for each character**, in `xiris\settings\characters\<name>.txt` beside `d3d8.dll`, and applied whenever that
-character logs in (before you log in, changes apply but are not saved). Each row's help (hover over its `(?)`) says what
+character logs in (before you log in, changes last until you do: not saved). Each row's help (hover over its `(?)`) says what
 it does. Right-click a setting to put it back to its default. **Reset to Defaults**, at the bottom, puts every setting
 back at once (it asks first); the VR tab's headset placement settings are kept. **Copy From**, beside it, gives this
 character another character's settings. While the mouse is over the panel, its clicks and wheel stay with the panel and
@@ -35,7 +35,8 @@ Windower's `addons\xiris\data`) come over by themselves the first time the new a
 The Display tab's **Quality Preset** sets the lighting XIris adds, in one step. It never changes DLSS, Frame Generation, Path
 Tracing on or off, Max FPS or the look's own sliders (intensities, colors, darkness). XIris starts at **Off**: the game's own
 lighting, with XIris's sharper picture and frame rates; Low to Ultra add XIris's lighting at that level. Change any of their
-settings afterwards and the row says Custom; that change is kept at the next start.
+settings afterwards and the row says Custom; that change is kept at the next start. Off after a level keeps that level
+under it: switch Sun & Moon Shadows on again (the Sun & Moon tab) and it is back, at the next start too.
 
 | | Low | Medium | High | Ultra |
 |---|---|---|---|---|

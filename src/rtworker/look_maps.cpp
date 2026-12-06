@@ -1,6 +1,7 @@
 // The sun's and moon's shadow maps (look_maps.hpp).
 #include "look_maps.hpp"
 #include "look_map_axes.hpp"
+#include "look_open.hpp"
 #include <algorithm>
 #include <cmath>
 #include <cstring>
@@ -202,13 +203,8 @@ ID3D12Resource *LookMaps::pool(const Slot &slot, const wchar_t *mapping, FILE *l
     if (slot.bodies_pool != serial_) {
         wchar_t name[128];
         object_name(name, mapping, L"bodies", slot.bodies_pool);
-        HANDLE handle = nullptr;
         ComPtr<ID3D12Resource> opened;
-        HRESULT hr = dev_->OpenSharedHandleByName(name, GENERIC_ALL, &handle);
-        if (SUCCEEDED(hr)) {
-            hr = dev_->OpenSharedHandle(handle, IID_PPV_ARGS(&opened));
-            CloseHandle(handle);
-        }
+        HRESULT hr = open_shared_name(dev_.Get(), name, IID_PPV_ARGS(&opened));   // (look_open.hpp: Wine's way too)
         if (SUCCEEDED(hr) && opened->GetDesc().Dimension != D3D12_RESOURCE_DIMENSION_BUFFER)
             hr = E_INVALIDARG;
         if (FAILED(hr)) {
