@@ -55,7 +55,9 @@ private:
     struct Job { ID3D12Resource *made[kMade] = {}, *real = nullptr; unsigned count = 0; uint64_t ready = 0; double interval = 0,
                  spacing = 0; unsigned slot = 0; const volatile uint8_t *skip = nullptr; };
     void run();
-    bool present(ID3D12Resource *picture);   // the thread: copy into the swap chain's buffer, then Present
+    // The thread: copy into the swap chain's buffer (HDR: draw it in through Renderer::to_screen with its view `view`, one
+    // of views_), then Present.
+    bool present(ID3D12Resource *picture, unsigned view);
     void until(LARGE_INTEGER when);          // the thread: a high-resolution timer, then a short spin
     void release();
     Renderer *renderer_ = nullptr;
@@ -66,6 +68,10 @@ private:
     ID3D12CommandAllocator *alloc_[kLists] = {};
     uint64_t alloc_value_[kLists] = {};
     ID3D12GraphicsCommandList *list_ = nullptr;
+    // HDR output: each set's pictures' views (the made ones, then the real one: kMade + 1 a set), written by show() once
+    // next() has seen the set's last use done; and the thread's own descriptor for the swap chain's buffer. Made once, kept.
+    ID3D12DescriptorHeap *views_ = nullptr;
+    UINT view_size_ = 0, rtv_ = UINT_MAX;
     unsigned ring_ = 0;
     uint64_t value_ = 0;                     // the thread's last signal on fence_
     std::atomic<uint64_t> slot_value_[kSlots] = {};   // fence_'s value once each set's pictures are copied (0: free)

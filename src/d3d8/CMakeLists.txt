@@ -49,6 +49,7 @@ set(D3D8TO9_SOURCE
   ../../third_party/imgui/imgui_widgets.cpp
   ../native/look_passes.cpp
   ../native/frame_presenter.cpp
+  ../native/screen_hdr.cpp
   ../native/screen_vrr.cpp
   ../native/glow_pass.cpp
   ../native/look_motion.cpp

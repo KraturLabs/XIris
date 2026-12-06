@@ -363,6 +363,11 @@ struct LookOptions {
     // detail: every scenery piece drawn with its most detailed model at every distance, ours and the game's (no swap to
     // plainer stand-ins farther away; the lodfix add-on built in).
     uint32_t vsync = 0, game_shadows = 0, detail = 0;
+    // HDR output (screen_hdr.hpp; outside the master switch as vsync): on, while Windows shows HDR on the window's screen
+    // the picture goes out as HDR10, the game's white at `hdr_white` nits (0: Windows' own SDR content brightness, else
+    // 80 to 480); off, the 8-bit picture as before.
+    uint32_t hdr = 0;
+    float hdr_white = 0.f;
     // The frame limit, XIris's own (game_time.cpp; outside the master switch as vsync): 0 off, 1 the screen (with vsync the
     // screen holds it; else a little under its refresh), or 20 to 1000 frames a second; and behind other windows (0 as in
     // front, else 5 to 1000). Out of the world the game is never run faster than 60.
@@ -403,7 +408,7 @@ inline bool LookOptions::operator==(const LookOptions &o) const {
         && bounce_floor == o.bounce_floor && bounce_speed == o.bounce_speed && bounce_lamps == o.bounce_lamps && bounce_lamp_strength == o.bounce_lamp_strength && bounce_caves == o.bounce_caves && bounce_ours == o.bounce_ours && bounce_fill == o.bounce_fill && min_light == o.min_light && glow_light == o.glow_light && lamps_own == o.lamps_own && lamp_strength == o.lamp_strength && lamp_reach == o.lamp_reach && lamps_marked == o.lamps_marked && lamp_size == o.lamp_size && sun_darkness == o.sun_darkness && sun_characters_shade == o.sun_characters_shade && sun_tuning == o.sun_tuning
         && game_light == o.game_light && scenery_paint == o.scenery_paint && characters_ambient == o.characters_ambient
         && paint_shade == o.paint_shade && air_fog == o.air_fog && gear_shine == o.gear_shine && traced_dome == o.traced_dome && traced_regen == o.traced_regen && streaks == o.streaks && halos == o.halos
-        && vsync == o.vsync && fps_limit == o.fps_limit && fps_background == o.fps_background && cutscene_speed == o.cutscene_speed && framegen == o.framegen && framegen_by == o.framegen_by && game_shadows == o.game_shadows && detail == o.detail && aniso == o.aniso && sun_tilt == o.sun_tilt && sharpen == o.sharpen && cel == o.cel && cel_outline == o.cel_outline && cel_width == o.cel_width && cel_detail == o.cel_detail && cel_fade == o.cel_fade && cel_shade == o.cel_shade && cel_tones == o.cel_tones && night == o.night && bodies_pixel == o.bodies_pixel && dlss_effects == o.dlss_effects && mist == o.mist
+        && vsync == o.vsync && hdr == o.hdr && hdr_white == o.hdr_white && fps_limit == o.fps_limit && fps_background == o.fps_background && cutscene_speed == o.cutscene_speed && framegen == o.framegen && framegen_by == o.framegen_by && game_shadows == o.game_shadows && detail == o.detail && aniso == o.aniso && sun_tilt == o.sun_tilt && sharpen == o.sharpen && cel == o.cel && cel_outline == o.cel_outline && cel_width == o.cel_width && cel_detail == o.cel_detail && cel_fade == o.cel_fade && cel_shade == o.cel_shade && cel_tones == o.cel_tones && night == o.night && bodies_pixel == o.bodies_pixel && dlss_effects == o.dlss_effects && mist == o.mist
         && traced == o.traced && traced_bounces == o.traced_bounces && traced_characters == o.traced_characters && traced_view == o.traced_view
         && traced_lamps == o.traced_lamps && traced_preset == o.traced_preset && spell_light == o.spell_light && spell_reach == o.spell_reach
         && traced_shine == o.traced_shine && traced_rough == o.traced_rough && traced_dlss == o.traced_dlss && traced_surfaces == o.traced_surfaces && traced_screen == o.traced_screen && traced_water == o.traced_water

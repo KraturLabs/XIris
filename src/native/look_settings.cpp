@@ -221,7 +221,7 @@ void look_read_ini(LookOptions &o, const std::function<std::string(const char *k
         {"native.rt_sun_size", 0.1f, 2, &LookOptions::sun_size}, {"native.vr_edge", 0, 60, &LookOptions::vr_edge},
         {"native.rt_sun_rocksoft", 0, 1, &LookOptions::rock_soft}, {"native.rt_sun_plantself", 0, 1, &LookOptions::plant_self},
         {"native.rt_sun_horizon_height", 2, 30, &LookOptions::sun_horizon_height}, {"native.rt_sun_path", 0.3f, 1, &LookOptions::sun_path},
-        {"native.rt_sun_tilt", -45, 45, &LookOptions::sun_tilt}, {"native.night", 0, 1, &LookOptions::night}, {"native.mist", 0, 1, &LookOptions::mist}, {"native.sharpen", 0, 1, &LookOptions::sharpen},
+        {"native.rt_sun_tilt", -45, 45, &LookOptions::sun_tilt}, {"native.night", 0, 1, &LookOptions::night}, {"native.mist", 0, 1, &LookOptions::mist}, {"native.sharpen", 0, 1, &LookOptions::sharpen}, {"native.hdr_white", 0, 480, &LookOptions::hdr_white},
         {"native.cel_outline", 0, 1, &LookOptions::cel_outline}, {"native.cel_width", 0.5f, 4, &LookOptions::cel_width},
         {"native.cel_detail", 0, 1, &LookOptions::cel_detail}, {"native.cel_fade", 0, 200, &LookOptions::cel_fade},
         {"native.cel_shade", 0, 1, &LookOptions::cel_shade}, {"native.cel_tones", 2, 8, &LookOptions::cel_tones},
@@ -256,7 +256,7 @@ void look_read_ini(LookOptions &o, const std::function<std::string(const char *k
     }
     // Whole numbers, 0 off and anything else on (as the renderer's other integer keys).
     static const struct { const char *key; uint32_t LookOptions::*field; } whole[] = {
-        {"native.vsync", &LookOptions::vsync}, {"native.legacy_shadows", &LookOptions::game_shadows},
+        {"native.vsync", &LookOptions::vsync}, {"native.hdr", &LookOptions::hdr}, {"native.legacy_shadows", &LookOptions::game_shadows},
         {"native.full_detail", &LookOptions::detail}, {"native.vr_spacewarp", &LookOptions::vr_spacewarp},
     };
     for (const auto &w : whole) {
@@ -367,6 +367,8 @@ bool look_apply_command(LookOptions &o, const char *line) {
             ok = flag(word, "off", "on", next.glows);
         } else if (is(verb, "vsync")) {   // vertical sync, live (outside the master)
             ok = flag(word, "off", "on", next.vsync);
+        } else if (is(verb, "hdr")) {   // HDR output, live (outside the master)
+            ok = flag(word, "off", "on", next.hdr);
         } else if (is(verb, "spacewarp")) {   // VR: the headset program's warp of the eyes, live
             ok = flag(word, "off", "on", next.vr_spacewarp);
         } else if (is(verb, "cutscene")) {   // cutscenes played faster: off (1) or 2 to 6 times, live
@@ -538,6 +540,10 @@ bool look_apply_command(LookOptions &o, const char *line) {
         for (uint32_t i = 0; i < sizeof views / sizeof *views; ++i)   // (look_protocol.hpp's TracedView...)
             if (is(count, views[i])) { next.traced_view = i; ok = true; }
         if (ok && next.traced_view) next.view = next.ao_view = 0;   // (one view at a time)
+    } else if (n == 3 && is(verb, "hdr") && is(word, "white")) {   // paper white: 0 (Windows' own) or 80 to 480 nits
+        float white = 0;
+        ok = number(count, 0, 480, white) && (white == 0 || white >= 80);
+        if (ok) next.hdr_white = white;
     } else if (n == 3 && is(verb, "fps") && is(word, "background")) {   // behind other windows: off or 5 to 1000
         ok = look_parse_fps(count, 5, next.fps_background);
     } else if (n == 3 && is(verb, "dlss") && is(word, "effects")) {   // DLSS's effects mask
@@ -853,6 +859,12 @@ std::string look_describe(const LookOptions &o) {
     if (!held_on.empty()) s += " (held on for it: " + held_on + ")";
     if (!held_off.empty()) s += " (held off for it: " + held_off + ")";
     s += o.vsync ? ". Vsync on" : ". Vsync off";
+    if (o.hdr) {
+        char white[64];
+        if (o.hdr_white > 0) std::snprintf(white, sizeof white, ", HDR on a HDR screen (paper white %.0f nits)", o.hdr_white);
+        else std::snprintf(white, sizeof white, ", HDR on a HDR screen (paper white as Windows has it)");
+        s += white;
+    }
     char fps[96];
     if (o.fps_limit >= 20) std::snprintf(fps, sizeof fps, ", the frame rate held at %u", unsigned(o.fps_limit));
     else std::snprintf(fps, sizeof fps, "%s", o.fps_limit ? ", the frame rate held to the screen" : ", no frame limit");
@@ -1029,9 +1041,9 @@ std::string look_values(const LookOptions &o) {
              o.traced_shine, o.traced_rough, o.traced_dlss, o.traced_sky, o.paint_shade, o.air_fog, o.gear_shine, o.traced_dome,
              o.traced_surfaces, o.streaks, o.traced_screen, o.halos, o.traced_water, o.lamps_far, o.cel, o.cel_outline, o.cel_width, o.cel_detail, o.cel_fade, o.cel_shade, o.cel_tones);
     char maps[640];   // (the held time of day added: room to spare)
-    snprintf(maps, sizeof maps, "material_maps=%.3f\nmaterial_check=%u\nfps_limit=%u\nfps_background=%u\ncutscene_speed=%u\nframegen=%u\nvr_spacewarp=%u\n"
+    snprintf(maps, sizeof maps, "material_maps=%.3f\nmaterial_check=%u\nfps_limit=%u\nfps_background=%u\ncutscene_speed=%u\nframegen=%u\nvr_spacewarp=%u\nhdr=%u\nhdr_white=%.0f\n"
              "preset=%u\npreset_keys=%s\nupscaler=%u\nframegen_by=%u\ntraced_regen=%u\nsun_stage=%u\nsun_hour=%.3f\nsun_run=%u\nsun_day_minutes=%.3f\nsun_maps=%u\n",
-             o.material_maps, o.material_check, o.fps_limit, o.fps_background, o.cutscene_speed, o.framegen, o.vr_spacewarp,
+             o.material_maps, o.material_check, o.fps_limit, o.fps_background, o.cutscene_speed, o.framegen, o.vr_spacewarp, o.hdr, o.hdr_white,
              look_preset_of(o), look_preset_keys(), o.upscaler, o.framegen_by, o.traced_regen, o.sun_stage, o.sun_hour, o.sun_run, o.sun_day_minutes,
              o.sun_maps);
     std::string on, off;   // what the chosen diagnostics check holds (the panel's Diagnostics tab says so)

@@ -207,6 +207,15 @@ namespace xi12::native
 			frame_end();
 		}
 		bool resize(UINT w, UINT h);
+		// HDR output (screen_hdr.hpp): the swap chain in HDR10 (true) or 8-bit SDR as before. set_hdr switches it once our
+		// queue is idle (frame generation's presenter stopped first by the caller); false: not switched (SDR kept, logged).
+		bool hdr = false;
+		float hdr_white = 203.f;   // paper white in nits: where the game's white goes on the screen
+		bool set_hdr(bool on);
+		// The finished picture (`picture`: a view on `l`'s shader-visible heap, in PIXEL_SHADER_RESOURCE) drawn as HDR10 into
+		// the swap chain's buffer `target` (in PRESENT, left so), on `l` through the caller's own RTV descriptor `rtv`.
+		void to_screen(ID3D12GraphicsCommandList *l, ID3D12Resource *target, D3D12_CPU_DESCRIPTOR_HANDLE rtv,
+		               D3D12_GPU_DESCRIPTOR_HANDLE picture);
 		// The swap chain made again on `onto` (a swap chain presents on the queue it was made on; frame generation's own),
 		// the same size, buffers and flags, once the game's queue is idle; nothing of the old one may be held. False: it
 		// could not be made there (then it is made again on our own queue; failing that there is none and Present reports
@@ -250,6 +259,10 @@ namespace xi12::native
 		uint64_t stats_buffer_renames = 0;   // static buffers changed after a draw from them in the same submission
 
 	private:
+		HRESULT hdr_space();   // the swap chain's colour space for `hdr`
+		ID3D12RootSignature *screen_root_ = nullptr;
+		ID3D12PipelineState *screen_pso_ = nullptr;
+		UINT screen_srv_ = UINT_MAX, screen_rtv_ = UINT_MAX;   // present()'s own view of the frame, and of the swap chain's buffer
 		void frame_end();   // after a frame's Present: its waits counted, the frame counted on, the throttle
 		ID3D12Fence *fence_ = nullptr;
 		ID3D12InfoQueue *info_ = nullptr;

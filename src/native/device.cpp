@@ -13,6 +13,7 @@
 #include "pad_search.hpp"
 #include "game_time.hpp"
 #include "frame_presenter.hpp"
+#include "screen_hdr.hpp"
 #include "screen_vrr.hpp"
 #include "vr_names.hpp"
 #include "vr_cursor.hpp"

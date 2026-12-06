@@ -1127,10 +1127,17 @@ namespace xi12::native
 			ID3D12Resource *target = nullptr;
 			swap->GetBuffer(swap->GetCurrentBackBufferIndex(), IID_PPV_ARGS(&target));
 			D3D12_RESOURCE_STATES target_state = D3D12_RESOURCE_STATE_PRESENT;
-			transition(backbuffer, bb_state, D3D12_RESOURCE_STATE_COPY_SOURCE);
-			transition(target, target_state, D3D12_RESOURCE_STATE_COPY_DEST);
-			list->CopyResource(target, backbuffer);
-			transition(target, target_state, D3D12_RESOURCE_STATE_PRESENT);
+			if (hdr) {   // (screen_hdr.cpp)
+				transition(backbuffer, bb_state, D3D12_RESOURCE_STATE_PIXEL_SHADER_RESOURCE);
+				const D3D12_CPU_DESCRIPTOR_HANDLE view = srv_cpu.at(screen_srv_);
+				dev->CreateShaderResourceView(backbuffer, nullptr, view);
+				to_screen(list, target, rtv_cpu.at(screen_rtv_), gpu_srv_table(&view, 1));
+			} else {
+				transition(backbuffer, bb_state, D3D12_RESOURCE_STATE_COPY_SOURCE);
+				transition(target, target_state, D3D12_RESOURCE_STATE_COPY_DEST);
+				list->CopyResource(target, backbuffer);
+				transition(target, target_state, D3D12_RESOURCE_STATE_PRESENT);
+			}
 			target->Release();
 		}
 		if (frame_times) {   // (on the eye list when it has draws: it runs last)
@@ -1175,7 +1182,8 @@ namespace xi12::native
 		wait_idle();
 		width = w;
 		height = h;
-		const HRESULT hr = swap ? swap->ResizeBuffers(3, w, h, DXGI_FORMAT_B8G8R8A8_UNORM, tearing ? DXGI_SWAP_CHAIN_FLAG_ALLOW_TEARING : 0)
+		const HRESULT hr = swap ? swap->ResizeBuffers(3, w, h, hdr ? DXGI_FORMAT_R10G10B10A2_UNORM : DXGI_FORMAT_B8G8R8A8_UNORM,
+		                                              tearing ? DXGI_SWAP_CHAIN_FLAG_ALLOW_TEARING : 0)
 		                        : DXGI_ERROR_DEVICE_REMOVED;
 		log("native: swapchain resized to %ux%u -> 0x%08X", w, h, hr);
 		return SUCCEEDED(hr);
@@ -1202,6 +1210,11 @@ namespace xi12::native
 			factory->MakeWindowAssociation(hwnd, DXGI_MWA_NO_ALT_ENTER | DXGI_MWA_NO_WINDOW_CHANGES);
 			s1->QueryInterface(IID_PPV_ARGS(&swap));
 			s1->Release();
+			if (hdr && FAILED(hdr_space())) {   // (the new swap chain keeps the format, not the colour space)
+				hdr = false;
+				swap->ResizeBuffers(3, width, height, DXGI_FORMAT_B8G8R8A8_UNORM, tearing ? DXGI_SWAP_CHAIN_FLAG_ALLOW_TEARING : 0);
+				log("native: HDR: the remade swap chain refused HDR10; back to SDR");
+			}
 		}
 		if (factory)
 			factory->Release();

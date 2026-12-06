@@ -53,7 +53,7 @@ Off also turns Path Tracing off=关闭此项也会同时关闭路径追踪
 
 # ---- Tab: Display ----
 XIris Graphics=启用 XIris 图形增强
-All of XIris's improvements to the picture. Off shows the game's original look, for comparing; everything else waits while it is off, except V-Sync and Maximum LOD.=总开关：启用 XIris 的全部画质与渲染改进。关闭后恢复游戏原版画面便于对比；关闭时除垂直同步与最高 LOD 外其余效果均暂停。
+All of XIris's improvements to the picture. Off shows the game's original look, for comparing; everything else waits while it is off, except V-Sync, HDR and Maximum LOD.=总开关：启用 XIris 的全部画质与渲染改进。关闭后恢复游戏原版画面便于对比；关闭时除垂直同步、HDR 与最高 LOD 外其余效果均暂停。
 Quality Preset=画质预设
 Off (Game's Lighting)=关闭（游戏原版光照）
 Low=低
@@ -514,3 +514,9 @@ VR only: start XIris VR to use these.=仅限 VR 模式：请启动 XIris VR 使�
 Ray-traced lighting and upscaling have stopped: xiris-helper.exe is not in the xiris folder beside d3d8.dll. Copy that folder there from the XIris download (or restore the file if your antivirus removed it), then press Restart Lighting & Upscaling.=光追光照与超分辨率已停止：d3d8.dll 同级的 xiris 文件夹中缺少 xiris-helper.exe。请从 XIris 压缩包复制该文件夹（或检查杀毒软件隔离区），然后点击“重启光照与超分辨率”。
 Ray-traced lighting and upscaling have stopped: xiris-helper.exe and d3d8.dll are from different XIris versions. Close the game, copy both from one download, and start it again.=光追光照与超分辨率已停止：xiris-helper.exe 与 d3d8.dll 版本不匹配。请关闭游戏，从同一版 XIris 中替换这两个文件后再启动。
 Ray-traced lighting and upscaling have stopped. They restart by themselves within a minute.=光追光照与超分辨率已停止，将在 1 分钟内自动尝试重启。
+Sends the picture as HDR when Windows' HDR is on for this screen (Settings > System > Display). Menus, chat and names stay at Paper White, as on an ordinary screen.=当 Windows 为此屏幕开启 HDR 时（设置 > 系统 > 屏幕），以 HDR 输出画面。菜单、聊天和名字保持纸白亮度，与普通屏幕一致。
+Windows' HDR is off for this screen: the picture stays as before.=此屏幕的 Windows HDR 未开启：画面保持不变。
+This screen refused HDR: the picture stays as before.=此屏幕拒绝了 HDR：画面保持不变。
+Paper White=纸白亮度
+Windows' Setting=Windows 设置
+How bright white is: menus, chat and the game's own whites. Windows' Setting follows the SDR content brightness slider in Windows' HDR settings.=白色的亮度：菜单、聊天和游戏自身的白色。“Windows 设置”跟随 Windows HDR 设置中的 SDR 内容亮度滑块。

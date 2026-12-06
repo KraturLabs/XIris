@@ -329,6 +329,31 @@ bool begin_names_layer() {
     return true;
 }
 
+// HDR output (screen_hdr.hpp): HDR10 while the setting asks and Windows shows HDR on the window's screen. The screen is
+// looked at again when the window moves to another or Windows' displays change (checked twice a second at 60: cheap).
+ScreenWatch screen_watch_;
+ScreenHdr screen_hdr_{};
+uint32_t hdr_asked_=0;
+bool hdr_refused_=false;   // a switch to HDR10 failed: not tried again until the screen or the setting changes
+void hdr_frame() {
+    if (r_.frame%30==1 && screen_watch_.changed(r_.hwnd)) {
+        screen_hdr_=screen_watch_.now(r_.hwnd);
+        hdr_refused_=false;
+        log("native: HDR: the window's screen %s (its brightest %.0f nits, Windows' SDR content brightness %.0f nits)",
+            !screen_hdr_.found ? "was not found" : screen_hdr_.on ? "shows HDR" : "shows SDR",screen_hdr_.peak,screen_hdr_.white);
+    }
+    if (look_.hdr!=hdr_asked_) { hdr_asked_=look_.hdr; hdr_refused_=false; }
+    // shortcut: Windows' SDR content brightness is read when the screen changes, not when its slider moves; re-read it if players ask.
+    r_.hdr_white=look_.hdr_white>0 ? (std::max)(look_.hdr_white,80.f) : screen_hdr_.white>0 ? screen_hdr_.white : 203.f;
+    const bool want=look_.hdr && screen_hdr_.on && !hdr_refused_;
+    if (want==r_.hdr) return;
+    if (presenter_.running()) presenter_.stop();   // (frame generation starts again at the next Present, on the new buffers)
+    hdr_refused_=!r_.set_hdr(want) && want;
+}
+const char *hdr_state() const {
+    return r_.hdr ? "on" : !look_.hdr ? "off" : !screen_hdr_.on ? "sdr screen" : "failed";
+}
+
 // ---- once per frame, at Present ---------------------------------------------------------------------------------
 void look_frame_end() {
     if (const LookOptions before=look_; look_settings_poll(look_)) {
@@ -340,7 +365,7 @@ void look_frame_end() {
         // settles (look_live_since_ below), so a drag does not write a line a frame.
         if (!look_same_picture(look_,before) || look_.sun!=before.sun || (look_.sun && (look_.sun_cutouts!=before.sun_cutouts ||
             look_.sun_characters!=before.sun_characters || look_.sun_turned!=before.sun_turned || look_.sun_own!=before.sun_own ||
-            look_.sun_rock!=before.sun_rock || look_.sun_bounce!=before.sun_bounce || look_.sun_soft!=before.sun_soft || look_.lamps_own!=before.lamps_own)) || look_.sun_smooth!=before.sun_smooth || look_.eyes!=before.eyes || look_.vsync!=before.vsync ||
+            look_.sun_rock!=before.sun_rock || look_.sun_bounce!=before.sun_bounce || look_.sun_soft!=before.sun_soft || look_.lamps_own!=before.lamps_own)) || look_.sun_smooth!=before.sun_smooth || look_.eyes!=before.eyes || look_.vsync!=before.vsync || look_.hdr!=before.hdr ||
             look_.game_shadows!=before.game_shadows || look_.detail!=before.detail || look_.dlss!=before.dlss || look_.vr_dlss!=before.vr_dlss || look_.view!=before.view)
             { log("native: look: %s",look_describe(look_).c_str()); look_live_since_=0; }
         else if (!(look_==before)) look_live_since_=r_.frame;
@@ -358,6 +383,7 @@ void look_frame_end() {
     // detail (the game's code here at Present; our scenery's choice from the next frame on, the same frame as the game's).
     // (In the headset the headset paces the frames: the mirror window waiting for the monitor would only hold the eyes back.)
     r_.sync_interval=look_.vsync && !stereo_.mode && !stereo_.producer.configured() ? 1 : 0;
+    hdr_frame();
     if ((look_.detail!=0)!=detail_asked_) set_scenery_detail(look_.detail!=0);
     if (scenery_) scenery_->registry.full_detail=look_.detail!=0;
 #ifndef XI12_SCENE_DEBUG

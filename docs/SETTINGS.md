@@ -16,10 +16,11 @@ character, as a click in the panel is, and reaches only the game it is typed in:
 
 | Command | Setting |
 | --- | --- |
-| `/xiris off`, `/xiris on` (or `/xiris graphics off`, `on`) | XIris Graphics. Off shows the game's own picture: everything XIris adds waits, except V-Sync, Max FPS and Maximum LOD |
+| `/xiris off`, `/xiris on` (or `/xiris graphics off`, `on`) | XIris Graphics. Off shows the game's own picture: everything XIris adds waits, except V-Sync, HDR, Max FPS and Maximum LOD |
 | `/xiris preset off`, `low`, `medium`, `high`, `ultra` | Quality Preset. Off: none of XIris's added lighting (shadows, GI, local lights, AO, volumetric lighting, and path tracing with them) |
 | `/xiris pt off`, `/xiris pt on` | Path Tracing. Where it cannot run, its row in the panel says what it needs |
 | `/xiris cel off`, `/xiris cel on` | Cel Shading |
+| `/xiris hdr off`, `/xiris hdr on` | HDR, while Windows' HDR is on for the screen |
 
 Several games at once (multiboxing) each keep their own settings: a change in one game never reaches another, even when
 they all start from the same folder. A character who has no saved settings yet starts from the ones saved before XIris
@@ -52,7 +53,7 @@ settings afterwards and the row says Custom; that change is kept at the next sta
 
 | Tab | What is there |
 |---|---|
-| Display | XIris Graphics (off: the game's original look, to compare), Quality Preset, V-Sync, Max FPS (Match Display at start; the game keeps its normal speed at any rate), Background FPS, FPS Counter (`/xiris fps`), Panel Size (100%: as big as Windows' display scaling makes other programs), Language (PC-wide in `xiris\settings\language.txt`, kept across characters and Reset to Defaults; Auto follows Windows' display language; ships with English, Simplified Chinese and Japanese in `xiris\lang\`, with optional user overrides in `xiris\settings\lang\<code>.txt` and `/xiris lang auto\|en\|zh\|ja`), Cutscene Speed, Render Scale, Maximum Level of Detail (LOD), Anisotropic Filtering, Sharpening |
+| Display | XIris Graphics (off: the game's original look, to compare), Quality Preset, V-Sync, HDR (while Windows' HDR is on for the screen: menus, chat and names at Paper White, Windows' own SDR content brightness at start), Max FPS (Match Display at start; the game keeps its normal speed at any rate), Background FPS, FPS Counter (`/xiris fps`), Panel Size (100%: as big as Windows' display scaling makes other programs), Language (PC-wide in `xiris\settings\language.txt`, kept across characters and Reset to Defaults; Auto follows Windows' display language; ships with English, Simplified Chinese and Japanese in `xiris\lang\`, with optional user overrides in `xiris\settings\lang\<code>.txt` and `/xiris lang auto\|en\|zh\|ja`), Cutscene Speed, Render Scale, Maximum Level of Detail (LOD), Anisotropic Filtering, Sharpening |
 | Upscaling | Upscaler: Automatic (DLSS where it runs, else FSR), NVIDIA DLSS or AMD FSR; its modes: Off (at first start), DLAA (FSR: Native AA), Quality, Balanced, Performance; Reduce Particle Ghosting; Frame Generation and its Frame Generator: NVIDIA's (2x on RTX 40 and newer, 3x and 4x on RTX 50, with NVIDIA Reflex on while it runs) or AMD's FSR (2x, on any card) |
 | Sun & Moon | Sun & Moon Shadows, Use Shadow Maps (automatic on cards without ray tracing), foliage and character shadows (the Low preset includes foliage and uses hard edges), Enhanced Sun & Moon Lighting, terrain shading, sunlight in covered areas, path tilt, night darkness, soft shadows, sunrise and sunset, Material Maps |
 | GI | Global Illumination: its intensity, skylight, secondary bounces, color bleeding, lamps in GI; Ambient Light Through GI and Minimum Brightness; character self-glow |
@@ -100,6 +101,8 @@ XIris needs no settings file. For problem solving, a text file `xiris.ini` besid
 |---|---|---|
 | `backend` | `d3d12` (default), `native` | `native` hands the game Windows' own Direct3D 8, to compare. |
 | `native.vsync` | `0` (default), `1` | Vertical sync from the first frame. |
+| `native.hdr` | `0` (default), `1` | HDR output from the first frame, while Windows' HDR is on for the screen. |
+| `native.hdr_white` | `0` (default: Windows' own), or 80 to 480 | HDR's Paper White in nits: where the game's white goes. |
 | `native.fps_limit` | `screen` (default), `off`, or 20 to 1000 | The frame limit from the first frame. |
 | `native.nvidia_dir` | a folder | Where `nvngx_dlss.dll` (and `nvngx_dlssd.dll`, `nvngx_dlssg.dll`) is, when it is not beside `xiris-helper.exe`. |
 | `native.upscaler` | `auto` (default), `dlss`, `fsr` | Which upscaler runs the upscaling modes. AMD's files are always beside `xiris-helper.exe`. |

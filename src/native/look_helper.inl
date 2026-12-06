@@ -2511,6 +2511,7 @@ std::string look_values_state(const LookOptions &want) const {
     const char *stage_why=!environment_installed_ ? "the zone environment is not running" : environment_.staged_unavailable();
     return std::string(s)+fg+shown+"state_helper_why="+helper_why+"\n"+"state_regen="+regen_state+"\n"+"state_materials="+(scenery_ ? scenery_->color.material_state() : std::string("off"))+"\n"+
         "state_timing="+(timing_why ? "off" : "on")+"\nstate_timing_why="+(timing_why ? timing_why : "")+"\n"+
+        "state_hdr="+hdr_state()+"\n"+
         "state_smooth="+std::to_string(GameTime::routines_on())+" of "+std::to_string(GameTime::routines_present())+"\n"+
         // (this zone's light is the sun or moon: Original Lighting in Indoor Zones does nothing here)
         "state_zone_sky="+(sun_celestial_ ? "1" : "0")+"\n"+

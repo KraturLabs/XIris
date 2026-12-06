@@ -154,10 +154,10 @@ int main() {
     // Settings from the chat (issue 80): sent as their rows send them and kept for the character, the panel left shut. A
     // tab's word alone still opens the panel on it; anything else after a setting's word is no setting.
     sent.clear();
-    for (const char *w : { "off", "graphics on", "cel on", "pt off", "preset low", "preset off" }) CHECK(command(w) == 1);
+    for (const char *w : { "off", "graphics on", "cel on", "pt off", "preset low", "preset off", "hdr on" }) CHECK(command(w) == 1);
     CHECK(frame() == nullptr);
-    CHECK(sent == (std::vector<std::string>{ "off", "on", "cel on", "traced off", "preset low", "preset off" }));
-    for (const char *kept : { "look=1\n", "cel=1\n", "traced=0\n", "preset=5\n" }) CHECK(read(characters / L"Yuki.txt").find(kept) != std::string::npos);
+    CHECK(sent == (std::vector<std::string>{ "off", "on", "cel on", "traced off", "preset low", "preset off", "hdr on" }));
+    for (const char *kept : { "look=1\n", "cel=1\n", "traced=0\n", "preset=5\n", "hdr=1\n" }) CHECK(read(characters / L"Yuki.txt").find(kept) != std::string::npos);
     sent.clear();
     command("pt");
     CHECK(frame() != nullptr && sent.empty());
@@ -345,7 +345,7 @@ int main() {
         static const std::set<std::string> exact = {
             "VR", "English", "DLAA", "NVIDIA DLSS", "AMD FSR", "NVIDIA DLSS / DLAA", "VR DLSS / DLAA", "AMD Ray Regeneration",
             "2x", "3x", "4x", "30", "60", "90", "120", "144", "165", "240", "360",
-            "15 FPS", "30 FPS", "60 FPS",
+            "15 FPS", "30 FPS", "60 FPS", "HDR", "100 nits", "150 nits", "200 nits", "250 nits", "300 nits", "400 nits",
             "50%", "60%", "70%", "75%", "80%", "90%", "100%", "110%", "125%", "150%", "175%", "200%",
             "%.0f%%", "%+.0f%%", "%.1f", "%.0f"
         };

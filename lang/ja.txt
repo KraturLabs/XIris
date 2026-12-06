@@ -53,7 +53,7 @@ Off also turns Path Tracing off=オフにするとパストレーシングも無
 
 # ---- Tab: Display ----
 XIris Graphics=XIris グラフィック有効化
-All of XIris's improvements to the picture. Off shows the game's original look, for comparing; everything else waits while it is off, except V-Sync and Maximum LOD.=XIris のすべての画質向上機能のマスタースイッチです。オフにすると比較用に元の画面を表示します（V-Sync と最大 LOD 以外は一時停止）。
+All of XIris's improvements to the picture. Off shows the game's original look, for comparing; everything else waits while it is off, except V-Sync, HDR and Maximum LOD.=XIris のすべての画質向上機能のマスタースイッチです。オフにすると比較用に元の画面を表示します（V-Sync、HDR、最大 LOD 以外は一時停止）。
 Quality Preset=品質プリセット
 Off (Game's Lighting)=オフ（元のライティング）
 Low=低
@@ -514,3 +514,9 @@ VR only: start XIris VR to use these.=VR 専用：使用するには XIris VR �
 Ray-traced lighting and upscaling have stopped: xiris-helper.exe is not in the xiris folder beside d3d8.dll. Copy that folder there from the XIris download (or restore the file if your antivirus removed it), then press Restart Lighting & Upscaling.=レイトレース照明と超解像が停止しました：d3d8.dll 横の xiris フォルダに xiris-helper.exe が見つかりません。復元後に再起動を押してください。
 Ray-traced lighting and upscaling have stopped: xiris-helper.exe and d3d8.dll are from different XIris versions. Close the game, copy both from one download, and start it again.=レイトレース照明と超解像が停止しました：xiris-helper.exe と d3d8.dll のバージョンが一致しません。同じ配布物から両方コピーして再起動してください。
 Ray-traced lighting and upscaling have stopped. They restart by themselves within a minute.=レイトレース照明と超解像が停止しました。1 分以内に自動で再起動を試みます。
+Sends the picture as HDR when Windows' HDR is on for this screen (Settings > System > Display). Menus, chat and names stay at Paper White, as on an ordinary screen.=Windows でこの画面の HDR がオンのとき、画像を HDR で出力します（設定 > システム > ディスプレイ）。メニュー、チャット、名前は通常の画面と同じくペーパーホワイトのままです。
+Windows' HDR is off for this screen: the picture stays as before.=この画面では Windows の HDR がオフです。画像はこれまでどおりです。
+This screen refused HDR: the picture stays as before.=この画面は HDR を受け付けませんでした。画像はこれまでどおりです。
+Paper White=ペーパーホワイト
+Windows' Setting=Windows の設定
+How bright white is: menus, chat and the game's own whites. Windows' Setting follows the SDR content brightness slider in Windows' HDR settings.=白の明るさです（メニュー、チャット、ゲーム本来の白）。「Windows の設定」は Windows の HDR 設定にある SDR コンテンツの明るさスライダーに従います。
