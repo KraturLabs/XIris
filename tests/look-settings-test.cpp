@@ -772,8 +772,11 @@ int main() {
             LookOptions no_own = li;
             CHECK(look_apply_command(no_own, "sun own off") && look_effective(no_own).lamps_indoors == 0 && no_own.lamps_indoors == 1);
             CHECK(LookOptions{}.lamps_indoor_light == 1.f && look_apply_command(li, "lamps indoorlight 0.5") && li.lamps_indoor_light == 0.5f &&
-                  look_describe(li).find("the game's own light (our lamps) at 50 %") != npos && !look_apply_command(li, "lamps indoorlight 1.5") &&
+                  look_describe(li).find("the game's own light (our lamps) at 50 % (characters 75 %)") != npos && !look_apply_command(li, "lamps indoorlight 1.5") &&
                   !look_apply_command(li, "lamps indoorlight") && li.lamps_indoor_light == 0.5f && look_apply_command(li, "lamps indoorlight 1"));
+            // Characters there go halfway between the game's light and the ground's share.
+            CHECK(look_indoor_character_light(1.f) == 1.f && look_indoor_character_light(0.f) == 0.5f &&
+                  look_indoor_character_light(0.4f) > 0.6999f && look_indoor_character_light(0.4f) < 0.7001f);
             CHECK(look_apply_command(li, "lamps indoors toggle") && li.lamps_indoors == 0 && look_describe(li).find("caves and indoor") == npos);
             for (auto bad : {"lamps indoors", "lamps indoors maybe", "lamps indoors on now"}) {
                 LookOptions before = li; CHECK(!look_apply_command(li, bad) && li == before);

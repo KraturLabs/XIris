@@ -1362,6 +1362,14 @@ uint32_t ff_shape_bound_=0;      // ... and the shaped light they were built wit
 // The tuning tab's characters in shade this frame (with our own light in use), and what the bound constants were built
 // with (its value, the draw's colour sources).
 float sun_body_shade_=0.f, ff_shade_bound_=0.f;
+// A character's draw in a zone whose fixed light the game keeps, in a frame of our own light: the share of the game's
+// ambient and directional light it keeps (look_indoor_character_light); 1 for any other draw. And as bound.
+float ff_fixed_bound_=1.f;
+float body_fixed_light() const {
+    const bool eye=independent_view_target_ && (independent_view_target_->view_id==1 || independent_view_target_->view_id==2);
+    if (!sun_fixed_kept_ || sun_light_frame_!=r_.frame || (!body_scope_actor_ && !(eye && sun_body_view_))) return 1.f;
+    return look_indoor_character_light(look_used_.lamps_indoor_light);
+}
 uint32_t ff_shade_sources_=0;
 bool sun_char_ambient_off_=false, ff_ambient_off_bound_=false;   // the check "characters' ambient light off" this frame; as bound
 bool sun_bound_=false;           // the bound targets include the sun's two pictures
