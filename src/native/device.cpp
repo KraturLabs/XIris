@@ -5489,12 +5489,13 @@ namespace xi12::native
 				// receive here). A fading body's offscreen pass, below full opacity, blends its share by its fade (aref.y).
 				// One of the game's sun-lit scenery layers (sun_layer_draw) blends its share by its own alpha alone.
 				sun_receiver = false;
+				// (A character in a zone whose fixed light the game keeps takes only our lamps: sun_lamps_only_.)
 				if (!eye_layer_)   // (VR's layer: the light split for the eyes' copy alone, below)
 					k.ff_vs |= FFVS_SUN_TERM | (!sun_layer_ && sun_body_fade_ < 1.f ? FFVS_SUN_TERM_FADED : 0u) |
-						(!sun_layer_ && look_used_.bodies_pixel ? FFVS_SUN_PIXEL : 0u);   // (a character: its sun and moon per pixel)
+						(!sun_layer_ && !sun_lamps_only_ && look_used_.bodies_pixel ? FFVS_SUN_PIXEL : 0u);   // (a character: its sun and moon per pixel)
 				// Bounce light: such a draw (a character, one of the game's sun-lit layers) reads the light meters too, in
 				// a frame our scenery does.
-				if (bounce_ff_frame_ == r_.frame && !vso && (k.ff_vs & FFVS_LIGHTING) && !(k.ff_vs & FFVS_RHW))
+				if (bounce_ff_frame_ == r_.frame && !sun_lamps_only_ && !vso && (k.ff_vs & FFVS_LIGHTING) && !(k.ff_vs & FFVS_RHW))
 					k.stage_misc[0] |= 64;
 				// Lamps and torches as our own lights: a character's draw writes the lamp surface as a fourth target.
 				if (sun_draw_lamps_)
