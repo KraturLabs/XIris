@@ -498,7 +498,7 @@ std::vector<Row> lamps(const C &c) {
             .indent(1).part("On: no Path Tracing in those zones"),
         slider("lamps_indoor_light", "Original Indoor Brightness", 0, 100, PCT, 100, "In zones with no sun or moon: how much "
             "of the game's fixed light the ground and walls keep. 100% as the game draws it, 0% only XIris's lamps. "
-            "Characters always keep the game's light.").indent(2).off(!(c.on("lamps_indoors") || (c.on("lamps_enclosed") && c.on("sun_bounce") && !c.maps()))),
+            "Characters go halfway (at 40% they keep 70%), so lamps show on them and they stay easy to see.").indent(2).off(!(c.on("lamps_indoors") || (c.on("lamps_enclosed") && c.on("sun_bounce") && !c.maps()))),
         state(c.on("lamps_indoors") && c.is("state_zone_sky", "1") ? "The two above don't work here: this zone has a sun "
             "and moon." : ""),
         toggle("lamps_marked", "Local Lighting on Characters & Foliage", "Characters, trees and fences take XIris's lamp "

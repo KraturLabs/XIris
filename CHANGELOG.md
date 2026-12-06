@@ -1,5 +1,14 @@
 # Changes
 
+## Unreleased
+
+- In caves and indoor zones (Gusgen Mines, for one) with Original Lighting in Indoor Zones on, XIris's lamps and
+  torches now light characters as they light the walls around them, as they already did everywhere else. Before,
+  characters there kept only the game's light. Off with Local Lighting on Characters & Foliage.
+- Original Indoor Brightness now dims characters too, halfway: at 40 % the ground and walls keep 40 % of the zone's
+  fixed light and characters 70 %. Before, characters kept all of it and stood out brighter than the cave around them,
+  so a lamp's light hardly showed on them. 100 % leaves them as the game lights them.
+
 ## 1.0.13
 
 - With path tracing and Reflections by Surface, scenery shines by what it is made of: stone, wood, metal, sand, soil,

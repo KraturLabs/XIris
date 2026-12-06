@@ -825,7 +825,8 @@ std::string look_describe(const LookOptions &o) {
         s += ", in caves and indoor zones the game's own light (our lamps)";
         if (o.lamps_indoor_light < 1.f) {
             char text[64];
-            snprintf(text, sizeof text, " at %.0f %%", 100 * o.lamps_indoor_light);
+            snprintf(text, sizeof text, " at %.0f %% (characters %.0f %%)", 100 * o.lamps_indoor_light,
+                     100 * look_indoor_character_light(o.lamps_indoor_light));
             s += text;
         }
     }

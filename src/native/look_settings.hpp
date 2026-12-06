@@ -211,8 +211,7 @@ struct LookOptions {
     // shadowed by it), and lamps and torches stay ours. Off: the fixed light is traced as a sun.
     uint32_t lamps_indoors = 0;
     // ... and how much of that fixed light our scenery keeps there (0 to 1; 1: as the game draws it), and of the game's light
-    // where no sky is seen (lamps_enclosed). A check on how dark a cave may be: characters keep the
-    // game's light whatever it says.
+    // where no sky is seen (lamps_enclosed). Characters in such a zone go halfway (look_indoor_character_light).
     float lamps_indoor_light = 1.f;
     // Where the light meters see no open sky (a closed-in room, hall or cave in a zone lit by the sun or moon: the
     // Metalworks' lifts, the Eldieme Necropolis), with bounce light: the game's light kept as it gives it, its ambient and
@@ -548,6 +547,10 @@ inline LookOptions look_effective(const LookOptions &o) {
 // The lamps' strength as the helper is told it: 0 there means "no lamps of ours" (the game's lamp light comes back on
 // characters), so Local Light Intensity at 0 % goes as a hair above it: our lamps stay, dark.
 inline float look_lamp_direct(float strength) { return strength > 0.f ? strength : 1e-4f; }
+// In a zone whose fixed light the game keeps (lamps indoors): how much of that light (the ambient and directional lights,
+// not lamps) characters keep, halfway between all of it and the ground's share (lamps_indoor_light), so they sit nearer
+// the walls' light, our lamps show on them, and they stay easy to see away from a lamp.
+inline float look_indoor_character_light(float ground) { return 0.5f * (1.f + ground); }
 // Path tracing's own DLSS mode (flat) where path tracing will run with it, also with the Upscaling tab off; else 0.
 inline uint32_t look_traced_dlss(const LookOptions &o) {
     LookOptions t = o;

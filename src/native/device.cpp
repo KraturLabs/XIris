@@ -5489,12 +5489,13 @@ namespace xi12::native
 				// receive here). A fading body's offscreen pass, below full opacity, blends its share by its fade (aref.y).
 				// One of the game's sun-lit scenery layers (sun_layer_draw) blends its share by its own alpha alone.
 				sun_receiver = false;
+				// (A character in a zone whose fixed light the game keeps takes only our lamps: sun_lamps_only_.)
 				if (!eye_layer_)   // (VR's layer: the light split for the eyes' copy alone, below)
 					k.ff_vs |= FFVS_SUN_TERM | (!sun_layer_ && sun_body_fade_ < 1.f ? FFVS_SUN_TERM_FADED : 0u) |
-						(!sun_layer_ && look_used_.bodies_pixel ? FFVS_SUN_PIXEL : 0u);   // (a character: its sun and moon per pixel)
+						(!sun_layer_ && !sun_lamps_only_ && look_used_.bodies_pixel ? FFVS_SUN_PIXEL : 0u);   // (a character: its sun and moon per pixel)
 				// Bounce light: such a draw (a character, one of the game's sun-lit layers) reads the light meters too, in
 				// a frame our scenery does.
-				if (bounce_ff_frame_ == r_.frame && !vso && (k.ff_vs & FFVS_LIGHTING) && !(k.ff_vs & FFVS_RHW))
+				if (bounce_ff_frame_ == r_.frame && !sun_lamps_only_ && !vso && (k.ff_vs & FFVS_LIGHTING) && !(k.ff_vs & FFVS_RHW))
 					k.stage_misc[0] |= 64;
 				// Lamps and torches as our own lights: a character's draw writes the lamp surface as a fourth target.
 				if (sun_draw_lamps_)
@@ -5630,6 +5631,8 @@ namespace xi12::native
 				const uint32_t shade_sources = body_shade != 0 ? (k.ff_vs >> FFVS_SRC_DIFFUSE_SHIFT) & 0xF : 0u;
 				// The check "characters' ambient light off": a body's own draws get none.
 				const bool body_ambient_off = sun_char_ambient_off_ && sun_light_frame_ == r_.frame && body_scope_actor_ != 0;   // (only in a frame of our own light)
+				// A character in a cave or indoor zone that keeps the game's fixed light: that light at its share.
+				const float body_fixed = body_fixed_light();
 				// The check "FFXI's own light off": such a layer keeps only its copies of the zone's light, as our scenery does.
 				const bool layer_light_off = layer && sun_game_light_off_;
 				// Lamps and torches as our own lights: this draw's game lamps that the helper lights by are left out.
@@ -5640,7 +5643,7 @@ namespace xi12::native
 				const uint32_t body_rule = !(sun_draw_mask_ && !sun_layer_ && sun_all_on_) ? 0u :
 					(look_used_.sun_layers ? 1u : 0u) | (sun_draw_lamps_ || sun_swinging_ ? 2u : 0u);
 				if (dirty_ & DIRTY_FFVS || !ffvs_addr_ || !ff_bound_ || ff_shadow_bound_ != sun_receiver || ff_sun_bound_ != sun_draw_mask_ || ff_lamps_bound_ != own_lamps || ff_body_rule_bound_ != body_rule ||
-					ff_shade_bound_ != body_shade || ff_shade_sources_ != shade_sources || ff_ambient_off_bound_ != body_ambient_off ||
+					ff_shade_bound_ != body_shade || ff_shade_sources_ != shade_sources || ff_ambient_off_bound_ != body_ambient_off || ff_fixed_bound_ != body_fixed ||
 					ff_layer_off_bound_ != layer_light_off || (sun_draw_mask_ && ff_shape_bound_ != sun_shape_serial_))
 				{
 					FFVSConstants c;
@@ -5657,6 +5660,18 @@ namespace xi12::native
 						for (auto &light : c.lights)
 							if (light.att2_cost_cosp[3] == 0)
 								light.diffuse[0] = light.diffuse[1] = light.diffuse[2] = light.specular[0] = light.specular[1] = light.specular[2] = 0;
+					if (body_fixed != 1.f)   // (as darker nights: the ambient and directional lights, not lamps)
+					{
+						for (int ch = 0; ch < 3; ++ch) c.global_ambient[ch] *= body_fixed;
+						for (int k = 0; k < int(c.misc[1]); ++k)
+						{
+							FFLight &o = c.lights[k];
+							for (int ch = 0; ch < 3; ++ch) o.ambient[ch] *= body_fixed;
+							if (o.direction[3] == float(D3DLIGHT_DIRECTIONAL))
+								for (int ch = 0; ch < 3; ++ch) { o.diffuse[ch] *= body_fixed; o.specular[ch] *= body_fixed; }
+						}
+					}
+					ff_fixed_bound_ = body_fixed;
 					ff_ambient_off_bound_ = body_ambient_off;
 					ff_layer_off_bound_ = layer_light_off;
 					ff_sun_bound_ = sun_draw_mask_;
