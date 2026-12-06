@@ -90,7 +90,7 @@ void __fastcall SceneWind::wind_at_draw(uintptr_t renderer, void *, uintptr_t pl
 }
 
 void SceneWind::prepare_scene(const ZoneLight &light) {
-    if (active_ != this || !control_ || !light.player) return;
+    if (active_ != this || !light.player) return;
     const auto pools = world_caster_pools(light.renderer, layout_);
     if (!scene_listed_ || scene_pools_ != pools) {
         scene_listed_ = true; scene_pools_ = pools; scene_placements_.clear();
@@ -110,8 +110,7 @@ void SceneWind::prepare(uintptr_t renderer, const std::vector<uintptr_t> &placem
         frame_ = renderer_->frame;   // held (the true picture): the pieces stay prepared, none advances
         return;
     }
-    const bool group = grouping_ && group_control_;
-    const bool reuse = group && !groups_.empty() && frame_ + 1 == renderer_->frame && renderer_object_ == renderer;
+    const bool reuse = grouping_ && !groups_.empty() && frame_ + 1 == renderer_->frame && renderer_object_ == renderer;
     frame_ = renderer_->frame;
     renderer_object_ = renderer;
     if (reuse) {
@@ -141,7 +140,7 @@ void SceneWind::prepare(uintptr_t renderer, const std::vector<uintptr_t> &placem
         }
         std::sort(prepared_.begin(), prepared_.end());
         calls_ += prepared_.size();
-        if (group)
+        if (grouping_)
             build_groups();
     }
     ++frames_;

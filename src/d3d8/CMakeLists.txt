@@ -60,7 +60,6 @@ set(D3D8TO9_SOURCE
   ../native/scene_registry.cpp
   ../native/actor_scheduler.cpp
   ../native/scene_view_query.cpp
-  ../native/scene_debug_view.cpp
   ../native/scenery_assets.cpp
   ../native/lamps.cpp
   ../native/scenery_renderer.cpp
@@ -69,31 +68,39 @@ set(D3D8TO9_SOURCE
   ../native/device.cpp
   ../native/client_discovery.cpp
   ../native/screen_visibility.cpp
+  ../native/actor_handoff.cpp
+  ../native/vr/character_eye_visibility.cpp
+  ../native/actor_view_fade.cpp
+  ../native/actor_client.cpp
+  ../native/cpu_deform.cpp
+  ../native/owned_actor_animation.cpp
+  ../native/owned_actor_assets.cpp
+  ../native/owned_actor_deformation.cpp
+  ../native/owned_actor_gpu_skin.cpp
+  ../native/owned_actor_renderer.cpp
+  ../native/sun_body_pool.cpp
+  ../scene/recipes.cpp
+  ../scene/animation.cpp
+  ../scene/cloth.cpp
   ../native/sm1.hpp
   ../native/sm1.cpp
   res/d3d8.def
   res/d3d8to9.rc
 )
 
+set_source_files_properties(../native/cpu_deform.cpp PROPERTIES COMPILE_OPTIONS "/arch:AVX;/fp:strict")
+set_source_files_properties(../scene/animation.cpp PROPERTIES COMPILE_OPTIONS "/fp:strict")
+
 set(CMAKE_CXX_STANDARD 17)
 
-option(D3D8TO9_STATIC "Build as a static library" OFF)
-
-if(D3D8TO9_STATIC)
-  add_library(d3d8to9 STATIC ${D3D8TO9_SOURCE})
-else()
-  add_library(d3d8to9 SHARED ${D3D8TO9_SOURCE})
-  set_target_properties(d3d8to9 PROPERTIES PREFIX "")
-  set_target_properties(d3d8to9 PROPERTIES OUTPUT_NAME "d3d8")
-endif()
+add_library(d3d8to9 SHARED ${D3D8TO9_SOURCE})
+set_target_properties(d3d8to9 PROPERTIES PREFIX "")
+set_target_properties(d3d8to9 PROPERTIES OUTPUT_NAME "d3d8")
 
 target_compile_definitions(
   d3d8to9
   PRIVATE
     $<$<CONFIG:Debug>:D3D_DEBUG_INFO;_DEBUG>
-    $<$<CONFIG:Release>:D3D8TO9NOLOG>
-    $<$<CONFIG:RelWithDebInfo>:D3D8TO9NOLOG>
-    $<$<CONFIG:MinSizeRel>:D3D8TO9NOLOG>
 )
 
 if(MSVC)
@@ -138,16 +145,18 @@ foreach(program "look_motion vs_full vs_5_0 kMotionVsFull /O3" "look_motion ps_c
   list(APPEND XI12_FXC_HEADERS "${header}")
 endforeach()
 target_sources(d3d8to9 PRIVATE ${XI12_FXC_HEADERS})
-target_compile_definitions(d3d8to9 PRIVATE _CRT_SECURE_NO_WARNINGS XI12_SCENE_INSPECTOR)
+target_compile_definitions(d3d8to9 PRIVATE _CRT_SECURE_NO_WARNINGS)
 target_link_libraries(d3d8to9 d3d12 dxgi d3dcompiler psapi dxguid version)
 
 option(XI12_SCENE_DEBUG "Build M1 registry inspection and detached flat camera" OFF)
 if(XI12_SCENE_DEBUG)
   target_compile_definitions(d3d8to9 PRIVATE XI12_SCENE_DEBUG)
+  target_sources(d3d8to9 PRIVATE ../native/scene_debug_view.cpp)
   add_executable(m1-scene-registry-tests ../../tests/scene-registry-test.cpp
-    ../native/scene_registry.cpp ../native/scene_view_query.cpp ../native/scenery_assets.cpp ../native/lamps.cpp ../native/world_casters.cpp ../native/client_discovery.cpp ../front/game.cpp)
+    ../native/scene_registry.cpp ../native/scene_view_query.cpp ../native/scenery_assets.cpp ../native/lamps.cpp ../native/world_casters.cpp ../native/client_discovery.cpp ../front/game.cpp
+    ../native/actor_view_fade.cpp ../native/owned_actor_animation.cpp ../native/owned_actor_assets.cpp ../native/owned_actor_deformation.cpp ../native/cpu_deform.cpp ../scene/recipes.cpp ../scene/animation.cpp ../scene/cloth.cpp)
   target_include_directories(m1-scene-registry-tests PRIVATE source ../front ../native ../native/vr)
-  target_compile_definitions(m1-scene-registry-tests PRIVATE _CRT_SECURE_NO_WARNINGS XI12_SCENE_DEBUG)
+  target_compile_definitions(m1-scene-registry-tests PRIVATE _CRT_SECURE_NO_WARNINGS XI12_SCENE_DEBUG XI12_TEST_ACTOR_ANIMATION)
   add_executable(native-processor-tests ../../tests/native-processor-test.cpp ../native/client_discovery.cpp ../native/game_smooth.cpp ../native/game_time.cpp ../native/game_waits.cpp ../front/game.cpp)
   target_include_directories(native-processor-tests PRIVATE ../front ../native source)
   target_compile_definitions(native-processor-tests PRIVATE _CRT_SECURE_NO_WARNINGS)
@@ -216,19 +225,4 @@ if(XI12_SCENE_DEBUG)
   #: the game's clock as XIris keeps it (the tick at steady and uneven rates, a stall) and the frame limit's rate, offline.
   add_executable(game-time-tests ../../tests/game-time-test.cpp)
   target_include_directories(game-time-tests PRIVATE ../native)
-endif()
-
-# Our characters (pose, GPU skinning, cloth), per-eye visibility, names, halos, flares and the close-body fade.
-# ON is the renderer players get; OFF only for diagnosis of the plain path. (The name is historical.)
-option(XI12_ACTOR_HANDOFF "Build our characters and per-eye visibility (the played renderer)" ON)
-if(XI12_ACTOR_HANDOFF)
-  target_sources(d3d8to9 PRIVATE ../native/actor_handoff.cpp ../native/vr/character_eye_visibility.cpp ../native/actor_view_fade.cpp ../native/actor_client.cpp
-    ../native/cpu_deform.cpp ../native/owned_actor_animation.cpp ../native/owned_actor_assets.cpp ../native/owned_actor_deformation.cpp ../native/owned_actor_gpu_skin.cpp ../native/owned_actor_renderer.cpp ../native/sun_body_pool.cpp ../scene/recipes.cpp ../scene/animation.cpp ../scene/cloth.cpp)
-  set_source_files_properties(../native/cpu_deform.cpp PROPERTIES COMPILE_OPTIONS "/arch:AVX;/fp:strict")
-  set_source_files_properties(../scene/animation.cpp PROPERTIES COMPILE_OPTIONS "/fp:strict")
-  target_compile_definitions(d3d8to9 PRIVATE XI12_ACTOR_HANDOFF)
-  if(XI12_SCENE_DEBUG)
-    target_sources(m1-scene-registry-tests PRIVATE ../native/actor_view_fade.cpp ../native/owned_actor_animation.cpp ../native/owned_actor_assets.cpp ../native/owned_actor_deformation.cpp ../native/cpu_deform.cpp ../scene/recipes.cpp ../scene/animation.cpp ../scene/cloth.cpp)
-    target_compile_definitions(m1-scene-registry-tests PRIVATE XI12_TEST_ACTOR_ANIMATION XI12_ACTOR_HANDOFF)
-  endif()
 endif()

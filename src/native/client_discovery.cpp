@@ -769,7 +769,6 @@ const char *discover_world_caster_layout(ClientText text, const EnvironmentHooks
     return nullptr;
 }
 
-#ifdef XI12_ACTOR_HANDOFF
 const char *discover_actor_hooks(ClientText text, ActorHooks &out) {
     ActorHooks hooks{};
     const auto update = text.find("81 EC 2C 01 00 00 53 55 56 8B F1 57 33 FF 8B 46 70 89 7C 24 14");
@@ -1191,6 +1190,5 @@ const char *discover_cloth_client(ClientText text, uintptr_t zone, uintptr_t mod
     out.zone = zone; out.move = wrapper + move; out.ready = true;
     return nullptr;
 }
-#endif
 
 } // namespace xi12::native

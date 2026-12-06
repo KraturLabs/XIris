@@ -124,6 +124,5 @@ public:
     static ActorAura scene_aura(uint32_t actor);
     // The game's draw of this body was replaced by ours this frame: turn its aura as that draw would have.
     static void scene_aura_step(uint32_t actor);
-    static bool aura_supported();
 };
 }

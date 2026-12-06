@@ -753,8 +753,6 @@ bool ActorHandoff::scene_draw(Device *device, const scene::Material &material,
         appearance_word(actor_render.device), true, environment_transform, &lit,special);
 }
 
-bool ActorHandoff::aura_supported() { return actor_render.aura_setting != 0; }
-
 // The aura's definition and angle behind an actor (0: none), every read guarded: the eyes' ordering under path tracing
 // (device.cpp) asks it of each character in the frame's snapshot, and one gone since left its old place to be read (an
 // access violation in the headset with path tracing; a character there has no aura, as one with nothing there).

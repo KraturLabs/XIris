@@ -152,9 +152,9 @@ bool OwnedActorAnimation::capture(uint32_t actor, uint32_t model, uint32_t manag
     return true;
 }
 
-std::shared_ptr<PoseData> OwnedActorAnimation::evaluate(uint64_t model, PoseInputs *inputs) const {
+std::shared_ptr<PoseData> OwnedActorAnimation::evaluate(uint64_t model) const {
     if (!ready_) return nullptr;
-    auto pose = animate(model, rig_, input_, inputs, input_.look.active ? eased_.data() : nullptr);
+    auto pose = animate(model, rig_, input_, input_.look.active ? eased_.data() : nullptr);
     eased_ready_ = input_.look.active;
     return pose;
 }

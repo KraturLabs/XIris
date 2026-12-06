@@ -58,7 +58,6 @@ float since(LARGE_INTEGER &last) {
 bool Fsr::fail(const char *what, unsigned result) {
     result_ = result;
     snprintf(why_text_, sizeof why_text_, "%s (%u)", what, result);
-    why_ = why_text_;
     if (log_) {
         fprintf(log_, "fsr: %s\n", why_text_);
         fflush(log_);
@@ -74,7 +73,6 @@ bool Fsr::start(ID3D12Device *dev, const wchar_t *folder, FILE *log) {
         shutdown();
         return fail(error ? "AMD's amd_fidelityfx_loader_dx12.dll is not beside the helper" : "AMD's loader lacks the FidelityFX API", error);
     }
-    why_ = "started";
     return true;
 }
 
@@ -115,7 +113,6 @@ bool Fsr::create(ID3D12GraphicsCommandList *, unsigned render_w, unsigned render
     mode_ = mode;
     render_w_ = render_w, render_h_ = render_h, output_w_ = output_w, output_h_ = output_h;
     result_ = r;
-    why_ = "in use";
     last_.QuadPart = 0;
     return true;
 }
@@ -173,13 +170,11 @@ void Fsr::release() {
 void Fsr::shutdown() {
     release();
     unload_loader(module_, functions_);
-    why_ = "not started";
 }
 
 bool FsrFg::fail(const char *what, unsigned result) {
     result_ = result;
     snprintf(why_text_, sizeof why_text_, "%s (%u)", what, result);
-    why_ = why_text_;
     if (log_) {
         fprintf(log_, "fg: AMD's %s\n", why_text_);
         fflush(log_);
@@ -196,7 +191,6 @@ bool FsrFg::start(ID3D12Device *dev, const wchar_t *folder, FILE *log) {
         return fail(error ? "amd_fidelityfx_loader_dx12.dll is not beside the helper" : "loader lacks the FidelityFX API", error);
     }
     most_ = 1;
-    why_ = "started";
     return true;
 }
 
@@ -269,7 +263,6 @@ bool FsrFg::create(ID3D12GraphicsCommandList *, unsigned width, unsigned height,
     frame_ = 0;
     last_.QuadPart = 0;
     result_ = r;
-    why_ = "in use";
     return true;
 }
 
@@ -343,7 +336,6 @@ void FsrFg::release() {
 void FsrFg::shutdown() {
     release();
     unload_loader(module_, functions_);
-    why_ = "not started";
 }
 
 #ifdef XI12_FFX_REGEN
