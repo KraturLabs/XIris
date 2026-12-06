@@ -18,6 +18,9 @@ long helper_between_logged_=look::PartOff;
 // frame's real picture and the made one finished for the screen, two pairs (one being shown while the next is drawn).
 FramePresenter presenter_;
 Microsoft::WRL::ComPtr<IDirect3DTexture8> framegen_real_[FramePresenter::kSlots], framegen_made_[FramePresenter::kSlots][look::max_between];
+// With an HDR world: each set's made frames' own (window pass) and its real frame's (a copy), the made ones then the real one.
+LookPasses::Picture framegen_world_[FramePresenter::kSlots][FramePresenter::kMade+1];
+void framegen_worlds_drop() { for (auto &set:framegen_world_) for (auto &p:set) look_passes_.drop(p); }
 bool framegen_failed_=false;        // the presenter could not start: not tried again until the setting changes
 unsigned framegen_made_frame_=0;    // the made frames the last frame showed (the limit holds the game at 1 / (this + 1) then)
 unsigned framegen_count_=0;         // the made frames this frame's hand-off asked for (Slot::between)
@@ -1642,9 +1645,8 @@ void helper_frame_end(const LookOptions &want) {
     unsigned made=framegen_on(want) ? (std::min)(want.framegen,look::max_between) : 1u;
     if (const unsigned most=link.between_most(); most && made>most) made=most;
     if (want.framegen_by==UpscalerFsr) made=1;   // (AMD's makes one frame between two)
-    // An HDR world: on an HDR screen, the light above white kept to the screen (not with frame generation yet: its made
-    // frames would be SDR between HDR ones).
-    const bool hdr_world=r_.hdr && !framegen_on(want) && want.view!=ViewBetween;
+    // An HDR world: on an HDR screen, the light above white kept to the screen (frame generation's made frames too).
+    const bool hdr_world=r_.hdr && want.view!=ViewBetween;
     const uint32_t key=traced_key | (want.view==ViewBetween || framegen_on(want) ? look::GenerationBetween |
         (made-1)<<look::GenerationBetweenShift | (want.framegen_by==UpscalerFsr ? look::GenerationBetweenFsr : 0u) : 0u) |
         (hdr_world ? look::GenerationHdr : 0u);
@@ -1667,6 +1669,7 @@ void helper_frame_end(const LookOptions &want) {
     s.Shader4ComponentMapping=D3D12_DEFAULT_SHADER_4_COMPONENT_MAPPING; s.Texture2D.MipLevels=1;
     helper_result_srv_=r_.srv_cpu.alloc();
     r_.dev->CreateShaderResourceView(helper_tex_.result.Get(),&s,r_.srv_cpu.at(helper_result_srv_));
+    s.Format=DXGI_FORMAT(look::between_format(g));   // (NVIDIA's with an HDR world: HDR10's form)
     if (helper_tex_.between) {
         helper_between_srv_=r_.srv_cpu.alloc();
         r_.dev->CreateShaderResourceView(helper_tex_.between.Get(),&s,r_.srv_cpu.at(helper_between_srv_));
@@ -2013,6 +2016,7 @@ void framegen_control() {
                 static_cast<unsigned long long>(framegen_layer_frames_),static_cast<unsigned long long>(framegen_layer_draws_),
                 static_cast<unsigned long long>(framegen_mask_frames_),static_cast<unsigned long long>(framegen_names_moved_));
             presenter_.stop();
+            framegen_worlds_drop();
             framegen_made_frame_=false;
             for (auto &l:framegen_layer_) framegen_layer_free(l);
             for (auto &l:framegen_menu_layer_) framegen_layer_free(l);
@@ -2104,6 +2108,7 @@ void framegen_present(Image *bb, VrProducer *producer) {
         framegen_failed_=true;
         framegen_made_frame_=0;
         framegen_between_wait(true);
+        if (r_.hdr && hdr_world_frame_==r_.frame) r_.hdr_world=look_passes_.read(hdr_world_);   // (this frame's HDR world)
         r_.present(bb->res,bb->state,producer);
         return;
     }
@@ -2117,6 +2122,10 @@ void framegen_present(Image *bb, VrProducer *producer) {
     bool with_made=helper_between_made_ && count && !look_used_.view && copied && copied->width==w && copied->height==h;
     for (unsigned i=0;i<count;++i) with_made=with_made && between_srv[i]!=UINT_MAX && helper_tex_.made(i);
     ID3D12Resource *made_res[look::max_between]{};
+    // An HDR world this frame (the window pass wrote it): each made frame's own beside it, as the real frame's.
+    const bool hdr=r_.hdr && hdr_world_frame_==r_.frame && hdr_world_.res && hdr_world_.width==w && hdr_world_.height==h;
+    LookPasses::Picture *worlds=framegen_world_[k];
+    FramePresenter::Worlds shown_worlds{};
     if (with_made) {
         Image *layer=names_drawn_ && names_layer_ ? &static_cast<Texture8 *>(names_layer_.Get())->img : nullptr;
         const bool layers=framegen_layers_live_ && framegen_layer_[0].width==w && framegen_layer_[0].height==h;
@@ -2152,7 +2161,11 @@ void framegen_present(Image *bb, VrProducer *producer) {
             const bool outlined=cel_inputs(outline,share);
             look_passes_.window(made.rtv_handle(this,0),w,h,r_.srv_cpu.at(between_srv[i]),helper_result_[0],helper_result_[1],
                 layer ? &names : nullptr,look_used_.resize!=0,nullptr,look_used_.sharpen,layers ? over : nullptr,moving ? &moved : nullptr,
-                outlined ? &outline : nullptr);
+                outlined ? &outline : nullptr,hdr ? &worlds[i] : nullptr,look::between_pq(helper_traced_key_) ? look::between_pq_white/10000.f : 0.f);
+            if (hdr && worlds[i].res) {
+                r_.transition(worlds[i].res.Get(),worlds[i].state,D3D12_RESOURCE_STATE_PIXEL_SHADER_RESOURCE);
+                shown_worlds.made[i]=worlds[i].res.Get();
+            }
             r_.transition(between,*between_state[i],D3D12_RESOURCE_STATE_COMMON);
             if (!layers) {   // the difference mask: the real frame's pixels wherever they differ from the window image under them
                 r_.transition(bb->res,bb->state,D3D12_RESOURCE_STATE_PIXEL_SHADER_RESOURCE);
@@ -2177,13 +2190,23 @@ void framegen_present(Image *bb, VrProducer *producer) {
     const unsigned shown=with_made ? count : 0;
     framegen_made_frame_=shown;
     ID3D12Resource *real_res=real.res;
+    // The real frame's world kept with its set (the next frame's window pass writes hdr_world_ before this one is shown).
+    LookPasses::Picture &kept=worlds[FramePresenter::kMade];
+    if (hdr && look_passes_.make(kept,w,h,DXGI_FORMAT_R16G16B16A16_FLOAT,false)) {
+        r_.transition(hdr_world_.res.Get(),hdr_world_.state,D3D12_RESOURCE_STATE_COPY_SOURCE);
+        r_.transition(kept.res.Get(),kept.state,D3D12_RESOURCE_STATE_COPY_DEST);
+        r_.list->CopyResource(kept.res.Get(),hdr_world_.res.Get());
+        r_.transition(kept.res.Get(),kept.state,D3D12_RESOURCE_STATE_PIXEL_SHADER_RESOURCE);
+        shown_worlds.real=kept.res.Get();
+    }
+    if (hdr) memcpy(shown_worlds.tint,r_.hdr_tint,sizeof shown_worlds.tint);
     // A check (framegen-made.flag beside the renderer, read twice a second at 60): only made frames on screen, the last also
     // shown in its real frame's place, so a picture of the screen is always a made frame as it is finished for the screen.
     static const std::wstring made_flag=dll_dir()+L"\\framegen-made.flag";
     if ((r_.frame%30)==0) framegen_made_only_=GetFileAttributesW(made_flag.c_str())!=INVALID_FILE_ATTRIBUTES;
-    if (framegen_made_only_ && shown) real_res=made_res[shown-1];
+    if (framegen_made_only_ && shown) { real_res=made_res[shown-1]; shown_worlds.real=shown_worlds.made[shown-1]; }
     const double interval=game_time_.interval();
-    r_.present_shown([&](uint64_t ready) { presenter_.show(made_res,shown,real_res,ready,interval,skip); });
+    r_.present_shown([&](uint64_t ready) { presenter_.show(made_res,shown,real_res,ready,interval,skip,shown_worlds); });
     if (r_.frame-framegen_logged_>=3600) {   // once a minute at 60 (the counts since it started)
         framegen_logged_=r_.frame;
         log("native: frame generation: %llu frames shown since it started, %llu of them made; %llu made frames skipped (the screen behind), %llu withheld (NVIDIA's word);"

@@ -58,8 +58,7 @@ bool Fg::create(ID3D12GraphicsCommandList *list, unsigned width, unsigned height
     NVSDK_NGX_Parameter_SetUI(p, NVSDK_NGX_DLSSG_Parameter_ResourceNeverProvided_Flags,
                               NVSDK_NGX_DLSSG_ResourceFlags_HUDLess | NVSDK_NGX_DLSSG_ResourceFlags_UI | NVSDK_NGX_DLSSG_ResourceFlags_UIAlpha |
                                   NVSDK_NGX_DLSSG_ResourceFlags_BidirectionalDistortionField | NVSDK_NGX_DLSSG_ResourceFlags_OutputReal);
-    NVSDK_NGX_Parameter_SetUI(p, NVSDK_NGX_DLSSG_Parameter_UserInterfaceRecompositionEnabled, 0);
-    NVSDK_NGX_DLSSG_Create_Params c{};
+    NVSDK_NGX_Parameter_SetUI(p, NVSDK_NGX_DLSSG_Parameter_UserInterfaceRecompositionEnabled, 0);    NVSDK_NGX_DLSSG_Create_Params c{};
     c.Width = width;
     c.Height = height;
     c.NativeBackbufferFormat = format;
@@ -73,6 +72,8 @@ bool Fg::create(ID3D12GraphicsCommandList *list, unsigned width, unsigned height
                     "NGX could not create frame generation", unsigned(r));
     handle_ = handle;
     width_ = width, height_ = height, render_w_ = render_w, render_h_ = render_h;
+    format_ = format;
+    hdr_ = format == DXGI_FORMAT_R10G10B10A2_UNORM;   // an HDR world's, in HDR10's form (look_protocol.hpp, between_pq)
     result_ = unsigned(r);
     why_ = "in use";
     return true;
@@ -110,6 +111,7 @@ bool Fg::evaluate(ID3D12GraphicsCommandList *list, ID3D12Resource *picture, ID3D
     std::memcpy(o.cameraFwd, camera_.forward, 12);
     o.cameraNear = camera_.near_plane, o.cameraFar = camera_.far_plane;
     o.cameraFOV = camera_.fov, o.cameraAspectRatio = camera_.aspect;
+    o.colorBuffersHDR = hdr_;   // ("full HDR (rendering to an HDR monitor)": HDR10's form)
     o.depthInverted = false;
     o.cameraMotionIncluded = true;   // our motion has the camera's in it
     o.reset = reset;

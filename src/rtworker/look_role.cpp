@@ -42,6 +42,7 @@
 #include "look_clean_smooth_cs.h"
 #include "look_clean_finish_cs.h"
 #include "look_clean_prepare_cs.h"   // ... and AMD's Ray Regeneration's pictures from ours
+#include "look_pq_cs.h"              // look_pq.hlsl: an HDR world's result in HDR10's form, for NVIDIA's frame generation
 #endif
 #include <cmath>
 #include <share.h>
@@ -366,6 +367,10 @@ struct Opened {   // one generation's textures, as this process sees them
     // Frame generation's made frame (shared, flat, the result's size and format; null: none on these pictures).
     ComPtr<ID3D12Resource> between, between_more[max_between - 1];   // frame generation's made frames (between_count of them)
     unsigned between_count = 0;
+    // ... and, for NVIDIA's with an HDR world (between_pq), the result in HDR10's form (ours alone, home state unordered
+    // access) with look_pq.hlsl's table (t0 the result, u0 it); null: no NVIDIA frame generation on these pictures.
+    ComPtr<ID3D12Resource> pq;
+    ComPtr<ID3D12DescriptorHeap> pq_heap;
 #ifdef XI12_SUN
     // The sun pass's: colour, depth, the sun term, our scenery's depth; its picture; our scenery's surface.
     LookScene::Views sun_views;
@@ -525,6 +530,8 @@ class Helper {
     // NVIDIA's): its table's root and four programs (none where the card cannot read its pictures back as it writes them).
     ComPtr<ID3D12RootSignature> clean_root_;
     ComPtr<ID3D12PipelineState> clean_pso_[5];   // gather, spread, smooth, finish; prepare (AMD's Ray Regeneration)
+    ComPtr<ID3D12RootSignature> pq_root_;   // look_pq.hlsl's (null: no NVIDIA frame generation with an HDR world)
+    ComPtr<ID3D12PipelineState> pq_pso_;
     bool clean_missed_[2]{true, true};   // the last job did not run it on this view: its history starts afresh
     bool clean_pass(ID3D12GraphicsCommandList2 *list, Opened &g, const Slot &slot, bool afresh);
 #ifdef XI12_FFX_REGEN
@@ -870,7 +877,7 @@ void Helper::open_fg(const Generation &g) {
         maker = &fg_;
     if (!maker)
         return failed(0xBAD00001);   // FeatureNotSupported: built without AMD's SDK
-    if (fg_in_ == maker && maker->fits(g.result_width, g.result_height, g.render_width, g.render_height))
+    if (fg_in_ == maker && maker->fits(g.result_width, g.result_height, g.render_width, g.render_height, between_format(g)))
         return;
     if (maker == &fg_) {
         if (!ngx_up())
@@ -904,7 +911,7 @@ void Helper::open_fg(const Generation &g) {
     collect(r);
     alloc_[r]->Reset();
     list_[r]->Reset(alloc_[r].Get(), nullptr);
-    const bool made = maker->create(list_[r].Get(), g.result_width, g.result_height, g.result_format, g.render_width, g.render_height);
+    const bool made = maker->create(list_[r].Get(), g.result_width, g.result_height, between_format(g), g.render_width, g.render_height);
     const HRESULT closed = list_[r]->Close();
     if (!made || FAILED(closed)) {   // nothing of the creation runs: a failed or unclosable list is never executed
         const unsigned result = made ? unsigned(closed) : maker->result();
@@ -938,8 +945,8 @@ void Helper::open_fg(const Generation &g) {
 bool Helper::between_take(Opened &g, const Slot &slot, unsigned r) {
     Framegen::Camera camera{};
     Framegen *fg = fg_in_;
-    if (!fg || !fg->fits(g.desc.result_width, g.desc.result_height, g.desc.render_width, g.desc.render_height) ||
-        !between_camera(slot, camera)) {
+    if (!fg || !fg->fits(g.desc.result_width, g.desc.result_height, g.desc.render_width, g.desc.render_height, between_format(g.desc)) ||
+        (between_pq(g.desc.before) && !g.pq_heap) || !between_camera(slot, camera)) {
         fg_missed_ = true;
         fg_job_ = {&g, {}, {}, false, slot.n, r, 0};   // (no evaluate: only the skip buffer says so)
         return false;
@@ -994,10 +1001,31 @@ void Helper::between_job() {
         list->ResourceBarrier(n, b);
         if (skip)
             skip_to(D3D12_RESOURCE_STATE_COPY_DEST, D3D12_RESOURCE_STATE_UNORDERED_ACCESS);
+        // NVIDIA's with an HDR world: the result in HDR10's form (look_pq.hlsl) is what it reads.
+        ID3D12Resource *picture = g.result.Get();
+        D3D12_RESOURCE_BARRIER pq_read{D3D12_RESOURCE_BARRIER_TYPE_TRANSITION, D3D12_RESOURCE_BARRIER_FLAG_NONE,
+                                       {g.pq.Get(), D3D12_RESOURCE_BARRIER_ALL_SUBRESOURCES, D3D12_RESOURCE_STATE_UNORDERED_ACCESS,
+                                        D3D12_RESOURCE_STATE_NON_PIXEL_SHADER_RESOURCE}};
+        if (between_pq(g.desc.before)) {
+            ID3D12DescriptorHeap *own[] = {g.pq_heap.Get()};
+            list->SetDescriptorHeaps(1, own);
+            list->SetComputeRootSignature(pq_root_.Get());
+            const float white = between_pq_white / 10000.f;
+            list->SetComputeRoot32BitConstants(0, 1, &white, 0);
+            list->SetComputeRootDescriptorTable(1, g.pq_heap->GetGPUDescriptorHandleForHeapStart());
+            list->SetPipelineState(pq_pso_.Get());
+            list->Dispatch((g.desc.result_width + 7) / 8, (g.desc.result_height + 7) / 8, 1);
+            list->ResourceBarrier(1, &pq_read);
+            picture = g.pq.Get();
+        }
         done = true;
         for (unsigned i = 0; i < job.count && done; ++i)
-            done = fg_in_->evaluate(list, g.result.Get(), g.motion.Get(), g.depth.Get(), made[i], job.camera, job.jitter[0], job.jitter[1],
+            done = fg_in_->evaluate(list, picture, g.motion.Get(), g.depth.Get(), made[i], job.camera, job.jitter[0], job.jitter[1],
                                     job.reset || fg_missed_, job.n, fg_skip_.Get(), job.count, i + 1);
+        if (picture == g.pq.Get()) {
+            std::swap(pq_read.Transition.StateBefore, pq_read.Transition.StateAfter);
+            list->ResourceBarrier(1, &pq_read);
+        }
         for (unsigned i = 0; i < n; ++i)
             std::swap(b[i].Transition.StateBefore, b[i].Transition.StateAfter);
         list->ResourceBarrier(n, b);
@@ -1473,6 +1501,31 @@ void Helper::open_sun() {
                 p.Reset();
             if (log())
                 fprintf(log_, "traced: our own grain remover unavailable (0x%08X); no path tracing with FSR\n", unsigned(clean)), fflush(log_);
+        }
+        // An HDR world's result in HDR10's form for NVIDIA's frame generation: one constant (b0) and one table (t0, u0).
+        const D3D12_DESCRIPTOR_RANGE pq_table[2] = {{D3D12_DESCRIPTOR_RANGE_TYPE_SRV, 1, 0, 0, 0}, {D3D12_DESCRIPTOR_RANGE_TYPE_UAV, 1, 0, 0, 1}};
+        D3D12_ROOT_PARAMETER pq_params[2]{};
+        pq_params[0].ParameterType = D3D12_ROOT_PARAMETER_TYPE_32BIT_CONSTANTS;
+        pq_params[0].Constants.Num32BitValues = 1;
+        pq_params[1].ParameterType = D3D12_ROOT_PARAMETER_TYPE_DESCRIPTOR_TABLE;
+        pq_params[1].DescriptorTable = {2, pq_table};
+        D3D12_ROOT_SIGNATURE_DESC pq_rd{};
+        pq_rd.NumParameters = 2;
+        pq_rd.pParameters = pq_params;
+        ComPtr<ID3DBlob> pq_blob, pq_errors;
+        HRESULT pq = D3D12SerializeRootSignature(&pq_rd, D3D_ROOT_SIGNATURE_VERSION_1, &pq_blob, &pq_errors);
+        if (SUCCEEDED(pq))
+            pq = dev_->CreateRootSignature(0, pq_blob->GetBufferPointer(), pq_blob->GetBufferSize(), IID_PPV_ARGS(&pq_root_));
+        if (SUCCEEDED(pq)) {
+            D3D12_COMPUTE_PIPELINE_STATE_DESC pd{};
+            pd.pRootSignature = pq_root_.Get();
+            pd.CS = {kLookPq, sizeof kLookPq};
+            pq = dev_->CreateComputePipelineState(&pd, IID_PPV_ARGS(&pq_pso_));
+        }
+        if (FAILED(pq)) {
+            pq_root_.Reset(), pq_pso_.Reset();
+            if (log())
+                fprintf(log_, "fg: the HDR10 copy unavailable (0x%08X); no NVIDIA frame generation with HDR\n", unsigned(pq)), fflush(log_);
         }
     }
     // The counts: each ring slot's own, and a mapped copy the CPU reads once the slot's job is done.
@@ -2872,14 +2925,14 @@ HRESULT Helper::open_generation(const Generation &g, Opened &out, unsigned view)
     // Frame generation's made frame (version 40, flat): without it (or not as the result is) no frame generation here.
     if (SUCCEEDED(hr) && !view && g.views != 2 && (g.before & GenerationBetween) &&
         (FAILED(open_shared(L"between", g.number, IID_PPV_ARGS(&out.between))) ||
-         !fits(out.between.Get(), g.result_format, g.result_width, g.result_height, true)))
+         !fits(out.between.Get(), between_format(g), g.result_width, g.result_height, true)))
         out.between.Reset();
     // ... and its others at 3x and 4x (version 41): only as many as all open (fewer made frames otherwise).
     out.between_count = out.between ? 1 : 0;
     for (unsigned i = 0; out.between && i < ((g.before & GenerationBetweenMore) >> GenerationBetweenShift) && i < max_between - 1; ++i) {
         const wchar_t *more[] = {L"between2", L"between3"};
         if (FAILED(open_shared(more[i], g.number, IID_PPV_ARGS(&out.between_more[i]))) ||
-            !fits(out.between_more[i].Get(), g.result_format, g.result_width, g.result_height, true)) {
+            !fits(out.between_more[i].Get(), between_format(g), g.result_width, g.result_height, true)) {
             out.between_more[i].Reset();
             break;
         }
@@ -2957,6 +3010,35 @@ HRESULT Helper::open_generation(const Generation &g, Opened &out, unsigned view)
         v.Texture2DArray.ArraySize = 1;
         return v;
     };
+    // NVIDIA's frame generation with an HDR world: the result's HDR10 copy and its table (without them, none).
+    if (SUCCEEDED(hr) && out.between && between_pq(g.before) && pq_pso_) {
+        D3D12_RESOURCE_DESC d{};
+        d.Dimension = D3D12_RESOURCE_DIMENSION_TEXTURE2D;
+        d.Width = g.result_width;
+        d.Height = g.result_height;
+        d.DepthOrArraySize = d.MipLevels = 1;
+        d.Format = DXGI_FORMAT(between_format(g));
+        d.SampleDesc.Count = 1;
+        d.Flags = D3D12_RESOURCE_FLAG_ALLOW_UNORDERED_ACCESS;
+        const D3D12_HEAP_PROPERTIES heap{D3D12_HEAP_TYPE_DEFAULT};
+        D3D12_DESCRIPTOR_HEAP_DESC hd{};
+        hd.Type = D3D12_DESCRIPTOR_HEAP_TYPE_CBV_SRV_UAV;
+        hd.NumDescriptors = 2;
+        hd.Flags = D3D12_DESCRIPTOR_HEAP_FLAG_SHADER_VISIBLE;
+        if (SUCCEEDED(dev_->CreateCommittedResource(&heap, D3D12_HEAP_FLAG_NONE, &d, D3D12_RESOURCE_STATE_UNORDERED_ACCESS, nullptr,
+                                                    IID_PPV_ARGS(&out.pq))) &&
+            SUCCEEDED(dev_->CreateDescriptorHeap(&hd, IID_PPV_ARGS(&out.pq_heap)))) {
+            D3D12_CPU_DESCRIPTOR_HANDLE at = out.pq_heap->GetCPUDescriptorHandleForHeapStart();
+            const D3D12_SHADER_RESOURCE_VIEW_DESC sv = plain_view(DXGI_FORMAT(g.result_format));
+            dev_->CreateShaderResourceView(out.result.Get(), &sv, at);
+            at.ptr += srv_size_;
+            dev_->CreateUnorderedAccessView(out.pq.Get(), nullptr, nullptr, at);
+        } else {
+            out.pq.Reset(), out.pq_heap.Reset();
+            if (log())
+                fprintf(log_, "fg: no room for the HDR10 copy; no NVIDIA frame generation on these pictures\n"), fflush(log_);
+        }
+    }
     // The sun pass's picture (without the memory for it, or without the pass, no sun here: the game's picture).
     if (SUCCEEDED(hr) && g.sun && (sun_pso_ || map_sun_pso_)) {
         D3D12_RESOURCE_DESC d{};

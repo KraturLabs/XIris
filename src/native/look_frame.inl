@@ -250,7 +250,7 @@ bool make_window_image() {
     // An HDR world's light beside W (the helper's float result this frame, not a check view): to the screen at Present.
     const bool hdr=helper_handed_ && helper_hdr_ && !helper_between_shown_ && !motion_view_srv_.ptr;
     look_passes_.window(out.rtv_handle(this,0),w,h,world,source_w,source_h,layer ? &names : nullptr,look_used_.resize!=0,nullptr,
-        motion_view_srv_.ptr ? 0.f : look_used_.sharpen,nullptr,nullptr,outlined ? &outline : nullptr,hdr);   // (not a check view)
+        motion_view_srv_.ptr ? 0.f : look_used_.sharpen,nullptr,nullptr,outlined ? &outline : nullptr,hdr ? &hdr_world_ : nullptr);   // (not a check view)
     if (hdr) hdr_world_frame_=r_.frame;
     if (r_.frame_times) { r_.ensure_open(); r_.frame_times->gpu_mark(r_.list,FrameTimes::WindowEnd); }
     if (helper_handed_) r_.transition(helper_out,helper_out_state,D3D12_RESOURCE_STATE_COMMON);
@@ -341,6 +341,7 @@ ScreenWatch screen_watch_;
 ScreenHdr screen_hdr_{};
 uint32_t hdr_asked_=0;
 uint64_t hdr_world_frame_=UINT64_MAX;   // the frame the window pass last wrote the HDR world
+LookPasses::Picture hdr_world_;          // its picture (the window's size; 88 MB at 5120 x 2160)
 bool hdr_refused_=false;   // a switch to HDR10 failed: not tried again until the screen or the setting changes
 void hdr_frame() {
     if (r_.frame%30==1 && screen_watch_.changed(r_.hwnd)) {
@@ -350,7 +351,10 @@ void hdr_frame() {
             !screen_hdr_.found ? "was not found" : screen_hdr_.on ? "shows HDR" : "shows SDR",screen_hdr_.peak,screen_hdr_.white);
     }
     if (look_.hdr!=hdr_asked_) { hdr_asked_=look_.hdr; hdr_refused_=false; }
-    if (!r_.hdr || !helper_hdr_) look_passes_.drop_hdr();   // (no HDR world: its picture goes)
+    if (!r_.hdr || !helper_hdr_) {   // (no HDR world: its pictures go)
+        look_passes_.drop(hdr_world_);
+        framegen_worlds_drop();
+    }
     r_.hdr_peak=look_.hdr_peak>0 ? look_.hdr_peak : screen_hdr_.peak>0 ? screen_hdr_.peak : 1000.f;
     // shortcut: Windows' SDR content brightness is read when the screen changes, not when its slider moves; re-read it if players ask.
     r_.hdr_white=look_.hdr_white>0 ? (std::max)(look_.hdr_white,80.f) : screen_hdr_.white>0 ? screen_hdr_.white : 203.f;

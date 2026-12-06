@@ -803,7 +803,7 @@ namespace xi12::native
 				if (presenter_.running()) framegen_present(bb, producer);
 				else {   // (frame generation just stopped)
 					framegen_between_wait(true);
-					if (r_.hdr && hdr_world_frame_ == r_.frame) r_.hdr_world = look_passes_.hdr_world();   // (this frame's HDR world)
+					if (r_.hdr && hdr_world_frame_ == r_.frame) r_.hdr_world = look_passes_.read(hdr_world_);   // (this frame's HDR world)
 					r_.present(bb->res, bb->state, producer);
 				}
 			}

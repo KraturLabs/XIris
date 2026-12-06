@@ -18,7 +18,7 @@ bool FramePresenter::start(Renderer &r) {
     made = made && SUCCEEDED(r.dev->CreateCommandList(0, D3D12_COMMAND_LIST_TYPE_DIRECT, alloc_[0], nullptr, IID_PPV_ARGS(&list_)));
     if (made) list_->Close();
     if (made && !views_) {
-        const D3D12_DESCRIPTOR_HEAP_DESC hd{D3D12_DESCRIPTOR_HEAP_TYPE_CBV_SRV_UAV, kSlots * (kMade + 1), D3D12_DESCRIPTOR_HEAP_FLAG_SHADER_VISIBLE, 0};
+        const D3D12_DESCRIPTOR_HEAP_DESC hd{D3D12_DESCRIPTOR_HEAP_TYPE_CBV_SRV_UAV, 2 * kWorlds, D3D12_DESCRIPTOR_HEAP_FLAG_SHADER_VISIBLE, 0};
         made = SUCCEEDED(r.dev->CreateDescriptorHeap(&hd, IID_PPV_ARGS(&views_)));
         view_size_ = r.dev->GetDescriptorHandleIncrementSize(D3D12_DESCRIPTOR_HEAP_TYPE_CBV_SRV_UAV);
         rtv_ = r.rtv_cpu.alloc();
@@ -99,13 +99,16 @@ unsigned FramePresenter::next() {
 }
 
 void FramePresenter::show(ID3D12Resource *const *made, unsigned count, ID3D12Resource *real, uint64_t ready, double interval,
-                          const volatile uint8_t *skip) {
+                          const volatile uint8_t *skip, const Worlds &worlds) {
     const unsigned k = current_;   // (the set next() gave out last)
     if (renderer_->hdr) {   // this set's views (next() saw its last use done)
         D3D12_CPU_DESCRIPTOR_HANDLE at = views_->GetCPUDescriptorHandleForHeapStart();
         at.ptr += SIZE_T(k) * (kMade + 1) * view_size_;
-        for (unsigned i = 0; i <= kMade; ++i, at.ptr += view_size_)
+        for (unsigned i = 0; i <= kMade; ++i, at.ptr += view_size_) {
             if (ID3D12Resource *p = i == kMade ? real : i < count ? made[i] : nullptr) renderer_->dev->CreateShaderResourceView(p, nullptr, at);
+            if (ID3D12Resource *w = i == kMade ? worlds.real : i < count ? worlds.made[i] : nullptr)
+                renderer_->dev->CreateShaderResourceView(w, nullptr, {at.ptr + SIZE_T(kWorlds) * view_size_});
+        }
     }
     // The game's own cadence, as it hands its frames over (the presenter's pace never feeds back into it: measured where
     // the presenter took them, a slow pair widened the spacing, which slowed the next pair, and the game with it).
@@ -123,7 +126,7 @@ void FramePresenter::show(ID3D12Resource *const *made, unsigned count, ID3D12Res
             Job &j = pending_[queued_++] = Job{};
             j.count = (std::min)(count, kMade);
             for (unsigned i = 0; i < j.count; ++i) j.made[i] = made[i];
-            j.real = real, j.ready = ready, j.interval = interval, j.spacing = spacing_, j.slot = k, j.skip = skip;
+            j.real = real, j.ready = ready, j.interval = interval, j.spacing = spacing_, j.slot = k, j.skip = skip, j.worlds = worlds;
         } else slot_value_[k] = 0;   // (cannot happen: next() waited for this set's last job)
     }
     wake_.notify_all();
@@ -142,7 +145,7 @@ void FramePresenter::until(LARGE_INTEGER when) {
     do { YieldProcessor(); QueryPerformanceCounter(&now); } while (now.QuadPart < when.QuadPart);
 }
 
-bool FramePresenter::present(ID3D12Resource *picture, unsigned view) {
+bool FramePresenter::present(ID3D12Resource *picture, unsigned view, const float *tint) {
     Renderer &r = *renderer_;
     const unsigned i = ring_++ % kLists;
     while (fence_->GetCompletedValue() < alloc_value_[i]) {
@@ -161,7 +164,8 @@ bool FramePresenter::present(ID3D12Resource *picture, unsigned view) {
         list_->SetDescriptorHeaps(1, &views_);
         D3D12_GPU_DESCRIPTOR_HANDLE at = views_->GetGPUDescriptorHandleForHeapStart();
         at.ptr += UINT64(view) * view_size_;
-        r.to_screen(list_, target, r.rtv_cpu.at(rtv_), at);
+        const D3D12_GPU_DESCRIPTOR_HANDLE world{tint ? at.ptr + UINT64(kWorlds) * view_size_ : 0};
+        r.to_screen(list_, target, r.rtv_cpu.at(rtv_), at, world, tint);
     } else {
         b.Transition = {target, D3D12_RESOURCE_BARRIER_ALL_SUBRESOURCES, D3D12_RESOURCE_STATE_PRESENT, D3D12_RESOURCE_STATE_COPY_DEST};
         list_->ResourceBarrier(1, &b);
@@ -224,7 +228,7 @@ void FramePresenter::run() {
                     until(at);   // (the first no sooner than a step after the last real frame, each next a step after it)
                 }
                 QueryPerformanceCounter(&last_made_);
-                present(j.made[i], j.slot * (kMade + 1) + i);
+                present(j.made[i], j.slot * (kMade + 1) + i, j.worlds.made[i] ? j.worlds.tint : nullptr);
                 ++made_shown_;
             }
             if (!vsync) {
@@ -234,7 +238,7 @@ void FramePresenter::run() {
             }
         } else if (j.count)
             skipped_ += j.count;   // the next frame is already here: the real one at once
-        present(j.real, j.slot * (kMade + 1) + kMade);
+        present(j.real, j.slot * (kMade + 1) + kMade, j.worlds.real ? j.worlds.tint : nullptr);
         QueryPerformanceCounter(&last_real_);
         ++shown_;
         {

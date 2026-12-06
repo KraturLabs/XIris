@@ -39,15 +39,19 @@ public:
     // layers: frame generation's two interface layers (the window's size; the window image black and white under the
     // game's interface), laid over the result as black + (white - black) x result. moved: a made frame's names, each taken
     // from its rectangle to where it is moved (and none left where it was).
+    // A picture of our own: a render target, or (writes) a compute pass's; each with a view to read it.
+    struct Picture { Microsoft::WRL::ComPtr<ID3D12Resource> res; D3D12_RESOURCE_STATES state = D3D12_RESOURCE_STATE_COMMON;
+                     UINT srv = UINT_MAX, view = UINT_MAX, width = 0, height = 0; bool writes = false; };
+    bool make(Picture &p, UINT w, UINT h, DXGI_FORMAT format, bool writes);   // (kept when already that size)
+    void drop(Picture &p);   // (once the GPU is past it)
+    D3D12_CPU_DESCRIPTOR_HANDLE read(Picture &p);   // ready to read (PIXEL_SHADER_RESOURCE); none made: {}
+    // hdr: the world's light also into this HDR world picture (floats: above white kept; made at the window's size).
+    // pq: `world` is in HDR10's form with this white over 10000 nits (NVIDIA's made frames, look::between_pq); 0: as is.
     void window(D3D12_CPU_DESCRIPTOR_HANDLE target, UINT width, UINT height, D3D12_CPU_DESCRIPTOR_HANDLE world,
                 UINT world_width, UINT world_height, const D3D12_CPU_DESCRIPTOR_HANDLE *names, bool sharp,
                 const float *tint = nullptr, float sharpen = 0.f,   // sharpen: after DLSS, 0 to 1 (1:1 only)
                 const D3D12_CPU_DESCRIPTOR_HANDLE *layers = nullptr, const MovedNames *moved = nullptr,
-                const Outline *outline = nullptr,
-                bool hdr = false);   // hdr: the world's light also into the HDR world picture (floats: above white kept)
-    // The HDR world picture the last window pass with `hdr` wrote (the window's size), ready to read; none: {}.
-    D3D12_CPU_DESCRIPTOR_HANDLE hdr_world();
-    void drop_hdr() { drop(hdr_); }   // once no HDR world is wanted (88 MB at 5120 x 2160)
+                const Outline *outline = nullptr, Picture *hdr = nullptr, float pq = 0.f);
     // DLSS's effects mask into `target` (R8): where `after` differs from `before` (both the world picture's size), times `gain`.
     bool mask(D3D12_CPU_DESCRIPTOR_HANDLE target, UINT width, UINT height, D3D12_CPU_DESCRIPTOR_HANDLE after,
               D3D12_CPU_DESCRIPTOR_HANDLE before, float gain);
@@ -67,17 +71,12 @@ private:
               const D3D12_CPU_DESCRIPTOR_HANDLE *motion = nullptr,  // t6: the motion picture (else nothing bound there)
               const D3D12_CPU_DESCRIPTOR_HANDLE *ink = nullptr,     // t7: Cel Shading's lines
               const D3D12_CPU_DESCRIPTOR_HANDLE *before = nullptr); // t8: their history
-    // Cel Shading's own pictures: a render target, or (writes) a compute pass's; each with a view to read it.
-    struct Picture { Microsoft::WRL::ComPtr<ID3D12Resource> res; D3D12_RESOURCE_STATES state = D3D12_RESOURCE_STATE_COMMON;
-                     UINT srv = UINT_MAX, view = UINT_MAX, width = 0, height = 0; bool writes = false; };
-    bool make(Picture &p, UINT w, UINT h, DXGI_FORMAT format, bool writes);   // (kept when already that size)
-    void drop(Picture &p);
     bool lines(const Outline &o, UINT w, UINT h, const float *constants, D3D12_CPU_DESCRIPTOR_HANDLE &out);
     Renderer *r_ = nullptr;
     Microsoft::WRL::ComPtr<ID3D12RootSignature> root_, move_root_;
     Microsoft::WRL::ComPtr<ID3D12PipelineState> window_pso_, window_hdr_pso_, depth_pso_, mask_pso_, interface_pso_, ink_pso_, steady_pso_,
         clear_pso_, move_pso_, fill_pso_;
-    Picture ink_, steady_[2], shapes_, moved_depth_, moved_kind_, hdr_;
+    Picture ink_, steady_[2], shapes_, moved_depth_, moved_kind_;   // Cel Shading's
     unsigned steady_now_ = 0;                  // the history: steady_[steady_now_]
     uint64_t steady_frame_ = UINT64_MAX;       // the frame it was written
 };

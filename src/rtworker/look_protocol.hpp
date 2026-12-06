@@ -13,7 +13,7 @@
 #include <windows.h>
 
 namespace xi12::look {
-constexpr uint32_t magic = 0x4B4F4F4C, version = 47;   // 47: an HDR world's sunlight and sky; 46: an HDR world; 32: the effects mask; 33: the true picture; 34: path tracing; 35: each area's fog; 36: the air, the painted colours' dial; 37: the sky's rings; 38: which surfaces mirror, lamp halos, still water; 39: path tracing and streaks in the eyes; 40: frame generation; 41: its answer on a fence of its own ("<mapping>-between"); 42: FSR; 43: FSR frame generation; 44: AMD's Ray Regeneration; 45: sun capabilities   // 'LOOK'; the parked ray role's block has its own magic
+constexpr uint32_t magic = 0x4B4F4F4C, version = 48;   // 48: an HDR world's made frames (NVIDIA's in HDR10's form); 47: an HDR world's sunlight and sky; 46: an HDR world; 32: the effects mask; 33: the true picture; 34: path tracing; 35: each area's fog; 36: the air, the painted colours' dial; 37: the sky's rings; 38: which surfaces mirror, lamp halos, still water; 39: path tracing and streaks in the eyes; 40: frame generation; 41: its answer on a fence of its own ("<mapping>-between"); 42: FSR; 43: FSR frame generation; 44: AMD's Ray Regeneration; 45: sun capabilities   // 'LOOK'; the parked ray role's block has its own magic
 enum : LONG { Starting = 0, Ready = 1, Failed = 2, Stopped = 3 };
 constexpr DWORD exit_other_version = 4;   // the helper's exit code when this block is another XIris version's
 enum : uint32_t { ModeOff = 0, ModeCopy = 1, ModeMark = 2 };
@@ -55,7 +55,7 @@ struct alignas(8) Generation {
     // bits 4 and 5: its model (0 NVIDIA's default, 1 D, 2 E, 3 F). Switching either publishes a new generation, as a
     // DLSS mode does.
     // Bit 8 (version 40, flat only): frame generation on these pictures: the generation has "<mapping>-g<n>-between" (the
-    // result's format and size, unordered access) and the helper makes NVIDIA's frame generation for them before it
+    // result's size, between_format, unordered access) and the helper makes NVIDIA's frame generation for them before it
     // acknowledges the generation (Control::between_state says how that went).
     // Bits 9 and 10 (version 41): the frames it makes between two, less one (0: 2x; 1: 3x, with "between2"; 2: 4x, with
     // "between2" and "between3"), each a picture as "between" is.
@@ -75,6 +75,15 @@ constexpr uint32_t GenerationRegen = 1u << 14;
 // Bit 15 (version 46, flat only): an HDR world: the result is R16G16B16A16_FLOAT and the light above white is kept in it
 // (the sun pass's picture float too, DLSS and FSR told the picture is HDR); the renderer sends it to an HDR screen.
 constexpr uint32_t GenerationHdr = 1u << 15;
+// With bit 8 too (version 48): frame generation's made frames keep that light. AMD's maker takes the float result as it is;
+// NVIDIA's keeps nothing above white in float, so it gets the result in HDR10's own form, as an HDR game's screen picture
+// is: R10G10B10A2, PQ of the light at between_pq_white nits for 1 (the helper's copy), and its made frames ("between")
+// come out so; the renderer's window pass reads them back.
+inline bool between_pq(uint32_t before) {
+    return (before & GenerationHdr) && (before & GenerationBetween) && !(before & GenerationBetweenFsr);
+}
+constexpr float between_pq_white = 203.f;
+inline uint32_t between_format(const Generation &g) { return between_pq(g.before) ? 24u /* DXGI_FORMAT_R10G10B10A2_UNORM */ : g.result_format; }
 inline uint32_t generation_upscaler(const Generation &g) { return g.before & GenerationFsr ? UpscalerFsr : UpscalerDlss; }
 constexpr unsigned max_between = 3;   // made frames between two at most (4x)
 // Frame generation's "do not show the made frames" ("<mapping>-fgskip", version 41, a shared buffer made with the link):
