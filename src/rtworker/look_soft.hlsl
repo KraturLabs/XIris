@@ -63,7 +63,8 @@ cbuffer job : register(b0) { Step job; };
 // The air (air_light): `air_fog` the game's fog colour, w ground mist's strength (0: none); `air_up` the world's up in the
 // view's space, w how thick the air is against the start (1); `air_sun` the sun's or moon's colour, w the screen
 // streaks' strength (0: none). `air` (path tracing) reads the result's size from mask.yz.
-cbuffer steps : register(b1) { Step sun_step, lamp_step, ao_step, shaft_step; uint4 mask; float4 air_fog, air_up, air_sun; };
+// `hdr`: an HDR world's dials (1: as the game draws it): x the sun's or moon's share on a lit surface, y the open sky.
+cbuffer steps : register(b1) { Step sun_step, lamp_step, ao_step, shaft_step; uint4 mask; float4 air_fog, air_up, air_sun, hdr; };
 #define SEARCH 12   // taps each way in the blocker search
 #define TENT 6      // taps each way in the filter
 float view_w(float d, Step s) { return s.depth_map.x / (d - s.depth_map.y); }
@@ -240,8 +241,10 @@ void compose(uint3 id : SV_DispatchThreadID) {
             float shadow = here.x;
             if (edges[id.xy >> 4])
                 shadow = soften(crossed, int2(id.xy), int2(0, 1), here, sun_step).x;
-            p.rgb = stored(c.rgb - sun_term[uint3(id.xy, 0)].rgb * (sun_step.soft.z * shadow));
-        }
+            // (the share at the sun's dial, less the shadow's)
+            p.rgb = stored(c.rgb + sun_term[uint3(id.xy, 0)].rgb * (hdr.x - 1 - hdr.x * sun_step.soft.z * shadow));
+        } else if (hdr.y != 1 && depth[id.xy] >= 1)   // the open sky (nothing drawn there) at its dial
+            p.rgb = stored(c.rgb * hdr.y);
     }
     if (mask.x & 4) {   // the lamps': where no lamp lights, the picture as it is
         const float2 here = lamp_crossed[id.xy];

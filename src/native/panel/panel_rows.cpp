@@ -67,7 +67,7 @@ const std::unordered_map<std::string, Form> &commands() {
         { "look", onoff },
         { "preset", cmd("preset", word(1, { "low", "medium", "high", "ultra", "off" }, "off")) },
         { "world", [](const std::string &s) { const double v = number_or(s, 100); return "world " + (v == 0 ? "game" : v == 100 ? "screen" : tostring(v)); } },
-        { "vsync", cmd_switch("vsync") }, { "hdr", cmd_switch("hdr") }, { "hdr_white", cmd_number("hdr white") }, { "hdr_peak", cmd_number("hdr peak") }, { "detail", cmd_switch("detail") }, { "aniso", cmd_switch("aniso") }, { "sharpen", cmd_number("sharpen") },
+        { "vsync", cmd_switch("vsync") }, { "hdr", cmd_switch("hdr") }, { "hdr_white", cmd_number("hdr white") }, { "hdr_peak", cmd_number("hdr peak") }, { "hdr_sun", cmd_number("hdr sun") }, { "hdr_sky", cmd_number("hdr sky") }, { "detail", cmd_switch("detail") }, { "aniso", cmd_switch("aniso") }, { "sharpen", cmd_number("sharpen") },
         { "cel", cmd_switch("cel") }, { "cel_outline", cmd_number("cel outline") }, { "cel_width", cmd_number("cel width") }, { "cel_detail", cmd_number("cel detail") },
         { "cel_fade", cmd_number("cel fade") }, { "cel_shade", cmd_number("cel shade") }, { "cel_tones", cmd_number("cel tones") },
         { "fps_limit", [](const std::string &s) { const double v = number_or(s, 1); return "fps " + (v == 0 ? "off" : v == 1 ? "screen" : tostring(v)); } },
@@ -213,6 +213,10 @@ std::vector<Row> display(const C &c) {
             { 1000, "1000 nits" }, { 1500, "1500 nits" }, { 2000, "2000 nits" } }, "How bright the world's brightest light may get: "
             "sunlit stone, lamps, the sun's glare. Screen's Own uses the peak your screen reports to Windows; set it lower if "
             "highlights look harsh, higher if they look clipped.").indent(1).off(!c.on("hdr")),
+        slider("hdr_sun", "Sunlight Brightness", 100, 300, PCT, 100, "How bright sunlit and moonlit surfaces get in HDR, against the "
+            "game's own. Shadows stay as they are. 100%: as the game draws it. Not yet with Frame Generation.").indent(1).off(!c.on("hdr")),
+        slider("hdr_sky", "Sky Brightness", 100, 300, PCT, 100, "How bright the sky gets in HDR, against the game's own. "
+            "100%: as the game draws it. Not yet with Frame Generation.").indent(1).off(!c.on("hdr")),
         choice("fps_limit", "Max FPS", { { 0, "Unlimited" }, { 1, "Match Display" }, { 30, "30" }, { 60, "60" }, { 90, "90" },
             { 120, "120" }, { 144, "144" }, { 165, "165" }, { 240, "240" }, { 360, "360" } }, std::string("Caps the frame rate; the game "
             "keeps its normal speed at any rate. Match Display: the refresh rate with V-Sync, a little under it without "
@@ -860,7 +864,7 @@ std::string command(const std::string &key, const std::string &value) {
 // after it), what shapes the sun (its cut-outs, its characters, the tuning) before the sun, what path tracing needs before
 // path tracing, DLSS last.
 const std::vector<std::string> &order() {
-    static const std::vector<std::string> list = { "look", "preset", "world", "vsync", "hdr", "hdr_white", "hdr_peak", "fps_limit", "fps_background", "cutscene_speed",
+    static const std::vector<std::string> list = { "look", "preset", "world", "vsync", "hdr", "hdr_white", "hdr_peak", "hdr_sun", "hdr_sky", "fps_limit", "fps_background", "cutscene_speed",
         "detail", "aniso", "sharpen", "cel", "cel_outline", "cel_width", "cel_detail", "cel_fade", "cel_shade", "cel_tones", "sun_cutouts",
         "sun_characters", "sun_rock", "rock_soft",
         "plant_self", "sun_layers", "sun_layers_drawn", "sun_all", "sun_size", "sun_soft", "sun_maps", "sun_horizon_height", "sun_horizon", "sun_tilt", "night",

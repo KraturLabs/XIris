@@ -13,7 +13,7 @@
 #include <windows.h>
 
 namespace xi12::look {
-constexpr uint32_t magic = 0x4B4F4F4C, version = 46;   // 46: an HDR world; 32: the effects mask; 33: the true picture; 34: path tracing; 35: each area's fog; 36: the air, the painted colours' dial; 37: the sky's rings; 38: which surfaces mirror, lamp halos, still water; 39: path tracing and streaks in the eyes; 40: frame generation; 41: its answer on a fence of its own ("<mapping>-between"); 42: FSR; 43: FSR frame generation; 44: AMD's Ray Regeneration; 45: sun capabilities   // 'LOOK'; the parked ray role's block has its own magic
+constexpr uint32_t magic = 0x4B4F4F4C, version = 47;   // 47: an HDR world's sunlight and sky; 46: an HDR world; 32: the effects mask; 33: the true picture; 34: path tracing; 35: each area's fog; 36: the air, the painted colours' dial; 37: the sky's rings; 38: which surfaces mirror, lamp halos, still water; 39: path tracing and streaks in the eyes; 40: frame generation; 41: its answer on a fence of its own ("<mapping>-between"); 42: FSR; 43: FSR frame generation; 44: AMD's Ray Regeneration; 45: sun capabilities   // 'LOOK'; the parked ray role's block has its own magic
 enum : LONG { Starting = 0, Ready = 1, Failed = 2, Stopped = 3 };
 constexpr DWORD exit_other_version = 4;   // the helper's exit code when this block is another XIris version's
 enum : uint32_t { ModeOff = 0, ModeCopy = 1, ModeMark = 2 };
@@ -343,6 +343,9 @@ struct alignas(8) Slot {
     uint32_t water_count;
     float water_height[16];
     float water_box[16][4];
+    // An HDR world's dials (47; read only with GenerationHdr, 1 to 3, 1: as the game draws it): `hdr_sun` the sun's or
+    // moon's share on each lit surface (its shadow as before), `hdr_sky` the open sky (where nothing was drawn).
+    float hdr_sun, hdr_sky;
     Lamp lamp[max_lamps];
     Body body[max_bodies];
 };
@@ -416,8 +419,8 @@ static_assert(offsetof(Slot, sr) == 312 && offsetof(Slot, sun_strength) == 344 &
               offsetof(Slot, sun_turned) == 380 && offsetof(Slot, sun_own) == 384 && offsetof(Slot, bounce) == 388 &&
               offsetof(Slot, bounce_first) == 396 && offsetof(Slot, bounce_fill) == 468 && offsetof(Slot, bounce_view) == 476 && offsetof(Slot, eye) == 480 &&
               offsetof(Slot, lamp_count) == 496 && offsetof(Slot, lamp_direct) == 504 && offsetof(Slot, ao_strength) == 512 && offsetof(Slot, shaft_strength) == 528 && offsetof(Slot, bounce_middle) == 544 && offsetof(Slot, right) == 560 && sizeof(Slot::Eye) == 296 &&
-              offsetof(Slot, lamp_kinds) == 856 && offsetof(Slot, edge) == 992 && offsetof(Slot, traced) == 1000 && offsetof(Slot, mist) == 1064 && offsetof(Slot, sky_rings) == 1080 && offsetof(Slot, halos) == 1216 && offsetof(Slot, water) == 1224 && offsetof(Slot, lamp) == 1552 &&
-              sizeof(Lamp) == 32 && offsetof(Slot, body) == 17936 && sizeof(Slot) == 21008,
+              offsetof(Slot, lamp_kinds) == 856 && offsetof(Slot, edge) == 992 && offsetof(Slot, traced) == 1000 && offsetof(Slot, mist) == 1064 && offsetof(Slot, sky_rings) == 1080 && offsetof(Slot, halos) == 1216 && offsetof(Slot, water) == 1224 && offsetof(Slot, hdr_sun) == 1552 && offsetof(Slot, lamp) == 1560 &&
+              sizeof(Lamp) == 32 && offsetof(Slot, body) == 17944 && sizeof(Slot) == 21016,
               "the slot's layout is part of the ABI");
 static_assert(offsetof(Control, sr_state) == 64 && offsetof(Control, link_serial) == 88 && offsetof(Control, generation) == 96 &&
               offsetof(Control, published) == 144, "the control block's layout is part of the ABI");

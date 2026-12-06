@@ -115,7 +115,7 @@ constexpr uint32_t kEyeCells = 32 * 18;   // the eye's measure (kShader `measure
 constexpr unsigned kHeapSize = 4;
 // The sun pass's constants (look_sun.hlsl `job`); `casters`: the scenery's structure is bound at t0, the bodies' at t5;
 // the view (L6 step A's check view; with our own light, sun only and no sun); our own sun light; `gate`: the turned
-// faces' rule; `edge`: lens-edge lighting's angle, its tangent squared (0: off).
+// faces' rule; `edge`: lens-edge lighting's angle, its tangent squared (0: off); light[3]: an HDR world's dials (hdr_dials).
 struct SunJob {
     float inverse_view[16], projection[4], depth_map[4], size[4], jitter[4], light[4];
     uint32_t casters[4];
@@ -151,6 +151,7 @@ struct BounceJob {
     float water_box[16][4];             // the water's surface: each piece's box on the ground; water_height: their
     float water_height[16];             // heights; water_set: how many, the mirror's strength
     float water_set[4];
+    float hdr[4];                       // an HDR world's dials: the sun's share, the open sky (hdr_dial; 1: as drawn)
 };
 // look_lamps.hlsli's lamp_job: this job's lamps and torches and a grid of world columns over their reach, each column
 // listing the lamps that can touch it, so a pixel of the picture or a meter's spot looks at those alone; one block a ring
@@ -181,8 +182,9 @@ struct ComposeSteps {
     SoftJob sun, lamp, ao, shaft;
     uint32_t mask[4];                   // x: the steps; y, z (look_soft.hlsl's `air`): the result's size
     float air_fog[4], air_up[4], air_sun[4];   // the air (look_soft.hlsl's air_light)
+    float hdr[4];                       // an HDR world's dials: the sun's share, the open sky (hdr_dial; 1: as drawn)
 };
-static_assert(sizeof(ComposeSteps) == 320, "look_soft.hlsl's steps");
+static_assert(sizeof(ComposeSteps) == 336, "look_soft.hlsl's steps");
 constexpr UINT64 kComposeBlock = 512;
 constexpr unsigned kComposeSlots = 4;   // each eye's, and its step before lamps that write the picture
 enum : uint32_t { ComposeOnLit = 1, ComposeSun = 2, ComposeLamps = 4, ComposeAo = 8, ComposeShafts = 16 };
@@ -193,7 +195,7 @@ constexpr uint32_t kSunTable = 0, kLampTable = 12, kAoTable = 24, kRayTables = 3
 // pictures that tell Ray Reconstruction of each surface and how far each mirror ray went, then the picture before effects
 // and each pixel's own colour as layered (t10).
 constexpr uint32_t kTraceTable = kRayTables, kTraceViews = 8, kGenerationViews = kTraceTable + kTraceViews;
-static_assert(sizeof(BounceJob) == 1008 && sizeof(BounceJob) <= kBounceSecond && kBounceSecond + sizeof(BounceJob) <= kBounceThird &&
+static_assert(sizeof(BounceJob) == 1024 && sizeof(BounceJob) <= kBounceSecond && kBounceSecond + sizeof(BounceJob) <= kBounceThird &&
               kBounceThird + sizeof(BounceJob) <= kBounceBlock && kBounceBlock % 256 == 0 && kBounceSecond % 256 == 0 &&
               kBounceThird % 256 == 0, "look_bounce.hlsl's job (VR: a second at kBounceSecond, a third at kBounceThird)");
 constexpr uint32_t kBounceRays = 128;   // look_bounce.hlsl's RAYS
@@ -204,6 +206,22 @@ constexpr uint32_t kBounceRays = 128;   // look_bounce.hlsl's RAYS
 // The sun pass's picture: 8-bit, or float in an HDR world (its light above white kept).
 DXGI_FORMAT lit_format(const Generation &g) {
     return g.before & GenerationHdr ? DXGI_FORMAT_R16G16B16A16_FLOAT : DXGI_FORMAT_R8G8B8A8_UNORM;
+}
+// An HDR world's dial (Slot::hdr_sun, hdr_sky: 1 to 3); without one 1, the light as the game draws it.
+float hdr_dial(const Generation &g, float dial) {
+    return (g.before & GenerationHdr) && dial > 1.f ? (dial < 3.f ? dial : 3.f) : 1.f;
+}
+// Both as the sun pass's light.w carries them (look_sun.hlsl's sun_dial, sky_dial): hundredths, the sun's in the low
+// half, the sky's in the high.
+float hdr_dials(const Generation &g, const Slot &slot) {
+    const uint32_t bits = uint32_t(hdr_dial(g, slot.hdr_sun) * 100.f + 0.5f) | uint32_t(hdr_dial(g, slot.hdr_sky) * 100.f + 0.5f) << 16;
+    float f;
+    std::memcpy(&f, &bits, sizeof f);
+    return f;
+}
+// ... as the compose steps' and path tracing's float4 (x the sun's, y the sky's).
+void hdr_dials(const Generation &g, const Slot &slot, float (&to)[4]) {
+    to[0] = hdr_dial(g, slot.hdr_sun), to[1] = hdr_dial(g, slot.hdr_sky), to[2] = to[3] = 0.f;
 }
 void air_steps(const Slot &slot, const SunJob &j, const SoftJob &sj, ComposeSteps &steps) {
     SoftJob hj = sj;
@@ -1560,11 +1578,12 @@ bool Helper::sun_pass(ID3D12GraphicsCommandList2 *list, Opened &g, const Slot &s
     j.jitter[0] = slot.sun_jitter[0], j.jitter[1] = slot.sun_jitter[1];   // the draws' own shift
     j.jitter[2] = slot.sun_strength < 0.f ? 0.f : slot.sun_strength > 1.f ? 1.f : slot.sun_strength;   // the strength
     j.jitter[3] = mip_bias;
-    j.light[0] = lx / len, j.light[1] = ly / len, j.light[2] = lz / len, j.light[3] = 4000.f;
+    j.light[0] = lx / len, j.light[1] = ly / len, j.light[2] = lz / len;
     j.casters[0] = maps || tlas != 0, j.casters[1] = bodies != 0;   // (the maps hold both)
     // The view: L6 step A's check view (1); with our own light also sun only (2) and no sun (3), without it the picture.
     j.casters[2] = slot.sun_own ? (slot.sun_view <= 3 ? slot.sun_view : 0u) : slot.sun_view == 1 ? 1u : 0u;
     j.casters[3] = slot.sun_own != 0;   // our own sun and moon light
+    j.light[3] = j.casters[2] == 0 ? hdr_dials(g.desc, slot) : 0.f;   // an HDR world's dials, in the picture (0: none)
     // the turned faces' rule, its gate within the command's range (0, or not a number: off; never with our own
     // light, which has no turned faces).
     const float gate = slot.sun_own ? 0.f : slot.sun_turned;
@@ -1658,6 +1677,7 @@ bool Helper::sun_pass(ID3D12GraphicsCommandList2 *list, Opened &g, const Slot &s
     steps.sun = sj, steps.lamp = lsj, steps.ao = aj;
     air_steps(slot, j, sj, steps);
     if (g.desc.before & GenerationHdr) steps.mask[3] |= 2;   // an HDR world: nothing clipped at white
+    hdr_dials(g.desc, slot, steps.hdr);
     // Lamps that write the picture themselves (hard lamp shadows, the lamp ball check) follow the sun's last step; else
     // every ray pass runs back to back, each into its own pictures (they read the same depth and surfaces, and fill the
     // card's idle time), and the filters after them.
@@ -2581,6 +2601,8 @@ bool Helper::traced_pass(ID3D12GraphicsCommandList2 *list, Opened &g, const Slot
     std::memcpy(&j.traced[2], &body_dial, sizeof body_dial);
     const float picked = slot.traced_set[TracedLamps];
     j.traced[3] = picked >= 0.5f ? (picked >= 1.5f ? 2u : 1u) : 0u;
+    if (!j.traced[1]) hdr_dials(g.desc, slot, j.hdr);   // an HDR world's dials, in the picture (no check view)
+    else j.hdr[0] = j.hdr[1] = 1.f;
     std::memcpy(bounce_constant_values_ + at, &j, sizeof j);
     D3D12_RESOURCE_BARRIER b[6]{};
     ID3D12Resource *written[6] = {g.trace_colour.Get(), g.trace_albedo.Get(), g.trace_normal.Get(), g.trace_specular.Get(), g.trace_far.Get(),
@@ -2643,7 +2665,7 @@ bool Helper::traced_air(ID3D12GraphicsCommandList2 *list, Opened &g, const Slot 
     j.size[0] = float(width), j.size[1] = float(height), j.size[2] = 1.f / float(width), j.size[3] = 1.f / float(height);
     j.jitter[0] = slot.sun_jitter[0], j.jitter[1] = slot.sun_jitter[1];
     j.jitter[3] = mip_bias;
-    j.light[0] = lx / len, j.light[1] = ly / len, j.light[2] = lz / len, j.light[3] = 4000.f;
+    j.light[0] = lx / len, j.light[1] = ly / len, j.light[2] = lz / len;   // (light[3] 0: no dials, the walk alone)
     j.casters[0] = tlas != 0, j.casters[1] = bodies != 0;
     j.casters[3] = slot.sun_own != 0;
     j.streaks = slot.streaks > 0.f ? 1.f : 0.f;

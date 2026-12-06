@@ -523,3 +523,7 @@ How bright white is: menus, chat and the game's own whites. Windows' Setting fol
 Peak Brightness=ピーク輝度
 Screen's Own=画面の値
 How bright the world's brightest light may get: sunlit stone, lamps, the sun's glare. Screen's Own uses the peak your screen reports to Windows; set it lower if highlights look harsh, higher if they look clipped.=世界の最も明るい光（日の当たる石、ランプ、太陽のまぶしさ）がどこまで明るくなるかです。「画面の値」は画面が Windows に伝えるピーク輝度を使います。ハイライトがきつく見えるなら下げ、白飛びして見えるなら上げてください。
+Sunlight Brightness=日光の明るさ
+How bright sunlit and moonlit surfaces get in HDR, against the game's own. Shadows stay as they are. 100%: as the game draws it. Not yet with Frame Generation.=HDR で日光や月光の当たる面を、ゲーム本来と比べてどれだけ明るくするかです。影はそのままです。100%：ゲームの描画どおり。フレーム生成中はまだ対応していません。
+Sky Brightness=空の明るさ
+How bright the sky gets in HDR, against the game's own. 100%: as the game draws it. Not yet with Frame Generation.=HDR で空を、ゲーム本来と比べてどれだけ明るくするかです。100%：ゲームの描画どおり。フレーム生成中はまだ対応していません。

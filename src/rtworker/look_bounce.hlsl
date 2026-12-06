@@ -93,6 +93,8 @@ cbuffer job : register(b0) {
     float4 water_box[16];    // the water's surface (water_set.x pieces, 16 at most): each one's box on the ground (min
     float4 water_height[4];  // x, min z, max x, max z) and its height in the world (one a component); water_set.y: its
     float4 water_set;        // mirror's strength (0: none)
+    float4 hdr;              // path tracing: an HDR world's dials (1: as the game draws it): x the sun's or moon's share on
+                             // a lit surface, y the open sky
 };
 #include "look_lamps.hlsli"   // the lamps and torches, as the picture has them (b1; the meters' dial: lamp_more.y)
 #include "look_bounce_read.hlsli"
@@ -1161,7 +1163,8 @@ bool truth_pixel(uint2 px, inout uint rng, uint bounces, bool cached, out float3
     colour = lerp(float3((f >> 16) & 255, (f >> 8) & 255, f & 255) / 255, own * light * (1 - mirror) + mirror * seen, keep);
     if (inside > 0 && !traced_job.y) colour = lerp(colour, max(truth_base(px) - term, 0) + keep * own * by_lamps, inside);
     if (glowing > 0 && !traced_job.y) colour = lerp(colour, max(truth_base(px) - term, 0), glowing);   // (its own light, as drawn)
-    if (traced_job.y <= 1) colour += sunlit * (1 - mirror);   // (the share is in the picture's units, fogged already)
+    // (the share is in the picture's units, fogged already; path tracing's, `cached`, at the sun's dial)
+    if (traced_job.y <= 1) colour += sunlit * (1 - mirror) * (cached ? hdr.x : 1);
     albedo = lerp(0.5, 0.5 * own * (1 - mirror), keep);
     specular = mirror > 0 ? mirror * keep : truth_specular(0.04, 1, dot(n, toward));
     normal = n;
@@ -1212,7 +1215,7 @@ void traced(uint3 id : SV_DispatchThreadID) {
         trace_specular[px] = float4(saturate(specular), 1);
         trace_far[px] = far;
     } else {
-        colour = balled ? ball : truth_base(px);
+        colour = balled ? ball : truth_base(px) * (depth[px] >= 1 ? hdr.y : 1);   // (the open sky at its dial)
         trace_albedo[px] = float4(0.5, 0.5, 0.5, 1);
         trace_normal[px] = 0;
         trace_specular[px] = 0;

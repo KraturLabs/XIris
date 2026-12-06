@@ -1751,6 +1751,7 @@ void helper_slot_light(look::Slot &slot) {
         slot.sky_rings=sky_ring_count_;
     }
     slot.halos=look_used_.halos; slot.between=0;   // halos round lamps and torches (frame generation: the flat hand-off's own)
+    slot.hdr_sun=look_used_.hdr_sun; slot.hdr_sky=look_used_.hdr_sky;   // an HDR world's dials (the helper reads them only in one)
     // Water's mirror for path tracing: the nearest sixteen pieces of the water's surface in reach of the main view.
     slot.water=0.f; slot.water_count=0;
     if (look_used_.traced && look_used_.traced_water>0.f && scenery_) {

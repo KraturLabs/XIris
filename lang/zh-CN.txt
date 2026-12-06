@@ -523,3 +523,7 @@ How bright white is: menus, chat and the game's own whites. Windows' Setting fol
 Peak Brightness=峰值亮度
 Screen's Own=屏幕自身
 How bright the world's brightest light may get: sunlit stone, lamps, the sun's glare. Screen's Own uses the peak your screen reports to Windows; set it lower if highlights look harsh, higher if they look clipped.=世界中最亮的光（阳光照射的石头、灯光、太阳的眩光）可以有多亮。“屏幕自身”使用屏幕向 Windows 报告的峰值亮度；高光刺眼时调低，高光发白时调高。
+Sunlight Brightness=阳光亮度
+How bright sunlit and moonlit surfaces get in HDR, against the game's own. Shadows stay as they are. 100%: as the game draws it. Not yet with Frame Generation.=在 HDR 下，受阳光和月光照射的表面相对游戏原本的亮度。阴影保持不变。100%：与游戏绘制相同。暂不支持帧生成。
+Sky Brightness=天空亮度
+How bright the sky gets in HDR, against the game's own. 100%: as the game draws it. Not yet with Frame Generation.=在 HDR 下，天空相对游戏原本的亮度。100%：与游戏绘制相同。暂不支持帧生成。
