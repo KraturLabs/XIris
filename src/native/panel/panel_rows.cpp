@@ -203,7 +203,7 @@ std::vector<Row> display(const C &c) {
             "Max FPS still sets the rate.").vr_why("In VR: the headset sets the pace"),
         toggle("hdr", "HDR", "Sends the picture as HDR when Windows' HDR is on for this screen (Settings > System > Display). "
             "Menus, chat and names stay at Paper White, as on an ordinary screen. XIris lighting (sun, lamps, path tracing) can shine "
-            "brighter, up to Peak Brightness; not yet with Frame Generation."),
+            "brighter, up to Peak Brightness."),
         state(c.is("state_hdr", "sdr screen") ? "Windows' HDR is off for this screen: the picture stays as before."
             : c.is("state_hdr", "failed") ? "This screen refused HDR: the picture stays as before." : ""),
         choice("hdr_white", "Paper White", { { 0, "Windows' Setting" }, { 100, "100 nits" }, { 150, "150 nits" }, { 200, "200 nits" },
@@ -214,9 +214,9 @@ std::vector<Row> display(const C &c) {
             "sunlit stone, lamps, the sun's glare. Screen's Own uses the peak your screen reports to Windows; set it lower if "
             "highlights look harsh, higher if they look clipped.").indent(1).off(!c.on("hdr")),
         slider("hdr_sun", "Sunlight Brightness", 100, 300, PCT, 100, "How bright sunlit and moonlit surfaces get in HDR, against the "
-            "game's own. Shadows stay as they are. 100%: as the game draws it. Not yet with Frame Generation.").indent(1).off(!c.on("hdr")),
+            "game's own. Shadows stay as they are. 100%: as the game draws it.").indent(1).off(!c.on("hdr")),
         slider("hdr_sky", "Sky Brightness", 100, 300, PCT, 100, "How bright the sky gets in HDR, against the game's own. "
-            "100%: as the game draws it. Not yet with Frame Generation.").indent(1).off(!c.on("hdr")),
+            "100%: as the game draws it.").indent(1).off(!c.on("hdr")),
         choice("fps_limit", "Max FPS", { { 0, "Unlimited" }, { 1, "Match Display" }, { 30, "30" }, { 60, "60" }, { 90, "90" },
             { 120, "120" }, { 144, "144" }, { 165, "165" }, { 240, "240" }, { 360, "360" } }, std::string("Caps the frame rate; the game "
             "keeps its normal speed at any rate. Match Display: the refresh rate with V-Sync, a little under it without "
