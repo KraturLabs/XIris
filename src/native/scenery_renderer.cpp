@@ -1067,12 +1067,13 @@ bool SceneryRenderer::render(const SceneRegistry &scene,const SceneryTarget &tar
         const bool own_lamps=sun_lamps_ && !s.blend && (o.alpha_mode!=1 || sun_lamps_marked_);   // (an eye too, in VR's look)
         auto light_count=game_light_off_ ? 0u : eye?o.eye_local_light_count:o.local_light_count;
         std::array<D3DLIGHT8,4> kept;
+        auto fade=o.eye_local_fade;   // (each kept light's own fade moves down with it)
         if(own_lamps && light_count) {
             unsigned n=0;
             for(unsigned i=0;i<light_count;++i) {
                 const bool ours_now=lights[i].Type==D3DLIGHT_POINT && lamp_points_ &&
                     lamp_points_->contains(lights[i].Position.x,lights[i].Position.y,lights[i].Position.z);
-                if(!ours_now) kept[n++]=lights[i];
+                if(!ours_now) { fade[n]=fade[i]; kept[n++]=lights[i]; }
             }
             if(o.alpha_mode==1 && n<light_count) {   // a tree or a fence in our own lamp light (take_cut_lamps)
                 ++cut_lamp_draws_;
@@ -1088,9 +1089,9 @@ bool SceneryRenderer::render(const SceneRegistry &scene,const SceneryTarget &tar
         for(unsigned i=0;i<light_count;++i) {
             D3DLIGHT8 light=own_lamps ? kept[i] : lights[i]; auto &point=c.points[i];
             // A lamp whose program fades it by camera distance: in an eye, the game's rule from this eye's own position.
-            if(eye && o.eye_local_fade[i].y>0 && light.Type==D3DLIGHT_POINT) {
+            if(eye && fade[i].y>0 && light.Type==D3DLIGHT_POINT) {
                 const float d=XMVectorGetX(XMVector3Length(XMVectorSet(light.Position.x,light.Position.y,light.Position.z,0)-eye_position));
-                const float f=LampRegistry::camera_fade(d,o.eye_local_fade[i].x,o.eye_local_fade[i].y);
+                const float f=LampRegistry::camera_fade(d,fade[i].x,fade[i].y);
                 if(f<=0) { light.Diffuse={}; light.Theta=0; light.Attenuation2=1; }
                 else if(f<1) { light.Theta*=f; light.Attenuation2/=f; }
             }

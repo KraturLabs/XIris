@@ -882,6 +882,9 @@ namespace xi12::native
 				}
 				vr_ui_candidate_.Reset();
 			}
+			// (the setting reaches the producer also while the headset shows nothing: spacewarp turned off can bring it back)
+			if (stereo_.producer.configured())
+				stereo_.producer.warp(look_.vr_spacewarp != 0, nullptr);
 			if (stereo_.begin_frame())
 				stereo_projection_dirty_ = true;
 			vr_pad_.frame(stereo_.mode && stereo_.producer.active() ? &stereo_.producer.view().pad : nullptr);
