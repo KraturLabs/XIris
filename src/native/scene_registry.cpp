@@ -6,6 +6,7 @@
 #include "lamps.hpp"
 #include "xi.hpp"
 #include <algorithm>
+#include <new>
 #include <cmath>
 #include <cstdio>
 #include <cstring>
@@ -716,15 +717,25 @@ void SceneRegistry::begin(const ZoneLight *light, uint64_t current_frame) {
 // The frame's read of the game's scene reads its memory unchecked, and a model or placement the game frees in the middle of
 // a change can be met before a full pass lets it go (crashes in Escha - Zi'Tah and Rolanberry). A fault
 // there drops our scene instead of taking the game down; it is read anew from the game's own lists the next frame.
-static bool scene_read(SceneRegistry &registry, const ZoneLight *light, uint64_t frame) {
-    __try { registry.begin(light, frame); return true; }
-    __except (GetExceptionCode() == EXCEPTION_ACCESS_VIOLATION ? EXCEPTION_EXECUTE_HANDLER : EXCEPTION_CONTINUE_SEARCH) { return false; }
+// So does a read the 32-bit game has no memory left for (its copies of the models' vertices).
+static bool scene_read_whole(SceneRegistry &registry, const ZoneLight *light, uint64_t frame) {
+    try { registry.begin(light, frame); return true; }
+    catch (const std::bad_alloc &) { return false; }
+}
+static const char *scene_read(SceneRegistry &registry, const ZoneLight *light, uint64_t frame) {
+    __try { return scene_read_whole(registry, light, frame) ? nullptr : "had no memory left"; }
+    __except (GetExceptionCode() == EXCEPTION_ACCESS_VIOLATION ? EXCEPTION_EXECUTE_HANDLER : EXCEPTION_CONTINUE_SEARCH) { return "met memory the game had freed"; }
 }
 bool SceneRegistry::begin_guarded(const ZoneLight *light, uint64_t current_frame) {
-    if (scene_read(*this, light, current_frame)) return true;
+    if (current_frame < read_retry) return false;
+    const char *fault = scene_read(*this, light, current_frame);
+    if (!fault) { read_run = 0; return true; }
     ++read_faults;
+    // One fault is read anew the next frame. Faults in a row wait longer each time (2, 4 ... 32 frames): the piece the
+    // game freed can stay in its lists for seconds, and a whole zone read every frame until then is a frozen game.
+    read_retry = current_frame + (1ull << (std::min)(read_run++, 5u));
     if (read_faults <= 8 || read_faults % 600 == 0)
-        log("native: the scene read met memory the game had freed (frame %llu, %u so far): the scene is read anew", current_frame, read_faults);
+        log("native: the scene read %s (frame %llu, %u so far): the scene is read anew at frame %llu", fault, current_frame, read_faults, read_retry);
     clear();
     return false;
 }

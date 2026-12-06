@@ -676,14 +676,21 @@ namespace xi12::native
 		{
 			auto *bb = new Image();
 			if (!bb->create(this, pp_.BackBufferWidth, pp_.BackBufferHeight, 1, 1, D3DUSAGE_RENDERTARGET, D3DFMT_A8R8G8B8, D3DPOOL_DEFAULT, false))
+			{
+				delete bb;
 				return false;
+			}
 			bb->format = pp_.BackBufferFormat;   // reported format; the resource is B8G8R8A8 to copy into the swapchain
 			backbuffer_ = new Surface8(this, bb);
 			if (pp_.EnableAutoDepthStencil)
 			{
 				auto *ds = new Image();
 				if (!ds->create(this, pp_.BackBufferWidth, pp_.BackBufferHeight, 1, 1, D3DUSAGE_DEPTHSTENCIL, pp_.AutoDepthStencilFormat, D3DPOOL_DEFAULT, false))
+				{
+					delete ds;
+					safe_release(backbuffer_);   // both or neither: Present goes by the back buffer
 					return false;
+				}
 				auto_ds_ = new Surface8(this, ds);
 			}
 			return true;
@@ -3253,6 +3260,12 @@ namespace xi12::native
 		{
 			Image *si = src->img, *di = dst->img;
 			const UINT ss = src->subresource(), ds = dst->subresource();
+			// Cut to both surfaces (D3D8 refuses a rectangle that leaves either): no row runs past a CPU copy, and Direct3D 12
+			// is never given a box outside a picture (it can answer that by removing the device).
+			const LONG w = (std::min)({ sr.right - sr.left, LONG(src->width()) - sr.left, LONG(dst->width()) - dp.x });
+			const LONG h = (std::min)({ sr.bottom - sr.top, LONG(src->height()) - sr.top, LONG(dst->height()) - dp.y });
+			if (sr.left < 0 || sr.top < 0 || dp.x < 0 || dp.y < 0 || w <= 0 || h <= 0)
+				return;
 			if (si->res && di->res && !(si->dirty.size() > ss && si->dirty[ss]))
 			{
 				// GPU -> GPU
@@ -3267,7 +3280,8 @@ namespace xi12::native
 				d.pResource = di->res;
 				d.Type = D3D12_TEXTURE_COPY_TYPE_SUBRESOURCE_INDEX;
 				d.SubresourceIndex = ds;
-				D3D12_BOX box = { static_cast<UINT>(sr.left), static_cast<UINT>(sr.top), 0, static_cast<UINT>(sr.right), static_cast<UINT>(sr.bottom), 1 };
+				const LONG right = sr.left + w, bottom = sr.top + h;
+				D3D12_BOX box = { static_cast<UINT>(sr.left), static_cast<UINT>(sr.top), 0, static_cast<UINT>(right), static_cast<UINT>(bottom), 1 };
 				UINT dx = UINT(dp.x), dy = UINT(dp.y);
 				if (si->res_w || di->res_w)
 				{
@@ -3281,7 +3295,7 @@ namespace xi12::native
 						return;
 					}
 					box = { UINT(look_map(sr.left, si->res_w, si->width, false)), UINT(look_map(sr.top, si->res_h, si->height, false)), 0,
-						UINT(look_map(sr.right, si->res_w, si->width, false)), UINT(look_map(sr.bottom, si->res_h, si->height, false)), 1 };
+						UINT(look_map(right, si->res_w, si->width, false)), UINT(look_map(bottom, si->res_h, si->height, false)), 1 };
 					dx = UINT(look_map(dp.x, di->res_w, di->width, false)); dy = UINT(look_map(dp.y, di->res_h, di->height, false));
 					box.right = (std::min)(box.right, (std::min)(si->real_width(), box.left + di->real_width() - dx));
 					box.bottom = (std::min)(box.bottom, (std::min)(si->real_height(), box.top + di->real_height() - dy));
@@ -3310,11 +3324,6 @@ namespace xi12::native
 			const FormatInfo &fi = format_info(si->format);
 			const UINT spitch = row_pitch(si->format, src->width()), dpitch = row_pitch(di->format, dst->width());
 			const UINT bw = fi.block ? 4 : 1;
-			// Cut to both surfaces (D3D8 refuses a rectangle that leaves either): no row runs past a CPU copy.
-			const LONG w = (std::min)({ sr.right - sr.left, LONG(src->width()) - sr.left, LONG(dst->width()) - dp.x });
-			const LONG h = (std::min)({ sr.bottom - sr.top, LONG(src->height()) - sr.top, LONG(dst->height()) - dp.y });
-			if (sr.left < 0 || sr.top < 0 || dp.x < 0 || dp.y < 0 || w <= 0 || h <= 0)
-				return;
 			const UINT rows = (h + bw - 1) / bw, bytes = row_pitch(si->format, w);
 			for (UINT y = 0; y < rows; ++y)
 			{
@@ -5428,7 +5437,7 @@ namespace xi12::native
 				if (!(f & FFVS_NORMAL) || !((f & FFVS_LIGHTING) || normal_gen))
 					f &= ~FFVS_NORMALIZE;
 			}
-			if (k.alpha_func == D3DCMP_ALWAYS)
+			if (k.alpha_func >= D3DCMP_ALWAYS)   // (always, or no comparison at all: the test's text is a table of the eight)
 				k.alpha_func = 0;
 			k.blend = rs_[D3DRS_ALPHABLENDENABLE] ? 1 : 0;
 			if (k.blend)
