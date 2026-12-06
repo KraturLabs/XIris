@@ -35,9 +35,7 @@ void __fastcall model(uint32_t self, uint32_t, uint32_t actor, uint32_t body,
     } scope(actor, position, angle, body, look, color);
     if (scene_actor_replace_body(actor_device(),self,actor,body,look)) return;
     stock_model(self, actor, body, scale, position, angle, look, color);
-#ifdef XI12_SCENE_ACTOR_POSE
     if (scene_registry) scene_registry->actor_native_pose(actor, self);
-#endif
 }
 
 // Also observed at its entry by the scene scheduler (actor_scheduler.cpp) when scheduling is on; these call-site

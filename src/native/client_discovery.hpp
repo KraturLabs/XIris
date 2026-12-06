@@ -191,7 +191,6 @@ struct TransportCasterLayout {
 
 const char *discover_transport_caster(ClientText text, const WorldCasterLayout &world, TransportCasterLayout &out);
 
-#ifdef XI12_ACTOR_HANDOFF
 struct ActorHooks {
     uintptr_t model, destructor;
     uintptr_t draw[2], destroy[3];
@@ -271,6 +270,5 @@ const char *discover_actor_placement(ClientText text);
 const char *discover_actor_hooks(ClientText text, ActorHooks &out);
 const char *discover_actor_render(ClientText text, ActorRender &out);
 const char *discover_actor_pose(ClientText text, ActorPose &out);
-#endif
 
 } // namespace xi12::native

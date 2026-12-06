@@ -1496,9 +1496,7 @@ uint32_t sun_body_draw(const VertexDecl &decl,bool translated) {
     if (!look_used_.sun_characters || (!body_scope_actor_ && !(eye && sun_body_view_)) || translated || ps_ || decl.rhw || !rs_[D3DRS_LIGHTING] || (stereo_.mode && !eye) ||
         (sun_fixed_kept_ && !lamps_marked_))
         return 0;
-#ifdef XI12_ACTOR_HANDOFF
     if (drawing_flare_ || drawing_flare_tint_ || drawing_halo_) return 0;
-#endif
     bool normals=false;
     for (const auto &e:decl.elems) normals|=e.reg==3;
     if (!normals || !scenery_ || scenery_->rendered_frame!=r_.frame) return 0;
@@ -1509,9 +1507,7 @@ uint32_t sun_body_draw(const VertexDecl &decl,bool translated) {
         w=view->width; h=view->height;
     } else {   // the game's own draw of a body, into the world picture and its depth
         if (!rt_ || rt_!=scenery_->reference.Get() || !ds_ || !world_depth_ || ds_->img!=world_depth_) return 0;
-#ifdef XI12_ACTOR_HANDOFF
         if (scenery_->original_actor_in_picture) return 0;   // a body our copy covers: its draws stay out of the picture
-#endif
 #ifdef XI12_SCENE_DEBUG
         if (scenery_->pair_frame==r_.frame) return 0;   // a pair frame draws it again into the comparison, one target bound
 #endif
@@ -1547,9 +1543,7 @@ uint32_t sun_layer_draw(const VertexDecl &decl,bool translated,bool &kind) {
     if (!rs_[D3DRS_ALPHABLENDENABLE] || rs_[D3DRS_SRCBLEND]!=D3DBLEND_SRCALPHA || rs_[D3DRS_DESTBLEND]!=D3DBLEND_INVSRCALPHA ||
         rs_[D3DRS_BLENDOP]!=D3DBLENDOP_ADD || !rs_[D3DRS_ZENABLE] || rs_[D3DRS_ZWRITEENABLE])
         return 0;
-#ifdef XI12_ACTOR_HANDOFF
     if (drawing_flare_ || drawing_flare_tint_ || drawing_halo_) return 0;
-#endif
     bool normals=false;
     for (const auto &e:decl.elems) normals|=e.reg==3;
     if (!normals || !scenery_ || scenery_->rendered_frame!=r_.frame) return 0;
@@ -1597,14 +1591,12 @@ uint32_t sun_layer_draw(const VertexDecl &decl,bool translated,bool &kind) {
 // from the very buffers they were drawn from (sun_body_pool.hpp), the nearest to the eye first; the helper builds
 // their structure in that hand-off's job and the sun pass traces it where the scenery let the light through.
 DirectX::XMFLOAT3 sun_eye_{};   // this frame's eye, as our scenery's casters were chosen from it (look_sun_frame)
-#ifdef XI12_ACTOR_HANDOFF
 SunBodyPool sun_body_pool_;
 uint64_t sun_bodies_link_=0,sun_bodies_seen_=0,sun_bodies_rays_=0;   // the helper's builds and bodies' rays at the last log line
 double sun_bodies_ms_=0;
 void look_bodies_frame(look::Slot &slot) {
     if (scenery_) sun_body_pool_.frame(r_,r_.look_link,scenery_->actor_color,scenery_->registry,sun_eye_,slot);
 }
-#endif
 
 // The world picture as a copy source the helper takes: one plain 8-bit BGRA level.
 static bool helper_source(const D3D12_RESOURCE_DESC &d) {
@@ -2037,10 +2029,8 @@ void helper_round_trip() {
         if (const unsigned most=r_.look_link.between_most(); most && made>most) made=most;
         slot.between=(look_used_.view==ViewBetween || (presenter_.running() && !look_used_.view)) && helper_tex_.between ? made : 0u;
         framegen_count_=slot.between;
-#ifdef XI12_ACTOR_HANDOFF
         if (slot.sun && look_used_.sun_characters) look_bodies_frame(slot);   // this frame's bodies cast too
         else sun_body_pool_.idle(r_.frame);   // none cast: what was kept for kSunBodyKeepFrames goes
-#endif
         if (look_used_.sun && sun_light_frame_==r_.frame) {   // (otherwise look_sun_frame said why)
             sun_frames_+=slot.sun;
             sun_state(slot.sun ? "active" : !helper_tex_.sun_term ? "waiting for its shared pictures" : !slot.motion_valid ?
@@ -2708,7 +2698,7 @@ bool look_sun_frame(const SceneRegistry &scene,const DirectX::XMFLOAT3 &eye,cons
         if (state!=look::PartReady) { sun_state(state==look::PartFailed ? "unavailable in the helper" : "the helper has no sun pass"); return false; }
     }
     if (sun_link_!=link.serial() || !sun_assets_) {   // a new helper: its ring is new, every asset goes again
-        sun_assets_=std::make_unique<RtAssets>(*this,r_,true);
+        sun_assets_=std::make_unique<RtAssets>(*this,r_);
         sun_service_.host(link.scene(),link.pid());
         sun_link_=link.serial();
     }
@@ -2939,7 +2929,6 @@ bool look_sun_frame(const SceneRegistry &scene,const DirectX::XMFLOAT3 &eye,cons
         lamp_ff_out_=lamp_ff_kept_=0;
         memset(sun_body_draws_,0,sizeof sun_body_draws_); sun_body_stock_draws_=0; sun_layer_draws_=0;
         sun_layer_misses_=0; sun_layer_miss_off_=360.f; sun_layer_miss_share_=0.f;
-#ifdef XI12_ACTOR_HANDOFF
         if (look_used_.sun_characters) {   // what cast since the last line, what was left out and why, the helper's builds
             const SunBodyPool::Stats &b=sun_body_pool_.stats();
             const SunBodyLedger::Stats &l=sun_body_pool_.ledger();
@@ -2966,7 +2955,6 @@ bool look_sun_frame(const SceneRegistry &scene,const DirectX::XMFLOAT3 &eye,cons
             sun_bodies_seen_=builds; sun_bodies_ms_=total; sun_bodies_rays_=rays;
             sun_body_pool_.reset_stats();
         }
-#endif
     }
     return true;
 }
@@ -2974,9 +2962,7 @@ void helper_teardown() {   // after the renderer's wait_idle
     if (helper_frames_) log("native: look helper: %llu frames wanted it, %llu handed off",static_cast<unsigned long long>(helper_frames_),
         static_cast<unsigned long long>(helper_handoffs_));
     helper_drop();
-#ifdef XI12_ACTOR_HANDOFF
     sun_body_pool_.release(r_);
-#endif
     sun_assets_.reset();
     sun_service_.host(nullptr,0);
     sun_link_=0;
