@@ -155,6 +155,8 @@ namespace xi12
 		// The parked continuous celestial clock (and its first name) is the live smooth sun and moon now.
 		{"native.zone_continuous_time", "moved", 0, "native.rt_sun_smooth = on | off (default on, inside the look), live: /look sun smooth"},
 		{"native.sun_moon_continuous_time", "moved", 0, "native.rt_sun_smooth = on | off (default on, inside the look), live: /look sun smooth"},
+		// The sun shadow map d3d8.dll once drew itself (the helper lights the scene now: Sun & Moon Shadows in the panel).
+		{"native.sun_moon", "removed", 0},
 	};
 	static void name_settings_that_changed_class()
 	{
@@ -215,10 +217,9 @@ namespace xi12
 		{
 			if (asked != "d3d12")
 				log("back end %s is gone: our own renderer (d3d12) instead", asked.c_str());
-			// Each default lives where its key is read. The lighting choice sets two keys and nothing else; an explicit
-			// line for either still wins.
+			// Each default lives where its key is read. The lighting choice sets one key and nothing else: the game's own
+			// round character shadows, off with "enhanced"; an explicit line for that key still wins.
 			const bool enhanced = cfg("native.lighting", "original") == "enhanced";
-			g_cfg.emplace("native.sun_moon", enhanced ? "1" : "0");
 			g_cfg.emplace("native.legacy_shadows", enhanced ? "0" : "1");
 			log("native: lighting %s (explicit small switches override defaults)", enhanced ? "enhanced" : "original");
 			name_settings_that_changed_class();

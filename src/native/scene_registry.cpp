@@ -324,7 +324,7 @@ void SceneRegistry::clear() {
 #ifdef XI12_SCENE_DEBUG
     texture_check_ticks=texture_check_max=0;texture_check_samples=texture_check_slots=0;
 #endif
-    static_bounds_any = false; max_own_distance = 0; state_key_ready = false; grid_epoch = UINT64_MAX;
+    max_own_distance = 0; state_key_ready = false; grid_epoch = UINT64_MAX;
     renderer = 0; pools = {}; in_world = false; ++epoch;
 }
 SceneObject &SceneRegistry::touch(SceneFamily family, uintptr_t producer, uint32_t id) {
@@ -1004,8 +1004,7 @@ void SceneRegistry::full_pass(const ZoneLight &light) {
 // read once is only re-placed each frame: world, origin, view origin and bounds, and its lamps (they flicker). Swaying
 // pieces too: their pose follows the game's live wind phase, which the views read where they draw (wind_phase), as in
 // ordinary zones. A piece not yet read (or dormant at the last full pass) is read in full.
-// Every active piece is dynamic: never in the still grid or the merged sun-shadow mesh; views and shadow maps take
-// each piece at its current place.
+// Every active piece is dynamic: never in the still grid; views take each piece at its current place.
 void SceneRegistry::moving_pass() {
     if (!pool_moving[0] && !pool_moving[1]) return;
     LARGE_INTEGER start, end;
@@ -1025,9 +1024,6 @@ void SceneRegistry::moving_pass() {
             if (slot->listed != snapshot) { slot->listed = snapshot; dynamic.push_back(slot); }
         }
     }
-    // A piece read in full, or a different number of active pieces: the set a merged moving caster mesh was built from
-    // is no longer the set the views see (SceneryRenderer::moving_casters_current).
-    if (reread || pieces != moving_active) { ++moving_layout; moving_active = pieces; }
     QueryPerformanceCounter(&end);
     moving_ticks += end.QuadPart - start.QuadPart; moving_ticks_max = (std::max)(moving_ticks_max, end.QuadPart - start.QuadPart);
     moving_reread += reread;
@@ -1237,11 +1233,10 @@ void SceneRegistry::register_draw_sources(SceneObject &o) {
 }
 #endif
 void SceneRegistry::build_grid() {
-    grid = {}; static_bounds_any = false; max_own_distance = 0; lit.clear();
+    grid = {}; max_own_distance = 0; lit.clear();
     if (!incremental) return;   // every frame is a full pass: views walk every object
     std::vector<const SceneObject *> members;
     float x0 = FLT_MAX, z0 = FLT_MAX, x1 = -FLT_MAX, z1 = -FLT_MAX;
-    auto lower = XMVectorReplicate(FLT_MAX), upper = XMVectorReplicate(-FLT_MAX);
     const auto origin = [&](const SceneObject &o) { return view_ready ? o.view_origin : o.origin; };
     for (auto *o : slots) {
         if (!o || o->dynamic || !o->owned) continue;
@@ -1251,11 +1246,9 @@ void SceneRegistry::build_grid() {
         if (!std::isfinite(p.x) || !std::isfinite(p.z)) continue;
         members.push_back(o);
         x0 = (std::min)(x0, p.x); x1 = (std::max)(x1, p.x); z0 = (std::min)(z0, p.z); z1 = (std::max)(z1, p.z);
-        lower = XMVectorMin(lower, XMLoadFloat3(&o->world_bounds.min)); upper = XMVectorMax(upper, XMLoadFloat3(&o->world_bounds.max));
         if (o->view_own_distance) max_own_distance = (std::max)(max_own_distance, o->view_distance_squared);
     }
     if (members.empty()) return;
-    XMStoreFloat3(&static_bounds.min, lower); XMStoreFloat3(&static_bounds.max, upper); static_bounds_any = true;
     // About 128 cells along the longer side, none smaller than 8 units.
     grid.cell = (std::max)(8.f, (std::max)(x1 - x0, z1 - z0) / 128.f);
     grid.origin_x = x0; grid.origin_z = z0;
@@ -2105,8 +2098,8 @@ void SceneRegistry::actor_readiness(uintptr_t actor, bool ready) {
     // The game's IsReadComplete (0x100D12E0 in build 0x6A7297F5): a pending body change (+0x8A4), any resource the
     // body has requested and not yet loaded (the list at +0x7E4), the model and one more resource. A body that keeps
     // its model and only waits for a newly requested file (the motion of a weapon draw or sheathe, an emote, a mount;
-    // 2 to 3 frames) is still drawn and posed by the game meanwhile. Our copy of that body stays: the eye and
-    // shadow views keep it, taken from the game's motion while the capture succeeds and moving on our clock when it
+    // 2 to 3 frames) is still drawn and posed by the game meanwhile. Our copy of that body stays: the eye
+    // views keep it, taken from the game's motion while the capture succeeds and moving on our clock when it
     // does not (actor_pose_snapshot; the game can start a new motion in the wait), the main view leaves
     // those frames to the game, and the game's next pose replaces ours. Releasing it here took the body out of both
     // eyes for those frames.
@@ -2136,10 +2129,7 @@ bool SceneRegistry::actor_inputs_ready(uintptr_t actor, uintptr_t model) {
 bool SceneRegistry::actor_background_consumer(const SceneObject &o) const {
     if (!actor_consumers) return true;
     if (o.lamp_caster_frame != UINT64_MAX && o.lamp_caster_frame + 1 >= frame) return true;
-    if (actor_eye_consumer && (o.actor || vr_keep_unloaded_characters)) return true;
-    if (o.entity == actor_local_entity) return actor_local_caster;
-    const auto index = rd<uint32_t>(o.entity + 0x74);
-    return index >= entity_ranges.players && index < entity_ranges.players_end ? actor_remote_caster : actor_npc_caster;
+    return actor_eye_consumer && (o.actor || vr_keep_unloaded_characters);
 }
 void SceneRegistry::actor_tick(uintptr_t actor, uint32_t model, uint32_t manager, uint32_t motion_start) {
     if (!roster_ready) return;

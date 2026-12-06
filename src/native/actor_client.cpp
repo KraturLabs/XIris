@@ -81,7 +81,7 @@ bool redirect(uintptr_t site, uintptr_t target) {
 }
 }
 
-bool install_actor_client(bool shadow_casters) {
+bool install_actor_client() {
     const auto base = reinterpret_cast<uintptr_t>(GetModuleHandleW(L"FFXiMain.dll"));
     if (sizeof(void *) != 4 || !base || installed)
         return false;
@@ -90,8 +90,6 @@ bool install_actor_client(bool shadow_casters) {
         log("actor handoff discovery: %s unresolved", reason);
         return false;
     }
-    if (shadow_casters && !start_sun_cohort(uint32_t(base)))
-        return false;
 
     stock_model = reinterpret_cast<Model>(hooks.model);
     model_hook = &model;
@@ -100,7 +98,6 @@ bool install_actor_client(bool shadow_casters) {
     for (const auto &branch : branches()) {
         if (!redirect(branch.site, reinterpret_cast<uintptr_t>(branch.hook))) {
             remove_actor_client();
-            if (shadow_casters) retire_sun_cohort(0);
             return false;
         }
     }

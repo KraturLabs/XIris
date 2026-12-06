@@ -56,8 +56,6 @@ struct SceneDebugView {
     bool capture_pair = false;
     bool game_only = false; // Show only what the game still draws itself; ours stays hidden, covered draws stay suppressed.
     bool reject_owned_frame = false; // Exercise original-path fallback after a failed main render.
-    bool sun_merged = true; // Our still scenery as one merged mesh in the sun maps (false: piece by piece, for A/B).
-    bool sun_merged_moving = true; // Moving-zone pieces in that mesh too (false: piece by piece, for A/B).
     uint64_t suppressed_scenery_draws = 0;
     // Census of the game's own scenery-instance calls in the current frame (debug evidence only).
     struct OriginalInstance { uintptr_t placement = 0; const char *reason = "", *detail = ""; uint32_t passed = 0, suppressed = 0; bool parent = false, fixed = false; uintptr_t site = 0; };
