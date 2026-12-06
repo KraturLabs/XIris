@@ -458,10 +458,50 @@ std::vector<ModelLamp> model_lamps(const std::vector<LampModelPiece> &pieces,con
                 std::any_of(out.begin(),out.end(),[&](const ModelLamp &l) { return d2(l.at,at)<=kSame*kSame; })) continue;
             const Held *twin=&s.holders[0];
             for(const Held &x:s.holders) if(d2(origin(pieces[x.piece]),origin(pieces[i]))<d2(origin(pieces[twin->piece]),origin(pieces[i]))) twin=&x;
-            out.push_back({i,twin->lamp,at});
+            out.push_back({i,twin->lamp,twin->piece,at});
         }
     }
     return out;
+}
+bool lamp_copy_place(const XMFLOAT4X4 &lit,const XMFLOAT4X4 &dark,const XMFLOAT3 &at,XMFLOAT3 &out) {
+    XMVECTOR det;
+    const XMMATRIX back=XMMatrixInverse(&det,XMLoadFloat4x4(&lit));
+    if(!(fabsf(XMVectorGetX(det))>1e-12f)) return false;
+    XMStoreFloat3(&out,XMVector3TransformCoord(XMVector3TransformCoord(XMLoadFloat3(&at),back),XMLoadFloat4x4(&dark)));
+    return std::isfinite(out.x+out.y+out.z);
+}
+bool moved_draw_world(const XMFLOAT4X4 &world,const XMFLOAT4X4 &view,const XMFLOAT4X4 &camera,const XMFLOAT3 &offset,XMFLOAT4X4 &out) {
+    XMVECTOR det;
+    const XMMATRIX v=XMLoadFloat4x4(&view),back=XMMatrixInverse(&det,v);
+    if(!(fabsf(XMVectorGetX(det))>1e-12f)) return false;
+    // (in the view's space the place moves by the offset turned as the camera turns the world: then back out of the view)
+    const XMVECTOR seen=XMVector3TransformNormal(XMLoadFloat3(&offset),XMLoadFloat4x4(&camera));
+    XMStoreFloat4x4(&out,XMLoadFloat4x4(&world)*v*XMMatrixTranslationFromVector(seen)*back);
+    return true;
+}
+bool unpushed_card(const XMFLOAT4X4 &built,const XMFLOAT3 &centre,bool flip,float cutoff,XMFLOAT4X4 &out) {
+    // (the push: depth to -cutoff, x, y, width and height times cutoff/depth, y turned over)
+    const float d=centre.z;
+    if(!(cutoff>0) || !(fabsf(d)<cutoff) || d==0 || !(fabsf(built._43+cutoff)<=cutoff*1e-3f)) return false;
+    const float s=cutoff/d;
+    out=built; out._11/=s; out._22/=s;
+    out._41=centre.x; out._42=flip?-centre.y:centre.y; out._43=flip?-d:d;
+    return true;
+}
+bool card_draw_world(const XMFLOAT4X4 &world,const XMFLOAT4X4 &built,const XMFLOAT4X4 &card,XMFLOAT4X4 &out) {
+    if(!memcmp(&world,&built,sizeof world)) { out=card; return true; }   // (the card's own draw: a flat card has no inverse)
+    XMVECTOR det;
+    const XMMATRIX back=XMMatrixInverse(&det,XMLoadFloat4x4(&built));
+    if(!(fabsf(XMVectorGetX(det))>1e-12f)) return false;
+    XMStoreFloat4x4(&out,XMLoadFloat4x4(&world)*back*XMLoadFloat4x4(&card));
+    return true;
+}
+bool ball_in_view(const XMFLOAT3 &at,float reach,const XMFLOAT4X4 &view,const XMFLOAT4X4 &projection) {
+    if(fabsf(projection._34)!=1.f) return true;
+    XMFLOAT4 c;   // (w: the distance ahead of the camera; a side of the view is the plane x = w, its normal (_11, _31 + _34))
+    XMStoreFloat4(&c,XMVector4Transform(XMVectorSetW(XMVector3TransformCoord(XMLoadFloat3(&at),XMLoadFloat4x4(&view)),1.f),XMLoadFloat4x4(&projection)));
+    const float x=reach*(fabsf(projection._11)+fabsf(projection._31)+1.f),y=reach*(fabsf(projection._22)+fabsf(projection._32)+1.f);
+    return c.w>-reach && c.x-c.w<=x && -c.x-c.w<=x && c.y-c.w<=y && -c.y-c.w<=y;
 }
 namespace {
 int64_t lamp_cell(float v) { return int64_t(std::floor(v*8.f)); }

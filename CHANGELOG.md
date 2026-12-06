@@ -9,6 +9,9 @@
 - A spell's light grows with the spell: small effects such as Utsusemi light softly, large ones such as Curaga V or
   Meteor more strongly, a median spell as before. Before, nearly every spell lit at the same full strength. Spell &
   Ability Lighting still scales them all.
+- Light Dark Lantern Copies now gives the lanterns the game leaves dark their flame as well as their light: the flame
+  of the nearest lit copy is drawn again at the same place in each dark copy, with the same picture, animation and
+  colours, whichever way the camera turns. Before, they glowed with no flame. Off with the setting.
 
 ## 1.0.12
 

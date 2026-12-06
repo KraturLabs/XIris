@@ -238,16 +238,38 @@ uint64_t lamp_glass_surfaces(const std::vector<std::vector<DirectX::XMFLOAT3>> &
 // Lamps the game leaves dark on copies of a lamp's model (look's lamps_models). A placed piece: its model's name, its
 // matrix and its model's box (the model's own space).
 struct LampModelPiece { const char *model = nullptr; DirectX::XMFLOAT4X4 world{}; DirectX::XMFLOAT3 lo{}, hi{}; };
-struct ModelLamp { uint32_t piece = 0, twin = 0; DirectX::XMFLOAT3 at{}; };
+struct ModelLamp { uint32_t piece = 0, twin = 0, from = 0; DirectX::XMFLOAT3 at{}; };
 // A model is a lamp's when 3 or more of its copies hold a lit lamp (`lamps`: where each is lit) at one place of the model
 // (within 0.3 of its units; the lamp inside its box, or 0.1 units out), more than half the copies holding a lamp anywhere
 // in it hold it there, at most 8 copies hold none there for each that does, and it is lamp-sized: its box as placed at
 // most 8 units long and 3.2 across (a lantern, a torch, a lamp post; not a wall or a house, whose copies hold lamps hung
 // beside them). A copy holding nothing at that place, with no picture within 2 units of it (`flames`) and no scenery
-// light within 4 (`lights`), is dark: it gets a lamp there, the twin of the nearest copy's (`twin`: its index in `lamps`).
-// One a lamp: none within 2 units of another.
+// light within 4 (`lights`), is dark: it gets a lamp there, the twin of the nearest copy's (`twin`: its index in `lamps`;
+// `from`: that copy, its index in `pieces`). One a lamp: none within 2 units of another.
 std::vector<ModelLamp> model_lamps(const std::vector<LampModelPiece> &pieces, const std::vector<DirectX::XMFLOAT3> &lamps,
     const std::vector<DirectX::XMFLOAT3> &flames, const std::vector<DirectX::XMFLOAT3> &lights);
+// Where a picture of a lit copy's lamp (`at`, in the world) stands in a dark copy of the same model: the same place of the
+// model, through the dark copy's placement (`lit`, `dark`: the two copies' world matrices). False: a lit copy's placement
+// that cannot be undone.
+bool lamp_copy_place(const DirectX::XMFLOAT4X4 &lit, const DirectX::XMFLOAT4X4 &dark, const DirectX::XMFLOAT3 &at, DirectX::XMFLOAT3 &out);
+// A draw's world matrix moved by `offset` in the world (the copy of a lit lamp's flame in a dark copy): the draw goes
+// through `view` (the effect pass's is none: its world matrix holds the camera's view already), and the frame's camera
+// `camera` turns the offset into the camera's space. False: a view that cannot be undone.
+bool moved_draw_world(const DirectX::XMFLOAT4X4 &world, const DirectX::XMFLOAT4X4 &view, const DirectX::XMFLOAT4X4 &camera,
+    const DirectX::XMFLOAT3 &offset, DirectX::XMFLOAT4X4 &out);
+// A card the game's effect matrix builder pushed out to its near depth (discover_card_push): one within `cutoff` of the
+// camera's plane, as a lit lantern's flame beside or just behind the camera, lands far off, on the camera's other side when
+// it was behind it, scaled alike. The card at its own place and size (`centre`: the element's camera-space centre; `flip`:
+// its flags 4 and 8, which turn y and depth over). False where `built` was not pushed.
+bool unpushed_card(const DirectX::XMFLOAT4X4 &built, const DirectX::XMFLOAT3 &centre, bool flip, float cutoff, DirectX::XMFLOAT4X4 &out);
+// A draw made from a card's matrix (world = local x built, or built itself): the same draw from `card` instead. False: a
+// built matrix that cannot be undone under another world.
+bool card_draw_world(const DirectX::XMFLOAT4X4 &world, const DirectX::XMFLOAT4X4 &built, const DirectX::XMFLOAT4X4 &card,
+    DirectX::XMFLOAT4X4 &out);
+// Whether a ball (`at` in the world, radius `reach`) can show on the screen of a camera with this view and perspective
+// projection (either hand): false only when it lies wholly behind the camera or beyond a side of the view. A projection
+// that is not a perspective one: true.
+bool ball_in_view(const DirectX::XMFLOAT3 &at, float reach, const DirectX::XMFLOAT4X4 &view, const DirectX::XMFLOAT4X4 &projection);
 struct SceneRegistry {
     std::unordered_map<uint64_t, SceneObject> objects;
     std::unordered_map<uint64_t, std::shared_ptr<SceneGeometry>> assets;

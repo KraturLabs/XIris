@@ -130,6 +130,83 @@ int main(int argc,char **argv) {
         auto found=model_lamps(pieces,lamps,lamps,{});
         CHECK(found.size()==2 && found[0].piece==4 && close(found[0].at,at(pieces[4],flame)) && found[0].twin==3);   // the nearest lit copy's
         CHECK(found.size()==2 && found[1].piece==5 && close(found[1].at,at(pieces[5],flame)));   // a larger copy: its flame as far in
+        CHECK(found.size()==2 && found[0].from==3 && found[1].from==found[1].twin);   // (the lit copy's piece: lamp i is in piece i)
+        // The lit copy's pictures, drawn again in a dark copy: at the same place of the dark copy, turned and scaled with it.
+        {
+            const XMFLOAT3 spark{.1f,-.3f,.08f};
+            XMFLOAT3 to;
+            CHECK(lamp_copy_place(pieces[3].world,pieces[4].world,at(pieces[3],spark),to) && close(to,at(pieces[4],spark)));
+            CHECK(lamp_copy_place(pieces[3].world,pieces[5].world,at(pieces[3],spark),to) && close(to,at(pieces[5],spark)));
+            XMFLOAT4X4 flat{}; CHECK(!lamp_copy_place(flat,pieces[4].world,spark,to));   // (a lit copy with no size: none)
+        }
+        // A draw moved by a world offset: in the effect pass (identity view, the world matrix placing it in the camera's
+        // space) the offset turns with the camera; in a pass whose view is the camera, it is the offset itself.
+        {
+            XMFLOAT4X4 camera,world,view,moved; const XMFLOAT3 offset{3,-1,2},p{.2f,.5f,-.3f};
+            XMStoreFloat4x4(&camera,XMMatrixRotationRollPitchYaw(.4f,-2.1f,.2f)*XMMatrixTranslation(-4,5,2));
+            XMStoreFloat4x4(&world,XMMatrixRotationY(.7f)*XMMatrixTranslation(1,2,9));
+            XMStoreFloat4x4(&view,XMMatrixIdentity());
+            const auto point=[&](const XMFLOAT4X4 &m) { XMFLOAT3 r; XMStoreFloat3(&r,XMVector3TransformCoord(XMLoadFloat3(&p),XMLoadFloat4x4(&m))); return r; };
+            const XMFLOAT3 drawn=point(world);
+            XMFLOAT3 want; XMStoreFloat3(&want,XMLoadFloat3(&drawn)+XMVector3TransformNormal(XMLoadFloat3(&offset),XMLoadFloat4x4(&camera)));
+            CHECK(moved_draw_world(world,view,camera,offset,moved) && close(point(moved),want));
+            XMStoreFloat3(&want,XMLoadFloat3(&drawn)+XMLoadFloat3(&offset));
+            CHECK(moved_draw_world(world,camera,camera,offset,moved) && close(point(moved),want));
+        }
+        // The game's near push, as FFXiMain's effect matrix builder does it: a card within 0.2 of the camera's plane moved
+        // out to that depth along the eye's line, x, y, width and height scaled alike and y turned over (and only beyond it,
+        // flags 4 and 8 turn y and depth over). Put back: the card as built without the push, either way of turning, in
+        // front of the plane and behind it. A lit lantern 17.6 units to the side and 0.07 behind the plane lands 68 away.
+        {
+            const auto build=[](XMFLOAT3 c,bool flip,float cutoff) {
+                XMFLOAT4X4 m; XMStoreFloat4x4(&m,XMMatrixScaling(.2f,.3f,.2f)*XMMatrixRotationZ(.3f));
+                m._41=c.x; m._42=c.y; m._43=c.z;
+                const float d=m._43;
+                if(!(fabsf(d)<cutoff)) { if(flip) { m._43=-m._43; m._42=-m._42; } }
+                else if(d!=0) { const float s=cutoff/d; m._43=-(s*d); m._11*=s; m._22*=s; m._41*=s; m._42=-(m._42*s); }
+                return m;
+            };
+            const auto same=[](const XMFLOAT4X4 &a,const XMFLOAT4X4 &b) { for(int i=0;i<16;++i) if(fabsf((&a._11)[i]-(&b._11)[i])>1e-4f) return false; return true; };
+            const auto off=[](const XMFLOAT4X4 &a,const XMFLOAT4X4 &b) { return sqrtf((a._41-b._41)*(a._41-b._41)+(a._42-b._42)*(a._42-b._42)+(a._43-b._43)*(a._43-b._43)); };
+            XMFLOAT4X4 back;
+            for(const bool flip:{true,false}) for(const float d:{-.07f,-.177f,-.199f,.05f,.15f}) {
+                const XMFLOAT3 c{17.54f,1.89f,d};
+                const XMFLOAT4X4 pushed=build(c,flip,.2f),want=build(c,flip,0);
+                CHECK(off(pushed,want)>(d<0?30.f:1.f));   // (the fault: far off, on the other side when behind)
+                CHECK(unpushed_card(pushed,c,flip,.2f,back) && same(back,want));
+            }
+            CHECK(fabsf(off(build({17.54f,1.89f,-.07f},true,.2f),build({17.54f,1.89f,-.07f},true,0))-67.9f)<1.f);
+            for(const float d:{-.5f,.2f,0.f}) CHECK(!unpushed_card(build({17.54f,1.89f,d},true,.2f),{17.54f,1.89f,d},true,.2f,back));   // (not pushed)
+            CHECK(!unpushed_card(build({17.54f,1.89f,-.07f},true,0),{17.54f,1.89f,-.07f},true,.2f,back));   // (a card not moved so)
+            CHECK(!unpushed_card(build({17.54f,1.89f,-.07f},true,.2f),{17.54f,1.89f,-.07f},true,0,back));   // (the push not known)
+            // A draw made from the card (its own matrix, or a local one before it): the same draw from the card put back.
+            const XMFLOAT3 c{-3,1.2f,-.12f};
+            const XMFLOAT4X4 pushed=build(c,true,.2f),want=build(c,true,0);
+            XMFLOAT4X4 local,world,put,expect;
+            CHECK(card_draw_world(pushed,pushed,want,put) && !memcmp(&put,&want,sizeof put));
+            XMStoreFloat4x4(&local,XMMatrixScaling(.5f,.5f,1)*XMMatrixTranslation(0,.1f,0));
+            XMStoreFloat4x4(&world,XMLoadFloat4x4(&local)*XMLoadFloat4x4(&pushed));
+            XMStoreFloat4x4(&expect,XMLoadFloat4x4(&local)*XMLoadFloat4x4(&want));
+            CHECK(card_draw_world(world,pushed,want,put) && same(put,expect));
+            XMFLOAT4X4 flat=pushed; flat._31=flat._32=flat._33=0;
+            CHECK(!card_draw_world(world,flat,want,put));   // (a flat card under another world: none)
+        }
+        // A copy in the camera's view, or within its reach of a side of the view (FFXI's right-handed camera, 90 degrees
+        // wide, at 0 0 0 looking down -z; and a left-handed one looking down +z): drawn; wholly out of it: not.
+        {
+            XMFLOAT4X4 view,right,left,flat; XMStoreFloat4x4(&view,XMMatrixIdentity());
+            XMStoreFloat4x4(&right,XMMatrixPerspectiveFovRH(XM_PIDIV2,1.f,.1f,500.f));
+            XMStoreFloat4x4(&left,XMMatrixPerspectiveFovLH(XM_PIDIV2,1.f,.1f,500.f));
+            XMStoreFloat4x4(&flat,XMMatrixOrthographicRH(10,10,.1f,500.f));
+            CHECK(ball_in_view({0,0,-20},1,view,right) && ball_in_view({19,0,-20},1,view,right));   // ahead, and inside a side
+            CHECK(ball_in_view({21,0,-20},2,view,right) && !ball_in_view({25,0,-20},2,view,right));   // past it, by less than its reach, and by more
+            CHECK(!ball_in_view({0,30,-20},2,view,right) && !ball_in_view({0,0,20},2,view,right));   // above, and behind
+            CHECK(ball_in_view({0,0,1},2,view,right));   // behind the camera by less than its reach
+            CHECK(ball_in_view({0,0,20},1,view,left) && !ball_in_view({0,0,-20},1,view,left) && !ball_in_view({-30,0,20},2,view,left));
+            CHECK(ball_in_view({0,0,20},1,view,flat));   // not a perspective projection: kept
+            XMFLOAT4X4 camera; XMStoreFloat4x4(&camera,XMMatrixTranslation(-100,0,0));   // the camera at 100 0 0: the world moves with it
+            CHECK(ball_in_view({100,0,-20},1,camera,right) && !ball_in_view({0,0,-20},1,camera,right));
+        }
         auto flames=lamps; flames.push_back(at(pieces[4],{0,-.9f,0}));   // a picture of its own within 2 units: not dark
         CHECK(model_lamps(pieces,lamps,flames,{at(pieces[5],{0,2,0})}).empty());   // nor one with a scenery light within 4
         CHECK(model_lamps(pieces,{lamps[0],lamps[1]},lamps,{}).empty());   // two copies lit: not enough to call it a lamp's

@@ -37,6 +37,18 @@ bool discover_eye_processor(ClientText text, uintptr_t vtable, EyeProcessor &out
 // Returns the unresolved contract on failure. Discovery never writes game code.
 const char *discover_legacy_shadow_branch(ClientText text, uintptr_t &branch);
 
+// A lit lantern's flame copied into its dark copies stays in two more of the game's view tests. The effect generators'
+// own op stream, which stops making a generator's pictures while its box is out of view (LampRegistry hooks its entry:
+// the first six bytes are whole instructions); 0 where it is not found once.
+uintptr_t discover_generator_run(ClientText text);
+// The model drawer's view test for effect pictures drawn as models (one call, in the drawer): its call site and target.
+const char *discover_model_view(ClientText text, uintptr_t &site, uintptr_t &test);
+// The effect element matrix builder's near push (`builder`: the builder the element draw wrapper calls). A card whose camera
+// depth is under the cutoff is moved out to that depth along the eye's line, its width and height scaled alike; its place is
+// the element's camera-space centre (+0x188), turned over in y and depth for flags 4 and 8. The cutoff (0.2 in the game),
+// or 0 where any of it is not matched.
+float discover_card_push(ClientText text, uintptr_t builder);
+
 // The game's screen-rectangle visibility test (one function, six callers) and the contract a replacement reproduces.
 struct ScreenVisibilityHooks {
     uintptr_t query, impl, read;

@@ -273,7 +273,7 @@ Many lamps and torches have no light in the game. On: each gets the light of its
 One Light per Lamp=1 灯につき 1 光源に制限
 A lamp that already has a game light within 4 units gets no second one (castle torches stand in pairs).=4 単位以内に既存光源がある場合は重複追加しません（城内の対になる松明など）。
 Light Dark Lantern Copies=未点灯の同型ランタンを点灯
-Some lanterns, torches and lamp posts are drawn unlit in the game while other copies of the same model in the zone are lit (5 wall lanterns in Upper Jeuno). On: each gets the light of its nearest lit copy, from the same place in the lantern; with Lanterns Glow From Within its glass glows too.=同エリア内で同型モデルが点灯しているのに未点灯のランタン・松明・街灯（ジュノ上層の壁ランタンなど）へ最寄りの点灯個体から光源を補完します。「ランタンの内部発光」有効時はガラスも発光します。
+Some lanterns, torches and lamp posts are drawn unlit in the game while other copies of the same model in the zone are lit (5 wall lanterns in Upper Jeuno). On: each gets the light and flame of its nearest lit copy, from the same place in the lantern; with Lanterns Glow From Within its glass glows too.=同エリア内で同型モデルが点灯しているのに未点灯のランタン・松明・街灯（ジュノ上層の壁ランタンなど）へ最寄りの点灯個体から光源と炎を補完します。「ランタンの内部発光」有効時はガラスも発光します。
 Lanterns Glow From Within=ランタンの内部発光
 A lantern's glass glows evenly with its own lamp's light, like a bulb, whichever way it faces. Its bracket and everything around it keep ordinary light.=ランタンのガラス面が電球のように内側から均一に光るようにします。
 Crystals Give Light=クリスタル・HP の発光
