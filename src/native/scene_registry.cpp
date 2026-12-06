@@ -2308,7 +2308,11 @@ void SceneRegistry::actor_pose_snapshot(uintptr_t actor, uint32_t model, uint32_
 }
 bool SceneRegistry::actor_assets_needed(uintptr_t actor, uintptr_t model, uint64_t owner, uint64_t revision) {
     const auto *o = actor_record(actor);
-    return o && model && (!o->owned_assets || o->owned_assets_model != model || o->owned_assets_owner != owner || o->owned_assets_revision != revision);
+    if (!o || !model) return false;
+    // Refused lately for what its own data holds: reading it all again every tick would end the same way.
+    if (o->refused_assets_model == model && o->refused_assets_owner == owner && o->refused_assets_revision == revision &&
+        o->actor_ticks - o->refused_assets_tick < 30) return false;
+    return !o->owned_assets || o->owned_assets_model != model || o->owned_assets_owner != owner || o->owned_assets_revision != revision;
 }
 void SceneRegistry::actor_assets_snapshot(uintptr_t actor, uintptr_t model, uint64_t owner, uint64_t revision, std::shared_ptr<OwnedActorAssets> assets) {
     if (auto *o = actor_record(actor); o && model && assets && !assets->parts.empty()) {
@@ -2348,8 +2352,11 @@ const char *SceneRegistry::actor_cause(const SceneObject &o) const {
 void SceneRegistry::actor_excluded(uintptr_t actor, const char *cause) {
     if (auto *o = actor_record(actor)) o->pose_cause = cause;
 }
-void SceneRegistry::actor_assets_refused(uintptr_t actor, const char *cause) {
-    if (auto *o = actor_record(actor)) o->assets_cause = cause;
+void SceneRegistry::actor_assets_refused(uintptr_t actor, const char *cause, uintptr_t model, uint64_t owner, uint64_t revision) {
+    auto *o = actor_record(actor);
+    if (!o) return;
+    o->assets_cause = cause;
+    o->refused_assets_model = model; o->refused_assets_owner = owner; o->refused_assets_revision = revision; o->refused_assets_tick = o->actor_ticks;
 }
 void SceneRegistry::step_actor_cloth(SceneObject &o) {
     const auto &assets = *o.owned_assets;

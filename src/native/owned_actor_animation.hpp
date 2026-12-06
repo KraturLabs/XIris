@@ -57,6 +57,8 @@ private:
         int32_t loops = 0;
     };
     std::vector<Clock> clocks_;
+    scene::AnimationData scratch_{};      // the next capture's inputs and clocks are filled here, then swapped in
+    std::vector<Clock> scratch_clocks_;
     mutable std::array<float, 3> eased_{}; // the look point our last pose stored (the game's model +0xB0 equivalent)
     mutable bool eased_ready_ = false;
     std::unordered_map<uint32_t, std::shared_ptr<const scene::ClipData>> clips_;

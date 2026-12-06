@@ -885,10 +885,11 @@ void ActorHandoff::scene_pose_tick(SceneRegistry &scene, uint32_t actor) {
     const auto parts = model_parts_signature(model);
     if (!scene.actor_assets_needed(actor, model, 0, parts)) return;
     const char *cause = "asset capture refused";
+    bool lasting = false;
     try {
-        if (auto assets = capture_owned_actor_assets(model, manager, appearance_word(actor_render.textures), actor_render.v2_default_factor, &cause))
+        if (auto assets = capture_owned_actor_assets(model, manager, appearance_word(actor_render.textures), actor_render.v2_default_factor, &cause, &lasting))
             scene.actor_assets_snapshot(actor, model, 0, parts, std::move(assets));
-        else scene.actor_assets_refused(actor, cause);
+        else scene.actor_assets_refused(actor, cause, lasting ? model : 0, 0, parts);
     } catch (const std::runtime_error &error) {
         // Incomplete or unsupported assets retain the ordinary body path.
         scene.actor_assets_refused(actor, scene_cause(error.what()));

@@ -1,6 +1,7 @@
 #pragma once
 #include "scenery_assets.hpp"
 #include <cstdio>
+#include <memory_resource>
 #include <unordered_map>
 #include <unordered_set>
 
@@ -122,7 +123,9 @@ private:
     static uintptr_t body_original_;
     static void __fastcall copy_body_lights(uintptr_t actor,void *,const uintptr_t *lights);
     std::unordered_map<uintptr_t,LampSource> sources_;
-    std::unordered_map<uint32_t,Bound> bound_;
+    // Made anew in every begin(): its records come from a pool that keeps them, not from the heap each frame.
+    std::pmr::unsynchronized_pool_resource bound_pool_;
+    std::pmr::unordered_map<uint32_t,Bound> bound_{&bound_pool_};
     std::array<std::array<uint32_t,256>,2> references_{};
     // Each pool reference resolved once per frame in begin(); pieces share their lamps, so look-ups are per piece.
     std::array<std::array<const Bound *,256>,2> resolved_{};
