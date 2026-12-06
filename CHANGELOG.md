@@ -1,7 +1,26 @@
 # Changes
 
-## Unreleased
+## 1.0.13
 
+- With path tracing and Reflections by Surface, scenery shines by what it is made of: stone, wood, metal, sand, soil,
+  snow, fabric, paper, vegetation, ice, ceramic and painted water each have their own roughness, for about 22,000 of
+  the game's textures and 15,700 of NextHD's. A texture that paints two materials on one piece, such as a rock band above
+  grass, gets a finish for each part (184 textures). The game's own bump maps give the relief; a material pack's own
+  roughness still wins. Material Map Coverage on the Diagnostics tab shows the material classes in colour.
+- Text, icons, buttons and the title logo shrink smoothly, as the game's own renderer draws them, instead of thin and
+  notched letters (#79).
+- A few settings switch from the chat (`//xiris` in Windower): `/xiris off` and `on` (XIris Graphics),
+  `/xiris preset off|low|medium|high|ultra`, `/xiris pt off|on` (Path Tracing) and `/xiris cel off|on` (Cel Shading).
+  Each is kept for the character, as the panel keeps it. `/xiris on` and `off` no longer open and close the panel;
+  `/xiris` alone still does. Update the add-ons with the renderer: an older Ashita add-on's `/xirisvr hide` would turn
+  the graphics off (#80).
+- Character ambient occlusion no longer paints a black page on the floating books some NPCs carry (#77).
+- After a lost graphics device (a graphics card reset), XIris sends no more work to it. Before, the game's memory grew
+  by about 650 KB a frame until it ran out. `xiris.log` says so once, with a line to close the game with `/shutdown`
+  and start it again (#87).
+- To look for a model that stops the graphics card: with `dred = 1` in `xiris.ini`, `xiris.log` names each model as
+  XIris takes it over, and after a lost device lists the ones taken over just before. `native.leave_models` leaves the
+  named models to the game's own drawing (#46).
 - A spell's light now comes from the spell itself: from the middle of what it draws, on every race and body size.
   Before, it hung about one and a half units over the chest, more than a Tarutaru's whole height over its head, so the
   caster's back stayed dim; some spells (Raise, Stone, Blizzard IV and V among them) put their light about 25 units away.
