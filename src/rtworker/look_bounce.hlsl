@@ -1123,8 +1123,10 @@ bool truth_pixel(uint2 px, inout uint rng, uint bounces, bool cached, out float3
     case 4: light = max(held, least.rgb); break;
     }
     // A character's pixel (marked, and no card of its own stored at its depth: look_sun.hlsl's card_at) at the
-    // characters' dial.
-    if (character) light *= asfloat(traced_job.z);
+    // characters' dial, the sun's or moon's share below too. Its traced light at 1.3 times the dial: the game lights a
+    // character by a copy of the sun about 1.3 times the world's, so the dial's 1 keeps it as bright as today's picture.
+    const float body = character ? asfloat(traced_job.z) : 1;
+    if (character) light *= 1.3 * body;
     float mirror = 0;
     float3 seen = 0;
     // Water over this pixel (truth_water): what the game draws of the water stays (its plane, and its moving water laid
@@ -1161,7 +1163,7 @@ bool truth_pixel(uint2 px, inout uint rng, uint bounces, bool cached, out float3
     colour = lerp(float3((f >> 16) & 255, (f >> 8) & 255, f & 255) / 255, own * light * (1 - mirror) + mirror * seen, keep);
     if (inside > 0 && !traced_job.y) colour = lerp(colour, max(truth_base(px) - term, 0) + keep * own * by_lamps, inside);
     if (glowing > 0 && !traced_job.y) colour = lerp(colour, max(truth_base(px) - term, 0), glowing);   // (its own light, as drawn)
-    if (traced_job.y <= 1) colour += sunlit * (1 - mirror);   // (the share is in the picture's units, fogged already)
+    if (traced_job.y <= 1) colour += sunlit * (1 - mirror) * body;   // (the share is in the picture's units, fogged already)
     albedo = lerp(0.5, 0.5 * own * (1 - mirror), keep);
     specular = mirror > 0 ? mirror * keep : truth_specular(0.04, 1, dot(n, toward));
     normal = n;

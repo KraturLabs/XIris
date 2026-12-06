@@ -99,6 +99,7 @@ const std::unordered_map<std::string, Form> &commands() {
         { "lamps_body", cmd_switch("lamps body") }, { "lamps_single", cmd_switch("lamps single") }, { "lamps_models", cmd_switch("lamps models") }, { "lamps_crystals", cmd_switch("lamps crystals") },
         { "lamps_windows", cmd_switch("lamps windows") }, { "lamps_plants", cmd_switch("lamps plants") }, { "lamps_all", cmd_switch("lamps all") },
         { "lamps_indoors", cmd_switch("lamps indoors") }, { "lamps_indoor_light", cmd_number("lamps indoorlight") },
+        { "lamps_indoor_characters", cmd_number("lamps indoorchars") },
         { "lamps_marked", cmd_switch("lamps characters") },
         { "lamp_strength", cmd_number("lamps strength") }, { "lamp_reach", cmd_number("lamps reach") }, { "lamp_size", cmd_number("lamps size") },
         { "lamps_far", cmd_number("lamps far") },
@@ -496,10 +497,13 @@ std::vector<Row> lamps(const C &c) {
             "dungeon underground or indoors): their fixed light is kept as the game draws it, with XIris's lamps. A cave in "
             "an outdoor zone (Qufim Island's) is lit by the sun and moon and GI instead. Off: the fixed light is traced.")
             .indent(1).part("On: no Path Tracing in those zones"),
-        slider("lamps_indoor_light", "Original Indoor Brightness", 0, 100, PCT, 100, "In zones with no sun or moon: how much "
-            "of the game's fixed light the ground and walls keep. 100% as the game draws it, 0% only XIris's lamps. "
-            "Characters go halfway (at 40% they keep 70%), so lamps show on them and they stay easy to see.").indent(2).off(!(c.on("lamps_indoors") || (c.on("lamps_enclosed") && c.on("sun_bounce") && !c.maps()))),
-        state(c.on("lamps_indoors") && c.is("state_zone_sky", "1") ? "The two above don't work here: this zone has a sun "
+        slider("lamps_indoor_light", "Indoor Wall Brightness", 0, 100, PCT, 100, "In zones with no sun or moon: how much "
+            "of the game's fixed light, and of Minimum Brightness, the ground and walls keep. 100%: as the game draws it. "
+            "0%: only XIris's lamps.").indent(2).off(!(c.on("lamps_indoors") || (c.on("lamps_enclosed") && c.on("sun_bounce") && !c.maps()))),
+        slider("lamps_indoor_characters", "Indoor Character Brightness", 0, 100, PCT, 100, "In zones with no sun or moon: "
+            "how much of the game's fixed light characters keep. Lower lets XIris's lamps show on them. 100%: as the game "
+            "lights them.").indent(2).off(!c.on("lamps_indoors")),
+        state(c.on("lamps_indoors") && c.is("state_zone_sky", "1") ? "The three above don't work here: this zone has a sun "
             "and moon." : ""),
         toggle("lamps_marked", "Local Lighting on Characters & Foliage", "Characters, trees and fences take XIris's lamp "
             "light as the ground does, so someone in a lamp's shadow is not lit by it. Off: the game's lamp light on them.")
@@ -524,6 +528,8 @@ std::vector<Row> lamps(const C &c) {
 
 std::vector<Row> traced(const C &c) {
     const bool off = !c.on("traced"), shine = c.num("traced_shine") > 0;
+    // (a zone whose fixed light is kept: no path tracing there, characters set by Indoor Character Brightness)
+    const bool kept = c.on("lamps_indoors") && c.is("state_zone_sky", "0");
     const std::string *s = c.get("state_traced");
     const Upscaler u = upscaler_of(c);
     return {
@@ -539,8 +545,9 @@ std::vector<Row> traced(const C &c) {
             "How many bounces are traced ray by ray before the light probes take over. More: finer bounced light, more "
             "grain and cost. Leaves, grass and fences use the probes alone, so they stay steady as you move.")
             .indent(1).off(off),
-        slider("traced_characters", "Character Brightness", 50, 300, PCT, 100, "How much of the traced light characters "
-            "take. 130% keeps them as bright as without path tracing.").indent(1).off(off),
+        slider("traced_characters", "Character Brightness", 50, 300, PCT, 100, "How bright characters are under path "
+            "tracing, the sun and moon on them included. 100%: as bright as without path tracing.").indent(1).off(off || kept),
+        state(!off && kept ? "Not in this zone: Indoor Character Brightness (Local Lights tab) sets characters here." : ""),
         choice("traced_lamps", "Local Light Sampling", { { 0, "Every Lamp in Range" }, { 1, "1 per Pixel" },
             { 2, "2 per Pixel" } }, "Per pixel: each pixel traces one or two lamps, picked by how much light they would "
             "give, so the cost no longer grows with the number of lamps.").indent(1).off(off),
@@ -820,7 +827,7 @@ std::vector<Row> rows(const std::string &tab, const Values &v) {
     for (Row &r : list) {
         if (r.kind == Kind::State && r.label.empty()) continue;
         // (in the headset: what it turns off greyed, with why on its line; the headset's own settings need the renderer's)
-        const bool indoor = r.key == "lamps_indoors" || r.key == "lamps_indoor_light";
+        const bool indoor = r.key == "lamps_indoors" || r.key == "lamps_indoor_light" || r.key == "lamps_indoor_characters";
         const bool needs_rays = r.rays || (rays_tab && !indoor && !r.any_card);
         const bool air = r.key == "shafts" || r.key == "shaft_strength" || r.key == "mist" || r.key == "air_fog" || r.key == "streaks";
         const bool soft = r.key == "sun_soft" || r.key == "sun_size";
@@ -856,7 +863,7 @@ const std::vector<std::string> &order() {
         "bounce_caves",
         "bounce_fill", "min_light", "glow_light", "bounce_ours", "sun_bounce", "lamp_strength", "lamp_reach", "lamp_size", "lamps_far",
         "lamps_place", "lamps_add", "lamps_body", "lamps_single", "lamps_models", "lamps_plants", "lamps_crystals", "lamps_windows", "lamps_all",
-        "lamps_indoor_light", "lamps_indoors", "lamps_marked", "lamps_own", "ao_strength", "ao_radius", "ao_bodies", "bodies_pixel", "dlss_effects",
+        "lamps_indoor_light", "lamps_indoor_characters", "lamps_indoors", "lamps_marked", "lamps_own", "ao_strength", "ao_radius", "ao_bodies", "bodies_pixel", "dlss_effects",
         "traced_bounces", "traced_characters", "traced_lamps", "traced_preset", "traced_shine", "traced_rough", "traced_sky",
         "traced_dlss", "traced", "spell_light", "spell_reach", "paint_shade", "air_fog", "streaks", "halos", "mist", "gear_shine",
         "traced_dome", "traced_surfaces", "traced_screen", "traced_water", "traced_regen", "material_maps", "ao", "shaft_strength", "shafts",

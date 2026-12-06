@@ -545,7 +545,10 @@ void look_bounce_frame(const SceneRegistry &scene,const ZoneLight &light,bool ow
     bounce_sky_[0]=float((light.ambient>>16)&255)/255; bounce_sky_[1]=float((light.ambient>>8)&255)/255; bounce_sky_[2]=float(light.ambient&255)/255;
     // Minimum brightness: that share of the zone's own ambient colour, in caves too (before the balance and the dial).
     for (unsigned i=0;i<3;++i) bounce_sun_[i]*=night_moon_, bounce_sky_[i]*=night_ambient_;   // darker nights (the floor too)
-    for (unsigned i=0;i<3;++i) bounce_least_[i]=bounce_sky_[i]*look_used_.min_light;
+    // In a zone whose fixed light is kept (lamps indoors), Indoor Wall Brightness dims that floor too: with the game's light
+    // made ours, the floor and our lamps are all that light the ground and walls there (characters take none of it).
+    const float least=look_used_.min_light*(look_used_.lamps_indoors && !celestial ? look_used_.lamps_indoor_light : 1.f);
+    for (unsigned i=0;i<3;++i) bounce_least_[i]=bounce_sky_[i]*least;
     if (look_used_.sun_darkness) look_move_light(bounce_sky_,bounce_sun_,look_used_.sun_darkness);
     for (float &c:bounce_sky_) c*=look_used_.bounce_sky;
     // The try-out in a zone without a sun or moon: its fixed light is no sun for the meters and there is no sky over
@@ -1364,12 +1367,12 @@ uint32_t ff_shape_bound_=0;      // ... and the shaped light they were built wit
 // with (its value, the draw's colour sources).
 float sun_body_shade_=0.f, ff_shade_bound_=0.f;
 // A character's draw in a zone whose fixed light the game keeps, in a frame of our own light: the share of the game's
-// ambient and directional light it keeps (look_indoor_character_light); 1 for any other draw. And as bound.
+// ambient and directional light it keeps (lamps_indoor_characters); 1 for any other draw. And as bound.
 float ff_fixed_bound_=1.f;
 float body_fixed_light() const {
     const bool eye=independent_view_target_ && (independent_view_target_->view_id==1 || independent_view_target_->view_id==2);
     if (!sun_fixed_kept_ || sun_light_frame_!=r_.frame || (!body_scope_actor_ && !(eye && sun_body_view_))) return 1.f;
-    return look_indoor_character_light(look_used_.lamps_indoor_light);
+    return look_used_.lamps_indoor_characters;
 }
 uint32_t ff_shade_sources_=0;
 bool sun_char_ambient_off_=false, ff_ambient_off_bound_=false;   // the check "characters' ambient light off" this frame; as bound

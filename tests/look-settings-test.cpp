@@ -129,7 +129,7 @@ int main() {
               s.bounce_lamps == 1 && s.bounce_lamp_strength == 1.5f && s.bounce_caves == 1 && s.bounce_ours == 1 && s.bounce_fill == 0.f && s.min_light == 0.75f && s.glow_light == 0.5f);
         CHECK(s.lamps_own == 1 && s.lamp_strength == 1.75f && s.lamp_reach == 3.f && s.lamp_size == 0.f && s.lamps_place == 1 &&
               s.lamps_add == 1 && s.lamps_body == 1 && s.lamps_single == 1 && s.lamps_models == 1 && s.lamps_all == 0 && s.lamps_indoors == 1 &&
-              s.lamps_indoor_light == 0.5f && s.lamps_marked == 1 && s.lamps_balls == 0 && s.lamps_plants == 0);
+              s.lamps_indoor_light == 0.5f && s.lamps_indoor_characters == 0.75f && s.lamps_marked == 1 && s.lamps_balls == 0 && s.lamps_plants == 0);
         CHECK(s.ao == 1 && s.ao_strength == 1.f && s.ao_radius == 2.5f && s.shafts == 0 && s.glows == 0 && s.glows_still == 1 && s.eyes == 0);
         // The quality presets: each sets only its own keys (never DLSS, path tracing's switch, the frame limit or a look
         // dial); a change to one of them is "custom" (0); Off switches the sun off and back on with the next; an unknown
@@ -773,11 +773,15 @@ int main() {
             LookOptions no_own = li;
             CHECK(look_apply_command(no_own, "sun own off") && look_effective(no_own).lamps_indoors == 0 && no_own.lamps_indoors == 1);
             CHECK(LookOptions{}.lamps_indoor_light == 1.f && look_apply_command(li, "lamps indoorlight 0.5") && li.lamps_indoor_light == 0.5f &&
-                  look_describe(li).find("the game's own light (our lamps) at 50 % (characters 75 %)") != npos && !look_apply_command(li, "lamps indoorlight 1.5") &&
+                  look_describe(li).find("the game's own light (our lamps) at 50 % (characters 100 %)") != npos && !look_apply_command(li, "lamps indoorlight 1.5") &&
                   !look_apply_command(li, "lamps indoorlight") && li.lamps_indoor_light == 0.5f && look_apply_command(li, "lamps indoorlight 1"));
-            // Characters there go halfway between the game's light and the ground's share.
-            CHECK(look_indoor_character_light(1.f) == 1.f && look_indoor_character_light(0.f) == 0.5f &&
-                  look_indoor_character_light(0.4f) > 0.6999f && look_indoor_character_light(0.4f) < 0.7001f);
+            // Characters there keep their own share (Indoor Character Brightness); the walls' slider leaves it alone.
+            CHECK(LookOptions{}.lamps_indoor_characters == 1.f && li.lamps_indoor_characters == 1.f && li.lamps_indoor_light == 1.f);
+            CHECK(look_apply_command(li, "lamps indoorchars 0.3") && li.lamps_indoor_characters == 0.3f && li.lamps_indoor_light == 1.f &&
+                  look_describe(li).find("the game's own light (our lamps) at 100 % (characters 30 %)") != npos &&
+                  look_values(li).find("\nlamps_indoor_characters=0.300\n") != npos);
+            CHECK(!look_apply_command(li, "lamps indoorchars 2") && !look_apply_command(li, "lamps indoorchars") &&
+                  li.lamps_indoor_characters == 0.3f && look_apply_command(li, "lamps indoorchars 1"));
             CHECK(look_apply_command(li, "lamps indoors toggle") && li.lamps_indoors == 0 && look_describe(li).find("caves and indoor") == npos);
             for (auto bad : {"lamps indoors", "lamps indoors maybe", "lamps indoors on now"}) {
                 LookOptions before = li; CHECK(!look_apply_command(li, bad) && li == before);
@@ -1433,10 +1437,10 @@ int main() {
               start.traced_sky == 1.f && look_apply_command(w, "traced sky 0.25") && w.traced_sky == 0.25f && !look_apply_command(w, "traced sky 2") &&
               look_values(w).find("\ntraced_sky=0.250\n") != std::string::npos &&
               look_apply_command(w, "traced preset e") && w.traced_preset == 2 && look_apply_command(w, "traced view bounced") && w.traced_view == 2 &&
-              look_apply_command(w, "traced characters 1.5") && look_apply_command(w, "lamps spells 0.5") && w.spell_light == 0.5f &&
+              LookOptions{}.traced_characters == 1.f && look_apply_command(w, "traced characters 1.5") && look_apply_command(w, "lamps spells 0.5") && w.spell_light == 0.5f &&
               look_apply_command(w, "lamps spellreach 12") && w.spell_reach == 12.f);
         CHECK(look_apply_command(w, "traced shine 0") && look_apply_command(w, "traced rough 0.35") && look_apply_command(w, "traced lamps 1") &&
-              look_apply_command(w, "traced preset default") && look_apply_command(w, "traced view off") && look_apply_command(w, "traced characters 1.3") &&
+              look_apply_command(w, "traced preset default") && look_apply_command(w, "traced view off") && look_apply_command(w, "traced characters 1") &&
               look_apply_command(w, "lamps spells 1") && look_apply_command(w, "lamps spellreach 7"));
         CHECK(start.bodies_pixel == 1 && LookOptions{}.bodies_pixel == 0 && look_apply_command(w, "sun pixel off") && w.bodies_pixel == 0 &&
               look_values(w).find("\nbodies_pixel=0\n") != std::string::npos && look_apply_command(w, "sun pixel on"));
