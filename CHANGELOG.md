@@ -2,6 +2,13 @@
 
 ## Unreleased
 
+- A spell's light now comes from the spell itself: from the middle of what it draws, on every race and body size.
+  Before, it hung about one and a half units over the chest, more than a Tarutaru's whole height over its head, so the
+  caster's back stayed dim; some spells (Raise, Stone, Blizzard IV and V among them) put their light about 25 units away.
+  The pale second that opens every white-magic spell lights the caster gently all over, not in full white.
+- A spell's light grows with the spell: small effects such as Utsusemi light softly, large ones such as Curaga V or
+  Meteor more strongly, a median spell as before. Before, nearly every spell lit at the same full strength. Spell &
+  Ability Lighting still scales them all.
 - Light Dark Lantern Copies now gives the lanterns the game leaves dark their flame as well as their light: the flame
   of the nearest lit copy is drawn again at the same place in each dark copy, with the same picture, animation and
   colours, whichever way the camera turns. Before, they glowed with no flame. Off with the setting.
