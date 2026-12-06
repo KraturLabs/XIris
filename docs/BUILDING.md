@@ -48,6 +48,8 @@ add-on's test (`tests\xiris-windower-addon-test.lua`) where `luajit` is on the p
 
 GitHub runs `scripts\Test.ps1 -NoHelper` on every pull request (`.github\workflows\tests.yml`). Its machine has no
 graphics card and no game, so the helper's test and the tests that search the game's code run on a developer's PC only.
+The workflow installs the old DirectX runtime and LuaJIT first, and there a test left out for want of either counts as
+failed, so the shader translator's and the Windower add-on's tests run on every pull request.
 
 ## Layout
 
