@@ -13,7 +13,6 @@
 #include "owned_actor_assets.hpp"
 #include "owned_actor_deformation.hpp"
 #include "owned_actor_materials.hpp"
-#define XI12_SCENE_ACTOR_POSE 1
 
 namespace xi12::native {
 struct SharedActorPose;
@@ -56,7 +55,6 @@ struct SceneObject {
     uint16_t native_hide_word = 0; // the game's hidden word; every reader tests all of it
     bool empty_interaction = false;
     bool interaction_proxy = false;
-#ifdef XI12_SCENE_ACTOR_POSE
     mutable ActorViewFadeState view_fade;
     std::unique_ptr<OwnedActorAnimation> owned_animation;
     std::shared_ptr<scene::PoseData> owned_pose;
@@ -109,7 +107,6 @@ struct SceneObject {
     bool draw_probe_drew = false, draw_probe_covered = false;
     std::vector<float> draw_probe_previous;
     std::string mount_probe_last; // mount_probe: this record's state at its last line
-#endif
 #endif
     bool world_space_geometry = false;
     uint64_t seen = 0, transform_frame = 0, pose_frame = 0, game_draw_frame = UINT64_MAX, model_visit_frame = UINT64_MAX;
@@ -380,7 +377,6 @@ struct SceneRegistry {
     ActorServerHide actor_hide{};
     SceneMountLink mount_link{};
     uintptr_t empty_interaction_vtable = 0;
-#ifdef XI12_SCENE_ACTOR_POSE
     bool schedule_actor_pose = false;
     bool actor_consumers = false, actor_eye_consumer = false;
     bool actor_gpu_skin = false;
@@ -414,7 +410,6 @@ struct SceneRegistry {
     // read at the draw step for the head-look easing. Null keeps the update-time head-look (one draw step late).
     float (__cdecl *actor_frame_steps)() = nullptr;
     uint64_t actor_look_steps = 0;
-#endif
     WorldCasterLayout layout{};
     TransportCasterLayout transport{};
     RigidModelLayout rigid{};
@@ -501,7 +496,6 @@ struct SceneRegistry {
     const char *init_actors(ClientText text);
     void reset_entity(uintptr_t entity);
     void resource_retired(uintptr_t actor);
-#ifdef XI12_SCENE_ACTOR_POSE
     void actor_scene_begin(float delta);
     void actor_scene_end();
     void actor_native_pose(uintptr_t actor, uint32_t wrapper);
@@ -529,7 +523,6 @@ struct SceneRegistry {
     // otherwise the first failing stage in plain words (census/diagnostics).
     const char *actor_cause(const SceneObject &object) const;
     void actor_assets_refused(uintptr_t actor, const char *cause);
-#endif
 #if defined(XI12_SCENE_DEBUG) || defined(XI12_SCENE_INSPECTOR)
     void begin_inspection(const ZoneLight *light, uint64_t current_frame);
     void finish();
@@ -573,12 +566,10 @@ private:
     // The record for an update of a roster entity's body or of its linked mount; null for every other actor.
     SceneObject *admitted_actor(uintptr_t actor);
     void scan_actors();
-#ifdef XI12_SCENE_ACTOR_POSE
     void deform_actor_snapshot(SceneObject &object);
     void step_actor_cloth(SceneObject &object);
 #ifdef XI12_SCENE_DEBUG
     bool measure_actor_parity(SceneObject &object, OwnedActorParity &parity) const;
-#endif
 #endif
     SceneObject *placement(SceneFamily family, uintptr_t placement, bool active);
     SceneObject &read_placement(SceneFamily family, uintptr_t placement);

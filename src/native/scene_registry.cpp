@@ -746,7 +746,7 @@ void SceneRegistry::begin_inspection(const ZoneLight *light, uint64_t current_fr
 #endif
 template<bool Inspection> void SceneRegistry::begin_impl(const ZoneLight *light, uint64_t current_frame) {
     frame = current_frame; ++snapshot;
-#if defined(XI12_SCENE_DEBUG) && defined(XI12_SCENE_ACTOR_POSE)
+#ifdef XI12_SCENE_DEBUG
     if (lamp_caster_test) for (auto &[key, object] : actor_objects) if (object->entity_id == lamp_caster_test) request_lamp_caster(*object);
 #endif
     if (!light || !light->player || !layout.placement_step) { if (in_world) clear(); return; }
@@ -1716,7 +1716,6 @@ SceneObject &SceneRegistry::observe_body(uintptr_t e, uintptr_t actor, bool moun
         if (o.actor != actor) {
             if (actor) ++actor_reloads;
             ++o.asset_generation;
-#ifdef XI12_SCENE_ACTOR_POSE
             // Retain copied data, but never revive source identities after a
             // selector release/reload even when the legacy handoff is off.
             o.native_ready = false; o.native_ready_model = 0;
@@ -1726,7 +1725,6 @@ SceneObject &SceneRegistry::observe_body(uintptr_t e, uintptr_t actor, bool moun
             o.shared_pose.reset(); o.owned_pose_model = o.owned_assets_model = 0;
             o.owned_assets_owner = o.owned_assets_revision = 0;
             o.owned_pose_frame = o.owned_pose_tick = UINT64_MAX;
-#endif
         }
         o.asset_producer = "logical appearance input + resident handoff model / owned CPU geometry copy";
         o.actor = actor;
@@ -1752,7 +1750,6 @@ SceneObject &SceneRegistry::observe_body(uintptr_t e, uintptr_t actor, bool moun
         o.model = mount ? 0 : rd<uint16_t>(e + entity_layout.appearance);
         if (!mount && o.appearance_fingerprint != appearance) {
             o.appearance_fingerprint = appearance; ++o.asset_generation; o.empty_interaction = false; o.interaction_proxy = false;
-#ifdef XI12_SCENE_ACTOR_POSE
             o.native_ready = false; o.native_ready_model = 0;
 #ifdef XI12_SCENE_DEBUG
             o.first_pose_qpc = o.first_assets_qpc = 0;
@@ -1762,15 +1759,10 @@ SceneObject &SceneRegistry::observe_body(uintptr_t e, uintptr_t actor, bool moun
             o.owned_materials = {};
             o.actorless_continuity = false;
             o.shared_pose.reset(); o.owned_pose_model = o.owned_assets_model = 0; o.owned_assets_owner = o.owned_assets_revision = 0; o.owned_pose_frame = o.owned_pose_tick = UINT64_MAX; o.actor_ticks = 0;
-#endif
         }
-#ifdef XI12_SCENE_ACTOR_POSE
         if (!schedule_actor_pose)
-#endif
             o.pose_producer = "existing CPU handoff / resident shadow deformation; no independent animation";
-#ifdef XI12_SCENE_ACTOR_POSE
         if (!o.owned_materials.current(o.actor,o.owned_assets_model,actor_scene_ticks))
-#endif
             o.material_producer = "handoff pass factors/textures fingerprint; original lighting still game-owned";
         if (actor) {
             actors[actor] = o.key;
@@ -1817,7 +1809,6 @@ void SceneRegistry::actor_interaction_proxy(uintptr_t actor) {
         o->interaction_proxy = true;
 }
 #endif
-#ifdef XI12_SCENE_ACTOR_POSE
 void SceneRegistry::actor_scene_begin(float delta) {
     ++actor_scene_ticks; actor_scene_delta = delta;
 }
@@ -2454,15 +2445,12 @@ void SceneRegistry::deform_actor_snapshot(SceneObject &o) {
     deformation->assets_owner = o.owned_assets_owner;
     deformation->assets_revision = o.owned_assets_revision; o.owned_deformation = std::move(deformation);
 }
-#endif
 void SceneRegistry::resource_retired(uintptr_t actor) {
     if (auto *o = actor_record(actor)) {
         ++o->asset_generation; o->actor = 0;
-#ifdef XI12_SCENE_ACTOR_POSE
         o->native_ready = false; o->native_ready_model = 0;
         o->owned_materials.release();
         o->shared_pose.reset(); o->owned_pose_model = o->owned_assets_model = 0; o->owned_assets_owner = o->owned_assets_revision = 0; o->owned_pose_frame = o->owned_pose_tick = UINT64_MAX;
-#endif
     }
 }
 #if defined(XI12_SCENE_DEBUG) || defined(XI12_SCENE_INSPECTOR)
@@ -2506,9 +2494,7 @@ void SceneRegistry::dump(const std::wstring &path) const {
     for (const auto &[k,o] : objects) { ++counts[unsigned(o.status)]; hidden += o.hidden; evicted += o.family == SceneFamily::Actor && !o.actor; drawn += o.game_draw_frame == frame; unlocated += o.family == SceneFamily::Actor && !o.transform_frame; }
     fprintf(f, "{\"interaction_proxies\":%zu,", counts[4]);
     fprintf(f, "\"pending_texture_slots\":%zu,", pending_texture_slots.size());
-#ifdef XI12_SCENE_ACTOR_POSE
     fprintf(f, "\"actor_update_ticks\":%llu,\"actor_pose_evaluations\":%llu,\"actor_look_steps\":%llu,", actor_update_ticks, actor_pose_evaluations, actor_look_steps);
-#endif
     fprintf(f, "\"draw_comparison\":\"positive buffer/world or native handoff submit matches only; null is unqualified, not GPU visibility\",\"model_limit\":%d,\"model_selected\":%d,", entity_layout.budget_limit ? rd<int32_t>(entity_layout.budget_limit) : -1, entity_layout.budget_count ? rd<int32_t>(entity_layout.budget_count) : -1);
     fprintf(f, "\"renderer\":%u,\"epoch\":%llu,\"frame\":%llu,\"objects\":%zu,\"current\":%zu,\"stale\":%zu,\"unsupported\":%zu,\"empty\":%zu,\"hidden\":%zu,\"actorless\":%zu,\"game_drawn\":%zu,\"unlocated\":%zu,\"resets\":%llu,\"retirements\":%llu,\"actor_reloads\":%llu,\"coverage\":\"%s\",\"incremental\":%s,\"full_passes\":%llu,\"dynamic\":%zu,\"lit\":%zu,\"grid_members\":%zu,\"entries\":[\n", unsigned(renderer), epoch, frame, objects.size(), counts[0],counts[1],counts[2],counts[3],hidden,evicted,drawn,unlocated,resets,retirements,actor_reloads,coverage_reason,incremental?"true":"false",full_passes,dynamic.size(),lit.size(),grid.members.size());
     bool first = true;
@@ -2518,7 +2504,7 @@ void SceneRegistry::dump(const std::wstring &path) const {
         fprintf(f, "],\"hidden_at_draw\":%s,\"base_hidden\":%s,\"native_hide_word\":%u,\"native_hide_known\":%s,\"native_hidden\":%s,\"classification\":\"%s\"", o.hidden_at_draw?"true":"false", o.base_hidden?"true":"false", unsigned(o.native_hide_word), o.native_hide_known?"true":"false", o.native_hidden?"true":"false", o.empty_interaction?"empty-interaction":o.interaction_proxy?"interaction-proxy":"unclassified");
         if (o.local_light_count || o.eye_local_light_count)
             fprintf(f, ",\"light_keys\":[%u,%u,%u,%u],\"light_count\":%u,\"eye_light_keys\":[%u,%u,%u,%u],\"eye_light_count\":%u", o.local_light_keys[0], o.local_light_keys[1], o.local_light_keys[2], o.local_light_keys[3], o.local_light_count, o.eye_local_light_keys[0], o.eye_local_light_keys[1], o.eye_local_light_keys[2], o.eye_local_light_keys[3], o.eye_local_light_count);
-#if defined(XI12_SCENE_ACTOR_POSE) && defined(XI12_SCENE_DEBUG)
+#ifdef XI12_SCENE_DEBUG
         actor_view_fade_dump(f,o); // Primary runtime registry; normal confirmation uses standard transport, not a detached inspector.
         fprintf(f, ",\"owned_pose_frame\":%lld,\"owned_pose_bones\":%zu,\"owned_pose_hash\":%llu", o.owned_pose_frame == UINT64_MAX ? -1ll : static_cast<long long>(o.owned_pose_frame), o.owned_pose ? o.owned_pose->matrices.size() / 16 : 0, o.owned_pose ? scene_hash(o.owned_pose->matrices.data(), o.owned_pose->matrices.size() * sizeof(float)) : 0);
         fprintf(f, ",\"actor_ticks\":%llu,\"owned_pose_tick\":%lld,\"native_ready\":%s,\"native_ready_model\":%u", o.actor_ticks, o.owned_pose_tick == UINT64_MAX ? -1ll : static_cast<long long>(o.owned_pose_tick), o.native_ready?"true":"false", unsigned(o.native_ready_model));

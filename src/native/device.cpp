@@ -1532,7 +1532,6 @@ namespace xi12::native
         }
 #endif
         void begin_scene_actor_snapshot(const ZoneLight &light) {
-#ifdef XI12_SCENE_ACTOR_POSE
             if (scenery_) scenery_->registry.invisible_eye_body = invisible_eye_body_enabled();
             if (scenery_ && scenery_->registry.schedule_actor_pose && scenery_->snapshot_frame != r_.frame) {
                 auto &registry = scenery_->registry;
@@ -1541,7 +1540,6 @@ namespace xi12::native
                 else {scenery_->registry.begin_guarded(&light,r_.frame);scenery_->snapshot_frame=r_.frame;}
                 ActorHandoff::scene_material_tick(scenery_->registry);
             }
-#endif
         }
 		// The one frame entry (zone environment hook): the scene snapshot, then our scenery. A released device has no
 		// scene state and publishes nothing.
@@ -2539,9 +2537,7 @@ namespace xi12::native
 		}
 		void prepare_owned_snapshot(const ZoneLight &light) {
 			auto &s=*scenery_; if(!s.enabled) return;
-#ifdef XI12_SCENE_ACTOR_POSE
             s.registry.invisible_eye_body = invisible_eye_body_enabled();
-#endif
             if(s.material_frame!=r_.frame) {
                 D3D12_SAMPLER_DESC samplers[2]; sampler_desc(0,samplers[0]); sampler_desc(1,samplers[1]);
                 s.color.material_state(samplers);s.material_frame=r_.frame;

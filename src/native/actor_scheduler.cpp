@@ -80,16 +80,12 @@ void ActorScheduler::finish_init() {
 }
 void ActorScheduler::shutdown() {
     if (!registry_) return;
-#ifdef XI12_SCENE_ACTOR_POSE
     if (registry_->schedule_actor_pose) {
         log("native: scene actor scheduler stop native_updates=%llu successful_snapshots=%llu", registry_->actor_update_ticks, registry_->actor_pose_evaluations);
     }
-#endif
     actor_view_fade_shutdown();
     scene_.remove(); update_.remove(); ready_.remove(); retire_.remove(); reset_.remove(); active_ = nullptr;
-#ifdef XI12_SCENE_ACTOR_POSE
     registry_->schedule_actor_pose = false;
-#endif
     if (scene_registry == registry_) scene_registry = nullptr;
     registry_ = nullptr;
 }

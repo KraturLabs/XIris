@@ -131,9 +131,7 @@ void SceneDebugView::command(const char *line) {
 #ifdef XI12_SCENE_DEBUG
         else if (!strcmp(op,"env-audit") && sscanf(line,"%*s %u",&lamp_key)==1) env_audit_entity=lamp_key;
         else if (!strcmp(op,"gpu-skin-audit") && owned_actor_renderer && sscanf(line,"%*s %u",&lamp_key)==1) owned_actor_renderer->request_gpu_audit(lamp_key);
-#ifdef XI12_SCENE_ACTOR_POSE
         else if (!strcmp(op,"lamp-caster") && sscanf(line,"%*s %u",&lamp_key)==1) registry.lamp_caster_test=lamp_key; // 0 ends the request
-#endif
         else if (!strcmp(op,"eye-lookat") && stereo && sscanf(line,"%*s %f %f %f %f %f %f",&a,&b,&c,&d,&e,&g)==6) stereo->test_lookat({a,b,c},{d,e,g});
         else if (!strcmp(op,"eyes-mono") && stereo) stereo->test_pose(0,0,0);
         else if (!strcmp(op,"eyes") && stereo && sscanf(line,"%*s %f %f",&a,&b)==2) stereo->test_pose(a,b);

@@ -1096,13 +1096,9 @@ int main(int argc,char **argv) {
     r.resource_retired(123); r.model_visit(123); r.actor_drawn(123); r.actor_geometry(123,456,mesh,12); CHECK(r.objects.empty());
     entity[3]=0; r.begin(&light,6); CHECK(r.objects.begin()->second.generation!=generation);
     auto appearance=r.objects.begin()->second.asset_generation;
-#ifdef XI12_SCENE_ACTOR_POSE
     r.objects.begin()->second.owned_assets=std::make_shared<OwnedActorAssets>();
-#endif
     entity[10]=77; r.begin(&light,7); CHECK(r.objects.begin()->second.asset_generation>appearance);
-#ifdef XI12_SCENE_ACTOR_POSE
     CHECK(!r.objects.begin()->second.owned_assets);
-#endif
     entity[4]=(1u<<12); r.begin(&light,7); CHECK(r.objects.empty()); // Departed between two gathers of the SAME frame.
     r.begin(&light,8); CHECK(r.objects.empty()); CHECK(r.actor_objects.empty());
     entity[4]=0; r.begin(&light,9); auto epoch=r.epoch; r.begin(nullptr,10); CHECK(r.objects.empty() && r.assets.empty() && r.epoch>epoch); CHECK(r.actor_objects.empty());
