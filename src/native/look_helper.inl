@@ -226,6 +226,7 @@ uint32_t helper_serial_=0;                      // the last "helper on|mark" act
 bool helper_rearm_=false;                       // a new try asked for after a failure
 unsigned helper_auto_tries_=0;                  // new tries made unasked since the last one asked for (three at most)
 ULONGLONG helper_dead_since_=0;                 // when the helper was first seen stopped (GetTickCount64; 0: it is not)
+ULONGLONG helper_ready_since_=0;                // ... and since when it has been at work (0: it is not)
 bool helper_handed_=false;                      // this frame's window pass reads the helper's result
 bool helper_hdr_=false;                         // the helper's pictures are an HDR world's (GenerationHdr: the result float)
 const char *helper_gate_="off";                 // the gate's last answer (one log line when it changes)
@@ -367,6 +368,45 @@ uint64_t piece_lamps_inputs_=UINT64_MAX;   // (what they were worked out from: t
 std::unordered_map<uint64_t,float> piece_lamp_power_;   // each one's power (by its piece's key), eased
 std::string piece_lamps_said_="-";   // (what the log last said of them: once a zone, and again when they change)
 uint32_t piece_lamps_runs_=0; double piece_lamps_most_ms_=0;   // (since the last 600-frame line: how often worked out, the slowest)
+// ... and the game's flame in them: each picture of a lit copy's lamp (the game's flames within 1 unit of it, by their index
+// in the lamp registry's list) with, for each dark copy that copies that lamp, the copy's piece and how far the picture
+// moves to stand at the same place of the dark copy (lamp_copy_place). While the game draws such a picture, its draws are
+// drawn again moved by each (effect_order_dispatch sets flame_copies_now_; the draw calls: flame_copy_draws).
+struct FlameCopy { uint64_t piece=0; DirectX::XMFLOAT3 offset{},at{}; };   // (at: where it stands, for the view test)
+std::unordered_map<uint32_t,std::vector<FlameCopy>> flame_copies_;
+uint32_t flame_copies_version_=0;   // (the lamp registry's list they index: none until it is worked out again once it changes)
+const std::vector<FlameCopy> *flame_copies_now_=nullptr;
+bool flame_copying_=false;
+// (since the last 600-frame line: the copies drawn, the lit pictures' draws they came from, draws not copied: a draw
+// whose corners are on the screen already, or through a shader of the game's, does not move with its world matrix, and
+// copies left out as out of the camera's view)
+uint64_t flame_copy_draws_=0,flame_copy_sources_=0,flame_copy_unmoved_=0,flame_copy_unseen_=0;
+// (and the lit pictures' draws whose card the game had pushed out: copied from the card put back, or not copied)
+uint64_t flame_copy_put_back_=0,flame_copy_pushed_=0;
+// The lit picture's card as its copies take it, noted after the game's matrix builder (effect_element_matrix). The builder
+// pushes a card within 0.2 of the camera's plane out to that depth along the eye's line, scaled alike (discover_card_push):
+// right for a card in the camera's face, but a lit lantern beside or just behind the camera then put its copies tens of
+// units away, as a glow on a wall or the floor that moved as the camera turned. kind 1: put back (unpushed_card); 2: moved
+// and the push not known, so no copies; 0: as built. Set again for each element the effect dispatch draws.
+struct FlameCard { uint8_t kind=0; DirectX::XMFLOAT4X4 built{},card{}; };
+FlameCard flame_card_{};
+void note_flame_card(uintptr_t element,uint32_t flags,const float *m) {
+    const bool flip=(flags&4) && (flags&8);
+    flame_card_.kind=0;
+    if (!(((flags&1) && !(flags&0x1c0)) || flip)) return;   // (the builder's other way: placed otherwise, never pushed)
+    const auto *c=reinterpret_cast<const float *>(element+0x188);   // (its centre in the camera's space, as the builder reads it)
+    const DirectX::XMFLOAT3 centre{c[0],c[1],c[2]};
+    if (m[12]==centre.x && m[14]==(flip ? -centre.z : centre.z)) return;   // (at its own place)
+    memcpy(&flame_card_.built,m,64);
+    flame_card_.kind=unpushed_card(flame_card_.built,centre,flip,card_push_cutoff,flame_card_.card) ? 1 : 2;
+}
+// The copies of the picture the game is drawing (`flame`: its index in the lamp registry's list), none: nullptr.
+const std::vector<FlameCopy> *flame_copies_of(int32_t flame) const {
+    if (flame<0 || flame_copies_.empty() || !look_used_.look || !look_used_.lamps_models || !scenery_ || !scenery_->registry.lamps ||
+        scenery_->registry.lamps->flames_version()!=flame_copies_version_) return nullptr;
+    const auto found=flame_copies_.find(uint32_t(flame));
+    return found!=flame_copies_.end() ? &found->second : nullptr;
+}
 // A glowing crystal's light is a ball this many units across at its pictures' place, nothing in which blocks it (the
 // shaders' lamp_stop): the crystal around that place.
 static constexpr float kCrystalWidth=3.f;
@@ -751,7 +791,7 @@ void look_lamps_frame(bool own) {
             bounce_lamp_power_.clear(); lamp_kept_.clear(); lamp_kind_.clear(); lamp_last_.clear(); added_lamp_power_.clear(); added_at_once_.clear(); crystal_npc_power_.clear();
             zone_lights_.clear(); lamp_kinds_.clear(); flame_by_.clear(); lights_with_flame_.clear(); added_lamps_.clear(); lamp_pairing_version_=UINT32_MAX;
             kind_gain_.clear(); crystal_kind_colours_.clear();
-            piece_lamps_.clear(); piece_lamp_power_.clear(); piece_lamps_inputs_=UINT64_MAX; piece_lamps_said_="-";
+            piece_lamps_.clear(); piece_lamp_power_.clear(); piece_lamps_inputs_=UINT64_MAX; piece_lamps_said_="-"; flame_copies_.clear();
             scenery_->registry.set_model_lamp_places({});
             bounce_lamp_epoch_=sun_epoch_;
         }
@@ -1017,7 +1057,7 @@ void look_lamps_frame(bool own) {
             uint64_t inputs=1469598103934665603ull;
             for (const uint64_t v:{uint64_t(scenery_->registry.full_passes),uint64_t(registry->flames_version()),uint64_t(zone_lights_.size()),
                 uint64_t(lights_with_flame_.size()),uint64_t(look_used_.lamps_add ? added_lamps_.size()+1 : 0)}) inputs=(inputs^v)*1099511628211ull;
-            if (!look_used_.lamps_models) { piece_lamps_.clear(); piece_lamps_inputs_=UINT64_MAX; scenery_->registry.set_model_lamp_places({}); }
+            if (!look_used_.lamps_models) { piece_lamps_.clear(); piece_lamps_inputs_=UINT64_MAX; flame_copies_.clear(); scenery_->registry.set_model_lamp_places({}); }
             else if (piece_lamps_inputs_!=inputs) {
                 piece_lamps_inputs_=inputs;
                 LARGE_INTEGER started; QueryPerformanceCounter(&started);
@@ -1048,6 +1088,21 @@ void look_lamps_frame(bool own) {
                     for (size_t k=strlen(l.model);k && l.model[k-1]==' ';--k) l.model[k-1]=0;   // (the game pads its names)
                     piece_lamps_.push_back(l); ++models[l.model];
                 }
+                // The game's flame in them: the pictures of the lit copy each copies (within 1 unit of its lamp: a lantern's
+                // flame and glow card stand 0 to 1 unit apart, mostly within 0.5), at the same place of the dark copy.
+                constexpr float kOwnPictures=1.f;
+                flame_copies_.clear(); flame_copies_version_=registry->flames_version();
+                size_t copied=0;
+                for (const ModelLamp &m:found) {
+                    const DirectX::XMFLOAT3 &source=lit[m.twin];
+                    for (uint32_t i=0;i<flames.size();++i) {
+                        if (d2(flames[i].at,source)>kOwnPictures*kOwnPictures) continue;
+                        DirectX::XMFLOAT3 to;
+                        if (!lamp_copy_place(pieces[m.from].world,pieces[m.piece].world,flames[i].at,to)) continue;
+                        flame_copies_[i].push_back({keys[m.piece],{to.x-flames[i].at.x,to.y-flames[i].at.y,to.z-flames[i].at.z},to});
+                        ++copied;
+                    }
+                }
                 {   // (their glass found as a flame's: lamps_body lights it evenly, as their lit copies')
                     std::vector<DirectX::XMFLOAT3> places;
                     for (const PieceLamp &l:piece_lamps_) places.push_back(l.at);
@@ -1060,8 +1115,9 @@ void look_lamps_frame(bool own) {
                 std::string which;
                 for (const auto &[name,count]:models) which+=(which.empty() ? "" : ", ")+name+" x"+std::to_string(count);
                 if (which!=piece_lamps_said_) {   // (once a zone, and again when they change)
-                    log("native: lamps you see: %zu lamps the game leaves dark on copies of a lamp's model given a light%s%s (of %zu pieces and %zu lit lamps, in %.2f ms, %.2f million processor cycles of its own)",
-                        found.size(),which.empty() ? "" : ": ",which.c_str(),pieces.size(),lit.size(),took,double(cycles_to-cycles_from)/1e6);
+                    log("native: lamps you see: %zu lamps the game leaves dark on copies of a lamp's model given a light%s%s, and the game's flame "
+                        "as their lit copies' (%zu copies of %zu pictures) (of %zu pieces and %zu lit lamps, in %.2f ms, %.2f million processor cycles of its own)",
+                        found.size(),which.empty() ? "" : ": ",which.c_str(),copied,flame_copies_.size(),pieces.size(),lit.size(),took,double(cycles_to-cycles_from)/1e6);
                     piece_lamps_said_=which;
                 }
             }
@@ -1428,9 +1484,7 @@ uint32_t sun_body_draw(const VertexDecl &decl,bool translated) {
     if (!look_used_.sun_characters || (!body_scope_actor_ && !(eye && sun_body_view_)) || translated || ps_ || decl.rhw || !rs_[D3DRS_LIGHTING] || (stereo_.mode && !eye) ||
         sun_fixed_kept_)
         return 0;
-#ifdef XI12_ACTOR_HANDOFF
     if (drawing_flare_ || drawing_flare_tint_ || drawing_halo_) return 0;
-#endif
     bool normals=false;
     for (const auto &e:decl.elems) normals|=e.reg==3;
     if (!normals || !scenery_ || scenery_->rendered_frame!=r_.frame) return 0;
@@ -1441,9 +1495,7 @@ uint32_t sun_body_draw(const VertexDecl &decl,bool translated) {
         w=view->width; h=view->height;
     } else {   // the game's own draw of a body, into the world picture and its depth
         if (!rt_ || rt_!=scenery_->reference.Get() || !ds_ || !world_depth_ || ds_->img!=world_depth_) return 0;
-#ifdef XI12_ACTOR_HANDOFF
         if (scenery_->original_actor_in_picture) return 0;   // a body our copy covers: its draws stay out of the picture
-#endif
 #ifdef XI12_SCENE_DEBUG
         if (scenery_->pair_frame==r_.frame) return 0;   // a pair frame draws it again into the comparison, one target bound
 #endif
@@ -1474,9 +1526,7 @@ uint32_t sun_layer_draw(const VertexDecl &decl,bool translated,bool &kind) {
     if (!rs_[D3DRS_ALPHABLENDENABLE] || rs_[D3DRS_SRCBLEND]!=D3DBLEND_SRCALPHA || rs_[D3DRS_DESTBLEND]!=D3DBLEND_INVSRCALPHA ||
         rs_[D3DRS_BLENDOP]!=D3DBLENDOP_ADD || !rs_[D3DRS_ZENABLE] || rs_[D3DRS_ZWRITEENABLE])
         return 0;
-#ifdef XI12_ACTOR_HANDOFF
     if (drawing_flare_ || drawing_flare_tint_ || drawing_halo_) return 0;
-#endif
     bool normals=false;
     for (const auto &e:decl.elems) normals|=e.reg==3;
     if (!normals || !scenery_ || scenery_->rendered_frame!=r_.frame) return 0;
@@ -1524,14 +1574,12 @@ uint32_t sun_layer_draw(const VertexDecl &decl,bool translated,bool &kind) {
 // from the very buffers they were drawn from (sun_body_pool.hpp), the nearest to the eye first; the helper builds
 // their structure in that hand-off's job and the sun pass traces it where the scenery let the light through.
 DirectX::XMFLOAT3 sun_eye_{};   // this frame's eye, as our scenery's casters were chosen from it (look_sun_frame)
-#ifdef XI12_ACTOR_HANDOFF
 SunBodyPool sun_body_pool_;
 uint64_t sun_bodies_link_=0,sun_bodies_seen_=0,sun_bodies_rays_=0;   // the helper's builds and bodies' rays at the last log line
 double sun_bodies_ms_=0;
 void look_bodies_frame(look::Slot &slot) {
     if (scenery_) sun_body_pool_.frame(r_,r_.look_link,scenery_->actor_color,scenery_->registry,sun_eye_,slot);
 }
-#endif
 
 // The world picture as a copy source the helper takes: one plain 8-bit BGRA level.
 static bool helper_source(const D3D12_RESOURCE_DESC &d) {
@@ -1572,6 +1620,11 @@ void helper_frame_end(const LookOptions &want) {
     // Stopped (it owed an answer for a second, or it ended): a new try by itself a minute later, three times at most
     // since the last one asked for, so one stall of the PC does not cost the lighting for the rest of the session.
     // A helper of another XIris version refuses every start: no new try of either kind until the game restarts.
+    // (Three in a row: a helper back at work for five minutes has earned its three again, or a fourth stall hours later
+    // would be the end of the lighting.)
+    if (link.state()!=LookLink::Ready) helper_ready_since_=0;
+    else if (!helper_ready_since_) helper_ready_since_=GetTickCount64();
+    else if (helper_auto_tries_ && GetTickCount64()-helper_ready_since_>=300000) helper_auto_tries_=0;
     if (link.state()!=LookLink::Dead) helper_dead_since_=0;
     else if (!helper_dead_since_) helper_dead_since_=GetTickCount64();
     else if (!helper_rearm_ && helper_auto_tries_<3 && !link.other_version() && GetTickCount64()-helper_dead_since_>=60000) {
@@ -1964,10 +2017,8 @@ void helper_round_trip() {
         if (const unsigned most=r_.look_link.between_most(); most && made>most) made=most;
         slot.between=(look_used_.view==ViewBetween || (presenter_.running() && !look_used_.view)) && helper_tex_.between ? made : 0u;
         framegen_count_=slot.between;
-#ifdef XI12_ACTOR_HANDOFF
         if (slot.sun && look_used_.sun_characters) look_bodies_frame(slot);   // this frame's bodies cast too
         else sun_body_pool_.idle(r_.frame);   // none cast: what was kept for kSunBodyKeepFrames goes
-#endif
         if (look_used_.sun && sun_light_frame_==r_.frame) {   // (otherwise look_sun_frame said why)
             sun_frames_+=slot.sun;
             sun_state(slot.sun ? "active" : !helper_tex_.sun_term ? "waiting for its shared pictures" : !slot.motion_valid ?
@@ -2656,7 +2707,7 @@ bool look_sun_frame(const SceneRegistry &scene,const DirectX::XMFLOAT3 &eye,cons
         if (state!=look::PartReady) { sun_state(state==look::PartFailed ? "unavailable in the helper" : "the helper has no sun pass"); return false; }
     }
     if (sun_link_!=link.serial() || !sun_assets_) {   // a new helper: its ring is new, every asset goes again
-        sun_assets_=std::make_unique<RtAssets>(*this,r_,true);
+        sun_assets_=std::make_unique<RtAssets>(*this,r_);
         sun_service_.host(link.scene(),link.pid());
         sun_link_=link.serial();
     }
@@ -2840,7 +2891,14 @@ bool look_sun_frame(const SceneRegistry &scene,const DirectX::XMFLOAT3 &eye,cons
             }
             if (piece_lamps_runs_) log("native: lamps you see: %zu lamps the game leaves dark on copies of a lamp's model have a light; worked out %u "
                 "times since the last line, the slowest in %.2f ms",piece_lamps_.size(),piece_lamps_runs_,piece_lamps_most_ms_);
-            piece_lamps_runs_=0; piece_lamps_most_ms_=0;
+            if (flame_copy_sources_) log("native: lamps you see: the game's flame drawn in dark copies of lanterns %llu times since the last line "
+                "(%.1f a frame), from %llu draws of their lit copies' pictures; %llu of those draws not copied (on the screen already, or a shader's), "
+                "%llu copies left out as out of the camera's view; %llu draws whose card the game pushed out copied from it put back, %llu not copied",
+                static_cast<unsigned long long>(flame_copy_draws_),double(flame_copy_draws_)/600,static_cast<unsigned long long>(flame_copy_sources_),
+                static_cast<unsigned long long>(flame_copy_unmoved_),static_cast<unsigned long long>(flame_copy_unseen_),
+                static_cast<unsigned long long>(flame_copy_put_back_),static_cast<unsigned long long>(flame_copy_pushed_));
+            piece_lamps_runs_=0; piece_lamps_most_ms_=0; flame_copy_draws_=flame_copy_sources_=flame_copy_unmoved_=flame_copy_unseen_=0;
+            flame_copy_put_back_=flame_copy_pushed_=0;
             lamps_moved_least_=lamps_added_least_=UINT32_MAX; lamps_moved_most_=lamps_added_most_=0;
             lamp_list_due_=look_used_.lamps_balls!=0;
             light_centre_switches_=bounce_cells_moved_=0;
@@ -2880,7 +2938,6 @@ bool look_sun_frame(const SceneRegistry &scene,const DirectX::XMFLOAT3 &eye,cons
         lamp_ff_out_=lamp_ff_kept_=0;
         memset(sun_body_draws_,0,sizeof sun_body_draws_); sun_body_stock_draws_=0; sun_layer_draws_=0;
         sun_layer_misses_=0; sun_layer_miss_off_=360.f; sun_layer_miss_share_=0.f;
-#ifdef XI12_ACTOR_HANDOFF
         if (look_used_.sun_characters) {   // what cast since the last line, what was left out and why, the helper's builds
             const SunBodyPool::Stats &b=sun_body_pool_.stats();
             const SunBodyLedger::Stats &l=sun_body_pool_.ledger();
@@ -2907,7 +2964,6 @@ bool look_sun_frame(const SceneRegistry &scene,const DirectX::XMFLOAT3 &eye,cons
             sun_bodies_seen_=builds; sun_bodies_ms_=total; sun_bodies_rays_=rays;
             sun_body_pool_.reset_stats();
         }
-#endif
     }
     return true;
 }
@@ -2915,9 +2971,7 @@ void helper_teardown() {   // after the renderer's wait_idle
     if (helper_frames_) log("native: look helper: %llu frames wanted it, %llu handed off",static_cast<unsigned long long>(helper_frames_),
         static_cast<unsigned long long>(helper_handoffs_));
     helper_drop();
-#ifdef XI12_ACTOR_HANDOFF
     sun_body_pool_.release(r_);
-#endif
     sun_assets_.reset();
     sun_service_.host(nullptr,0);
     sun_link_=0;

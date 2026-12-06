@@ -1,5 +1,6 @@
 // AMD's FSR upscaler and frame generation in the look helper (look_fsr.hpp).
 #include "look_fsr.hpp"
+#include "look_map_axes.hpp"
 #include <algorithm>
 #include <cmath>
 #include <string>
@@ -57,7 +58,6 @@ float since(LARGE_INTEGER &last) {
 bool Fsr::fail(const char *what, unsigned result) {
     result_ = result;
     snprintf(why_text_, sizeof why_text_, "%s (%u)", what, result);
-    why_ = why_text_;
     if (log_) {
         fprintf(log_, "fsr: %s\n", why_text_);
         fflush(log_);
@@ -73,7 +73,6 @@ bool Fsr::start(ID3D12Device *dev, const wchar_t *folder, FILE *log) {
         shutdown();
         return fail(error ? "AMD's amd_fidelityfx_loader_dx12.dll is not beside the helper" : "AMD's loader lacks the FidelityFX API", error);
     }
-    why_ = "started";
     return true;
 }
 
@@ -116,7 +115,6 @@ bool Fsr::create(ID3D12GraphicsCommandList *, unsigned render_w, unsigned render
     hdr_ = hdr;
     render_w_ = render_w, render_h_ = render_h, output_w_ = output_w, output_h_ = output_h;
     result_ = r;
-    why_ = "in use";
     last_.QuadPart = 0;
     return true;
 }
@@ -144,11 +142,8 @@ bool Fsr::evaluate(ID3D12GraphicsCommandList *list, const Inputs &in) {
     // The camera from the slot's projection (row vectors: _22 the height of view's cotangent, _33 and _43 the depth
     // range's), or plain values where it is not a perspective one.
     d.cameraNear = 0.1f, d.cameraFar = 1000.f, d.cameraFovAngleVertical = 1.f;
-    if (const float *p = in.projection; p && p[5] > 0.f && p[10] > 0.f && p[10] < 1.f && p[14] < 0.f) {
+    if (const float *p = in.projection; p && p[5] > 0.f && projection_range(p, d.cameraNear, d.cameraFar))
         d.cameraFovAngleVertical = 2.f * std::atan(1.f / p[5]);
-        d.cameraNear = -p[14] / p[10];
-        d.cameraFar = p[14] / (1.f - p[10]);
-    }
     d.viewSpaceToMetersFactor = 1.f;
     d.flags = FFX_UPSCALE_FLAG_NON_LINEAR_COLOR_SRGB;
     const ffxReturnCode_t r = F(functions_).Dispatch(&context_, &d.header);
@@ -177,13 +172,11 @@ void Fsr::release() {
 void Fsr::shutdown() {
     release();
     unload_loader(module_, functions_);
-    why_ = "not started";
 }
 
 bool FsrFg::fail(const char *what, unsigned result) {
     result_ = result;
     snprintf(why_text_, sizeof why_text_, "%s (%u)", what, result);
-    why_ = why_text_;
     if (log_) {
         fprintf(log_, "fg: AMD's %s\n", why_text_);
         fflush(log_);
@@ -200,7 +193,6 @@ bool FsrFg::start(ID3D12Device *dev, const wchar_t *folder, FILE *log) {
         return fail(error ? "amd_fidelityfx_loader_dx12.dll is not beside the helper" : "loader lacks the FidelityFX API", error);
     }
     most_ = 1;
-    why_ = "started";
     return true;
 }
 
@@ -276,7 +268,6 @@ bool FsrFg::create(ID3D12GraphicsCommandList *, unsigned width, unsigned height,
     frame_ = 0;
     last_.QuadPart = 0;
     result_ = r;
-    why_ = "in use";
     return true;
 }
 
@@ -350,7 +341,6 @@ void FsrFg::release() {
 void FsrFg::shutdown() {
     release();
     unload_loader(module_, functions_);
-    why_ = "not started";
 }
 
 #ifdef XI12_FFX_REGEN

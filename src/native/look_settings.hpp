@@ -192,6 +192,7 @@ struct LookOptions {
     // With lamps as our own lights: a lantern, torch or lamp post the game leaves dark, where 3 or more other copies of its
     // model in the zone hold a lit lamp at one place of the model (model_lamps), is lit there with its nearest lit copy's
     // light (Upper Jeuno's wall lanterns: 5 of 16 dark in the game), and with lamps_body its glass glows as theirs does.
+    // The lit copy's flame pictures are drawn again in it while the game draws them (flame_copy_draws).
     uint32_t lamps_models = 0;
     // With lamps as our own lights: a lantern's glass (its own surface, SceneRegistry::lamp_glass) takes its lamp's light
     // evenly whichever way it faces, as lit by the flame inside it (the game lit it from outside, its light hung below).

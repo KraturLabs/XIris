@@ -147,6 +147,9 @@ void FramePresenter::until(LARGE_INTEGER when) {
 
 bool FramePresenter::present(ID3D12Resource *picture, unsigned view, const float *tint) {
     Renderer &r = *renderer_;
+    if (fence_->GetCompletedValue() == UINT64_MAX) { ++failed_; return false; }   // a lost device: nothing more sent to it (issue 87)
+    ID3D12Resource *target = nullptr;
+    if (!r.swap || FAILED(r.swap->GetBuffer(r.swap->GetCurrentBackBufferIndex(), IID_PPV_ARGS(&target))) || !target) { ++failed_; return false; }
     const unsigned i = ring_++ % kLists;
     while (fence_->GetCompletedValue() < alloc_value_[i]) {
         fence_->SetEventOnCompletion(alloc_value_[i], fence_event_);
@@ -154,8 +157,6 @@ bool FramePresenter::present(ID3D12Resource *picture, unsigned view, const float
     }
     alloc_[i]->Reset();
     list_->Reset(alloc_[i], nullptr);
-    ID3D12Resource *target = nullptr;
-    r.swap->GetBuffer(r.swap->GetCurrentBackBufferIndex(), IID_PPV_ARGS(&target));
     D3D12_RESOURCE_BARRIER b{};
     b.Type = D3D12_RESOURCE_BARRIER_TYPE_TRANSITION;
     if (r.hdr) {   // (the picture back in COPY_SOURCE after, as the game's queue left it)

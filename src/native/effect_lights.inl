@@ -12,11 +12,12 @@
 // shots and items do not (an earlier RTX Remix setup's defaults).
 //
 // Where and how bright: each glowing draw of such an element (added to the picture: destination blend ONE, with a
-// texture) counts at the place its draw puts it in the world, in its texture's mean colour times the game's colour
-// factor and its corners' own colours (where the game's effects carry their hue). Draws within 1.5 units become one light
-// and the light stands 1.5 units above where they were drawn (an earlier RTX Remix setup's merge distance and height, kept); a
-// light's strength grows with what was drawn there and stops at 1. It is handed over with the frame's lamps and torches,
-// so it shadows as they do. What a draw adds to that strength: its opacity times its triangles (a burst of many sprites
+// texture) counts at the middle of what it draws in the world (its origin where its corners are not in memory), in its texture's mean colour times the game's colour factor
+// and its corners' own colours (where the game's effects carry their hue). Draws within 1.5 units become one light, where
+// they were drawn: the effect lights from its source, on every body's size. A light's strength follows the square root
+// of what was drawn there, a median spell as strong as before (the spell census of December 5, 2026: the drawn weight
+// follows how bright an effect looks). It is handed over with the frame's lamps and torches, so it shadows as they
+// do. What a draw adds to that strength: its opacity times its triangles (a burst of many sprites
 // more than one card) or how much it covers (effect_light_cover), whichever is more, so an effect of a few large pieces
 // (Aero, Water: a twentieth of Fire's light by triangles alone) lights too, and one of many small sparks (Fire, Bio)
 // keeps its light.
@@ -145,10 +146,10 @@ int32_t effect_crystal_enter(uintptr_t element) {
 }
 // How much one draw covers, the opacity its alpha stages give it (the colour factor's alpha and its corners'
 // alpha, where a stage reads them) times its size in the world (the two longest sides of the box round its corners, at
-// most 100 square units); -1 without its corners in memory. `to` takes its corners into the world. Times 1.1, so Fire's
-// pieces add up to what they did (measured in game over 36 spells, 11 job abilities and 7 weapon skills: the mean over
-// Fire's own part).
-float effect_light_cover(const DirectX::XMMATRIX &to,float corner_alpha) const {
+// most 100 square units); -1 without its corners in memory. `to` takes its corners into the world; `mid` gets the middle
+// of the box round them (left as it was without them). Times 1.1, so Fire's pieces add up to what they did (measured in
+// game over 36 spells, 11 job abilities and 7 weapon skills: the mean over Fire's own part).
+float effect_light_cover(const DirectX::XMMATRIX &to,float corner_alpha,float mid[3]) const {
     if(!effect_light_vertices_ || effect_light_vertex_count_<3 || (vs_&0x80000000) || (vs_&D3DFVF_POSITION_MASK)==D3DFVF_XYZRHW || effect_light_stride_<12)
         return -1;
     bool factor=false,corners=false;
@@ -169,6 +170,7 @@ float effect_light_cover(const DirectX::XMMATRIX &to,float corner_alpha) const {
         const float c[3]{w.x,w.y,w.z};
         for(int i=0;i<3;++i) { lo[i]=(std::min)(lo[i],c[i]); hi[i]=(std::max)(hi[i],c[i]); }
     }
+    if(std::isfinite(lo[0]+lo[1]+lo[2]+hi[0]+hi[1]+hi[2])) for(int i=0;i<3;++i) mid[i]=(lo[i]+hi[i])/2;
     float side[3]{hi[0]-lo[0],hi[1]-lo[1],hi[2]-lo[2]};
     std::sort(side,side+3,std::greater<float>());
     const float area=side[0]*side[1];
@@ -192,7 +194,13 @@ void effect_light_note(UINT primitives) {
     float colour[3],amount,corner_alpha;
     if(!effect_draw_colour(colour,amount,corner_alpha)) return;
     amount*=(std::min)(float(primitives),64.f)/8;   // (a burst of many sprites counts for more than one card)
-    amount=(std::max)(amount,effect_light_cover(world*view*back,corner_alpha));   // (whichever is more)
+    float mid[3]{at.x,at.y,at.z};
+    amount=(std::max)(amount,effect_light_cover(world*view*back,corner_alpha,mid));   // (whichever is more)
+    // A piece drawn more than 10 units from where the game placed it gives no light: 51 spells (Raise, Stone, Blizzard IV
+    // ...) carry two near-invisible pieces placed 25 units off and drawn 3 units beside the caster, which by size alone
+    // outweigh the spell ten to one and lit the walls (the spell census of December 5, 2026).
+    if((mid[0]-at.x)*(mid[0]-at.x)+(mid[1]-at.y)*(mid[1]-at.y)+(mid[2]-at.z)*(mid[2]-at.z)>10.f*10.f) return;
+    at={mid[0],mid[1],mid[2]};   // (the draw counts where it draws, not at its origin)
     if(!(colour[0]+colour[1]+colour[2]>0.02f) || !(amount>0)) return;
     ++effect_light_draws_;
     for(auto &l:effect_lights_) {   // within 1.5 units of one already there: the same light
@@ -290,10 +298,10 @@ void effect_lights_slot(look::Slot &slot) {
         if(slot.lamp_count>=look::max_lamps) break;
         const float most=(std::max)(l.colour[0],(std::max)(l.colour[1],l.colour[2]));
         if(!(most>0)) continue;
-        // (3: at its full strength the light is whole within about 1.7 units and fades to its reach; 1.5 units up: +y is down)
-        const float power=3.f*look_used_.spell_light*(std::min)(1.f,l.weight*0.5f)/most;
+        // (3 at the census's median weight, 11; the square root, from a quarter to two and a half times that)
+        const float power=3.f*look_used_.spell_light*std::clamp(std::sqrt(l.weight/11.f),.25f,2.5f)/most;
         const uint32_t i=slot.lamp_count++;
-        slot.lamp[i]={{l.at[0],l.at[1]-1.5f,l.at[2]},look_used_.spell_reach,{l.colour[0]*power,l.colour[1]*power,l.colour[2]*power},0.3f};
+        slot.lamp[i]={{l.at[0],l.at[1],l.at[2]},look_used_.spell_reach,{l.colour[0]*power,l.colour[1]*power,l.colour[2]*power},0.3f};
         slot.lamp_kinds[i/16]|=3u<<(2*(i%16));
         ++added;
     }

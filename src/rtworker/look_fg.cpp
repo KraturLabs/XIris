@@ -13,7 +13,6 @@ NVSDK_NGX_Parameter *P(void *p) { return static_cast<NVSDK_NGX_Parameter *>(p); 
 bool Fg::fail(const char *what, unsigned result) {
     result_ = result;
     snprintf(why_text_, sizeof why_text_, "%s (0x%08X)", what, result);
-    why_ = why_text_;
     if (FILE *log = ngx_log()) {
         fprintf(log, "fg: %s\n", why_text_);
         fflush(log);
@@ -45,7 +44,6 @@ bool Fg::start(Ngx &ngx) {
     if (NVSDK_NGX_FAILED(r))
         return fail("NGX gave no parameter block", unsigned(r));
     params_ = params;
-    why_ = "started";
     return true;
 }
 
@@ -75,7 +73,6 @@ bool Fg::create(ID3D12GraphicsCommandList *list, unsigned width, unsigned height
     format_ = format;
     hdr_ = format == DXGI_FORMAT_R10G10B10A2_UNORM;   // an HDR world's, in HDR10's form (look_protocol.hpp, between_pq)
     result_ = unsigned(r);
-    why_ = "in use";
     return true;
 }
 
@@ -136,6 +133,5 @@ void Fg::shutdown() {
         NVSDK_NGX_D3D12_DestroyParameters(P(params_));
     params_ = nullptr;
     ngx_ = nullptr;
-    why_ = "not started";
 }
 }

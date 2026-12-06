@@ -7,6 +7,7 @@
 #include "../front/log_trim.hpp"
 #include "look_protocol.hpp"
 #include "look_open.hpp"
+#include "look_map_axes.hpp"
 #include "look_upscale.hpp"
 #ifdef XI12_NGX
 #include "look_sr.hpp"
@@ -45,6 +46,7 @@
 #include "look_pq_cs.h"              // look_pq.hlsl: an HDR world's result in HDR10's form, for NVIDIA's frame generation
 #endif
 #include <cmath>
+#include <cstdarg>
 #include <share.h>
 #include <string>
 #include <d3d12.h>
@@ -312,10 +314,12 @@ bool between_camera(const Slot &s, Framegen::Camera &c) {
     std::memcpy(c.view_to_clip, s.projection, sizeof c.view_to_clip);
     std::memcpy(c.clip_to_view, to_view, sizeof c.clip_to_view);
     for (unsigned k = 0; k < 3; ++k)
-        c.right[k] = to_world[k], c.up[k] = to_world[4 + k], c.forward[k] = to_world[8 + k], c.position[k] = to_world[12 + k];
-    const float *p = s.projection;   // _33 = f / (f - n), _43 = -n f / (f - n)
-    c.near_plane = p[10] != 0 ? -p[14] / p[10] : 0.f;
-    c.far_plane = p[10] != 1 ? p[14] / (1 - p[10]) : 0.f;
+        c.right[k] = to_world[k], c.up[k] = to_world[4 + k], c.position[k] = to_world[12 + k];
+    float eye[3];
+    map_camera(s.view, s.projection, eye, c.forward);   // (FFXI's right-handed view looks along its -z)
+    const float *p = s.projection;
+    c.near_plane = c.far_plane = 0.f;
+    projection_range(p, c.near_plane, c.far_plane);
     c.fov = p[5] > 0 ? 2 * std::atan(1 / p[5]) : 0.f;
     c.aspect = p[0] != 0 ? p[5] / p[0] : 1.f;
     return true;
@@ -392,8 +396,6 @@ class Helper {
     ~Helper() {
         if (time_writer_.joinable())
             time_writer_.join();
-        if (log_)
-            fclose(log_);
         for (HANDLE h : {owner_, wake_, event_})
             if (h)
                 CloseHandle(h);
@@ -483,7 +485,7 @@ class Helper {
     LampBlock lamp_block_{};
     bool lamp_block_soft_ = false;
     uint64_t lamp_fills_ = 0, lamp_logged_fill_ = 0;
-    uint32_t lamp_logged_[3]{UINT32_MAX, 0, 0};
+    uint32_t lamp_logged_ = UINT32_MAX;
     uint32_t fill_lamps(const Slot &slot);
     // Soft shadow edges, contact shading's filter and the picture's last steps (look_soft.hlsl). Without them (a
     // failure), the hard shadow and neither contact shading nor shafts.
@@ -653,32 +655,9 @@ static std::wstring own_folder() {
     return path;
 }
 
-// The helper's own log beside xiris.log, opened at its first use (the debug layer's messages, DLSS's lines). Appended to,
-// and shared for reading, so a helper started after a failure keeps the lines that explain it. Its game's log number comes
-// in XIRIS_LOG and the renderer's folder in XIRIS_DIR, with its last backslash (host.cpp; without it, as in the tests:
-// beside the helper): the helper of the game writing xiris-2.log writes xiris-helper-2.log. Past 10 MB it keeps its newest
-// 8 MB (log_trim.hpp), checked at each helper start: it grows across sessions, far slower than xiris.log.
 FILE *Helper::log() {
-    if (!log_) {
-        wchar_t path[MAX_PATH], number[8] = L"";
-        GetEnvironmentVariableW(L"XIRIS_LOG", number, 8);
-        DWORD length = GetEnvironmentVariableW(L"XIRIS_DIR", path, MAX_PATH);
-        wchar_t *slash = length && length < MAX_PATH && path[length - 1] == L'\\' ? path + length - 1 : nullptr;
-        if (!slash) {
-            length = GetModuleFileNameW(nullptr, path, MAX_PATH);
-            slash = length && length < MAX_PATH ? wcsrchr(path, L'\\') : nullptr;
-        }
-        if (slash && swprintf_s(slash + 1, MAX_PATH - (slash + 1 - path), L"xiris-helper%ls.log", number) > 0)
-            log_ = _wfsopen(path, L"a", _SH_DENYWR);
-        if (log_) {
-            trim_log(log_, path);
-            SYSTEMTIME t;
-            GetLocalTime(&t);
-            fprintf(log_, "-- helper pid %lu, %04u-%02u-%02u %02u:%02u:%02u\n", GetCurrentProcessId(), t.wYear, t.wMonth, t.wDay,
-                    t.wHour, t.wMinute, t.wSecond);
-            fflush(log_);
-        }
-    }
+    if (!log_)
+        log_ = helper_log();
     return log_;
 }
 
@@ -1097,13 +1076,23 @@ void Helper::sr_frame(bool evaluated, unsigned result) {
 HRESULT Helper::open_shared(const wchar_t *kind, uint64_t generation, REFIID iid, void **out) {
     wchar_t name[128];
     object_name(name, mapping_, kind, generation);
-    return open_shared_name(dev_.Get(), name, iid, out);
+    if (!generation)   // the objects opened once, at start
+        start_line("the renderer's %ls", kind);
+    return open_shared_name(dev_.Get(), name, iid, out, generation ? nullptr : helper_log());
+}
+
+// A start-up step's line, unless an earlier step failed (it is skipped then).
+static void step(HRESULT hr, const char *what) {
+    if (SUCCEEDED(hr))
+        start_line("%s", what);
 }
 
 HRESULT Helper::start() {
+    start_line("the game's process");
     owner_ = OpenProcess(SYNCHRONIZE, FALSE, c_->owner_pid);
     HRESULT hr = owner_ ? S_OK : HRESULT_FROM_WIN32(GetLastError());
     if (c_->debug && SUCCEEDED(hr)) {
+        start_line("the debug layer");
         ComPtr<ID3D12Debug> debug;
         hr = D3D12GetDebugInterface(IID_PPV_ARGS(&debug));
         if (SUCCEEDED(hr)) {
@@ -1117,16 +1106,19 @@ HRESULT Helper::start() {
     ComPtr<IDXGIFactory4> factory;
     ComPtr<IDXGIAdapter1> adapter;
     const LUID luid{c_->adapter_low, c_->adapter_high};
+    step(hr, "the graphics card");
     if (SUCCEEDED(hr))
         hr = CreateDXGIFactory1(IID_PPV_ARGS(&factory));
     if (SUCCEEDED(hr))
         hr = factory->EnumAdapterByLuid(luid, IID_PPV_ARGS(&adapter));
+    step(hr, "the device");
     if (SUCCEEDED(hr))
         hr = D3D12CreateDevice(adapter.Get(), D3D_FEATURE_LEVEL_11_0, IID_PPV_ARGS(&dev_));
     if (SUCCEEDED(hr) && c_->debug && SUCCEEDED(dev_.As(&info_))) {
         info_->SetMessageCountLimit(4096);
         InterlockedExchange(&c_->debug_active, LONG(c_->debug));
     }
+    step(hr, "the queue, its fence and the renderer's wake event");
     if (SUCCEEDED(hr)) {
         D3D12_COMMAND_QUEUE_DESC qd{};
         qd.Type = D3D12_COMMAND_LIST_TYPE_DIRECT;
@@ -1151,9 +1143,11 @@ HRESULT Helper::start() {
     if (SUCCEEDED(hr) && FAILED(open_shared(L"fgskip", 0, IID_PPV_ARGS(&fg_skip_))))
         fg_skip_.Reset();   // (the renderer could not make it: made frames shown as they come)
     ComPtr<ID3DBlob> code, errors;
+    step(hr, "the copy's shader (d3dcompiler_47)");
     if (SUCCEEDED(hr))
         hr = D3DCompile(kShader, sizeof kShader - 1, "look_copy", nullptr, nullptr, "main", "cs_5_0",
                         D3DCOMPILE_OPTIMIZATION_LEVEL3, 0, &code, &errors);
+    step(hr, "the copy's pipeline");
     if (SUCCEEDED(hr)) {
         D3D12_DESCRIPTOR_RANGE ranges[2]{};
         ranges[0].RangeType = D3D12_DESCRIPTOR_RANGE_TYPE_SRV;
@@ -1183,6 +1177,7 @@ HRESULT Helper::start() {
         pd.CS = {code->GetBufferPointer(), code->GetBufferSize()};
         hr = dev_->CreateComputePipelineState(&pd, IID_PPV_ARGS(&pso_));
     }
+    step(hr, "the eye's measure");
     if (SUCCEEDED(hr)) {   // the eye's measure: its program, its cells per job slot and their copy for the CPU
         ComPtr<ID3DBlob> measure;
         const auto cells = [&](bool readback, ComPtr<ID3D12Resource> &out) {
@@ -1212,6 +1207,7 @@ HRESULT Helper::start() {
                 fprintf(log_, "eyes: unavailable (its measure could not be made); the picture as it is\n"), fflush(log_);
         }
     }
+    step(hr, "the command lists");
     for (unsigned i = 0; i < kRing && SUCCEEDED(hr); ++i) {
         hr = dev_->CreateCommandAllocator(D3D12_COMMAND_LIST_TYPE_DIRECT, IID_PPV_ARGS(&alloc_[i]));
         if (SUCCEEDED(hr))
@@ -1245,6 +1241,7 @@ HRESULT Helper::start() {
             fprintf(log_, times_ ? "times: per-pass timestamps on (look-times.flag here writes look-times.csv)\n"
                                  : "times: asked for, but our folder is not known; off\n"), fflush(log_);
     }
+    step(hr, "the timestamps");
     if (SUCCEEDED(hr)) {
         D3D12_QUERY_HEAP_DESC qd{};
         qd.Type = D3D12_QUERY_HEAP_TYPE_TIMESTAMP;
@@ -1271,11 +1268,13 @@ HRESULT Helper::start() {
         write64(c_->gpu_frequency, frequency);
         srv_size_ = dev_->GetDescriptorHandleIncrementSize(D3D12_DESCRIPTOR_HEAP_TYPE_CBV_SRV_UAV);
     }
-    if (FAILED(hr) && errors && log_)
+    if (FAILED(hr) && errors && log())
         fprintf(log_, "shader or root signature: %.*s\n", int(errors->GetBufferSize()), static_cast<const char *>(errors->GetBufferPointer()));
 #ifdef XI12_SUN
     if (SUCCEEDED(hr)) {
+        start_line("the sun's pass");
         open_sun();      // without it the helper works on, with the sun reported unavailable
+        start_line("bounce light");
         open_bounce();   // the same
     }
 #else
@@ -2249,10 +2248,10 @@ uint32_t Helper::fill_lamps(const Slot &slot) {
     ++lamp_fills_;
     // One line when the lamps' count moves by an eighth or more, at most one such line every 600 jobs (a camera moving
     // among lamps changes it nearly every job: a long session wrote 200 000 lines), or every 1 800 jobs.
-    const uint32_t was = lamp_logged_[0];
+    const uint32_t was = lamp_logged_;
     const bool moved = was == UINT32_MAX || ((n * 8 >= was * 9 || n * 9 <= was * 8) && lamp_fills_ >= lamp_logged_fill_ + 600);
     if ((moved || lamp_fills_ % 1800 == 0) && log()) {
-        lamp_logged_[0] = n;
+        lamp_logged_ = n;
         lamp_logged_fill_ = lamp_fills_;
         fprintf(log_, "lamps: %u lamps and torches into %u x %u columns %.1f units wide (%u entries, %u wide lamps, at most %u in a "
                 "column%s)\n", n, b.columns[0], b.columns[1], width, entries, b.more[2], most,
@@ -2967,11 +2966,14 @@ HRESULT Helper::open_generation(const Generation &g, Opened &out, unsigned view)
           fits(out.result.Get(), g.result_format, g.result_width, g.result_height, true)))
         hr = E_INVALIDARG;
     // The upscaler's feature made for another size, mode or upscaler goes before this generation's output is allocated
-    // (a lower peak, and nothing else frees it if that allocation fails); older slots then get the copy.
-    if (Upscaler *up = up_[view & 1]; SUCCEEDED(hr) && g.dlss && up && up->ready() && !up->fits(g)) {
+    // (a lower peak, and nothing else frees it if that allocation fails); older slots then get the copy. So does one no
+    // longer asked for (upscaling switched off: mode 0 fits none), or its video memory stayed taken until the helper ended.
+    if (Upscaler *up = up_[view & 1]; SUCCEEDED(hr) && up && up->ready() && !up->fits(g)) {
         if (!wait_own(fence_value_))
             return E_ABORT;
         up->release();
+        if (!g.dlss && log())
+            fprintf(log_, "sr: the upscaler let go (not asked for on these pictures)\n"), fflush(log_);
     }
     // DLSS's output, when the generation asks for it (without the memory for it, no DLSS here: the copy).
     HRESULT sr_hr = S_OK;
@@ -4128,6 +4130,7 @@ void Helper::drain_debug() {
 
 int Helper::run() {
     HRESULT hr = start();
+    start_line(FAILED(hr) ? "failed (0x%08X)" : "ready", unsigned(hr));
     if (FAILED(hr)) {
         drain_debug();
         InterlockedExchange(&c_->error, hr);
@@ -4205,6 +4208,50 @@ int Helper::run() {
         InterlockedExchange(&c_->state, Stopped);
     return code;
 }
+}
+
+// Beside xiris.log (the debug layer's messages, DLSS's lines, the start-up steps). Appended to, and shared for reading, so
+// a helper started after a failure keeps the lines that explain it. Its game's log number comes in XIRIS_LOG and the
+// renderer's folder in XIRIS_DIR, with its last backslash (host.cpp; without it, as in the tests: beside the helper): the
+// helper of the game writing xiris-2.log writes xiris-helper-2.log. Past 10 MB it keeps its newest 8 MB (log_trim.hpp),
+// checked at each helper start: it grows across sessions, far slower than xiris.log. Left open until the process ends.
+FILE *helper_log() {
+    static FILE *const log = [] {
+        wchar_t path[MAX_PATH], number[8] = L"";
+        GetEnvironmentVariableW(L"XIRIS_LOG", number, 8);
+        DWORD length = GetEnvironmentVariableW(L"XIRIS_DIR", path, MAX_PATH);
+        wchar_t *slash = length && length < MAX_PATH && path[length - 1] == L'\\' ? path + length - 1 : nullptr;
+        if (!slash) {
+            length = GetModuleFileNameW(nullptr, path, MAX_PATH);
+            slash = length && length < MAX_PATH ? wcsrchr(path, L'\\') : nullptr;
+        }
+        FILE *f = nullptr;
+        if (slash && swprintf_s(slash + 1, MAX_PATH - (slash + 1 - path), L"xiris-helper%ls.log", number) > 0)
+            f = _wfsopen(path, L"a", _SH_DENYWR);
+        if (f) {
+            trim_log(f, path);
+            SYSTEMTIME t;
+            GetLocalTime(&t);
+            fprintf(f, "-- helper pid %lu, %04u-%02u-%02u %02u:%02u:%02u\n", GetCurrentProcessId(), t.wYear, t.wMonth, t.wDay,
+                    t.wHour, t.wMinute, t.wSecond);
+            fflush(f);
+        }
+        return f;
+    }();
+    return log;
+}
+
+void start_line(const char *format, ...) {
+    FILE *f = helper_log();
+    if (!f)
+        return;
+    va_list args;
+    va_start(args, format);
+    fputs("start: ", f);
+    vfprintf(f, format, args);
+    va_end(args);
+    fputc('\n', f);
+    fflush(f);
 }
 
 int look_role(const wchar_t *mapping, void *view, size_t size, const wchar_t *nvidia_folder) {

@@ -437,7 +437,7 @@ bool look_apply_command(LookOptions &o, const char *line) {
     } else if (n == 3 && is(verb, "sun") && is(word, "hour")) {   // ... which hour: 0 to 24, as 18.5 or 18:30
         int h = 0, m = 0;
         char tail = 0;
-        if (std::sscanf(count, "%d:%d%c", &h, &m, &tail) == 2 && h >= 0 && m >= 0 && m < 60 && h * 60 + m <= 1440) {
+        if (std::sscanf(count, "%d:%d%c", &h, &m, &tail) == 2 && h >= 0 && h <= 24 && m >= 0 && m < 60 && h * 60 + m <= 1440) {
             next.sun_hour = h + m / 60.f;
             ok = true;
         } else ok = !std::strchr(count, ':') && number(count, 0, 24, next.sun_hour);

@@ -36,17 +36,11 @@ class Framegen {
     bool fits(unsigned width, unsigned height, unsigned render_w, unsigned render_h, unsigned format) const {
         return ready() && width_ == width && height_ == height && render_w_ == render_w && render_h_ == render_h && format_ == format;
     }
-    unsigned width() const { return width_; }
-    unsigned height() const { return height_; }
-    unsigned render_width() const { return render_w_; }
-    unsigned render_height() const { return render_h_; }
     unsigned most() const { return most_; }   // frames between two it makes (1: 2x only)
-    const char *why() const { return why_; }
     unsigned result() const { return result_; }   // the vendor's last code
 
   protected:
     unsigned width_ = 0, height_ = 0, render_w_ = 0, render_h_ = 0, most_ = 1, result_ = 0, format_ = 0;
     bool hdr_ = false;   // an HDR world's pictures (AMD's: float; NVIDIA's: HDR10's form): light above white, the maker told so
-    const char *why_ = "not started";
 };
 }

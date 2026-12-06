@@ -28,8 +28,7 @@ struct CelestialFrame {
 class ZoneEnvironment {
 public:
     using PublishLight = void (*)(IDirect3DDevice8 &, const ZoneLight &);
-    bool init(IDirect3DDevice8 &device, PublishLight publish, WorldCasterLayout &casters, TransportCasterLayout *transport,
-        bool remote_players, const bool *inspection_active = nullptr);
+    bool init(IDirect3DDevice8 &device, PublishLight publish, WorldCasterLayout &casters, TransportCasterLayout *transport);
     void shutdown();
     void end_frame();
     void log_stats() const;
@@ -64,15 +63,11 @@ public:
 
     const ZoneLight *light() const { return fresh_ ? &light_ : nullptr; }
     const PlayerPresence &players() const { return player_; }
-    ActorServerHide server_hide() const { return server_hide_; }
-    uint32_t position_slot() const { return position_slot_; }
     bool enable_position();
-    void restore_position_slot(uint32_t slot) { position_slot_ = slot; }
 
 private:
     using SetTransform = HRESULT (__thiscall *)(uintptr_t, DWORD, const D3DMATRIX *);
     static HRESULT __fastcall projection_hook(uintptr_t wrapper, void *, DWORD state, const D3DMATRIX *matrix);
-    static HRESULT __fastcall inspection_projection_hook(uintptr_t wrapper, void *, DWORD state, const D3DMATRIX *matrix);
     static void __fastcall celestial_hook(uintptr_t self, void *, int clock);
     static void __fastcall clock_reader_hook(uintptr_t self, void *, int *out);
     static void producer_hook();
@@ -96,11 +91,9 @@ private:
     PlayerPresence player_{};
     uint32_t position_slot_ = 0;
     uintptr_t position_getter_ = 0;
-    ActorServerHide server_hide_{};
     ZoneLight light_{};
     uint64_t samples_ = 0, frames_without_light_ = 0, second_light_ = 0;
     bool fresh_ = false;
-    const bool *inspection_active_ = nullptr;
 };
 
 } // namespace xi12::native

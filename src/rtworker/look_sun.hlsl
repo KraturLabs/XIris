@@ -285,7 +285,9 @@ float map_cover(uint c, float4 h, float2 uv, float footprint, bool leaf, out flo
     const Texture2D<float4> map = images[NonUniformResourceIndex(maps.Load(4) + c)];
     const float texels = map_texels(c);
     const float2 e = asfloat(maps.Load2(at + 48));   // the texel's width and the depth range, in world units
-    const float d = dot(asfloat(maps.Load4(at + 32)), h) - (1.5 * e.x + footprint) / e.y;
+    // (At most the range's far end, where an empty texel reads 1: past it every texel read as a caster, and open ground
+    // behind a map's range under a low sun went wholly dark.)
+    const float d = min(dot(asfloat(maps.Load4(at + 32)), h) - (1.5 * e.x + footprint) / e.y, 1.0);
     const float4 g = map.GatherRed(wrap, uv);   // x (0,1) y (1,1) z (1,0) w (0,0)
     const float4 between = float4(g < d);
     distance = any(between) ? (d - max(max(between.x * g.x, between.y * g.y), max(between.z * g.z, between.w * g.w))) * e.y : 0;
@@ -848,7 +850,7 @@ bool lamp_light(uint2 px, bool softly, bool trace, out float3 light, out float s
                                                                      : max(d2, 1e-2) / toward));
         gives /= max(1, max(gives.r, max(gives.g, gives.b)));
         if (ball > 0)
-            gives *= spell_ball_share(i, ball, dot(n, way));
+            gives *= spell_ball_share(i, ball);
         const float stop = lamp_stop(i);
         if (trace && !body && ball < 1 && gap > stop + 0.05 + lift) {
             if (marked)

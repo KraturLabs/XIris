@@ -37,13 +37,10 @@ class Upscaler {
         return ready() && kind() == generation_upscaler(g) && mode_ == g.dlss && render_w_ == g.render_width && render_h_ == g.render_height &&
                output_w_ == g.result_width && output_h_ == g.result_height && hdr_ == ((g.before & GenerationHdr) != 0);
     }
-    unsigned mode() const { return mode_; }
-    const char *why() const { return why_; }
     unsigned result() const { return result_; }   // the vendor's last code
 
   protected:
     unsigned mode_ = 0, render_w_ = 0, render_h_ = 0, output_w_ = 0, output_h_ = 0, result_ = 0;
     bool hdr_ = false;
-    const char *why_ = "not started";
 };
 }
