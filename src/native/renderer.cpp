@@ -412,11 +412,13 @@ namespace xi12::native
 	{
 		if (hr != DXGI_ERROR_DEVICE_REMOVED && hr != DXGI_ERROR_DEVICE_RESET && hr != DXGI_ERROR_DEVICE_HUNG)
 			return;
-		if (removed_logged_)
+		if (lost_)
 			return;
-		removed_logged_ = true;
+		lost_ = true;
 		log("native: device lost at %s (0x%08X), reason 0x%08X, frame %llu", where, hr, dev ? dev->GetDeviceRemovedReason() : 0,
 			static_cast<unsigned long long>(frame));
+		log("native: the graphics card stopped this game's drawing, and XIris sends it nothing more. The game keeps running: "
+			"close it with /shutdown and start it again");
 		for (const auto &line : left_models().loss_report(left_models_clock()))   // (issue 46)
 			log("%s", line.c_str());
 		drain_debug_messages();
@@ -679,7 +681,12 @@ namespace xi12::native
 			eye_list_->Close();
 			lists[count++] = eye_list_;
 		}
-		queue->ExecuteCommandLists(count, lists);
+		// A lost device (its fence reads UINT64_MAX) gets no more work: the driver keeps every list sent to it, hundreds of
+		// MB a minute until the game's address space runs out (issue 87).
+		if (!lost_ && fence_->GetCompletedValue() == UINT64_MAX)
+			check_removed(DXGI_ERROR_DEVICE_REMOVED, "submit");
+		if (!lost_)
+			queue->ExecuteCommandLists(count, lists);
 		eye_open_ = false;
 		eye_commands = 0;
 		eye_refs_.clear();
