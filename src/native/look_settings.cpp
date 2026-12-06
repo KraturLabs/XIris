@@ -861,8 +861,8 @@ std::string look_describe(const LookOptions &o) {
     s += o.vsync ? ". Vsync on" : ". Vsync off";
     if (o.hdr) {
         char white[64];
-        if (o.hdr_white > 0) std::snprintf(white, sizeof white, ", HDR on a HDR screen (paper white %.0f nits)", o.hdr_white);
-        else std::snprintf(white, sizeof white, ", HDR on a HDR screen (paper white as Windows has it)");
+        if (o.hdr_white > 0) std::snprintf(white, sizeof white, ", HDR on an HDR screen (paper white %.0f nits)", o.hdr_white);
+        else std::snprintf(white, sizeof white, ", HDR on an HDR screen (paper white as Windows has it)");
         s += white;
     }
     char fps[96];

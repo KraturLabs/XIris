@@ -1464,7 +1464,7 @@ int main() {
         CHECK(!look_apply_command(w, "hdr white 50") && !look_apply_command(w, "hdr white 500") && w.hdr_white == 250.f);
         CHECK(look_apply_command(w, "hdr white 0") && w.hdr_white == 0.f && look_apply_command(w, "hdr white 80") && w.hdr_white == 80.f);
         CHECK(look_values(w).find("\nhdr=1\nhdr_white=80\n") != std::string::npos);
-        CHECK(look_describe(w).find("HDR on a HDR screen (paper white 80 nits)") != std::string::npos);
+        CHECK(look_describe(w).find("HDR on an HDR screen (paper white 80 nits)") != std::string::npos);
         LookOptions off = w; off.look = 0;
         CHECK(look_effective(off).hdr == 1 && look_effective(off).hdr_white == 80.f);
         CHECK(look_apply_command(w, "hdr off") && w.hdr == 0 && look_describe(w).find("HDR") == std::string::npos);

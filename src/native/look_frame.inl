@@ -347,7 +347,11 @@ void hdr_frame() {
     r_.hdr_white=look_.hdr_white>0 ? (std::max)(look_.hdr_white,80.f) : screen_hdr_.white>0 ? screen_hdr_.white : 203.f;
     const bool want=look_.hdr && screen_hdr_.on && !hdr_refused_;
     if (want==r_.hdr) return;
-    if (presenter_.running()) presenter_.stop();   // (frame generation starts again at the next Present, on the new buffers)
+    if (presenter_.running()) {   // (frame generation starts again at the next Present, on the new buffers)
+        log("native: frame generation paused for the screen's format after %llu frames shown, %llu of them made",
+            static_cast<unsigned long long>(presenter_.shown()+presenter_.made_shown()),static_cast<unsigned long long>(presenter_.made_shown()));
+        presenter_.stop();
+    }
     hdr_refused_=!r_.set_hdr(want) && want;
 }
 const char *hdr_state() const {
