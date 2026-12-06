@@ -43,6 +43,11 @@ HitchScope::~HitchScope() {}
 using namespace xi12::native;
 #define CHECK(x) do { if (!(x)) { printf("FAIL line %u: %s\n",__LINE__,#x); exit(1); } ++checks; } while(0)
 unsigned checks=0;
+// Every `new` of this program is counted: what runs for each character each frame must take nothing from the heap.
+unsigned allocations=0;
+void *operator new(size_t size) { ++allocations; if (void *p=malloc(size?size:1)) return p; throw std::bad_alloc(); }
+void operator delete(void *p) noexcept { free(p); }
+void operator delete(void *p,size_t) noexcept { free(p); }
 bool __fastcall test_tint(uintptr_t,void *,D3DLIGHT8 *) { return true; }
 void *map_image(const char *path) {
     std::ifstream f(path,std::ios::binary); if (!f) return nullptr;
@@ -538,6 +543,12 @@ int main(int argc,char **argv) {
         put(node,0x18,0.f); put(node,0x24,0.f); put(node,0x28,0.f);
         put(actor,0x678,4.f); put(actor,0x67c,5.f); put(actor,0x680,6.f);
         put(actor,0x698,1.f); put(actor,0x69c,1.f); put(actor,0x6a0,1.f);
+        {   // A capture repeated for the same body takes nothing from the heap: its storage is kept and swapped.
+            OwnedActorAnimation steady;
+            for (unsigned i=0;i<3;++i) CHECK(steady.capture(addr(actor),addr(model),addr(manager),0x123456));
+            const unsigned before=allocations;
+            CHECK(steady.capture(addr(actor),addr(model),addr(manager),0x123456) && allocations==before);
+        }
         CHECK(owned_animation.capture(addr(actor),addr(model),addr(manager),0x123456));
         float sentinel; memcpy(&sentinel,model.data()+0xbc,sizeof sentinel); CHECK(sentinel==-1.f);
         auto pose=owned_animation.evaluate(1); CHECK(pose && pose->matrices.size()==16);
@@ -569,6 +580,12 @@ int main(int argc,char **argv) {
             source[0]=9; CHECK(copied.source.streams[0][0]==1);
             put(buffer,0x58,uint32_t(0)); CHECK(!capture_owned_actor_vertices(copied,addr(raw),addr(buffer)));
             CHECK(!capture_owned_actor_assets(addr(model),addr(manager),0,0x80808080)); // No parts is not ready.
+            // A mesh of a kind we do not read is refused by the model's own data; a model with no parts yet is not.
+            std::vector<uint8_t> part_node(16), odd_mesh(0x40); const char *why=nullptr; bool lasting=true;
+            CHECK(!capture_owned_actor_assets(addr(model),addr(manager),0,0x80808080,&why,&lasting) && !lasting);
+            put(odd_mesh,0x32,uint8_t(2)); put(manager,16,addr(odd_mesh)); put(part_node,8,addr(manager)+16); put(model,0x20,addr(part_node));
+            CHECK(!capture_owned_actor_assets(addr(model),addr(manager),0,0x80808080,&why,&lasting) && lasting);
+            put(model,0x20,uint32_t(0)); put(manager,16,uint32_t(0));
         }
         {
             SceneRegistry proxies; std::vector<uint8_t> entity(16); proxies.entity_layout.appearance=4;
@@ -585,6 +602,24 @@ int main(int argc,char **argv) {
         CHECK(!snapshots.actor_assets_needed(addr(actor),addr(model),1,1));
         CHECK(snapshots.actor_assets_needed(addr(actor),addr(model),1,2));
         CHECK(snapshots.actor_assets_needed(addr(actor),addr(model),2,1));
+        {   // A model refused for what its own data holds is asked for again after 30 of its ticks, or when it changes.
+            const auto registry=std::make_unique<SceneRegistry>(); SceneRegistry &refusals=*registry;   // (too big for the stack)
+            auto &refused=refusals.touch(SceneFamily::Actor,778,43);
+            refused.actor=addr(actor); refusals.actors[addr(actor)]=refused.key; refused.actor_ticks=100;
+            refusals.actor_assets_refused(addr(actor),"not there yet");
+            CHECK(refusals.actor_assets_needed(addr(actor),addr(model),0,7));        // a passing refusal: asked again at once
+            refusals.actor_assets_refused(addr(actor),"unknown mesh kind",addr(model),0,7);
+            CHECK(!refusals.actor_assets_needed(addr(actor),addr(model),0,7));
+            CHECK(refusals.actor_assets_needed(addr(actor),addr(model),0,9));        // its parts changed
+            CHECK(refusals.actor_assets_needed(addr(actor),addr(model)+4,0,7));      // another model
+            CHECK(refusals.actor_assets_needed(addr(actor),addr(model),1,7));        // another owner
+            refused.actor_ticks+=29; CHECK(!refusals.actor_assets_needed(addr(actor),addr(model),0,7));
+            ++refused.actor_ticks; CHECK(refusals.actor_assets_needed(addr(actor),addr(model),0,7));
+            refused.actor_ticks=0; CHECK(refusals.actor_assets_needed(addr(actor),addr(model),0,7));   // (its ticks start anew)
+            refusals.actor_assets_refused(addr(actor),"unknown mesh kind",addr(model),0,7);
+            refusals.actor_assets_refused(addr(actor),"not there yet");
+            CHECK(refusals.actor_assets_needed(addr(actor),addr(model),0,7));        // a passing refusal since: asked at once
+        }
         snapshots.actor_pose_snapshot(addr(actor),addr(model),addr(manager),0x123456);
         CHECK(object.owned_pose && object.owned_pose_frame==10);
         CHECK(object.owned_deformation && object.owned_deformation->frame==10 && object.owned_deformation->parts.size()==1);

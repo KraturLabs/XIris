@@ -4208,30 +4208,40 @@ namespace xi12::native
             if (!d) return;
             if (d->Textures)
                 for (ImTextureData *t : *d->Textures) if (t->Status != ImTextureStatus_OK) panel_texture(t);
-            if (d->TotalVtxCount == 0) return;
-            DWORD block = 0;
-            if (FAILED(CreateStateBlock(D3DSBT_ALL, &block))) return;
+            if (d->TotalVtxCount == 0 || recording_) return;
+            static const DWORD render_states[][2] = {
+                {D3DRS_ZENABLE, FALSE}, {D3DRS_ZWRITEENABLE, FALSE}, {D3DRS_ALPHATESTENABLE, FALSE}, {D3DRS_CULLMODE, D3DCULL_NONE},
+                {D3DRS_LIGHTING, FALSE}, {D3DRS_FOGENABLE, FALSE}, {D3DRS_STENCILENABLE, FALSE}, {D3DRS_FILLMODE, D3DFILL_SOLID},
+                {D3DRS_SHADEMODE, D3DSHADE_GOURAUD}, {D3DRS_ALPHABLENDENABLE, TRUE}, {D3DRS_BLENDOP, D3DBLENDOP_ADD},
+                {D3DRS_SRCBLEND, D3DBLEND_SRCALPHA}, {D3DRS_DESTBLEND, D3DBLEND_INVSRCALPHA}, {D3DRS_COLORWRITEENABLE, 0xf}};
+            static const DWORD stage_states[][3] = {   // (stage, state, value)
+                {0, D3DTSS_COLOROP, D3DTOP_MODULATE}, {0, D3DTSS_COLORARG1, D3DTA_TEXTURE}, {0, D3DTSS_COLORARG2, D3DTA_DIFFUSE},
+                {0, D3DTSS_ALPHAOP, D3DTOP_MODULATE}, {0, D3DTSS_ALPHAARG1, D3DTA_TEXTURE}, {0, D3DTSS_ALPHAARG2, D3DTA_DIFFUSE},
+                {0, D3DTSS_MINFILTER, D3DTEXF_LINEAR}, {0, D3DTSS_MAGFILTER, D3DTEXF_LINEAR}, {0, D3DTSS_MIPFILTER, D3DTEXF_NONE},
+                {0, D3DTSS_ADDRESSU, D3DTADDRESS_CLAMP}, {0, D3DTSS_ADDRESSV, D3DTADDRESS_CLAMP}, {0, D3DTSS_TEXCOORDINDEX, 0},
+                {0, D3DTSS_TEXTURETRANSFORMFLAGS, D3DTTFF_DISABLE}, {1, D3DTSS_COLOROP, D3DTOP_DISABLE}, {1, D3DTSS_ALPHAOP, D3DTOP_DISABLE}};
+            // The game's values of all that is set below, put back at the end. Only these: a block of the whole state
+            // was some 550 small allocations a frame, for the FPS counter alone.
+            DWORD old_render[std::size(render_states)], old_stage[std::size(stage_states)];
+            for (size_t i = 0; i < std::size(render_states); ++i) old_render[i] = rs_[render_states[i][0]];
+            for (size_t i = 0; i < std::size(stage_states); ++i) old_stage[i] = tss_[stage_states[i][0]][stage_states[i][1]];
+            const D3DVIEWPORT8 old_viewport = vp_;
+            const DWORD old_vs = vs_, old_ps = ps_;
+            IDirect3DBaseTexture8 *const old_texture = tex_[0];
+            const auto old_stream = streams_[0];   // (a draw from memory leaves stream 0 and the indices unset)
+            IndexBuffer8 *const old_indices = ib_;
+            const UINT old_base = base_vertex_;
+            if (old_texture) old_texture->AddRef();
+            if (old_stream.vb) old_stream.vb->AddRef();
+            if (old_indices) old_indices->AddRef();
             IDirect3DSurface8 *rt = nullptr, *ds = nullptr;
             GetRenderTarget(&rt);
             GetDepthStencilSurface(&ds);
             SetRenderTarget(backbuffer_, nullptr);
             SetVertexShader(D3DFVF_XYZRHW | D3DFVF_DIFFUSE | D3DFVF_TEX1);
             SetPixelShader(0);
-            static const DWORD render_states[][2] = {
-                {D3DRS_ZENABLE, FALSE}, {D3DRS_ZWRITEENABLE, FALSE}, {D3DRS_ALPHATESTENABLE, FALSE}, {D3DRS_CULLMODE, D3DCULL_NONE},
-                {D3DRS_LIGHTING, FALSE}, {D3DRS_FOGENABLE, FALSE}, {D3DRS_STENCILENABLE, FALSE}, {D3DRS_FILLMODE, D3DFILL_SOLID},
-                {D3DRS_SHADEMODE, D3DSHADE_GOURAUD}, {D3DRS_ALPHABLENDENABLE, TRUE}, {D3DRS_BLENDOP, D3DBLENDOP_ADD},
-                {D3DRS_SRCBLEND, D3DBLEND_SRCALPHA}, {D3DRS_DESTBLEND, D3DBLEND_INVSRCALPHA}, {D3DRS_COLORWRITEENABLE, 0xf}};
             for (const auto &s : render_states) SetRenderState(D3DRENDERSTATETYPE(s[0]), s[1]);
-            static const DWORD stage_states[][2] = {
-                {D3DTSS_COLOROP, D3DTOP_MODULATE}, {D3DTSS_COLORARG1, D3DTA_TEXTURE}, {D3DTSS_COLORARG2, D3DTA_DIFFUSE},
-                {D3DTSS_ALPHAOP, D3DTOP_MODULATE}, {D3DTSS_ALPHAARG1, D3DTA_TEXTURE}, {D3DTSS_ALPHAARG2, D3DTA_DIFFUSE},
-                {D3DTSS_MINFILTER, D3DTEXF_LINEAR}, {D3DTSS_MAGFILTER, D3DTEXF_LINEAR}, {D3DTSS_MIPFILTER, D3DTEXF_NONE},
-                {D3DTSS_ADDRESSU, D3DTADDRESS_CLAMP}, {D3DTSS_ADDRESSV, D3DTADDRESS_CLAMP}, {D3DTSS_TEXCOORDINDEX, 0},
-                {D3DTSS_TEXTURETRANSFORMFLAGS, D3DTTFF_DISABLE}};
-            for (const auto &s : stage_states) SetTextureStageState(0, D3DTEXTURESTAGESTATETYPE(s[0]), s[1]);
-            SetTextureStageState(1, D3DTSS_COLOROP, D3DTOP_DISABLE);
-            SetTextureStageState(1, D3DTSS_ALPHAOP, D3DTOP_DISABLE);
+            for (const auto &s : stage_states) SetTextureStageState(s[0], D3DTEXTURESTAGESTATETYPE(s[1]), s[2]);
             const float width = float(backbuffer_->width()), height = float(backbuffer_->height());
             for (const ImDrawList *list : d->CmdLists) {
                 panel_vertices_.resize(list->VtxBuffer.Size);
@@ -4254,8 +4264,21 @@ namespace xi12::native
             SetRenderTarget(rt, ds);
             if (rt) rt->Release();
             if (ds) ds->Release();
-            ApplyStateBlock(block);
-            DeleteStateBlock(block);
+            for (size_t i = 0; i < std::size(render_states); ++i) SetRenderState(D3DRENDERSTATETYPE(render_states[i][0]), old_render[i]);
+            for (size_t i = 0; i < std::size(stage_states); ++i)
+                SetTextureStageState(stage_states[i][0], D3DTEXTURESTAGESTATETYPE(stage_states[i][1]), old_stage[i]);
+            SetViewport(&old_viewport);   // (after the target: setting a target sets its whole size)
+            SetTexture(0, old_texture);
+            restore_visibility_shader(old_vs);   // (not SetVertexShader: it would load the shader's own constants over the game's)
+            SetPixelShader(old_ps);
+            SetStreamSource(0, old_stream.vb, old_stream.stride);
+            SetIndices(old_indices, old_base);
+            if (old_texture) old_texture->Release();
+            if (old_stream.vb) old_stream.vb->Release();
+            if (old_indices) old_indices->Release();
+            // The game's next draw sends its constants again, as after the whole block's restore.
+            dirty_ |= DIRTY_FFVS | DIRTY_VSC | DIRTY_PSC;
+            if (stereo_.mode) stereo_projection_dirty_ = true;
         }
 
         void draw_mouse_pointer()
