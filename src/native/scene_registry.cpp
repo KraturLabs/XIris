@@ -1,5 +1,5 @@
 #include "scene_registry.hpp"
-#if defined(XI12_ACTOR_HANDOFF) && !defined(XI12_TEST_ACTOR_ANIMATION)
+#ifndef XI12_TEST_ACTOR_ANIMATION
 #include "actor_handoff.hpp"
 #endif
 #include "scene_actor_visibility.hpp"
@@ -2020,7 +2020,7 @@ static uint32_t unadmitted_player(const SceneRegistry &r, uintptr_t actor, uint3
     return id && id < 0x1000000u && r.draw_probe_unadmitted_lines < 1500 ? id : 0;
 }
 void SceneRegistry::actor_sky_transform(uintptr_t actor) {
-#if defined(XI12_ACTOR_HANDOFF) && !defined(XI12_TEST_ACTOR_ANIMATION)
+#ifndef XI12_TEST_ACTOR_ANIMATION
     if (auto *o = actor_record(actor)) ActorHandoff::scene_sky_transform(*o);
 #else
     (void)actor;   // the registry tests build without the body handoff (as the include above)
@@ -2265,7 +2265,7 @@ void SceneRegistry::actor_pose_snapshot(uintptr_t actor, uint32_t model, uint32_
         if (!o->owned_animation || o->owned_pose_model != model) {
             auto animation = std::make_unique<OwnedActorAnimation>();
             if (!animation->capture(uint32_t(actor), model, manager, motion_start, &cause)) { o->pose_cause = cause; return; }
-#if defined(XI12_ACTOR_HANDOFF) && !defined(XI12_TEST_ACTOR_ANIMATION)
+#ifndef XI12_TEST_ACTOR_ANIMATION
             if (share_actor_pose) pose = ActorHandoff::scene_shared_pose(*o, model, tick);
 #endif
             if (!pose) pose = animation->evaluate(model);
@@ -2273,7 +2273,7 @@ void SceneRegistry::actor_pose_snapshot(uintptr_t actor, uint32_t model, uint32_
             o->owned_animation = std::move(animation); o->owned_pose_model = model;
         } else {
             if (!o->owned_animation->capture(uint32_t(actor), model, manager, motion_start, &cause)) { o->pose_cause = cause; return; }
-#if defined(XI12_ACTOR_HANDOFF) && !defined(XI12_TEST_ACTOR_ANIMATION)
+#ifndef XI12_TEST_ACTOR_ANIMATION
             if (share_actor_pose) pose = ActorHandoff::scene_shared_pose(*o, model, tick);
 #endif
             if (!pose) pose = o->owned_animation->evaluate(model);
@@ -2519,9 +2519,7 @@ void SceneRegistry::dump(const std::wstring &path) const {
         if (o.local_light_count || o.eye_local_light_count)
             fprintf(f, ",\"light_keys\":[%u,%u,%u,%u],\"light_count\":%u,\"eye_light_keys\":[%u,%u,%u,%u],\"eye_light_count\":%u", o.local_light_keys[0], o.local_light_keys[1], o.local_light_keys[2], o.local_light_keys[3], o.local_light_count, o.eye_local_light_keys[0], o.eye_local_light_keys[1], o.eye_local_light_keys[2], o.eye_local_light_keys[3], o.eye_local_light_count);
 #if defined(XI12_SCENE_ACTOR_POSE) && defined(XI12_SCENE_DEBUG)
-#ifdef XI12_ACTOR_HANDOFF
         actor_view_fade_dump(f,o); // Primary runtime registry; normal confirmation uses standard transport, not a detached inspector.
-#endif
         fprintf(f, ",\"owned_pose_frame\":%lld,\"owned_pose_bones\":%zu,\"owned_pose_hash\":%llu", o.owned_pose_frame == UINT64_MAX ? -1ll : static_cast<long long>(o.owned_pose_frame), o.owned_pose ? o.owned_pose->matrices.size() / 16 : 0, o.owned_pose ? scene_hash(o.owned_pose->matrices.data(), o.owned_pose->matrices.size() * sizeof(float)) : 0);
         fprintf(f, ",\"actor_ticks\":%llu,\"owned_pose_tick\":%lld,\"native_ready\":%s,\"native_ready_model\":%u", o.actor_ticks, o.owned_pose_tick == UINT64_MAX ? -1ll : static_cast<long long>(o.owned_pose_tick), o.native_ready?"true":"false", unsigned(o.native_ready_model));
         fprintf(f, ",\"consumer_returns\":%llu,\"consumer_return_misses\":%llu", o.consumer_returns, o.consumer_return_misses);
@@ -2613,7 +2611,7 @@ void SceneRegistry::dump(const std::wstring &path) const {
         }
         fprintf(f, ",\"cloth_before\":{\"parity_samples\":%llu,\"parity_samples_over_one_cm\":%llu,\"parity_max_cm\":%.9g,\"parity_last_cm\":%.9g}", o.cloth_parity_before.samples, o.cloth_parity_before.over_one_cm, o.cloth_parity_before.max_cm, o.cloth_parity_before.last_cm);
         fprintf(f, ",\"parity\":{\"samples\":%llu,\"samples_over_one_cm\":%llu,\"max_cm\":%.9g,\"last_cm\":%.9g,\"max_matrix_error\":%.9g,\"rejoin_first_cm\":%.9g}", o.parity.samples, o.parity.over_one_cm, o.parity.max_cm, o.parity.last_cm, o.parity.max_matrix_error, o.parity.rejoin_first_cm);
-#if defined(XI12_ACTOR_HANDOFF) && !defined(XI12_TEST_ACTOR_ANIMATION)
+#ifndef XI12_TEST_ACTOR_ANIMATION
         ActorHandoff::scene_shared_dump(f, o);
 #endif
         { const auto *cause = actor_cause(o); fprintf(f, ",\"owned_cause\":\"%s\"", cause ? cause : ""); }

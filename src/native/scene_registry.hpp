@@ -9,13 +9,11 @@
 #include <memory>
 #include <string>
 #include <unordered_map>
-#if defined(XI12_ACTOR_HANDOFF) || defined(XI12_TEST_ACTOR_ANIMATION)
 #include "owned_actor_animation.hpp"
 #include "owned_actor_assets.hpp"
 #include "owned_actor_deformation.hpp"
 #include "owned_actor_materials.hpp"
 #define XI12_SCENE_ACTOR_POSE 1
-#endif
 
 namespace xi12::native {
 struct SharedActorPose;

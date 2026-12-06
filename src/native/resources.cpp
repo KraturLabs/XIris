@@ -5,8 +5,6 @@
 #include "native.hpp"
 #include "screen_visibility.hpp"
 #include "client_discovery.hpp"
-#ifdef XI12_ACTOR_HANDOFF
-#endif
 #include "xi.hpp"
 #include <cstring>
 #include <new>

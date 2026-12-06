@@ -502,9 +502,7 @@ void eyes_cut_look() {
                 for (unsigned i=0;i<2;++i) back(i,eye_view_[i],w,h);
                 invalidate_owned_state();
                 stereo_.mark_out(r_.frame);
-#ifdef XI12_ACTOR_HANDOFF
                 sun_body_pool_.idle(r_.frame);
-#endif
                 bounce_ff_frame_=UINT64_MAX;
                 why="in use";
             } else {
@@ -531,12 +529,10 @@ void eyes_cut_look() {
                 e.motion_valid=motion[1]; e.reset=reset[1] || !motion[1] || helper_last_frame_+1!=r_.frame;
                 e.sun=sun[1]; e.sun_own=own[1]; e.lamp_direct=lamps[1]; e.present=1;
                 memcpy(e.jitter,slot.jitter,sizeof e.jitter); memcpy(e.sun_jitter,slot.sun_jitter,sizeof e.sun_jitter);
-#ifdef XI12_ACTOR_HANDOFF
                 // this frame's bodies cast too (our body is still drawn once into the game's own picture, its pose then
                 // the one the eyes show: the bodies' pool takes it from there, as in flat).
                 if (slot.sun && look_used_.sun_characters) look_bodies_frame(slot);
                 else sun_body_pool_.idle(r_.frame);
-#endif
                 if (look_used_.sun && sun_light_frame_==r_.frame) {
                     sun_frames_+=slot.sun;
                     sun_state(slot.sun ? "active" : !helper_tex_.sun_term ? "waiting for its shared pictures" : !slot.motion_valid ?

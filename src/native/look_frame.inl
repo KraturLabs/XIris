@@ -60,9 +60,7 @@ bool look_reback(Image *img, UINT w, UINT h) {
     look_track(img);
     motion_fresh_="the world picture changed size";
     dirty_=DIRTY_ALL; memset(last_srvs_,0,sizeof last_srvs_);
-#ifdef XI12_ACTOR_HANDOFF
     fade_targets_.clear(); glow_targets_.clear(); actor_refraction_targets_.clear();   // keyed by size
-#endif
     screen_visibility_jump(r_.frame);   // no visibility answer from before the new size is served
     return true;
 }
@@ -143,12 +141,10 @@ void install_look_hooks() {
     }
     if (look_copy_ready_) log("native: look: final copy found; our cut is ready");
     else log("native: look: %s; today's path retained",look_unavailable_);
-#ifdef XI12_ACTOR_HANDOFF
     if (look_copy_ready_)
         look_names_ready_=vr_names_.init_scope(this,names_pass);
     if (look_names_ready_ && vr_names_.init_anchors(name_anchor))   // (frame generation: each name's place)
         log("native: look: the names' places found; made frames move each name with its own");
-#endif
 }
 void remove_look_hooks() {
     if (look_copy_patch_.site) game::write_code(look_copy_patch_.site,look_copy_patch_.saved.data(),look_copy_patch_.size);

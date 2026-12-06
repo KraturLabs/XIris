@@ -66,9 +66,7 @@ struct SceneDebugView {
     // Last detached-camera frame: owned surfaces drawn, and scenery pieces in view that had to be shown as markers.
     unsigned detached_surfaces = 0, detached_uncovered = 0;
     std::string detached_uncovered_list;   // the first uncovered pieces in view: key, family, why not drawn by us
-#ifdef XI12_ACTOR_HANDOFF
     OwnedActorRenderer *owned_actor_renderer = nullptr;
-#endif
 private:
     SceneryRenderer &scenery_color_;
     ActorScheduler inspection_actors_;

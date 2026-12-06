@@ -1,9 +1,7 @@
 #include "actor_scheduler.hpp"
 #include "game.hpp"
 #include "xi.hpp"
-#ifdef XI12_ACTOR_HANDOFF
 #include "actor_handoff.hpp"
-#endif
 
 namespace xi12::native {
 ActorScheduler *ActorScheduler::active_ = nullptr;
@@ -50,7 +48,6 @@ void ActorScheduler::init(SceneRegistry &registry, bool schedule) {
     if (!reset_.install(registry.entity_layout.reset, 9, uintptr_t(&reset))) return;
     reset_original_ = reset_.trampoline;
     registry_ = &registry; active_ = this; scene_registry = &registry;
-#ifdef XI12_ACTOR_HANDOFF
     retire_entry_ = schedule ? discover_scene_actor_destructor(text) : 0;
     if (retire_entry_ && ActorHandoff::scene_pose_ready(text) &&
         ready_.install(discover_scene_actor_ready(text), 7, uintptr_t(&ready))) {
@@ -66,10 +63,8 @@ void ActorScheduler::init(SceneRegistry &registry, bool schedule) {
         else log("native: scene actorless visual clock unavailable; resident scheduling only");
     }
     log("native: scene actor scheduling=%u actorless_clock=%u (no CPU publication or body suppression)", registry.schedule_actor_pose, scene_.site != 0);
-#endif
 }
 void ActorScheduler::finish_init() {
-#ifdef XI12_ACTOR_HANDOFF
     if (!registry_ || !registry_->schedule_actor_pose) return;
     // Let the legacy handoff discover its original destructor/call sites first.
     // Both observers can then forward to the same native destructor safely.
@@ -82,7 +77,6 @@ void ActorScheduler::finish_init() {
         registry_->schedule_actor_pose = false;
         log("native: scene actor scheduling unavailable (lifetime observer failed)");
     }
-#endif
 }
 void ActorScheduler::shutdown() {
     if (!registry_) return;
@@ -91,9 +85,7 @@ void ActorScheduler::shutdown() {
         log("native: scene actor scheduler stop native_updates=%llu successful_snapshots=%llu", registry_->actor_update_ticks, registry_->actor_pose_evaluations);
     }
 #endif
-#ifdef XI12_ACTOR_HANDOFF
     actor_view_fade_shutdown();
-#endif
     scene_.remove(); update_.remove(); ready_.remove(); retire_.remove(); reset_.remove(); active_ = nullptr;
 #ifdef XI12_SCENE_ACTOR_POSE
     registry_->schedule_actor_pose = false;
@@ -102,15 +94,11 @@ void ActorScheduler::shutdown() {
     registry_ = nullptr;
 }
 uint32_t __fastcall ActorScheduler::scene(uintptr_t state, void *) {
-#ifdef XI12_ACTOR_HANDOFF
     auto *self = active_;
     const bool admitted = self && self->registry_ && state == *reinterpret_cast<const uintptr_t *>(self->clock_.state);
     if (admitted) self->registry_->actor_scene_begin(reinterpret_cast<float(__cdecl *)()>(self->clock_.delta)());
-#endif
     const auto result = reinterpret_cast<uint32_t(__thiscall *)(uintptr_t)>(scene_original_)(state);
-#ifdef XI12_ACTOR_HANDOFF
     if (admitted) self->registry_->actor_scene_end();
-#endif
     return result;
 }
 void __fastcall ActorScheduler::retire(uintptr_t actor, void *) {
@@ -119,19 +107,15 @@ void __fastcall ActorScheduler::retire(uintptr_t actor, void *) {
 }
 uint32_t __fastcall ActorScheduler::ready(uintptr_t actor, void *) {
     const auto result = reinterpret_cast<uint32_t(__thiscall *)(uintptr_t)>(ready_original_)(actor);
-#ifdef XI12_ACTOR_HANDOFF
     if (active_ && active_->registry_)
         active_->registry_->actor_readiness(actor, (result & 255) != 0);
-#endif
     return result;
 }
 uint32_t __fastcall ActorScheduler::update(uintptr_t actor, void *) {
     const auto result = reinterpret_cast<uint32_t(__thiscall *)(uintptr_t)>(update_original_)(actor);
-#ifdef XI12_ACTOR_HANDOFF
     actor_view_fade_after_update(actor);
     if (active_ && active_->registry_ && active_->registry_->schedule_actor_pose)
         ActorHandoff::scene_pose_tick(*active_->registry_, uint32_t(actor));
-#endif
     return result;
 }
 void __fastcall ActorScheduler::reset(uintptr_t entity, void *, uint32_t kind) {
