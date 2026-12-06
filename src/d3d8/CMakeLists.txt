@@ -93,23 +93,14 @@ set_source_files_properties(../scene/animation.cpp PROPERTIES COMPILE_OPTIONS "/
 
 set(CMAKE_CXX_STANDARD 17)
 
-option(D3D8TO9_STATIC "Build as a static library" OFF)
-
-if(D3D8TO9_STATIC)
-  add_library(d3d8to9 STATIC ${D3D8TO9_SOURCE})
-else()
-  add_library(d3d8to9 SHARED ${D3D8TO9_SOURCE})
-  set_target_properties(d3d8to9 PROPERTIES PREFIX "")
-  set_target_properties(d3d8to9 PROPERTIES OUTPUT_NAME "d3d8")
-endif()
+add_library(d3d8to9 SHARED ${D3D8TO9_SOURCE})
+set_target_properties(d3d8to9 PROPERTIES PREFIX "")
+set_target_properties(d3d8to9 PROPERTIES OUTPUT_NAME "d3d8")
 
 target_compile_definitions(
   d3d8to9
   PRIVATE
     $<$<CONFIG:Debug>:D3D_DEBUG_INFO;_DEBUG>
-    $<$<CONFIG:Release>:D3D8TO9NOLOG>
-    $<$<CONFIG:RelWithDebInfo>:D3D8TO9NOLOG>
-    $<$<CONFIG:MinSizeRel>:D3D8TO9NOLOG>
 )
 
 if(MSVC)
