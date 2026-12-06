@@ -498,7 +498,10 @@ ID3D12PipelineState *SceneryRenderer::state(DXGI_FORMAT color,DXGI_FORMAT depth,
         }
     }
     ComPtr<ID3D12PipelineState> result;
-    if(FAILED(r_->dev->CreateGraphicsPipelineState(&p,IID_PPV_ARGS(&result)))) return nullptr;
+    // A failure is kept as well, and said once: every draw with this key would ask for it again, every frame.
+    if(const HRESULT built=r_->dev->CreateGraphicsPipelineState(&p,IID_PPV_ARGS(&result));FAILED(built))
+        log("native: scenery: a pipeline could not be built (error 0x%08x, key 0x%llx): the draws that need it are left out, and it is not tried again",
+            unsigned(built),static_cast<unsigned long long>(key));
     return pipelines_.emplace(key,std::move(result)).first->second.Get();
 }
 const SceneryRenderer::AssetBuffers *SceneryRenderer::upload(const std::shared_ptr<SceneryAsset> &asset) {

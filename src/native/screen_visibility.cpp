@@ -858,7 +858,7 @@ uint32_t __fastcall test(void *self, void *, const float *rect, uint32_t z, uint
     OtherCaller *oc = kind == Other ? other_caller(caller) : nullptr;
     if (oc)
         ++oc->tests;
-    if (frame >= logged + 1800) {
+    if (mode == 2 && frame >= logged + 1800) {   // (the audit's: in play these lines pushed useful ones out of the log)
         logged = frame;
         log_stats("running");
     }

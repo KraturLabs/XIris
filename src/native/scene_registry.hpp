@@ -73,6 +73,9 @@ struct SceneObject {
     uintptr_t owned_pose_model = 0;
     uintptr_t owned_assets_model = 0;
     uint64_t owned_assets_owner = 0, owned_assets_revision = 0;
+    // The last asset capture refused for what the model's own data holds: what was asked for, and at which actor tick.
+    uintptr_t refused_assets_model = 0;
+    uint64_t refused_assets_owner = 0, refused_assets_revision = 0, refused_assets_tick = 0;
     uint64_t owned_pose_frame = UINT64_MAX, owned_pose_tick = UINT64_MAX;
     uint64_t lamp_caster_frame = UINT64_MAX; // the last frame a light asked for this body as a caster
     uint64_t actor_ticks = 0, last_native_scene_tick = 0, actorless_ticks = 0;
@@ -523,7 +526,9 @@ struct SceneRegistry {
     // Null when every input an owned body draw needs is current this tick;
     // otherwise the first failing stage in plain words (census/diagnostics).
     const char *actor_cause(const SceneObject &object) const;
-    void actor_assets_refused(uintptr_t actor, const char *cause);
+    // `model` (not 0): refused for what the model's own data holds, so the same model with the same owner and revision
+    // is not needed again for 30 of the actor's ticks (a refusal that was only passing is asked for again every tick).
+    void actor_assets_refused(uintptr_t actor, const char *cause, uintptr_t model = 0, uint64_t owner = 0, uint64_t revision = 0);
 #ifdef XI12_SCENE_DEBUG
     void finish();
     void model_visit(uintptr_t actor);
