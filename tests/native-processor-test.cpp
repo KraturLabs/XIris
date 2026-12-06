@@ -90,6 +90,9 @@ int main(int argc,char **argv) {
   uintptr_t taken_site=0,taken_test=0;CHECK(discover_model_view(text,taken_site,taken_test) && !taken_site);
   relative=own;CHECK(!discover_model_view(text,taken_site,taken_test) && taken_site==site && taken_test==test);
   CHECK(VirtualProtect(reinterpret_cast<void *>(site+1),4,was,&was));
+  // The effect matrix builder's near push (the builder as discover_effect_element finds it): its cutoff, 0.2; elsewhere none
+  const auto builder=text.find("83 EC 08 A1 ?? ?? ?? ?? 53 8B D9 55 8B 88 90 0A 00 00 56 57 8B BC 88 10 0A 00 00 41 89 88 90 0A 00 00 8A 83 0C 01 00 00 A8 01");
+  CHECK(builder && discover_card_push(text,builder)==.2f && !discover_card_push(text,builder+1) && !discover_card_push(text,0));
  }
  {   // The game's clock: the two tick functions 0x30 apart, both and movement on the app object the divisor setter names, the
      // frame timing among the game's own code; a tick function already taken (another tool's jump in its padding) is left alone

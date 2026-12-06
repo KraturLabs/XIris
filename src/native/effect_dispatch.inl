@@ -63,7 +63,9 @@ static void __cdecl effect_order_dispatch(uintptr_t element) {
     self.lamp_halo_hidden_=self.lamp_halo_card(element);   // (a lamp's glow card, lamp_halos off: its draws are dropped in prepare)
     const auto *prior_copies=self.flame_copies_now_;   // (a lit lantern's flame: its draws drawn again in the lantern's dark copies)
     self.flame_copies_now_=self.flame_copies_.empty() ? nullptr : self.flame_copies_of(LampRegistry::flame_of(effect_generator(element)));
+    const auto prior_card=self.flame_card_; self.flame_card_.kind=0;   // (its card, as the matrix builder leaves it: note_flame_card)
     reinterpret_cast<void(__thiscall *)(uintptr_t)>(method)(element);
+    self.flame_card_=prior_card;
     self.flame_copies_now_=prior_copies;
     self.lamp_halo_hidden_=prior_halo;
     self.effect_crystal_=prior_crystal;

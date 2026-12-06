@@ -479,6 +479,23 @@ bool moved_draw_world(const XMFLOAT4X4 &world,const XMFLOAT4X4 &view,const XMFLO
     XMStoreFloat4x4(&out,XMLoadFloat4x4(&world)*v*XMMatrixTranslationFromVector(seen)*back);
     return true;
 }
+bool unpushed_card(const XMFLOAT4X4 &built,const XMFLOAT3 &centre,bool flip,float cutoff,XMFLOAT4X4 &out) {
+    // (the push: depth to -cutoff, x, y, width and height times cutoff/depth, y turned over)
+    const float d=centre.z;
+    if(!(cutoff>0) || !(fabsf(d)<cutoff) || d==0 || !(fabsf(built._43+cutoff)<=cutoff*1e-3f)) return false;
+    const float s=cutoff/d;
+    out=built; out._11/=s; out._22/=s;
+    out._41=centre.x; out._42=flip?-centre.y:centre.y; out._43=flip?-d:d;
+    return true;
+}
+bool card_draw_world(const XMFLOAT4X4 &world,const XMFLOAT4X4 &built,const XMFLOAT4X4 &card,XMFLOAT4X4 &out) {
+    if(!memcmp(&world,&built,sizeof world)) { out=card; return true; }   // (the card's own draw: a flat card has no inverse)
+    XMVECTOR det;
+    const XMMATRIX back=XMMatrixInverse(&det,XMLoadFloat4x4(&built));
+    if(!(fabsf(XMVectorGetX(det))>1e-12f)) return false;
+    XMStoreFloat4x4(&out,XMLoadFloat4x4(&world)*back*XMLoadFloat4x4(&card));
+    return true;
+}
 bool ball_in_view(const XMFLOAT3 &at,float reach,const XMFLOAT4X4 &view,const XMFLOAT4X4 &projection) {
     if(fabsf(projection._34)!=1.f) return true;
     XMFLOAT4 c;   // (w: the distance ahead of the camera; a side of the view is the plane x = w, its normal (_11, _31 + _34))

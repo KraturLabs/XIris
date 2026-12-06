@@ -257,6 +257,15 @@ bool lamp_copy_place(const DirectX::XMFLOAT4X4 &lit, const DirectX::XMFLOAT4X4 &
 // `camera` turns the offset into the camera's space. False: a view that cannot be undone.
 bool moved_draw_world(const DirectX::XMFLOAT4X4 &world, const DirectX::XMFLOAT4X4 &view, const DirectX::XMFLOAT4X4 &camera,
     const DirectX::XMFLOAT3 &offset, DirectX::XMFLOAT4X4 &out);
+// A card the game's effect matrix builder pushed out to its near depth (discover_card_push): one within `cutoff` of the
+// camera's plane, as a lit lantern's flame beside or just behind the camera, lands far off, on the camera's other side when
+// it was behind it, scaled alike. The card at its own place and size (`centre`: the element's camera-space centre; `flip`:
+// its flags 4 and 8, which turn y and depth over). False where `built` was not pushed.
+bool unpushed_card(const DirectX::XMFLOAT4X4 &built, const DirectX::XMFLOAT3 &centre, bool flip, float cutoff, DirectX::XMFLOAT4X4 &out);
+// A draw made from a card's matrix (world = local x built, or built itself): the same draw from `card` instead. False: a
+// built matrix that cannot be undone under another world.
+bool card_draw_world(const DirectX::XMFLOAT4X4 &world, const DirectX::XMFLOAT4X4 &built, const DirectX::XMFLOAT4X4 &card,
+    DirectX::XMFLOAT4X4 &out);
 // Whether a ball (`at` in the world, radius `reach`) can show on the screen of a camera with this view and perspective
 // projection (either hand): false only when it lies wholly behind the camera or beyond a side of the view. A projection
 // that is not a perspective one: true.

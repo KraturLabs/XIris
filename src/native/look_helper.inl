@@ -376,6 +376,25 @@ bool flame_copying_=false;
 // whose corners are on the screen already, or through a shader of the game's, does not move with its world matrix, and
 // copies left out as out of the camera's view)
 uint64_t flame_copy_draws_=0,flame_copy_sources_=0,flame_copy_unmoved_=0,flame_copy_unseen_=0;
+// (and the lit pictures' draws whose card the game had pushed out: copied from the card put back, or not copied)
+uint64_t flame_copy_put_back_=0,flame_copy_pushed_=0;
+// The lit picture's card as its copies take it, noted after the game's matrix builder (effect_element_matrix). The builder
+// pushes a card within 0.2 of the camera's plane out to that depth along the eye's line, scaled alike (discover_card_push):
+// right for a card in the camera's face, but a lit lantern beside or just behind the camera then put its copies tens of
+// units away, as a glow on a wall or the floor that moved as the camera turned. kind 1: put back (unpushed_card); 2: moved
+// and the push not known, so no copies; 0: as built. Set again for each element the effect dispatch draws.
+struct FlameCard { uint8_t kind=0; DirectX::XMFLOAT4X4 built{},card{}; };
+FlameCard flame_card_{};
+void note_flame_card(uintptr_t element,uint32_t flags,const float *m) {
+    const bool flip=(flags&4) && (flags&8);
+    flame_card_.kind=0;
+    if (!(((flags&1) && !(flags&0x1c0)) || flip)) return;   // (the builder's other way: placed otherwise, never pushed)
+    const auto *c=reinterpret_cast<const float *>(element+0x188);   // (its centre in the camera's space, as the builder reads it)
+    const DirectX::XMFLOAT3 centre{c[0],c[1],c[2]};
+    if (m[12]==centre.x && m[14]==(flip ? -centre.z : centre.z)) return;   // (at its own place)
+    memcpy(&flame_card_.built,m,64);
+    flame_card_.kind=unpushed_card(flame_card_.built,centre,flip,card_push_cutoff,flame_card_.card) ? 1 : 2;
+}
 // The copies of the picture the game is drawing (`flame`: its index in the lamp registry's list), none: nullptr.
 const std::vector<FlameCopy> *flame_copies_of(int32_t flame) const {
     if (flame<0 || flame_copies_.empty() || !look_used_.look || !look_used_.lamps_models || !scenery_ || !scenery_->registry.lamps ||
@@ -2848,10 +2867,12 @@ bool look_sun_frame(const SceneRegistry &scene,const DirectX::XMFLOAT3 &eye,cons
                 "times since the last line, the slowest in %.2f ms",piece_lamps_.size(),piece_lamps_runs_,piece_lamps_most_ms_);
             if (flame_copy_sources_) log("native: lamps you see: the game's flame drawn in dark copies of lanterns %llu times since the last line "
                 "(%.1f a frame), from %llu draws of their lit copies' pictures; %llu of those draws not copied (on the screen already, or a shader's), "
-                "%llu copies left out as out of the camera's view",
+                "%llu copies left out as out of the camera's view; %llu draws whose card the game pushed out copied from it put back, %llu not copied",
                 static_cast<unsigned long long>(flame_copy_draws_),double(flame_copy_draws_)/600,static_cast<unsigned long long>(flame_copy_sources_),
-                static_cast<unsigned long long>(flame_copy_unmoved_),static_cast<unsigned long long>(flame_copy_unseen_));
+                static_cast<unsigned long long>(flame_copy_unmoved_),static_cast<unsigned long long>(flame_copy_unseen_),
+                static_cast<unsigned long long>(flame_copy_put_back_),static_cast<unsigned long long>(flame_copy_pushed_));
             piece_lamps_runs_=0; piece_lamps_most_ms_=0; flame_copy_draws_=flame_copy_sources_=flame_copy_unmoved_=flame_copy_unseen_=0;
+            flame_copy_put_back_=flame_copy_pushed_=0;
             lamps_moved_least_=lamps_added_least_=UINT32_MAX; lamps_moved_most_=lamps_added_most_=0;
             lamp_list_due_=look_used_.lamps_balls!=0;
             light_centre_switches_=bounce_cells_moved_=0;

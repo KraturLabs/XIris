@@ -1,5 +1,6 @@
 #include "client_discovery.hpp"
 #include "game.hpp"
+#include <cmath>
 #include <cstdio>
 #include <cstring>
 #include <string>
@@ -260,6 +261,25 @@ const char *discover_model_view(ClientText text, uintptr_t &site, uintptr_t &tes
     site = at + 0xd;
     test = target;
     return nullptr;
+}
+
+float discover_card_push(ClientText text, uintptr_t builder) {
+    // The centre's copy into the matrix (+0x30..+0x38), the push (|depth| under the cutoff, not 0: depth to -cutoff, x, y,
+    // width and height times cutoff/depth, y turned over) and the turn-over for flags 4 and 8 the other way.
+    const auto push = builder + 0xec;
+    if (!builder || !text.matches(builder + 0x79, "8B 83 88 01 00 00 8B 74 24 10 89 45 30 8B 8B 8C 01 00 00 89 4D 34 8B 93 90 01 00 00") ||
+        !text.matches(push, "D9 83 D8 00 00 00 D8 1D ?? ?? ?? ?? D9 83 D8 00 00 00 DF E0 F6 C4 05 7A 02 D9 E0 D8 1D ?? ?? ?? ?? DF E0 F6 C4 05 "
+            "7A 6A D9 83 D8 00 00 00 D8 1D ?? ?? ?? ?? DF E0 F6 C4 44 0F 8B ?? ?? ?? ?? D9 05 ?? ?? ?? ?? D8 B3 D8 00 00 00 D9 C0 D8 8B D8 00 00 00 "
+            "D9 E0 D9 9B D8 00 00 00 D9 C0 D8 4D 00 D9 5D 00 D9 C0 D8 8B B4 00 00 00 D9 9B B4 00 00 00 D9 C0 D8 8B D0 00 00 00 D9 9B D0 00 00 00 "
+            "D8 8B D4 00 00 00 D9 E0 D9 9B D4 00 00 00") ||
+        !text.matches(push + 0x92, "8B 83 0C 01 00 00 A8 04 0F 84 ?? ?? ?? ?? A8 08 0F 84 ?? ?? ?? ?? D9 83 D8 00 00 00 D9 E0 D9 9B D8 00 00 00 "
+            "D9 83 D4 00 00 00 D9 E0 D9 9B D4 00 00 00"))
+        return 0;
+    const auto compare = text.data_operand(push + 0x1d), numerator = text.data_operand(push + 0x41);
+    if (!compare || compare != numerator)
+        return 0;
+    const float cutoff = *reinterpret_cast<const float *>(compare);
+    return std::isfinite(cutoff) && cutoff > 0 && cutoff < 10 ? cutoff : 0;
 }
 
 const char *discover_environment_hooks(ClientText text, EnvironmentHooks &out) {

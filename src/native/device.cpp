@@ -2062,6 +2062,9 @@ namespace xi12::native
 					if(game::write_code(effect_element.site+1,&relative,4)) log("native: effect element matrix call at +0x%x (builder +0x%x); billboards face each eye",
 						unsigned(effect_element.site-base),unsigned(effect_element.builder-base));
 					else { log("native: effect element matrix call patch failed"); effect_element={}; }
+					if(effect_element.builder && (card_push_cutoff=discover_card_push(text,effect_element.builder))>0)
+						log("native: effect cards' near push %.3g at +0x%x: a lit lantern's copied flame is put back from it",card_push_cutoff,unsigned(effect_element.builder+0xec-base));
+					else if(effect_element.builder) log("native: effect cards' near push not matched: a lit lantern's flame is not copied while the game moves its card");
 				}
 			}
 #ifdef XI12_ACTOR_HANDOFF
@@ -2166,7 +2169,7 @@ namespace xi12::native
 			}
 			if(effect_element.site) {
 				const auto relative=uint32_t(effect_element.builder-effect_element.site-5);
-				game::write_code(effect_element.site+1,&relative,4); effect_element={};
+				game::write_code(effect_element.site+1,&relative,4); effect_element={}; card_push_cutoff=0;
 			}
 			effect_depth_rule={}; effect_billboard_={};
 #ifdef XI12_SCENE_DEBUG
@@ -2398,6 +2401,7 @@ namespace xi12::native
 		// eyes keep the plain re-projection. Nothing of the game's own work changes.
 		struct EffectElementLayout { uintptr_t site=0, builder=0; uint32_t matrix=0, flags=0; };
 		static inline EffectElementLayout effect_element{};
+		static inline float card_push_cutoff=0;   // (the builder's near push, discover_card_push: 0 where not matched)
 		struct EffectBillboard { uint64_t frame=UINT64_MAX; float rotation[9]{},depth_offset=0; };
 		EffectBillboard effect_billboard_{};
 		static inline EffectDepthRule effect_depth_rule{};
@@ -2444,6 +2448,7 @@ namespace xi12::native
 			const auto flags=*reinterpret_cast<const uint32_t *>(element+effect_element.flags);
 			const auto *m=reinterpret_cast<const float *>(element+effect_element.matrix);
 			const bool billboard=(flags&1) && !(flags&0x1c0); if(billboard) self->look_glow_note(m);   // (the far glow cards, look_glow_world)
+			if(self->flame_copies_now_) self->note_flame_card(element,flags,m);   // (a lit lantern's flame card, for its copies)
 			if(billboard) {
 				self->effect_billboard_.frame=self->r_.frame;
 				self->effect_billboard_.depth_offset=(flags&0x400000)?0:*reinterpret_cast<const float *>(element+0x128);
@@ -4108,6 +4113,11 @@ namespace xi12::native
 			memcpy(&w, &world, 64); memcpy(&view, &xf_[0], 64); memcpy(&projection, &xf_[1], 64);
 			memcpy(&camera, glow_view_frame_ == r_.frame ? &glow_view_ : &camera_view_, 64);
 			constexpr float kFlameReach = 5.f;   // (a lantern's flame pictures and glow stand within a few units of it)
+			if (flame_card_.kind) {   // the game pushed the card out (note_flame_card): the copies from the card at its own place
+				DirectX::XMFLOAT4X4 put;
+				if (flame_card_.kind == 2 || !card_draw_world(w, flame_card_.built, flame_card_.card, put)) { ++flame_copy_pushed_; flame_copying_ = false; return true; }
+				w = put; ++flame_copy_put_back_;
+			}
 			for (const FlameCopy &c : *flame_copies_now_) {
 				const auto piece = scenery_->registry.objects.find(c.piece);
 				if (piece == scenery_->registry.objects.end() || piece->second.hidden) continue;

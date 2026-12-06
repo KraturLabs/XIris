@@ -153,6 +153,44 @@ int main(int argc,char **argv) {
             XMStoreFloat3(&want,XMLoadFloat3(&drawn)+XMLoadFloat3(&offset));
             CHECK(moved_draw_world(world,camera,camera,offset,moved) && close(point(moved),want));
         }
+        // The game's near push, as FFXiMain's effect matrix builder does it: a card within 0.2 of the camera's plane moved
+        // out to that depth along the eye's line, x, y, width and height scaled alike and y turned over (and only beyond it,
+        // flags 4 and 8 turn y and depth over). Put back: the card as built without the push, either way of turning, in
+        // front of the plane and behind it. A lit lantern 17.6 units to the side and 0.07 behind the plane lands 68 away.
+        {
+            const auto build=[](XMFLOAT3 c,bool flip,float cutoff) {
+                XMFLOAT4X4 m; XMStoreFloat4x4(&m,XMMatrixScaling(.2f,.3f,.2f)*XMMatrixRotationZ(.3f));
+                m._41=c.x; m._42=c.y; m._43=c.z;
+                const float d=m._43;
+                if(!(fabsf(d)<cutoff)) { if(flip) { m._43=-m._43; m._42=-m._42; } }
+                else if(d!=0) { const float s=cutoff/d; m._43=-(s*d); m._11*=s; m._22*=s; m._41*=s; m._42=-(m._42*s); }
+                return m;
+            };
+            const auto same=[](const XMFLOAT4X4 &a,const XMFLOAT4X4 &b) { for(int i=0;i<16;++i) if(fabsf((&a._11)[i]-(&b._11)[i])>1e-4f) return false; return true; };
+            const auto off=[](const XMFLOAT4X4 &a,const XMFLOAT4X4 &b) { return sqrtf((a._41-b._41)*(a._41-b._41)+(a._42-b._42)*(a._42-b._42)+(a._43-b._43)*(a._43-b._43)); };
+            XMFLOAT4X4 back;
+            for(const bool flip:{true,false}) for(const float d:{-.07f,-.177f,-.199f,.05f,.15f}) {
+                const XMFLOAT3 c{17.54f,1.89f,d};
+                const XMFLOAT4X4 pushed=build(c,flip,.2f),want=build(c,flip,0);
+                CHECK(off(pushed,want)>(d<0?30.f:1.f));   // (the fault: far off, on the other side when behind)
+                CHECK(unpushed_card(pushed,c,flip,.2f,back) && same(back,want));
+            }
+            CHECK(fabsf(off(build({17.54f,1.89f,-.07f},true,.2f),build({17.54f,1.89f,-.07f},true,0))-67.9f)<1.f);
+            for(const float d:{-.5f,.2f,0.f}) CHECK(!unpushed_card(build({17.54f,1.89f,d},true,.2f),{17.54f,1.89f,d},true,.2f,back));   // (not pushed)
+            CHECK(!unpushed_card(build({17.54f,1.89f,-.07f},true,0),{17.54f,1.89f,-.07f},true,.2f,back));   // (a card not moved so)
+            CHECK(!unpushed_card(build({17.54f,1.89f,-.07f},true,.2f),{17.54f,1.89f,-.07f},true,0,back));   // (the push not known)
+            // A draw made from the card (its own matrix, or a local one before it): the same draw from the card put back.
+            const XMFLOAT3 c{-3,1.2f,-.12f};
+            const XMFLOAT4X4 pushed=build(c,true,.2f),want=build(c,true,0);
+            XMFLOAT4X4 local,world,put,expect;
+            CHECK(card_draw_world(pushed,pushed,want,put) && !memcmp(&put,&want,sizeof put));
+            XMStoreFloat4x4(&local,XMMatrixScaling(.5f,.5f,1)*XMMatrixTranslation(0,.1f,0));
+            XMStoreFloat4x4(&world,XMLoadFloat4x4(&local)*XMLoadFloat4x4(&pushed));
+            XMStoreFloat4x4(&expect,XMLoadFloat4x4(&local)*XMLoadFloat4x4(&want));
+            CHECK(card_draw_world(world,pushed,want,put) && same(put,expect));
+            XMFLOAT4X4 flat=pushed; flat._31=flat._32=flat._33=0;
+            CHECK(!card_draw_world(world,flat,want,put));   // (a flat card under another world: none)
+        }
         // A copy in the camera's view, or within its reach of a side of the view (FFXI's right-handed camera, 90 degrees
         // wide, at 0 0 0 looking down -z; and a left-handed one looking down +z): drawn; wholly out of it: not.
         {
