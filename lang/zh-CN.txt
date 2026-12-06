@@ -174,7 +174,7 @@ Enhanced Sun & Moon Lighting=增强太阳与月亮光照
 XIris lights the scenery from the sun or moon's real direction, and shadows determine where that light reaches. Off: the game's sunlight with XIris shadows. Most lighting tabs need it.=由 XIris 按真实太阳/月亮方向重新计算场景受光，并由阴影决定光照到达范围。关闭时仅在原版日光上叠加阴影。多数光照页签依赖此项。
 Unavailable (the game's sunlight meanwhile; xiris.log says why).=不可用（暂使用游戏原版日光，详情见 xiris.log）。
 Shadow Strength=阴影叠加强度
-Only with Enhanced Sun & Moon Lighting off: how much of the game's sunlight a shadow takes away. 100%: all of it. With it on, Shadow Darkness (Shadows & AO) sets the shade.=仅在关闭“增强太阳与月亮光照”时生效：阴影遮蔽原版日光的比例（100% 为完全遮蔽）。开启后请到“阴影与 AO”调整阴影深度。
+Only with Enhanced Sun & Moon Lighting off: how much of the game's sunlight a shadow takes away. 100%: all of it. With it on, Shadow Darkness (Shadows tab) sets the shade.=仅在关闭“增强太阳与月亮光照”时生效：阴影遮蔽原版日光的比例（100% 为完全遮蔽）。开启后请到“阴影”选项卡调整阴影深度。
 Terrain Shading=地形着色方式
 Smooth=平滑
 Flat=平面
@@ -260,7 +260,7 @@ How much of that light a fully closed-in spot loses.=完全封闭缝隙处的变
 AO Radius=AO 半径
 How far away something still counts as closing a spot in. Small: thin lines in creases. Large: wide, soft shading.=遮蔽检测距离。小数值勾勒细腻折痕，大数值形成宽广柔和阴影。
 Character AO=角色 AO
-Characters are shaded the same way: under hats and arms, between the legs. Needs Ray-Traced Local Lights and Local Lighting on Characters (Local Lights tab).=为角色自身（帽檐、腋下、腿间等）增加环境光遮蔽。需要开启局部光源页签的“光追局部光源”和“角色与植被局部光”。
+Characters are shaded the same way: under hats and arms, between the legs. Needs Ray-Traced Local Lights and Local Lighting on Characters (Light tab).=为角色自身（帽檐、腋下、腿间等）增加环境光遮蔽。需要开启光线选项卡的“光追局部光源”和“角色与植被局部光”。
 Path Tracing shades them itself=路径追踪自带角色遮蔽
 
 # ---- Tab: Local Lights ----
@@ -324,7 +324,7 @@ Light Bounces=光线反弹次数
 How many bounces are traced ray by ray before the light probes take over. More: finer bounced light, more grain and cost. Leaves, grass and fences use the probes alone, so they stay steady as you move.=交由 GI 探针接管前的逐像素光追反弹次数。次数越多间接光越精细，但噪点与显卡开销更高。植被与栅栏仅使用探针以保持移动稳定。
 Character Brightness=路径追踪角色亮度
 How bright characters are under path tracing, the sun and moon on them included. 100%: as bright as without path tracing.=路径追踪下角色的亮度（含太阳与月亮的光）。100% 与非路径追踪亮度相同。
-Not in this zone: Indoor Character Brightness (Local Lights tab) sets characters here.=当前区域不生效：此处角色亮度由“室内角色亮度”（局部光源页）设置。
+Not in this zone: Indoor Character Brightness (Light tab) sets characters here.=当前区域不生效：此处角色亮度由“室内角色亮度”（光线选项卡）设置。
 Local Light Sampling=局部光源采样方式
 Every Lamp in Range=范围内全部灯具
 1 per Pixel=每像素采样 1 盏
@@ -511,7 +511,7 @@ The game lays see-through sunlit copies of the floor and walls at doorways, cave
 # ---- Tab-level notices & helper_stopped ----
 Sun shadows are unavailable. %s=太阳与月亮阴影不可用。%s
 Controls that require ray tracing are unavailable with Shadow Maps.=使用阴影贴图时，需要光线追踪的设置不可用。
-Lighting controls need Sun & Moon Shadows and Enhanced Sun & Moon Lighting.=光照设置需要开启“太阳与月亮阴影”和“增强太阳与月亮光照”（“太阳与月亮”页签）。
+These need a lighting mode (Lighting, at the top) and Enhanced Sun & Moon Lighting (Light tab).=这些设置需要选择一种光照模式（顶部的“光照”）并开启“增强太阳与月亮光照”（光线选项卡）。
 Volumetric Lighting, Ground Mist, Weather-Based Fog and God Rays need Sun & Moon Shadows (the Sun & Moon tab).=体积光、地面薄雾、天气联动雾效和耶稣光需先在“太阳与月亮”页签开启“太阳与月亮阴影”。
 VR only: start XIris VR to use these.=仅限 VR 模式：请启动 XIris VR 使用此页签。
 Ray-traced lighting and upscaling have stopped: xiris-helper.exe is not in the xiris folder beside d3d8.dll. Copy that folder there from the XIris download (or restore the file if your antivirus removed it), then press Restart Lighting & Upscaling.=光追光照与超分辨率已停止：d3d8.dll 同级的 xiris 文件夹中缺少 xiris-helper.exe。请从 XIris 压缩包复制该文件夹（或检查杀毒软件隔离区），然后点击“重启光照与超分辨率”。

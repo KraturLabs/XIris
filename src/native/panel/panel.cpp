@@ -713,6 +713,7 @@ void panel_window(ULONGLONG now) {
             draw(rows("top", values));   // XIris Graphics, Lighting, Quality
             ImGui::Spacing();
             const int mode = lighting(values);
+            bool sub_drawn = false;
             if (ImGui::BeginTabBar("##xiris_tabs")) {
                 const auto &all = tabs();
                 for (int i = 0; i < int(all.size()); ++i) {
@@ -725,6 +726,7 @@ void panel_window(ULONGLONG now) {
                     ImGui::EndDisabled();
                     if (!shown) continue;
                     if (lit && ImGui::BeginTabBar("##xiris_lighting")) {
+                        sub_drawn = true;
                         const auto &subs = subtabs();
                         for (int j = 0; j < int(subs.size()); ++j) {
                             if (subs[j].word == "quality" && mode != 3) continue;   // (path tracing's own)
@@ -742,7 +744,10 @@ void panel_window(ULONGLONG now) {
                 }
                 ImGui::EndTabBar();
             }
-            select_tab = select_sub = -1;
+            // An inner tab asked for with the lighting tab waits until that tab's contents show: ImGui shows a newly picked
+            // tab's contents the frame after (with Lighting Off there is none to wait for).
+            select_tab = -1;
+            if (sub_drawn || !mode) select_sub = -1;
             ImGui::Separator();
             ImGui::TextDisabled("%s", save_failed ? tr("Changes could not be saved for the next start.")
                                       : character.empty() ? tr("Changes apply at once. Log in to save them for your character.")

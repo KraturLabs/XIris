@@ -360,7 +360,7 @@ std::vector<Row> sun(const C &c) {
         state(c.is("state_sun_own", "unavailable") ? "Unavailable (the game's sunlight meanwhile; xiris.log says why)." : ""),
         // (with our own light on, Shadow Darkness sets the shade: the renderer holds the strength at 100 %)
         slider("sun_strength", "Shadow Strength", 0, 100, PCT, 100, "Only with Enhanced Sun & Moon Lighting off: how much "
-            "of the game's sunlight a shadow takes away. 100%: all of it. With it on, Shadow Darkness (Shadows & AO) "
+            "of the game's sunlight a shadow takes away. 100%: all of it. With it on, Shadow Darkness (Shadows tab) "
             "sets the shade.").indent(2).off(!on || c.on("sun_own")),
         choice("sun_rock", "Terrain Shading", { { 0, "Smooth" }, { 1, "Flat" } },
             "Low-poly rock and ground. Smooth keeps the game's rounded light where a face turns toward the light and fades "
@@ -455,7 +455,7 @@ std::vector<Row> shade(const C &c) {
         slider("ao_radius", "AO Radius", 0.25, 4, "%.2f units", 1, "How far away something still counts as closing a spot "
             "in. Small: thin lines in creases. Large: wide, soft shading.").indent(1).off(ao).why(traced_ao).step(0.25).rays(),
         toggle("ao_bodies", "Character AO", "Characters are shaded the same way: under hats and arms, between the legs. "
-            "Needs Ray-Traced Local Lights and Local Lighting on Characters (Local Lights tab).")
+            "Needs Ray-Traced Local Lights and Local Lighting on Characters (Light tab).")
             .indent(1).off(ao || !c.on("lamps_own") || !c.on("lamps_marked")).why("Path Tracing shades them itself").rays(),
     };
 }
@@ -536,7 +536,7 @@ std::vector<Row> traced(const C &c) {
             .indent(1).off(off),
         slider("traced_bodies", "Character Brightness", 50, 300, PCT, 100, "How bright characters are under path "
             "tracing, the sun and moon on them included. 100%: as bright as without path tracing.").indent(1).off(off || kept),
-        state(!off && kept ? "Not in this zone: Indoor Character Brightness (Local Lights tab) sets characters here." : ""),
+        state(!off && kept ? "Not in this zone: Indoor Character Brightness (Light tab) sets characters here." : ""),
         choice("traced_lamps", "Local Light Sampling", { { 0, "Every Lamp in Range" }, { 1, "1 per Pixel" },
             { 2, "2 per Pixel" } }, "Per pixel: each pixel traces one or two lamps, picked by how much light they would "
             "give, so the cost no longer grows with the number of lamps.").indent(1).off(off),
@@ -909,7 +909,7 @@ std::vector<Row> rows(const std::string &tab, const Values &v) {
         for (Row &r : build.at(tab)(c)) list.emplace_back(tab, std::move(r));
         const bool needs_own = tab == "experimental";
         if (unavailable && needs_own) list.insert(list.begin(), { tab, state(f(tr("Sun shadows are unavailable. %s"), c.str("state_rt_why", "").c_str())) });
-        else if (needs_own && !lit) list.insert(list.begin(), { tab, state("Lighting controls need Sun & Moon Shadows and Enhanced Sun & Moon Lighting.") });
+        else if (needs_own && !lit) list.insert(list.begin(), { tab, state("These need a lighting mode (Lighting, at the top) and Enhanced Sun & Moon Lighting (Light tab).") });
         else if (tab == "vr" && !c.vr) list.insert(list.begin(), { tab, state("VR only: start XIris VR to use these.") });
     } else {
         // Each setting's row with the lines after it, and its maker; a maker's lines before its first setting under "@<maker>".

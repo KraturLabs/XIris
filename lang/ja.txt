@@ -174,7 +174,7 @@ Enhanced Sun & Moon Lighting=強化太陽・月ライティング
 XIris lights the scenery from the sun or moon's real direction, and shadows determine where that light reaches. Off: the game's sunlight with XIris shadows. Most lighting tabs need it.=実際の太陽・月の方向から背景照明を計算し、影がその光の届く範囲を決めます。オフ時は元の太陽光に XIris の影のみ重ねます。多くの照明タブで必須。
 Unavailable (the game's sunlight meanwhile; xiris.log says why).=利用不可（一時的にゲーム本来の太陽光を使用中。詳細は xiris.log）。
 Shadow Strength=影の濃さ（簡易モード）
-Only with Enhanced Sun & Moon Lighting off: how much of the game's sunlight a shadow takes away. 100%: all of it. With it on, Shadow Darkness (Shadows & AO) sets the shade.=「強化太陽・月ライティング」がオフの時のみ有効。元の太陽光を影でどれだけ減光するか設定します。
+Only with Enhanced Sun & Moon Lighting off: how much of the game's sunlight a shadow takes away. 100%: all of it. With it on, Shadow Darkness (Shadows tab) sets the shade.=「強化太陽・月ライティング」がオフの時のみ有効。元の太陽光を影でどれだけ減光するか設定します。
 Terrain Shading=地形シェーディング
 Smooth=スムーズ
 Flat=フラット
@@ -260,7 +260,7 @@ How much of that light a fully closed-in spot loses.=完全に囲まれた隙間
 AO Radius=AO 半径
 How far away something still counts as closing a spot in. Small: thin lines in creases. Large: wide, soft shading.=遮蔽を検出する範囲。小さいと細かい溝の影、大きいと広い柔らかな陰影になります。
 Character AO=キャラクター AO
-Characters are shaded the same way: under hats and arms, between the legs. Needs Ray-Traced Local Lights and Local Lighting on Characters (Local Lights tab).=帽子や腕の下などキャラクター自身の隙間にも AO を適用します（ローカルライト側の関連設定が必要）。
+Characters are shaded the same way: under hats and arms, between the legs. Needs Ray-Traced Local Lights and Local Lighting on Characters (Light tab).=帽子や腕の下などキャラクター自身の隙間にも AO を適用します（ライトタブのローカルライト関連設定が必要）。
 Path Tracing shades them itself=パストレーシングが自動で陰影を計算します
 
 # ---- Tab: Local Lights ----
@@ -324,7 +324,7 @@ Light Bounces=光バウンス回数
 How many bounces are traced ray by ray before the light probes take over. More: finer bounced light, more grain and cost. Leaves, grass and fences use the probes alone, so they stay steady as you move.=GI プローブへ引き継ぐ前のレイトレース反射回数。増やすほど精細ですがノイズと負荷も増加します。
 Character Brightness=キャラクター明るさ
 How bright characters are under path tracing, the sun and moon on them included. 100%: as bright as without path tracing.=パストレーシング時のキャラクターの明るさ（太陽・月の光を含む）。100% で非パストレーシングと同等の明るさになります。
-Not in this zone: Indoor Character Brightness (Local Lights tab) sets characters here.=このエリアでは無効：キャラクターは「屋内のキャラクター明るさ」（ローカルライトタブ）で設定します。
+Not in this zone: Indoor Character Brightness (Light tab) sets characters here.=このエリアでは無効：キャラクターは「屋内のキャラクター明るさ」（ライトタブ）で設定します。
 Local Light Sampling=ローカルライトサンプリング
 Every Lamp in Range=範囲内の全ランプ
 1 per Pixel=ピクセル毎 1 灯
@@ -511,7 +511,7 @@ The game lays see-through sunlit copies of the floor and walls at doorways, cave
 # ---- Tab-level notices & helper_stopped ----
 Sun shadows are unavailable. %s=太陽・月の影は利用できません。%s
 Controls that require ray tracing are unavailable with Shadow Maps.=シャドウマップ使用中は、レイトレーシングが必要な設定は利用できません。
-Lighting controls need Sun & Moon Shadows and Enhanced Sun & Moon Lighting.=照明設定には「太陽・月シャドウ」と「強化太陽・月ライティング」が必要です（「太陽と月」タブ）。
+These need a lighting mode (Lighting, at the top) and Enhanced Sun & Moon Lighting (Light tab).=これらにはライティングモード（上部の「ライティング」）と「強化太陽・月ライティング」（ライトタブ）が必要です。
 Volumetric Lighting, Ground Mist, Weather-Based Fog and God Rays need Sun & Moon Shadows (the Sun & Moon tab).=ボリューメトリックライト、地霧、天候連動フォグ、ゴッドレイには「太陽と月」タブの「太陽・月シャドウ」が必要です。
 VR only: start XIris VR to use these.=VR 専用：使用するには XIris VR を起動してください。
 Ray-traced lighting and upscaling have stopped: xiris-helper.exe is not in the xiris folder beside d3d8.dll. Copy that folder there from the XIris download (or restore the file if your antivirus removed it), then press Restart Lighting & Upscaling.=レイトレース照明と超解像が停止しました：d3d8.dll 横の xiris フォルダに xiris-helper.exe が見つかりません。復元後に再起動を押してください。
