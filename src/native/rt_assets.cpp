@@ -88,6 +88,7 @@ uint64_t RtAssets::texture_version(const SceneryAsset &asset,bool alpha) {
 }
 bool RtAssets::send(const std::shared_ptr<SceneryAsset> &asset, uint32_t first_pose, uint32_t pose_count, bool alpha,
                     uint64_t epoch, const Key &key, rt::AssetSlot &slot) {
+    send_refused_ = true;
     // Each surface's texture; with the alpha transport an alpha shape's go too, so they must be plain copyable textures.
     const auto &surfaces = asset->surfaces;
     std::vector<RtTexture> textures(surfaces.size());
@@ -138,6 +139,7 @@ bool RtAssets::send(const std::shared_ptr<SceneryAsset> &asset, uint32_t first_p
     RtShape shape;
     if (pack_rt_shape(surfaces, textures.data(), first_pose, pose_count, alpha, shape))
         return false;
+    send_refused_ = false;   // (the model itself can go: a failure from here on is for want of room)
     std::vector<Image *> images;   // per shape texture
     for (const uint32_t surface : shape.texture_surface)
         images.push_back(surface_images[surface]);
@@ -349,6 +351,7 @@ RtAssets::SunStats RtAssets::publish_sun(const SceneRegistry &scene, RtService &
     InterlockedExchange64(&control->scene_epoch, static_cast<LONG64>(scene.epoch));
     if (epoch_ != scene.epoch || worker_ != service.pid()) {
         unsendable_.clear();
+        send_wait_ = 0;
         clear_assets();
         epoch_ = scene.epoch;
         worker_ = service.pid();
@@ -400,7 +403,7 @@ RtAssets::SunStats RtAssets::publish_sun(const SceneRegistry &scene, RtService &
     // The shapes still missing, nearest first and opaque before cut-outs (so L1's fill after zoning is unchanged), one
     // per free slot, for about 2 ms of the render thread a frame (one at least: a shape's shared buffer, handles and
     // copies are made here).
-    if (!missing_.empty()) {
+    if (!missing_.empty() && scene.frame >= send_wait_) {
         const auto until = std::chrono::steady_clock::now() + std::chrono::milliseconds(2);
         for (const Caster &c : casters_)
             if (!c.shared)
@@ -435,7 +438,12 @@ RtAssets::SunStats RtAssets::publish_sun(const SceneRegistry &scene, RtService &
                 m.shared->used = scene.frame;   // kept a while even if no frame names it
             } else {
                 InterlockedExchange(&slot->state, rt::SlotFree);
-                unsendable_.insert(m.key);
+                if (send_refused_)
+                    unsendable_.insert(m.key);
+                else {   // no room just now (the upload ring full at a zone's start, no memory for its buffer): later, not never
+                    send_wait_ = scene.frame + 30;
+                    break;
+                }
             }
             if (std::chrono::steady_clock::now() > until)
                 break;

@@ -1,5 +1,6 @@
 // AMD's FSR upscaler and frame generation in the look helper (look_fsr.hpp).
 #include "look_fsr.hpp"
+#include "look_map_axes.hpp"
 #include <algorithm>
 #include <cmath>
 #include <string>
@@ -142,11 +143,8 @@ bool Fsr::evaluate(ID3D12GraphicsCommandList *list, const Inputs &in) {
     // The camera from the slot's projection (row vectors: _22 the height of view's cotangent, _33 and _43 the depth
     // range's), or plain values where it is not a perspective one.
     d.cameraNear = 0.1f, d.cameraFar = 1000.f, d.cameraFovAngleVertical = 1.f;
-    if (const float *p = in.projection; p && p[5] > 0.f && p[10] > 0.f && p[10] < 1.f && p[14] < 0.f) {
+    if (const float *p = in.projection; p && p[5] > 0.f && projection_range(p, d.cameraNear, d.cameraFar))
         d.cameraFovAngleVertical = 2.f * std::atan(1.f / p[5]);
-        d.cameraNear = -p[14] / p[10];
-        d.cameraFar = p[14] / (1.f - p[10]);
-    }
     d.viewSpaceToMetersFactor = 1.f;
     d.flags = FFX_UPSCALE_FLAG_NON_LINEAR_COLOR_SRGB;
     const ffxReturnCode_t r = F(functions_).Dispatch(&context_, &d.header);

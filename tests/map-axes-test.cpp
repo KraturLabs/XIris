@@ -64,6 +64,20 @@ int main() {
         CHECK(std::fabs(place[0] - eye[0]) < 1e-4f && std::fabs(place[1] - eye[1]) < 1e-4f && std::fabs(place[2] - eye[2]) < 1e-4f);
         CHECK(dot(ahead, to) > 0.9999f);
     }
+    // A projection's near and far (the upscaler's and the frame makers'): D3DX's PerspectiveFovRH (FFXI's) and LH, near
+    // 0.5 and far 2000. The left-handed formulas alone gave FFXI's a near of -0.5.
+    for (float hand : {-1.f, 1.f}) {
+        const float n = 0.5f, f = 2000.f;
+        float projection[16] = {};
+        projection[0] = 1.2f, projection[5] = 1.7f, projection[10] = hand * f / (f - n), projection[11] = hand, projection[14] = -n * f / (f - n);
+        float near_plane = 0, far_plane = 0;
+        CHECK(projection_range(projection, near_plane, far_plane));
+        CHECK(std::fabs(near_plane - n) < 1e-4f && std::fabs(far_plane - f) < 0.5f);
+    }
+    {   // not a perspective projection (the interface's: P._34 = 0, P._44 = 1): left as given
+        float flat[16] = {2, 0, 0, 0, 0, 2, 0, 0, 0, 0, 1, 0, 0, 0, 0, 1}, near_plane = 7, far_plane = 9;
+        CHECK(!projection_range(flat, near_plane, far_plane) && near_plane == 7 && far_plane == 9);
+    }
     std::printf("map axes: %u checks passed\n", checks);
     return 0;
 }

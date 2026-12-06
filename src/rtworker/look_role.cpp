@@ -7,6 +7,7 @@
 #include "../front/log_trim.hpp"
 #include "look_protocol.hpp"
 #include "look_open.hpp"
+#include "look_map_axes.hpp"
 #include "look_upscale.hpp"
 #ifdef XI12_NGX
 #include "look_sr.hpp"
@@ -289,10 +290,12 @@ bool between_camera(const Slot &s, Framegen::Camera &c) {
     std::memcpy(c.view_to_clip, s.projection, sizeof c.view_to_clip);
     std::memcpy(c.clip_to_view, to_view, sizeof c.clip_to_view);
     for (unsigned k = 0; k < 3; ++k)
-        c.right[k] = to_world[k], c.up[k] = to_world[4 + k], c.forward[k] = to_world[8 + k], c.position[k] = to_world[12 + k];
-    const float *p = s.projection;   // _33 = f / (f - n), _43 = -n f / (f - n)
-    c.near_plane = p[10] != 0 ? -p[14] / p[10] : 0.f;
-    c.far_plane = p[10] != 1 ? p[14] / (1 - p[10]) : 0.f;
+        c.right[k] = to_world[k], c.up[k] = to_world[4 + k], c.position[k] = to_world[12 + k];
+    float eye[3];
+    map_camera(s.view, s.projection, eye, c.forward);   // (FFXI's right-handed view looks along its -z)
+    const float *p = s.projection;
+    c.near_plane = c.far_plane = 0.f;
+    projection_range(p, c.near_plane, c.far_plane);
     c.fov = p[5] > 0 ? 2 * std::atan(1 / p[5]) : 0.f;
     c.aspect = p[0] != 0 ? p[5] / p[0] : 1.f;
     return true;
@@ -2885,11 +2888,14 @@ HRESULT Helper::open_generation(const Generation &g, Opened &out, unsigned view)
           fits(out.result.Get(), g.result_format, g.result_width, g.result_height, true)))
         hr = E_INVALIDARG;
     // The upscaler's feature made for another size, mode or upscaler goes before this generation's output is allocated
-    // (a lower peak, and nothing else frees it if that allocation fails); older slots then get the copy.
-    if (Upscaler *up = up_[view & 1]; SUCCEEDED(hr) && g.dlss && up && up->ready() && !up->fits(g)) {
+    // (a lower peak, and nothing else frees it if that allocation fails); older slots then get the copy. So does one no
+    // longer asked for (upscaling switched off: mode 0 fits none), or its video memory stayed taken until the helper ended.
+    if (Upscaler *up = up_[view & 1]; SUCCEEDED(hr) && up && up->ready() && !up->fits(g)) {
         if (!wait_own(fence_value_))
             return E_ABORT;
         up->release();
+        if (!g.dlss && log())
+            fprintf(log_, "sr: the upscaler let go (not asked for on these pictures)\n"), fflush(log_);
     }
     // DLSS's output, when the generation asks for it (without the memory for it, no DLSS here: the copy).
     HRESULT sr_hr = S_OK;
