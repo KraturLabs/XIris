@@ -637,7 +637,6 @@ namespace xi12::native
 		std::string hlsl;           // translated body (vs_body / ps_body), empty if not translated (yet)
 		std::unordered_map<uint32_t, std::string> ps_by_mask;   // pixel shaders: translation per cube-texture mask
 		bool translate_failed = false;
-		bool sun_moon_terrain = false;
 	};
 
 	// ---- device (device.cpp) ---------------------------------------------------------------------------------

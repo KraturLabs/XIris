@@ -66,7 +66,6 @@ set(D3D8TO9_SOURCE
   ../native/scenery_renderer.cpp
   ../native/material_pack.cpp
   ../native/material_maps.cpp
-  ../native/directional_shadows.cpp
   ../native/device.cpp
   ../native/client_discovery.cpp
   ../native/screen_visibility.cpp

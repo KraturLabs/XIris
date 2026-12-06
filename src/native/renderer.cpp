@@ -313,16 +313,11 @@ namespace xi12::native
 		dev->CreateShaderResourceView(nullptr, &nd, null_srv_cube);
 
 		// root signature: b0 VS constants, b1 PS constants, b2 PS common, b3 VS common, t0-t7, s0-s3
-		const bool shadow = cfg_int("native.sun_moon", 0) != 0;
-		D3D12_DESCRIPTOR_RANGE ranges[3] = {};
+		D3D12_DESCRIPTOR_RANGE ranges[2] = {};
 		ranges[0].RangeType = D3D12_DESCRIPTOR_RANGE_TYPE_SRV;
 		ranges[0].NumDescriptors = 8;
 		ranges[1].RangeType = D3D12_DESCRIPTOR_RANGE_TYPE_SAMPLER;
 		ranges[1].NumDescriptors = 4;
-		ranges[2].RangeType = D3D12_DESCRIPTOR_RANGE_TYPE_SRV;
-		ranges[2].BaseShaderRegister = 8;
-		ranges[2].NumDescriptors = shadow && (cfg_int("native.sun_moon_player_detail", 1) ||
-			cfg_int("native.sun_moon_near_world", 1)) ? 2 : 1;
 		D3D12_ROOT_PARAMETER p[12] = {};
 		for (int i = 0; i < 4; ++i)
 		{
@@ -339,23 +334,8 @@ namespace xi12::native
 		p[5].DescriptorTable.NumDescriptorRanges = 1;
 		p[5].DescriptorTable.pDescriptorRanges = &ranges[1];
 		p[5].ShaderVisibility = D3D12_SHADER_VISIBILITY_PIXEL;
-		p[6].ParameterType = D3D12_ROOT_PARAMETER_TYPE_DESCRIPTOR_TABLE;
-		p[6].DescriptorTable = {1, &ranges[2]};
-		p[6].ShaderVisibility = D3D12_SHADER_VISIBILITY_PIXEL;
-		const bool cutout_pose_atlas = shadow && cfg_int("native.sun_moon_cutout_pose_atlas", 1);
-		p[7].ParameterType = D3D12_ROOT_PARAMETER_TYPE_SRV;
-		p[7].Descriptor.ShaderRegister = 9;
-		p[7].ShaderVisibility = D3D12_SHADER_VISIBILITY_VERTEX;
-		D3D12_STATIC_SAMPLER_DESC shadow_sampler{};
-		shadow_sampler.Filter = D3D12_FILTER_COMPARISON_MIN_MAG_LINEAR_MIP_POINT;
-		shadow_sampler.AddressU = shadow_sampler.AddressV = shadow_sampler.AddressW = D3D12_TEXTURE_ADDRESS_MODE_CLAMP;
-		shadow_sampler.MaxAnisotropy = 1;
-		shadow_sampler.ComparisonFunc = D3D12_COMPARISON_FUNC_LESS_EQUAL;
-		shadow_sampler.MaxLOD = D3D12_FLOAT32_MAX;
-		shadow_sampler.ShaderRegister = 4;
-		shadow_sampler.ShaderVisibility = D3D12_SHADER_VISIBILITY_PIXEL;
 		D3D12_ROOT_SIGNATURE_DESC rsd = {};
-		rsd.NumParameters = shadow ? 7 + cutout_pose_atlas : 6;
+		rsd.NumParameters = 6;
         if (cfg_int("native.vr_stereo",0) && (cfg_int("native.vr_glow_consumer",1) || cfg_int("native.vr_flare_visibility",1))) {
             glow_root = rsd.NumParameters++;
             p[glow_root] = {};
@@ -376,11 +356,7 @@ namespace xi12::native
 		p[bounce_root + 1].ParameterType = D3D12_ROOT_PARAMETER_TYPE_DESCRIPTOR_TABLE;
 		p[bounce_root + 1].DescriptorTable = {1, &bounce_pictures};
 		p[bounce_root + 1].ShaderVisibility = D3D12_SHADER_VISIBILITY_VERTEX;
-		D3D12_STATIC_SAMPLER_DESC fixed_samplers[2]{};
-		UINT fixed_count = 0;
-		if (shadow)
-			fixed_samplers[fixed_count++] = shadow_sampler;
-		D3D12_STATIC_SAMPLER_DESC &meters = fixed_samplers[fixed_count++];
+		D3D12_STATIC_SAMPLER_DESC meters{};
 		meters.Filter = D3D12_FILTER_MIN_MAG_LINEAR_MIP_POINT;
 		meters.AddressU = meters.AddressV = meters.AddressW = D3D12_TEXTURE_ADDRESS_MODE_CLAMP;
 		meters.MaxAnisotropy = 1;
@@ -389,8 +365,8 @@ namespace xi12::native
 		meters.ShaderRegister = 5;
 		meters.ShaderVisibility = D3D12_SHADER_VISIBILITY_VERTEX;
 		rsd.pParameters = p;
-		rsd.NumStaticSamplers = fixed_count;
-		rsd.pStaticSamplers = fixed_samplers;
+		rsd.NumStaticSamplers = 1;
+		rsd.pStaticSamplers = &meters;
 		rsd.Flags = D3D12_ROOT_SIGNATURE_FLAG_ALLOW_INPUT_ASSEMBLER_INPUT_LAYOUT;
 		ID3DBlob *blob = nullptr, *err = nullptr;
 		hr = D3D12SerializeRootSignature(&rsd, D3D_ROOT_SIGNATURE_VERSION_1, &blob, &err);

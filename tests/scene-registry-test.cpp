@@ -487,15 +487,14 @@ int main(int argc,char **argv) {
         OwnedActorView left{31,11,7,11,50},right=left;
         ++left.frame;CHECK(owned_actor_eye_mask(left,right,31,7,11)==2);
         --left.frame;++right.material_tick;CHECK(owned_actor_eye_mask(left,right,31,7,11)==1);
-        for(unsigned ready=0;ready<8;++ready) {
+        for(unsigned ready=0;ready<4;++ready) {
             OwnedActorBodyLedger ledger;
-            CHECK(ledger.require(ready&1,ready&2,ready&4)==(ready==7));
+            CHECK(ledger.require(ready&1,ready&2)==(ready==3));
             CHECK(ledger.candidates==1 && ledger.main_uncovered==!(ready&1) &&
-                ledger.eyes_uncovered==bool((ready&1) && !(ready&2)) &&
-                ledger.shadows_uncovered==bool((ready&3)==3 && !(ready&4)));
+                ledger.eyes_uncovered==bool((ready&1) && !(ready&2)));
         }
         OwnedActorBodyLedger ledger;
-        for(unsigned result=0;result<3;++result) {CHECK(ledger.require(true,true,true));ledger.result(result);}
+        for(unsigned result=0;result<3;++result) {CHECK(ledger.require(true,true));ledger.result(result);}
         CHECK(ledger.candidates==3 && ledger.pose_unavailable==1 && ledger.suppressed==2 && ledger.pose_failed==1);
     }
     OwnedActorAnimation owned_animation;

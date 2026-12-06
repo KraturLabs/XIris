@@ -29,7 +29,7 @@ class ZoneEnvironment {
 public:
     using PublishLight = void (*)(IDirect3DDevice8 &, const ZoneLight &);
     bool init(IDirect3DDevice8 &device, PublishLight publish, WorldCasterLayout &casters, TransportCasterLayout *transport,
-        bool remote_players, const bool *inspection_active = nullptr);
+        const bool *inspection_active = nullptr);
     void shutdown();
     void end_frame();
     void log_stats() const;
@@ -64,7 +64,6 @@ public:
 
     const ZoneLight *light() const { return fresh_ ? &light_ : nullptr; }
     const PlayerPresence &players() const { return player_; }
-    ActorServerHide server_hide() const { return server_hide_; }
     uint32_t position_slot() const { return position_slot_; }
     bool enable_position();
     void restore_position_slot(uint32_t slot) { position_slot_ = slot; }
@@ -96,7 +95,6 @@ private:
     PlayerPresence player_{};
     uint32_t position_slot_ = 0;
     uintptr_t position_getter_ = 0;
-    ActorServerHide server_hide_{};
     ZoneLight light_{};
     uint64_t samples_ = 0, frames_without_light_ = 0, second_light_ = 0;
     bool fresh_ = false;
