@@ -29,17 +29,25 @@ void log(const char *fmt, ...) {
 }
 namespace xi12::native { void look_settings_panel(int (*)(const char *)) {} }
 
-// The stand-in renderer: its values, and every line it is sent ("defaults" puts the start values back).
-static std::map<std::string, std::string> start_values = { { "dlss", "0" }, { "sharpen", "0.500" }, { "aniso", "16" }, { "world", "1" } };
+// The stand-in renderer: its values, and every line it is sent ("defaults" puts the start values back). Of the quality
+// presets it has the sun's switch and one value they set (lamps_far), as look_preset does: Off only switches the sun off.
+static std::map<std::string, std::string> start_values = { { "dlss", "0" }, { "sharpen", "0.500" }, { "aniso", "16" }, { "world", "1" },
+    { "sun", "0" }, { "lamps_far", "2" }, { "preset_keys", "sun,lamps_far" } };
 static std::map<std::string, std::string> renderer = start_values;
 static std::vector<std::string> sent;
+static const std::vector<std::string> preset_far = { "1", "2", "3", "5" }, preset_names = { "low", "medium", "high", "ultra" };
 extern "C" int __cdecl xi12_look_command(const char *line) {
     sent.push_back(line);
-    if (!std::strcmp(line, "defaults")) renderer = start_values;
+    const std::string s = line;
+    if (s == "defaults") renderer = start_values;
+    for (size_t i = 0; i < preset_names.size(); ++i)
+        if (s == "preset " + preset_names[i]) renderer["sun"] = "1", renderer["lamps_far"] = preset_far[i];
+    if (s == "sun on" || s == "sun off" || s == "preset off") renderer["sun"] = s == "sun on" ? "1" : "0";
     return 1;
 }
 extern "C" unsigned __cdecl xi12_look_values(char *out, unsigned size) {
-    std::string s = "format=1\nready=1\n";
+    const auto level = std::find(preset_far.begin(), preset_far.end(), renderer["lamps_far"]) - preset_far.begin() + 1;
+    std::string s = "format=1\nready=1\npreset=" + std::to_string(renderer["sun"] == "0" ? 5 : int(level)) + "\n";
     for (const auto &[k, v] : renderer) s += k + "=" + v + "\n";
     const size_t n = (std::min)(s.size(), size_t(size) - 1);
     std::memcpy(out, s.data(), n);
@@ -131,11 +139,14 @@ int main() {
     CHECK(std::filesystem::is_directory(characters));
     // Nothing shows and nothing is sent before anyone logs in.
     CHECK(frame() == nullptr && sent.empty());
-    // At login: only what is not so already (sharpen 0.5 is; the renderer reports 0.500), never what is not a setting.
+    // A change before login applies, and is not the character's. At login: the start values first (so that change is
+    // gone, as it is at the next start), then only what is not so already (sharpen 0.5 is; the renderer reports 0.500),
+    // never what is not a setting.
+    CHECK(command("cel on") == 1);
     write(characters / L"Zulu.txt", "dlss=2\nsharpen=0.5\nbogus=1\nworld=abc\n");
     CHECK(command("character Zulu") == 1);
     CHECK(frame() == nullptr);
-    CHECK(sent == std::vector<std::string>{ command("dlss", "2") });
+    CHECK(sent == (std::vector<std::string>{ "cel on", "defaults", command("dlss", "2") }));
     // A name that cannot be a file's is refused.
     CHECK(command("character ../Zulu") == 0 && command("character ") == 0);
     // Another character: the start values first, then theirs.
@@ -144,6 +155,13 @@ int main() {
     CHECK(command("character Yuki") == 1);
     frame();
     CHECK(sent.size() == 2 && sent[0] == "defaults" && sent[1] == command("aniso", "4"));
+    // The game makes its graphics device again: the renderer is back at its start values, and the character's are sent again.
+    sent.clear();
+    renderer = start_values;
+    shutdown();
+    init(nullptr, root.wstring());
+    frame();
+    CHECK(sent == std::vector<std::string>{ command("aniso", "4") });
     // The FPS counter: the panel's own (never sent), saved with the character's settings.
     sent.clear();
     CHECK(command("fps") == 1);
@@ -156,8 +174,31 @@ int main() {
     sent.clear();
     for (const char *w : { "off", "graphics on", "cel on", "pt off", "preset low", "preset off" }) CHECK(command(w) == 1);
     CHECK(frame() == nullptr);
-    CHECK(sent == (std::vector<std::string>{ "off", "on", "cel on", "traced off", "preset low", "preset off" }));
-    for (const char *kept : { "look=1\n", "cel=1\n", "traced=0\n", "preset=5\n" }) CHECK(read(characters / L"Yuki.txt").find(kept) != std::string::npos);
+    // Off is sent and kept as the sun's switch: the preset before it stays saved, for when the sun is switched on again.
+    CHECK(sent == (std::vector<std::string>{ "off", "on", "cel on", "traced off", "preset low", "sun off" }));
+    for (const char *kept : { "look=1\n", "cel=1\n", "traced=0\n", "preset=1\n", "sun=0\n" }) CHECK(read(characters / L"Yuki.txt").find(kept) != std::string::npos);
+    // What the presets leave is the same after a restart (here another character and back: the file is read again, and
+    // sent over the start values). Under Off the last preset's values stay: Sun & Moon Shadows switched on brings it back.
+    const auto restarted = [&](const char *who, std::initializer_list<const char *> picks) {
+        for (const char *w : picks) command(w);
+        frame();
+        const auto before = renderer;
+        command("character Zulu");
+        frame();
+        command((std::string("character ") + who).c_str());
+        frame();
+        return renderer == before;
+    };
+    CHECK(restarted("Yuki", { "preset high", "preset off" }) && renderer["sun"] == "0" && renderer["lamps_far"] == "3");
+    CHECK(restarted("Yuki", { "preset low", "preset off", "preset ultra" }) && renderer["sun"] == "1" && renderer["lamps_far"] == "5");
+    CHECK(command("character Vega") == 1);   // (no settings yet: Off alone leaves the start values under it)
+    CHECK(restarted("Vega", { "preset off" }) && read(characters / L"Vega.txt") == "sun=0\n" && renderer["lamps_far"] == "2");
+    write(characters / L"Uma.txt", "preset=3\nsun=1\n");   // (the file as High, Off, then Sun & Moon Shadows ticked leave it)
+    CHECK(command("character Uma") == 1);
+    frame();
+    CHECK(renderer["sun"] == "1" && renderer["lamps_far"] == "3");
+    CHECK(command("character Yuki") == 1);
+    frame();
     sent.clear();
     command("pt");
     CHECK(frame() != nullptr && sent.empty());
@@ -225,6 +266,9 @@ int main() {
     // Panel Size: the panel's own (never sent), 100% at start, saved with the character's settings; with no window, the
     // panel's size is the interface's own times it.
     CHECK(local("panel_size") && local_start("panel_size") == "100" && local_start("show_fps") == "0" && command("panel_size", "150").empty());
+    write(characters / L"Vast.txt", "show_fps=1\npanel_size=1000\n");   // (a size beyond the row's 200% is held to it)
+    CHECK(command("character Vast") == 1);
+    CHECK(frame() != nullptr && ImGui::GetStyle().FontScaleMain == 2.0f);
     write(characters / L"Wren.txt", "show_fps=1\npanel_size=150\n");
     sent.clear();
     CHECK(command("character Wren") == 1);
