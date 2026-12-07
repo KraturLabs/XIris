@@ -126,10 +126,10 @@ int main() {
         CHECK(s.sun_soft == 1 && s.sun_size == 0.65f && s.sun_horizon == 1 && s.sun_horizon_height == 20.f && s.sun_path == 0.9f &&
               s.sun_lowest == 20.f && s.sun_hold == 0 && s.sun_darkness == 0.3f && s.sun_characters_shade == 0.2f);
         CHECK(s.sun_bounce == 1 && s.bounce_strength == 0.75f && s.bounce_sky == 1.f && s.bounce_colour == 0.75f && s.bounce_floor == 0.35f &&
-              s.bounce_lamps == 1 && s.bounce_lamp_strength == 1.5f && s.bounce_caves == 1 && s.bounce_ours == 1 && s.bounce_fill == 0.f && s.min_light == 0.75f && s.glow_light == 0.5f);
+              s.bounce_lamps == 1 && s.bounce_lamp_strength == 1.5f && s.bounce_caves == 1 && s.bounce_ours == 1 && s.cave_light == 1.f && s.min_light == 0.75f && s.glow_light == 0.5f);
         CHECK(s.lamps_own == 1 && s.lamp_strength == 1.75f && s.lamp_reach == 3.f && s.lamp_size == 0.f && s.lamps_place == 1 &&
-              s.lamps_add == 1 && s.lamps_body == 1 && s.lamps_single == 1 && s.lamps_models == 1 && s.lamps_all == 0 && s.lamps_indoors == 1 &&
-              s.lamps_indoor_light == 0.5f && s.lamps_indoor_characters == 0.75f && s.lamps_marked == 1 && s.lamps_balls == 0 && s.lamps_plants == 0);
+              s.lamps_add == 1 && s.lamps_body == 1 && s.lamps_single == 1 && s.lamps_models == 1 && s.lamps_all == 0 &&
+              s.lamps_marked == 1 && s.lamps_balls == 0 && s.lamps_plants == 0);
         CHECK(s.ao == 1 && s.ao_strength == 1.f && s.ao_radius == 2.5f && s.shafts == 0 && s.glows == 0 && s.glows_still == 1 && s.eyes == 0);
         // The quality presets: each sets only its own keys (never DLSS, path tracing's switch, the frame limit or a look
         // dial); a change to one of them is "custom" (0); Off switches the sun off and back on with the next; an unknown
@@ -153,7 +153,7 @@ int main() {
               e.sun_soft == 1 && e.sun_horizon == 1 && e.lamps_place == 1 && e.bounce_ours == 1 && e.game_light == 0);
         // What xi12look's window no longer offers does nothing in the start look: one that is live again
         // belongs back in the window. (Four more do nothing by how the renderer draws: glows_still while the far glows
-        // are hidden, lamps_indoor_light and the turned faces' rule; the names after our sharp copy matter while DLSS is off, as at start.)
+        // are hidden and the turned faces' rule; the names after our sharp copy matter while DLSS is off, as at start.)
         const auto still = [&](auto flip) { LookOptions f = s; flip(f); return look_effective(f) == e; };
         CHECK(s.names_after == 1 && !still([](LookOptions &f) { f.names_after = 0; }));   // (with DLSS off at start the names after our sharp copy matter: kept on)
         CHECK(still([](LookOptions &f) { f.sun_strength = 0.3f; }));
@@ -772,29 +772,28 @@ int main() {
             CHECK(look_apply_command(without, "lamps balls off") && look_effective(without).lamps_place == 0 &&
                   look_effective(without).lamps_add == 0 && look_effective(without).lamps_balls == 0 && look_describe(without).find("lamp you see") == npos);
         }
-        // Caves and indoor zones, the game's light with our lamps: off at the start; nothing without our own light.
-        CHECK(LookOptions{}.lamps_indoors == 0 && look_values(LookOptions{}).find("\nlamps_indoors=0\n") != npos);
+        // Cave Brightness: 100 % at the start, 0 to 2. With GI the meters carry it; without GI, with our own light, a cave's
+        // fixed light is kept as the game draws it at that share. The old indoor switch and sliders are gone.
+        CHECK(LookOptions{}.cave_light == 1.f && look_values(LookOptions{}).find("\ncave_light=1.000\n") != npos);
         {
-            LookOptions li = s;
-            CHECK(look_apply_command(li, "lamps indoors on") && li.lamps_indoors == 1 && look_values(li).find("\nlamps_indoors=1\n") != npos);
-            CHECK(look_apply_command(li, "sun on") && look_apply_command(li, "sun own on") && look_effective(li).lamps_indoors == 1 &&
-                  look_describe(li).find("in caves and indoor zones the game's own light") != npos);
-            LookOptions no_own = li;
-            CHECK(look_apply_command(no_own, "sun own off") && look_effective(no_own).lamps_indoors == 0 && no_own.lamps_indoors == 1);
-            CHECK(LookOptions{}.lamps_indoor_light == 1.f && look_apply_command(li, "lamps indoorlight 0.5") && li.lamps_indoor_light == 0.5f &&
-                  look_describe(li).find("the game's own light (our lamps) at 50 % (characters 100 %)") != npos && !look_apply_command(li, "lamps indoorlight 1.5") &&
-                  !look_apply_command(li, "lamps indoorlight") && li.lamps_indoor_light == 0.5f && look_apply_command(li, "lamps indoorlight 1"));
-            // Characters there keep their own share (Indoor Character Brightness); the walls' slider leaves it alone.
-            CHECK(LookOptions{}.lamps_indoor_characters == 1.f && li.lamps_indoor_characters == 1.f && li.lamps_indoor_light == 1.f);
-            CHECK(look_apply_command(li, "lamps indoorchars 0.3") && li.lamps_indoor_characters == 0.3f && li.lamps_indoor_light == 1.f &&
-                  look_describe(li).find("the game's own light (our lamps) at 100 % (characters 30 %)") != npos &&
-                  look_values(li).find("\nlamps_indoor_characters=0.300\n") != npos);
-            CHECK(!look_apply_command(li, "lamps indoorchars 2") && !look_apply_command(li, "lamps indoorchars") &&
-                  li.lamps_indoor_characters == 0.3f && look_apply_command(li, "lamps indoorchars 1"));
-            CHECK(look_apply_command(li, "lamps indoors toggle") && li.lamps_indoors == 0 && look_describe(li).find("caves and indoor") == npos);
-            for (auto bad : {"lamps indoors", "lamps indoors maybe", "lamps indoors on now"}) {
-                LookOptions before = li; CHECK(!look_apply_command(li, bad) && li == before);
+            LookOptions cl = s;
+            CHECK(look_apply_command(cl, "cave light 1.5") && cl.cave_light == 1.5f && look_values(cl).find("\ncave_light=1.500\n") != npos &&
+                  look_effective(cl).cave_light == 1.5f);
+            CHECK(look_apply_command(cl, "cave light 0") && cl.cave_light == 0.f && look_apply_command(cl, "cave light 2") && cl.cave_light == 2.f);
+            for (auto bad : {"cave light", "cave light 2.5", "cave light -1", "cave light bright", "lamps indoors on", "lamps indoorlight 0.5",
+                             "lamps indoorchars 0.5", "bounce fill 1"}) {
+                LookOptions before = cl; CHECK(!look_apply_command(cl, bad) && cl == before);
             }
+            CHECK(look_apply_command(cl, "sun on") && look_apply_command(cl, "sun own on") && look_apply_command(cl, "sun bounce on") &&
+                  look_effective(cl).bounce_ours == 1 &&
+                  look_describe(cl).find("in caves the game's own light") == npos);   // (with GI)
+            LookOptions no_gi = cl;
+            CHECK(look_apply_command(no_gi, "sun bounce off") && look_effective(no_gi).bounce_ours == 0 &&
+                  look_describe(no_gi).find("in caves the game's own light (our lamps) at 200 %") != npos);
+            CHECK(look_apply_command(no_gi, "cave light 1") && look_describe(no_gi).find("in caves the game's own light (our lamps)") != npos &&
+                  look_describe(no_gi).find("(our lamps) at") == npos);
+            LookOptions no_own = no_gi;
+            CHECK(look_apply_command(no_own, "sun own off") && look_describe(no_own).find("in caves the game's own light") == npos);
         }
         // A lamp's own body lit: off at the start; with our own lamps only.
         CHECK(LookOptions{}.lamps_body == 0 && look_values(LookOptions{}).find("\nlamps_body=0\n") != npos);
@@ -1007,7 +1006,7 @@ int main() {
             CHECK(look_apply_command(bo, "bounce lamps off") && bo.bounce_lamps == 0 && look_describe(bo).find("lamps and torches") == npos &&
                   look_apply_command(bo, "bounce lampstrength 2.5") && bo.bounce_lamp_strength == 2.5f &&
                   look_values(bo).find("\nbounce_lamps=0\nbounce_lamp_strength=2.500\n") != npos && look_apply_command(bo, "bounce lamps toggle") && bo.bounce_lamps == 1);
-            CHECK(LookOptions{}.bounce_caves == 0 && look_values(bo).find("\nbounce_caves=0\n") != npos && look_describe(bo).find("caves") == npos &&
+            CHECK(LookOptions{}.bounce_caves == 0 && look_values(bo).find("\nbounce_caves=0\n") != npos && look_describe(bo).find("bounce light in caves") == npos &&
                   look_apply_command(bo, "bounce caves on") && bo.bounce_caves == 1 && look_values(bo).find("\nbounce_caves=1\n") != npos &&
                   look_describe(bo).find("bounce light in caves and indoor zones too (a try-out)") != npos && look_apply_command(bo, "bounce caves toggle") && bo.bounce_caves == 0);
             for (auto bad : {"bounce lamps", "bounce lamps maybe", "bounce lampstrength", "bounce lampstrength 3.5", "bounce lampstrength -1", "bounce caves", "bounce caves maybe"}) {
@@ -1027,15 +1026,15 @@ int main() {
             { LookOptions flat = bo; flat.sun_bounce = 0; CHECK(look_effective(flat).view == ViewTruth && look_effective(flat).sun_bounce == 1); }   // GI off: held on for it
             CHECK(look_apply_command(bo, "view rays") && bo.view == ViewBounceRays);   // (the checks below start from the rays view)
             // The game's own light made ours: on at the start, with bounce light; what it turns off of the game's light.
-            CHECK(LookOptions{}.bounce_ours == 1 && LookOptions{}.bounce_fill == 1.f && look_values(LookOptions{}).find("\nbounce_ours=1\nbounce_fill=1.000\n") != npos);
+            CHECK(LookOptions{}.bounce_ours == 1 && LookOptions{}.cave_light == 1.f && look_values(LookOptions{}).find("\nbounce_ours=1\ncave_light=1.000\n") != npos);
             {
                 const LookOptions ours = look_effective(bo);
                 CHECK(ours.bounce_ours == 1 && ours.game_light == 0 && ours.characters_ambient == bo.characters_ambient && ours.bounce_floor == 0.f &&
-                      ours.lamps_enclosed == 0 && ours.bounce_caves == 1 && look_describe(bo).find("the game's own light made ours (100 %)") != npos);
+                      ours.lamps_enclosed == 0 && ours.bounce_caves == 1 && look_describe(bo).find("the game's own light made ours (caves and covered places 100 %)") != npos);
                 LookOptions back = bo;
                 CHECK(look_apply_command(back, "bounce ours off") && look_effective(back).game_light == back.game_light &&
-                      look_effective(back).bounce_caves == back.bounce_caves && look_apply_command(back, "bounce fill 2.5") && back.bounce_fill == 2.5f &&
-                      !look_apply_command(back, "bounce fill 3.5") && back.bounce_fill == 2.5f && look_apply_command(back, "bounce ours toggle") && back.bounce_ours == 1);
+                      look_effective(back).bounce_caves == back.bounce_caves && look_apply_command(back, "cave light 1.75") && back.cave_light == 1.75f &&
+                      !look_apply_command(back, "cave light 3") && back.cave_light == 1.75f && look_apply_command(back, "bounce ours toggle") && back.bounce_ours == 1);
                 LookOptions dark = bo; dark.sun_bounce = 0; dark.view = ViewPicture;   // without the meters (no check holding them): nothing of it
                 CHECK(look_effective(dark).bounce_ours == 0 && look_effective(dark).game_light == dark.game_light);
             }

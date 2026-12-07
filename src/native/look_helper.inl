@@ -245,7 +245,8 @@ std::unique_ptr<RtAssets> sun_assets_;
 float sun_light_[3]{};
 uint64_t sun_light_frame_=UINT64_MAX;
 // The zone's sun or moon as we shade and trace with it this frame (look_shape_sun; with our own light, where the game's
-// arc gives the light): its colour times sun_fade_ (the horizon fade), toward sun_ray_ (the game's direction, or
+// arc gives the light): its colour times sun_fade_ (the horizon fade; with GI, times the share that is no cave's,
+// 1-cave_share_), toward sun_ray_ (the game's direction, or
 // the crawl's try-outs'; sun_ray_view_ in the world view's space, sun_ray_shaped_ when it is not the game's).
 // sun_light_ and its colour stay the game's: a character's copy of the sun is recognised against them.
 float sun_fade_=1.f,sun_ray_[3]{},sun_ray_view_[3]{};
@@ -262,6 +263,14 @@ uint64_t sun_held_frame_=0,sun_held_epoch_=0;
 float sun_along_=-1.f;
 bool sun_swinging_=false;
 float sun_held_eye_[3]{},sun_held_forward_[3]{};
+// A weather blend between the sun and a cave's light (the game steps its light's direction through it, about half a
+// degree at a time): the sun's last way and fade before it, kept for the zone, are traced through a blend and fade with it;
+// toward the sun it goes out and comes back only when the blend ends. sun_up_: how much of the sun is shown, moving at
+// most from none to all in 2 s either way (the server can turn a blend back before it ends: the game's marker then jumps),
+// never up in a blend toward the cave, down to none in one toward the sun, else up to all.
+float sun_kept_ray_[3]{},sun_kept_fade_=0.f,sun_up_=1.f;
+bool sun_kept_=false,sun_kept_arc_=false,sun_off_arc_said_=false;   // (... whether that way was on the game's arc)
+uint64_t sun_kept_epoch_=UINT64_MAX,sun_up_tick_=0;
 RtAssets::SunStats sun_stats_{};   // what was sent to the helper this frame
 double sun_publish_ms_=0, sun_publish_most_=0;   // the time choosing them took since the last log line: total, the most
 unsigned sun_publish_frames_=0;
@@ -441,10 +450,25 @@ bool sun_celestial_=false;       // this frame's zone light is the sun or moon (
 // indoor zones draw no dome. Latched for the zone (scene epoch), so a hitch's frame without the dome changes nothing.
 bool sun_areas_=false,sun_sky_seen_=false,sun_areas_said_=false;
 uint64_t sun_sky_epoch_=UINT64_MAX;
-// ... and where it is not (a cave's, an indoor zone's fixed light), with "lamps indoors" on and our own light in use: that
-// light is kept as the game draws it. Our scenery, trees and the game's lit layers do not take it as our sun, nor do
-// characters (they keep the game's fixed light); our lamps light everything, characters too (sun_lamps_only_), with
-// the game's lamps of our list left out of the characters' own lighting. One log line at each change.
+// How much of this frame's zone light is a cave's fixed light: 0 the sun or moon, 1 a cave's or indoor zone's, between
+// while the game's weather blend moves from one to the other (the game's own marker, ZoneEnvironment::zone_kind; where it
+// was not found, judged as before: the arc or the game's sky 0, else 1). Toward 1: every spot counts as closed in (Cave
+// Brightness lights it through the meters), and with GI the fixed light is no sun; no darker nights, shafts, mist or
+// streaks come of it. One log line at each change of kind and at each quarter of a blend between kinds. The marker jumps
+// when the server turns a blend back before it ends: within a zone, the marker's share is followed at most from none to
+// all in 2 s (the game's own blends move under a tenth of that). Through a blend toward the sun it never falls: there is no
+// sun until that blend ends (sun_up_), so the cave's light stays until then and hands over to the sun in those 2 s.
+float cave_share_=0.f;
+uint64_t cave_share_epoch_=UINT64_MAX,cave_share_tick_=0;
+ZoneLightKind cave_kind_{};   // ... and the game's word it came from (the panel's line)
+int cave_said_=-1;
+// Al'Taieu (zone 33): the game marks its light fixed, but it is open ground under the game's sky. It keeps the rule from
+// before the marker: its fixed light traced as its sun, held where the zone puts it (sun_areas_), no darker nights.
+static constexpr int cave_open_zone_=33;
+// ... and where it is (half or more), without GI (shadow maps, or rays with GI off) and our own light in use: that light
+// is kept as the game draws it, at Cave Brightness. Our scenery, trees and the game's lit layers do not take it as our
+// sun, nor do characters (they keep the game's fixed light); our lamps light everything, characters too
+// (sun_lamps_only_), with the game's lamps of our list left out of the characters' own lighting. One log line at each change.
 bool sun_fixed_kept_=false,sun_fixed_said_=false;
 // A character's draw under our own light on everything (prepare; device.cpp): which of its game lights that are no copy
 // of the zone's are left out: bit 0 the covered light (straight down), bit 1 any other directional light (a lamp's, a
@@ -545,15 +569,12 @@ void look_bounce_frame(const SceneRegistry &scene,const ZoneLight &light,bool ow
     bounce_sky_[0]=float((light.ambient>>16)&255)/255; bounce_sky_[1]=float((light.ambient>>8)&255)/255; bounce_sky_[2]=float(light.ambient&255)/255;
     // Minimum brightness: that share of the zone's own ambient colour, in caves too (before the balance and the dial).
     for (unsigned i=0;i<3;++i) bounce_sun_[i]*=night_moon_, bounce_sky_[i]*=night_ambient_;   // darker nights (the floor too)
-    // In a zone whose fixed light is kept (lamps indoors), Indoor Wall Brightness dims that floor too: with the game's light
-    // made ours, the floor and our lamps are all that light the ground and walls there (characters take none of it).
-    const float least=look_used_.min_light*(look_used_.lamps_indoors && !celestial ? look_used_.lamps_indoor_light : 1.f);
-    for (unsigned i=0;i<3;++i) bounce_least_[i]=bounce_sky_[i]*least;
+    for (unsigned i=0;i<3;++i) bounce_least_[i]=bounce_sky_[i]*look_used_.min_light;
     if (look_used_.sun_darkness) look_move_light(bounce_sky_,bounce_sun_,look_used_.sun_darkness);
     for (float &c:bounce_sky_) c*=look_used_.bounce_sky;
-    // The try-out in a zone without a sun or moon: its fixed light is no sun for the meters and there is no sky over
-    // it; lamps and torches alone light them.
-    if (!celestial) for (unsigned i=0;i<3;++i) bounce_sun_[i]=bounce_sky_[i]=0.f;
+    // A cave's fixed light is no sun for the meters (sun_fade_ took it out) and there is no sky over it: the game's light
+    // (Cave Brightness) and lamps light them there.
+    for (float &c:bounce_sky_) c*=1.f-cave_share_;
     // (On arriving the helper measures every meter over sixteen jobs: read them once it says all are lit, in this zone.)
     const uint32_t ready=link.bounce_ready();
     const bool lit=bounce_frame_ && r_.frame-bounce_frame_<=30 && bounce_epoch_==scene.epoch && bounce_spacing_==spacing &&
@@ -582,10 +603,10 @@ void look_bounce_frame(const SceneRegistry &scene,const ZoneLight &light,bool ow
             log("native: native.rt_lamps_enclosed_sky = %s not understood (0.005 to 0.5); 0.01",text.c_str());
             return 0.01f;
         }();
-        const bool closed=look_used_.lamps_enclosed && !(look_used_.lamps_indoors && !celestial);
-        b.closed_edge=closed ? closed_edge : 0.f; b.closed_light=look_used_.lamps_indoor_light;
+        const bool closed=look_used_.lamps_enclosed && !sun_fixed_kept_;
+        b.closed_edge=closed ? closed_edge : 0.f; b.closed_light=look_used_.cave_light;
         // Its check view: violet where no sky is seen, by the rule's edge or, with the game's own light made ours, the
-        // edge at which that light (Indoor Ambient Fill) fades out.
+        // edge at which that light (Cave Brightness) fades out.
         b.closed_view=look_used_.view!=ViewClosed ? 0.f : closed ? closed_edge : look_used_.bounce_ours ? look_fill_edge() : 0.f;
         scenery_->color.bounce(&b);
         // The same for the game's own lit draws, by the main view our scenery is about to be drawn with. Not in the
@@ -630,9 +651,11 @@ void look_bounce_slot(look::Slot &slot) {
     }
     memcpy(slot.bounce_sun,bounce_sun_,sizeof slot.bounce_sun); memcpy(slot.bounce_sky,bounce_sky_,sizeof slot.bounce_sky);
     slot.bounce_back=look_used_.bounce_back; slot.bounce_colour=look_used_.bounce_colour; slot.bounce_speed=look_used_.bounce_speed;
-    // The game's own light made ours: how much of each piece's game light a closed-in surface takes, and the share of
-    // open sky round it at which it takes none.
-    slot.bounce_fill=look_used_.bounce_ours ? look_used_.bounce_fill : 0.f; slot.bounce_fill_edge=look_fill_edge();
+    // The game's own light made ours: how much of each piece's game light a closed-in surface takes (Cave Brightness, in
+    // caves only: open zones are lit as before it), the share of open sky round it at which it takes none, and how much of a
+    // cave the zone is (every spot closed in there).
+    slot.bounce_fill=look_used_.bounce_ours ? look_used_.cave_light*cave_share_ : 0.f; slot.bounce_fill_edge=look_fill_edge();
+    slot.cave=look_used_.bounce_ours ? cave_share_ : 0.f;
     slot.bounce_view=look_used_.view==ViewBounceMeters ? uint32_t(look::BounceViewMeters) : look_used_.view==ViewBounceRays ? uint32_t(look::BounceViewRays) :
                      look_used_.view==ViewTruth ? uint32_t(look::BounceViewTrue) : 0u;
     slot.lamp_gain=look_used_.bounce_lamps ? look_used_.bounce_lamp_strength : 0.f;   // lamps and torches in the meters
@@ -1367,12 +1390,12 @@ uint32_t ff_shape_bound_=0;      // ... and the shaped light they were built wit
 // with (its value, the draw's colour sources).
 float sun_body_shade_=0.f, ff_shade_bound_=0.f;
 // A character's draw in a zone whose fixed light the game keeps, in a frame of our own light: the share of the game's
-// ambient and directional light it keeps (lamps_indoor_characters); 1 for any other draw. And as bound.
+// ambient and directional light it keeps (Cave Brightness); 1 for any other draw. And as bound.
 float ff_fixed_bound_=1.f;
 float body_fixed_light() const {
     const bool eye=independent_view_target_ && (independent_view_target_->view_id==1 || independent_view_target_->view_id==2);
     if (!sun_fixed_kept_ || sun_light_frame_!=r_.frame || (!body_scope_actor_ && !(eye && sun_body_view_))) return 1.f;
-    return look_used_.lamps_indoor_characters;
+    return look_used_.cave_light;
 }
 uint32_t ff_shade_sources_=0;
 bool sun_char_ambient_off_=false, ff_ambient_off_bound_=false;   // the check "characters' ambient light off" this frame; as bound
@@ -1490,7 +1513,7 @@ uint32_t sun_body_draw(const VertexDecl &decl,bool translated) {
     // (In VR, only our bodies' draws into an eye, which take that eye's pictures: look_eyes.inl.)
     const bool eye=independent_view_target_ && (independent_view_target_->view_id==1 || independent_view_target_->view_id==2);
     // (Our bodies in the eyes are drawn outside the game's own draw of the body: their eye view is their scope.)
-    // A zone whose fixed light is kept as the game draws it (lamps indoors): no share of a sun, but the lamp surface still,
+    // A zone whose fixed light is kept as the game draws it (sun_fixed_kept_): no share of a sun, but the lamp surface still,
     // so our lamps light characters there as everywhere else (the zone's own light on them stays the game's).
     sun_lamps_only_=sun_fixed_kept_;
     if (!look_used_.sun_characters || (!body_scope_actor_ && !(eye && sun_body_view_)) || translated || ps_ || decl.rhw || !rs_[D3DRS_LIGHTING] || (stereo_.mode && !eye) ||
@@ -1772,8 +1795,8 @@ void helper_slot_light(look::Slot &slot) {
     if (scenery_) scenery_->color.fog_table(slot.traced_fog);       // (... and each area's own)
     // Path tracing (flat, and in the headset each eye), and what the true picture shares with it: the picture before
     // effects, the painted colours' check and the least light (minimum brightness).
-    // Not where the zone's own fixed light is kept as the game draws it (lamps_indoors: caves, indoor zones): that light
-    // is no sun to trace, and today's light does not trace it either, so today's picture stands there.
+    // Not where the zone's own fixed light is kept as the game draws it (sun_fixed_kept_: only without GI, which path
+    // tracing needs anyway).
     // Nor under the check view of where no sky is seen, which tints today's picture.
     slot.traced=look_used_.traced && look_used_.view!=ViewClosed && helper_tex_.before!=nullptr && !sun_fixed_kept_ ? 1u : 0u;
     slot.paint_out=slot.sun_own ? 1.f-look_used_.paint_shade : 0.f;   // (the rays read the painted colours as the picture draws them)
@@ -1792,13 +1815,14 @@ void helper_slot_light(look::Slot &slot) {
         ao_said_=!ao_said_;
         log("native: contact shading: %s from frame %llu",ao_said_ ? "on" : "off",static_cast<unsigned long long>(r_.frame));
     }
-    // Light shafts: the sun's or moon's light in the air, in its colour as we shade with it (a zone's fixed light, a
-    // cave's, casts none).
-    slot.shaft_strength=slot.sun && sun_celestial_ && look_used_.shafts ? look_used_.shaft_strength : 0.f;
+    // Light shafts: the sun's or moon's light in the air, in its colour as we shade with it (a cave's fixed light casts
+    // none; during a weather blend toward one, they fade with it).
+    const float open=1.f-cave_share_;
+    slot.shaft_strength=slot.sun && sun_celestial_ && look_used_.shafts ? look_used_.shaft_strength*open : 0.f;
     for (unsigned i=0;i<3;++i) slot.shaft_colour[i]=sun_light_diffuse_[i]*sun_fade_*night_moon_;
     // The air: ground mist in the shafts' walk (so it needs the same light: a zone lit by the sun or moon), and how thick
     // the air is: by the dial, the game's own fog range against kAirFogEnd (a clear day's), between a third and four times.
-    slot.mist=slot.sun && sun_celestial_ ? look_used_.mist : 0.f;
+    slot.mist=slot.sun && sun_celestial_ ? look_used_.mist*open : 0.f;
     slot.air_thick=1.f;
     if (float end=0.f; look_used_.air_fog>0.f && scenery_ && scenery_->color.fog_range(end) && end>1.f) {
         constexpr float kAirFogEnd=300.f;   // (East Ronfaure and Lower Jeuno on a clear morning: 301)
@@ -1807,7 +1831,7 @@ void helper_slot_light(look::Slot &slot) {
     }
     // Screen streaks: painted on the picture, not in the world; in the headset each eye gathers its own toward the sun's
     // place in that eye (at the sky's distance the two agree).
-    slot.streaks=slot.sun && sun_celestial_ ? look_used_.streaks : 0.f;
+    slot.streaks=slot.sun && sun_celestial_ ? look_used_.streaks*open : 0.f;
     // The game's own sky by height: the rings of the dome it drew this frame (device.cpp's sky_dome_strip), from the
     // horizon up; none without a dome this frame (indoors).
     slot.sky_rings=0;
@@ -2584,8 +2608,12 @@ std::string look_values_state(const LookOptions &want) const {
     return std::string(s)+fg+shown+"state_helper_why="+helper_why+"\n"+"state_regen="+regen_state+"\n"+"state_materials="+(scenery_ ? scenery_->color.material_state() : std::string("off"))+"\n"+
         "state_timing="+(timing_why ? "off" : "on")+"\nstate_timing_why="+(timing_why ? timing_why : "")+"\n"+
         "state_smooth="+std::to_string(GameTime::routines_on())+" of "+std::to_string(GameTime::routines_present())+"\n"+
-        // (this zone's light is the sun or moon: Original Lighting in Indoor Zones does nothing here)
-        "state_zone_sky="+(sun_celestial_ ? "1" : "0")+"\n"+
+        // (what XIris takes this zone's light to be, by whose word, and how far a weather blend between the kinds is)
+        "state_zone_kind="+(cave_kind_.known && cave_kind_.zone==cave_open_zone_ ? "open_fixed" :
+                            cave_kind_.blending && cave_kind_.from!=cave_kind_.to ? cave_kind_.to ? "to_cave" : "to_outdoors" :
+                            (cave_kind_.known ? cave_kind_.fixed : cave_share_)>0.f ? "cave" : "outdoors")+"\n"+
+        "state_zone_by="+(cave_kind_.known ? "game" : "light")+"\n"+
+        "state_zone_change="+std::to_string(int(cave_kind_.weight*100.f+.5f))+"\n"+
         "state_sun_stage="+(stage_why ? std::string("unavailable (")+stage_why+")" : environment_.staged_time()>=0 ? "on" : "off")+"\n"+
         // What the game itself lacks, for the panel (the zone's also on the screen): a zone it could not load, kept 5 s
         // first (a zone that loads late would start a new scene), and a game with 2 GB of address space (issue 26).
@@ -2609,13 +2637,34 @@ std::string sun_smooth_state(const LookOptions &want) const {
     return "on";
 }
 // This frame's light as we use it (see sun_fade_). `d`: the game's light direction, toward the ground (+y is down); `own`:
-// our own light draws this frame. Only on the game's arc (its z exactly 0) and above the horizon; otherwise the game's.
-void look_shape_sun(const D3DVECTOR &d,bool own,const DirectX::XMFLOAT3 &eye,uint64_t epoch) {
+// our own light draws this frame; `keep`: the share of it that is a sun (with GI, none of a cave's fixed light); `blend`:
+// a weather blend toward a cave's light (1) or toward the sun (2), or the sun by the game's marker with its light not on the
+// arc (3: after a blend turned back quickly the game keeps the fixed light's way for a while), see sun_kept_ray_. Shaped
+// only on the game's arc (its z exactly 0) and above the horizon; otherwise the game's.
+void look_shape_sun(const D3DVECTOR &d,bool own,const DirectX::XMFLOAT3 &eye,uint64_t epoch,float keep,int blend) {
     float fade=1.f,ray[3]{d.x,d.y,d.z};
     bool shaped=false;
     const float length=sqrtf(d.x*d.x+d.y*d.y);
     const D3DMATRIX &v=xf_[0];
-    if (own && d.z==0.f && length>0 && d.y>=0) {
+    const uint64_t tick=GetTickCount64();
+    if (sun_kept_epoch_!=epoch) { sun_kept_epoch_=epoch; sun_kept_=sun_kept_arc_=false; sun_up_=blend==2 ? 0.f : 1.f; sun_up_tick_=tick; }
+    if (blend==3 && !sun_kept_arc_) blend=0;   // (a zone whose light was never on the arc: the game's, as always)
+    if ((blend==3)!=sun_off_arc_said_) {
+        sun_off_arc_said_=blend==3;
+        log("native: zone light: the sun by the game's marker, its light %s at frame %llu",sun_off_arc_said_ ?
+            "off the arc (the fixed light's way): our sun kept where it last was" : "no longer off the arc while settled (on it, or blending again)",
+            static_cast<unsigned long long>(r_.frame));
+    }
+    {
+        const float step=float(tick-sun_up_tick_)/2000.f,target=blend==2 ? 0.f : blend==1 ? sun_up_ : 1.f;
+        sun_up_=target>sun_up_ ? (std::min)(target,sun_up_+step) : (std::max)(target,sun_up_-step);
+        sun_up_tick_=tick;
+    }
+    if (blend) {   // (toward the sun it is sun_up_ that takes it out)
+        if (sun_kept_) { memcpy(ray,sun_kept_ray_,sizeof ray); fade=sun_kept_fade_; shaped=true; }
+        else fade=0.f;
+        sun_held_=-1.f; sun_along_=-1.f; sun_swinging_=false;
+    } else if (own && d.z==0.f && length>0 && d.y>=0) {
         constexpr float degrees=57.2957795f;
         const float along=atan2f(d.y,d.x)*degrees,height=90.f-fabsf(along-90.f);
         // The hand-over: the game swings its light over the top to the other horizon in most of a second, and brings
@@ -2665,6 +2714,8 @@ void look_shape_sun(const D3DVECTOR &d,bool own,const DirectX::XMFLOAT3 &eye,uin
             ray[1]=down*cosf(tilt); ray[2]=down*sinf(tilt); shaped=true;
         }
     } else { sun_held_=-1.f; sun_along_=-1.f; sun_swinging_=false; }
+    if (!blend && cave_share_<=0.f) { memcpy(sun_kept_ray_,ray,sizeof ray); sun_kept_fade_=fade; sun_kept_=true; sun_kept_arc_=d.z==0.f; }
+    fade*=(std::min)(sun_up_,keep);   // (the lesser: as the cave's light hands over, the sun comes up as fast as it goes)
     if (fade!=sun_fade_ || shaped!=sun_ray_shaped_ || memcmp(ray,sun_ray_,sizeof ray)) ++sun_shape_serial_;
     sun_fade_=fade; sun_ray_shaped_=shaped; memcpy(sun_ray_,ray,sizeof ray);
     sun_ray_view_[0]=ray[0]*v._11+ray[1]*v._21+ray[2]*v._31;
@@ -2771,26 +2822,55 @@ bool look_sun_frame(const SceneRegistry &scene,const DirectX::XMFLOAT3 &eye,cons
     sun_game_light_off_=own_state==SunOwnOn && !look_used_.game_light;   // (with it made ours too: the meters light them)
     if (sun_sky_epoch_!=scene.epoch) { sun_sky_epoch_=scene.epoch; sun_sky_seen_=false; }
     if (sky_rings_frame_==r_.frame && sky_ring_count_>=2) sun_sky_seen_=true;   // (the dome draws before our scenery)
-    const bool arc=d.z==0.f,sunlike=arc || sun_sky_seen_;
-    sun_areas_=!arc && sun_sky_seen_;
+    // The zone's light: the game's own word on it (a cave's fixed light, the sun and moon, or a weather blend between
+    // them), or where its marker was not found, the light itself: on the game's arc or under its sky, the sun or moon.
+    const bool arc=d.z==0.f;
+    cave_kind_=environment_.zone_kind();
+    const ZoneLightKind &kind=cave_kind_;
+    const bool open_fixed=kind.known && kind.zone==cave_open_zone_,marked=kind.known && !open_fixed;
+    {
+        float share=marked ? kind.fixed : arc || sun_sky_seen_ ? 0.f : 1.f;
+        const uint64_t tick=GetTickCount64();
+        const float step=float(tick-cave_share_tick_)/2000.f;
+        if (marked && kind.blending && kind.from && !kind.to && kind.weight<1.f && cave_share_epoch_==scene.epoch) share=(std::max)(share,cave_share_);
+        cave_share_=!marked || cave_share_epoch_!=scene.epoch ? share :
+                    share>cave_share_ ? (std::min)(share,cave_share_+step) : (std::max)(share,cave_share_-step);
+        cave_share_epoch_=scene.epoch; cave_share_tick_=tick;
+    }
+    const bool sunlike=cave_share_<1.f,turning=marked && kind.blending && kind.from!=kind.to;
+    if (const int said=open_fixed ? 14 : !kind.known ? (cave_share_>0.f ? 1 : 0) : turning ? 4+5*int(kind.to)+int(kind.weight*4.f) : 2+int(kind.to); said!=cave_said_) {
+        cave_said_=said;
+        const char *cave="a cave's fixed light (every spot counts as closed in)",*sun="the sun and moon";
+        if (turning) log("native: zone light: the game's weather blend from %s to %s, %.0f %% done at frame %llu",kind.from ? cave : sun,
+                         kind.to ? cave : sun,100.0*kind.weight,static_cast<unsigned long long>(r_.frame));
+        else if (open_fixed) log("native: zone light: Al'Taieu from frame %llu: the game's marker says fixed light, but the zone is "
+                                 "under the game's sky: lit as before the marker",static_cast<unsigned long long>(r_.frame));
+        else log("native: zone light: %s from frame %llu (%s)",(kind.known ? kind.fixed : cave_share_)>0.f ? cave : sun,static_cast<unsigned long long>(r_.frame),
+                 kind.known ? "the game's marker" : "judged by the light: the game's marker was not found");
+    }
+    sun_areas_=!marked && !arc && sun_sky_seen_;
     sun_all_on_=own_state==SunOwnOn && look_used_.sun_all && sunlike;
     sun_layer_darkness_=own_state==SunOwnOn ? look_used_.sun_darkness : 0.f;
-    look_shape_sun(d,own_state==SunOwnOn,eye,scene.epoch);
-    {   // darker nights: outdoors (the zone's light on the arc), with our own light; lamps keep theirs
+    // (a blend still under way: toward the cave 1, toward the sun 2; 3: the sun by the marker, its light off the arc)
+    const int blend=turning && kind.weight<1.f ? kind.to ? 1 : 2 : marked && kind.fixed<=0.f && !arc ? 3 : 0;
+    look_shape_sun(d,own_state==SunOwnOn,eye,scene.epoch,look_used_.bounce_ours ? 1.f-cave_share_ : 1.f,blend);
+    {   // darker nights: outdoors (the game's word, or the zone's light on the arc), with our own light; lamps keep theirs
         const auto &arc=environment_.celestial_frame();
         if (arc.calls && arc.used>=0) night_clock_=arc.used;
-        const float dark=d.z==0.f && own_state==SunOwnOn && night_clock_>=0 ?
-            look_used_.night*look_night_share(float(night_clock_%5184000)/3600.f) : 0.f;
+        const float dark=(marked || d.z==0.f) && own_state==SunOwnOn && night_clock_>=0 ?
+            look_used_.night*look_night_share(float(night_clock_%5184000)/3600.f)*(1.f-cave_share_) : 0.f;
         night_ambient_=1.f-0.75f*dark; night_moon_=1.f-0.35f*dark;
     }
-    look_bounce_frame(scene,light,own_state==SunOwnOn,sunlike);
     sun_celestial_=sunlike;
-    sun_fixed_kept_=look_used_.lamps_indoors && own_state==SunOwnOn && !sun_celestial_;
+    // Without GI, a cave's light is kept as the game draws it from halfway through a blend toward it, and through all of a
+    // blend back to the sun (which comes up at its end); with GI, the meters' fill takes it over smoothly.
+    sun_fixed_kept_=own_state==SunOwnOn && !look_used_.bounce_ours && (cave_share_>=0.5f || blend==2);
     if (sun_fixed_kept_!=sun_fixed_said_) {
         sun_fixed_said_=sun_fixed_kept_;
-        log("native: lamps indoors: %s from frame %llu",sun_fixed_kept_ ? "this zone's light is not the sun or moon: kept as the game draws it "
-            "(not traced), lamps and torches ours" : "off (the zone's light traced as a sun, or the switch off)",static_cast<unsigned long long>(r_.frame));
+        log("native: zone light: %s from frame %llu",sun_fixed_kept_ ? "a cave's fixed light, without GI: kept as the game draws it at Cave "
+            "Brightness (not traced), lamps and torches ours" : "traced (the sun and moon, or GI's meters carry a cave's light)",static_cast<unsigned long long>(r_.frame));
     }
+    look_bounce_frame(scene,light,own_state==SunOwnOn,sunlike);
     if (sun_areas_ && own_state==SunOwnOn && !sun_areas_said_) {
         sun_areas_said_=true;
         log("native: sun: this zone's fixed light is under the game's own sky: traced as its sun, each area's own light its share, from frame %llu",

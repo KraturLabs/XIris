@@ -32,19 +32,20 @@
 - Long notes and status lines in the panel wrap instead of stretching it. Diagnostics says what Surface Normals' colors
   and Material Map Coverage's material colors mean.
 
-- In caves and indoor zones (Gusgen Mines, for one) with Original Lighting in Indoor Zones on, XIris's lamps and
-  torches now light characters as they light the walls around them, as they already did everywhere else. Before,
-  characters there kept only the game's light.
-- Caves and indoor zones have two brightness sliders under Original Lighting in Indoor Zones: Indoor Wall Brightness
-  (the old Original Indoor Brightness) and Indoor Character Brightness, new, starting at 75 %. Before, characters kept
-  all of the zone's light and stood out brighter than the cave around them, so a lamp's light hardly showed on them.
-  100 % leaves them as the game lights them.
-- Indoor Wall Brightness now works on Medium, High and Ultra. It dims Minimum Brightness there too, which was all that
-  lit the walls besides the lamps, so it seemed to do nothing. At its 50 % start, caves are darker than before; 100 %
-  gives the old look.
+- **Cave Brightness** replaces Indoor Ambient Fill, Original Lighting in Indoor Zones and Original Indoor Brightness.
+  XIris now reads the game's own marker for a cave's light, so caves the old guess missed (Fei'Yin) are lit as caves.
+  With Ray Tracing and Path Tracing every spot in such a zone counts as covered, and Cave Brightness (0 to 200 %,
+  starting at 100 %: the game's own light) sets how bright it is; path tracing now runs in caves too. Outdoor zones are
+  lit as before, covered places in them too. Al'Taieu, which the game marks as a cave though it lies under an open sky,
+  keeps its light as a sun held in place, as before. When the weather turns a zone's light between sunlight and cave
+  light (Sealion's Den), XIris follows the game's own blend, so the change glides: the shadows stay where the sun put
+  them and fade, and come back over about 2 seconds once the sun returns. Under Shadow Maps a cave keeps the game's light at
+  Cave Brightness, characters too. Minimum Brightness stays the floor everywhere. Saved values of the old settings are
+  not carried over: everyone starts at 100 %. A line under it says what XIris takes the zone to be.
+- In caves under Shadow Maps (Gusgen Mines, for one), XIris's lamps and torches now light characters as they light the
+  walls around them, as they already did everywhere else. Before, characters there kept only the game's light.
 - Path tracing's Character Brightness now changes the whole character, the sun and moon on them included, and starts at
-  100 %, which looks the same as the old 130 %. Before, sunlit arms and faces hardly changed with it. In caves and
-  indoor zones where path tracing doesn't run, it is greyed and points to Indoor Character Brightness. A value you set
+  100 %, which looks the same as the old 130 %. Before, sunlit arms and faces hardly changed with it. A value you set
   yourself before is converted to the new scale, so your characters look as they did.
 
 ## 1.0.13
