@@ -147,7 +147,7 @@ struct BounceJob {
     float least[4];                     // the least light anywhere (minimum brightness); w: the dial on bounced light
     uint32_t traced[4];                 // path tracing: the bounces traced before the meters are read, a check view, the dial
                                         // on characters' light (a float's bits), lamps picked a pixel
-    float traced_dials[4];              // contact shading's strength and reach on the least light; surface shine and its roughness
+    float traced_dials[4];              // contact shading's strength and reach on the shortcuts' light; surface shine and its roughness
     float traced_more[4];               // how much of a plant's shadow on its own cards is left out; the areas' fog colours (bits)
     float sky_ring[16][4];              // the game's sky by height: each ring's colour over the dome's mean; w: its elevation, 0 to 1
     float water_box[16][4];             // the water's surface: each piece's box on the ground; water_height: their
@@ -2316,7 +2316,7 @@ bool Helper::bounce_pass(ID3D12GraphicsCommandList2 *list, const Slot &slot, uns
         j.least[k] = slot.traced_least[k] > 0.f ? (slot.traced_least[k] < 8.f ? slot.traced_least[k] : 8.f) : 0.f;
     j.least[3] = 1.f;
     j.traced[0] = 1;
-    // (contact shading's own dials shape the least light's corners, in the true picture too)
+    // (contact shading's own dials shape the corners of the light from shortcuts, in the true picture too)
     j.traced_dials[0] = slot.ao_strength > 0.f ? (slot.ao_strength < 1.f ? slot.ao_strength : 1.f) : 0.f;
     j.traced_dials[1] = slot.ao_radius >= 0.25f && slot.ao_radius <= 4.f ? slot.ao_radius : 1.5f;
     j.traced_more[0] = slot.plant_pass > 0.f ? (slot.plant_pass < 1.f ? slot.plant_pass : 1.f) : 0.f;   // (a plant's own cards)
