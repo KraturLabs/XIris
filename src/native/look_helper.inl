@@ -372,17 +372,19 @@ std::vector<uint32_t> crystal_lamps_;   // glowing crystals of a kind the game l
 // game has drawn one of its pictures in this zone (effect_flame_note); until then it stays with the rules above.
 // Each kind of such flame (what it shows, sheet or flat, and its folder): the brightest the game has drawn one, and its
 // share of that now, which is its lamps' share of full strength (the game dims and hides a lamp's picture by its own
-// schedule), as kind_gain_ is for the game's lights; 1 until there is a reading. A frame's reading of a kind: how
-// bright the game drew one of it within 20 units of the camera (farther off the game fades a picture by the camera's
-// distance); else full, where it drew one farther off; else none, where one of it stands well inside the picture, no
-// farther than it has been drawn from, is run by the game and has not been drawn for 10 frames (by day the game goes
-// on running a lamp's picture and draws nothing of it: Upper Jeuno's street lamps at a held 12:00; it does the same
-// for a picture behind the camera, which is no reading). A frame with none of those leaves the share as it was.
+// schedule), as kind_gain_ is for the game's lights; 1 until there is a reading. A frame's reading of a kind, the
+// first of these that holds: how bright the game drew one of it within 20 units of the camera (farther off the game
+// fades a picture by the camera's distance); none, where one of it within 20 units stands well inside the picture, is
+// run by the game and has not been drawn for 10 frames (by day the game goes on running a lamp's picture and draws
+// nothing of it: Upper Jeuno's street lamps at a held 12:00; it does the same for a picture behind the camera, which
+// is no reading); full, where it drew one farther off at a twentieth of the kind's brightest or more; none, where such
+// an undrawn one stands farther off, no farther than it has been drawn from. A frame with none of those leaves the
+// share as it was.
 struct FlameLamp { uint32_t first=0; std::vector<uint32_t> flames; float tint[3]{}; };
 std::vector<FlameLamp> flame_lamps_;
 std::vector<int32_t> flame_lamp_of_;
 uint32_t flame_lamps_version_=UINT32_MAX;
-struct FlameKind { float most=0,share=1,reading=-1; bool far_on=false; uint64_t read_frame=UINT64_MAX; };
+struct FlameKind { float most=0,share=1,reading=-1; bool off_near=false,far_on=false,off_far=false; uint64_t read_frame=UINT64_MAX; };
 std::unordered_map<uint64_t,FlameKind> flame_kinds_;
 // Since the last 600-frame line: the fewest and most lamps lit this way in a frame, the most that took the place of a
 // light of the game's, and the most pictures in view the game ran without drawing them.
@@ -1207,20 +1209,25 @@ void look_lamps_frame(bool own) {
                     FlameKind &kind=flame_kinds_[flame_kind(f)];
                     DirectX::XMFLOAT3 v; DirectX::XMStoreFloat3(&v,DirectX::XMVector3TransformCoord(DirectX::XMLoadFloat3(&f.at),view));
                     const float away=sqrtf(v.x*v.x+v.y*v.y+v.z*v.z);
-                    const auto read=[&] { if (kind.read_frame!=r_.frame) { kind.read_frame=r_.frame; kind.reading=-1; kind.far_on=false; } };
+                    const auto read=[&] { if (kind.read_frame!=r_.frame) { kind.read_frame=r_.frame; kind.reading=-1; kind.off_near=kind.far_on=kind.off_far=false; } };
                     if (drawn.frame+2>r_.frame) {
                         drawn.missed=0; drawn.seen_from=(std::max)(drawn.seen_from,away); kind.most=(std::max)(kind.most,drawn.now);
                         read();
-                        if (away<=kNear) kind.reading=(std::max)(kind.reading,drawn.now); else kind.far_on=true;
+                        if (away<=kNear) kind.reading=(std::max)(kind.reading,drawn.now);
+                        else if (drawn.now>=0.05f*kind.most) kind.far_on=true;
                         continue;
                     }
                     const bool inside=!f.switched && f.seen_frame+2>r_.frame && v.z>1.f && fabsf(v.x)*glow_projection_._11<kInside*v.z &&
                         fabsf(v.y)*glow_projection_._22<kInside*v.z && away<=kSeenFrom*drawn.seen_from;
                     drawn.missed=inside ? drawn.missed+1 : 0;
-                    if (drawn.missed>=kMissed) { ++flame_off; read(); }
+                    if (drawn.missed>=kMissed) { ++flame_off; read(); (away<=kNear ? kind.off_near : kind.off_far)=true; }
                 }
                 for (auto &[key,kind]:flame_kinds_) if (kind.read_frame==r_.frame && kind.most>0) {
-                    const float share=kind.reading>=0 ? (std::min)(kind.reading/kind.most,1.f) : kind.far_on ? 1.f : 0.f;
+                    float share=0;
+                    if (kind.reading>=0) share=(std::min)(kind.reading/kind.most,1.f);
+                    else if (kind.off_near) share=0;
+                    else if (kind.far_on) share=1;
+                    else if (!kind.off_far) continue;   // (only a faint far draw: no reading)
                     kind.share+=(share-kind.share)*ease;
                 }
                 for (uint32_t k=0;k<flame_lamps_.size();++k) {
@@ -1250,7 +1257,7 @@ void look_lamps_frame(bool own) {
                     const auto found=added_lamp_power_.find(first.id);
                     float &power=found!=added_lamp_power_.end() ? found->second : (added_lamp_power_[first.id]=raw);
                     power+=(raw-power)*ease;
-                    if (!(power>0.01f*full)) continue;   // (under a hundredth of its full strength: off; by day the game draws some glows that faint)
+                    if (!(power>0.05f*full)) continue;   // (under a twentieth of its full strength: off; at a held 12:00 the game still draws Upper Jeuno's glows at about 2 %)
                     flame_lit.push_back({k,size,share,reach,power,0.f,0.f}); flame_lamp_lit[k]=1;
                 }
             }
