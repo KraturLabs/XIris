@@ -1,6 +1,6 @@
 # Changes
 
-## Unreleased
+## 1.0.14
 
 - A new settings panel layout. **Lighting**, at the top, picks Off (the game's own lighting), Shadow Maps, Ray Tracing or
   Path Tracing; Quality Preset, under it, sets what that lighting costs. The lighting's settings sit on one tab named after
@@ -31,7 +31,6 @@
   lighting's tab comes after it.
 - Long notes and status lines in the panel wrap instead of stretching it. Diagnostics says what Surface Normals' colors
   and Material Map Coverage's material colors mean.
-
 - In caves and indoor zones (Gusgen Mines, for one) with Original Lighting in Indoor Zones on, XIris's lamps and
   torches now light characters as they light the walls around them, as they already did everywhere else. Before,
   characters there kept only the game's light.
@@ -46,6 +45,27 @@
   100 %, which looks the same as the old 130 %. Before, sunlit arms and faces hardly changed with it. In caves and
   indoor zones where path tracing doesn't run, it is greyed and points to Indoor Character Brightness. A value you set
   yourself before is converted to the new scale, so your characters look as they did.
+- A newly selected target flashes again with GI and with path tracing, as the game makes it flash: three swells of light
+  over about two seconds. Before, the flash showed only with GI off (#98).
+- Settings come back as they were left. Quality Preset Off keeps the level picked under it, so ticking Sun & Moon
+  Shadows again gives that level after a restart too. A change made before login no longer stays in use without being
+  saved. A new graphics device in the same run gets the character's settings again. `panel_size` and `sun hour` are
+  held to their ranges.
+- AMD's upscaler and both frame generators are told the camera's real near and far distances and the way it looks;
+  before, they got stand-in or negative values.
+- The helper starts itself again after a stall once more: its three tries come back after five minutes of work, so a
+  stall hours later no longer leaves lighting and upscaling off. A building or tree that could not be sent to the helper
+  while a zone streams in is tried again half a second later instead of casting no shadow until the next zone. The
+  upscaler's memory (about 116 MB for FSR Quality at 2560 x 1040) is let go when upscaling is switched off.
+- `xiris-helper.exe` carries version details (Task Manager shows "XIris helper"), and the README says why an antivirus
+  can flag a new release and how to check a download's SHA-256 (#104).
+- `xiris-helper.log` gets a `start:` line before each of the helper's start-up steps, so a helper that ends at start
+  says where it stopped (#8).
+- Cleaner failures when memory runs out, a resize fails, the game sends an odd value or a crash happens inside a
+  damaged heap. None is reached in ordinary play.
+- The old sun shadow map `d3d8.dll` drew itself before the helper existed is removed, with code the played build could
+  never run (about 4,000 lines). It only ran with `native.sun_moon = 1` in `xiris.ini`; `xiris.log` now names that line
+  as removed. All shadows players get come from the helper, as before.
 
 ## 1.0.13
 
