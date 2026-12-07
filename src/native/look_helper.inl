@@ -2652,7 +2652,8 @@ void look_shape_sun(const D3DVECTOR &d,bool own,const DirectX::XMFLOAT3 &eye,uin
     if ((blend==3)!=sun_off_arc_said_) {
         sun_off_arc_said_=blend==3;
         log("native: zone light: the sun by the game's marker, its light %s at frame %llu",sun_off_arc_said_ ?
-            "off the arc (the fixed light's way): our sun kept where it last was" : "back on the arc",static_cast<unsigned long long>(r_.frame));
+            "off the arc (the fixed light's way): our sun kept where it last was" : "no longer off the arc while settled (on it, or blending again)",
+            static_cast<unsigned long long>(r_.frame));
     }
     {
         const float step=float(tick-sun_up_tick_)/2000.f,target=blend==2 ? 0.f : blend==1 ? sun_up_ : 1.f;
