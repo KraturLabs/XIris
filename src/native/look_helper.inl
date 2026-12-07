@@ -264,8 +264,8 @@ float sun_along_=-1.f;
 bool sun_swinging_=false;
 float sun_held_eye_[3]{},sun_held_forward_[3]{};
 // A weather blend between the sun and a cave's light (the game steps its light's direction through it, about half a
-// degree at a time): the sun's last way and fade before it, kept for the zone, are traced through a blend toward the cave
-// and fade with it; toward the sun there is none until the blend ends. sun_up_: how much of the sun is shown, moving at
+// degree at a time): the sun's last way and fade before it, kept for the zone, are traced through a blend and fade with it;
+// toward the sun it goes out and comes back only when the blend ends. sun_up_: how much of the sun is shown, moving at
 // most from none to all in 2 s either way (the server can turn a blend back before it ends: the game's marker then jumps),
 // never up in a blend toward the cave, down to none in one toward the sun, else up to all.
 float sun_kept_ray_[3]{},sun_kept_fade_=0.f,sun_up_=1.f;
@@ -2611,7 +2611,7 @@ std::string look_values_state(const LookOptions &want) const {
         // (what XIris takes this zone's light to be, by whose word, and how far a weather blend between the kinds is)
         "state_zone_kind="+(cave_kind_.known && cave_kind_.zone==cave_open_zone_ ? "open_fixed" :
                             cave_kind_.blending && cave_kind_.from!=cave_kind_.to ? cave_kind_.to ? "to_cave" : "to_outdoors" :
-                            cave_share_>0.f ? "cave" : "outdoors")+"\n"+
+                            (cave_kind_.known ? cave_kind_.fixed : cave_share_)>0.f ? "cave" : "outdoors")+"\n"+
         "state_zone_by="+(cave_kind_.known ? "game" : "light")+"\n"+
         "state_zone_change="+std::to_string(int(cave_kind_.weight*100.f+.5f))+"\n"+
         "state_sun_stage="+(stage_why ? std::string("unavailable (")+stage_why+")" : environment_.staged_time()>=0 ? "on" : "off")+"\n"+
@@ -2652,8 +2652,8 @@ void look_shape_sun(const D3DVECTOR &d,bool own,const DirectX::XMFLOAT3 &eye,uin
         sun_up_=target>sun_up_ ? (std::min)(target,sun_up_+step) : (std::max)(target,sun_up_-step);
         sun_up_tick_=tick;
     }
-    if (blend) {
-        if (blend==1 && sun_kept_) { memcpy(ray,sun_kept_ray_,sizeof ray); fade=sun_kept_fade_; shaped=true; }
+    if (blend) {   // (toward the sun it is sun_up_ that takes it out)
+        if (sun_kept_) { memcpy(ray,sun_kept_ray_,sizeof ray); fade=sun_kept_fade_; shaped=true; }
         else fade=0.f;
         sun_held_=-1.f; sun_along_=-1.f; sun_swinging_=false;
     } else if (own && d.z==0.f && length>0 && d.y>=0) {
@@ -2707,7 +2707,7 @@ void look_shape_sun(const D3DVECTOR &d,bool own,const DirectX::XMFLOAT3 &eye,uin
         }
     } else { sun_held_=-1.f; sun_along_=-1.f; sun_swinging_=false; }
     if (!blend && cave_share_<=0.f) { memcpy(sun_kept_ray_,ray,sizeof ray); sun_kept_fade_=fade; sun_kept_=true; }
-    fade*=sun_up_*keep;
+    fade*=(std::min)(sun_up_,keep);   // (the lesser: as the cave's light hands over, the sun comes up as fast as it goes)
     if (fade!=sun_fade_ || shaped!=sun_ray_shaped_ || memcmp(ray,sun_ray_,sizeof ray)) ++sun_shape_serial_;
     sun_fade_=fade; sun_ray_shaped_=shaped; memcpy(sun_ray_,ray,sizeof ray);
     sun_ray_view_[0]=ray[0]*v._11+ray[1]*v._21+ray[2]*v._31;
@@ -2837,7 +2837,7 @@ bool look_sun_frame(const SceneRegistry &scene,const DirectX::XMFLOAT3 &eye,cons
                          kind.to ? cave : sun,100.0*kind.weight,static_cast<unsigned long long>(r_.frame));
         else if (open_fixed) log("native: zone light: Al'Taieu from frame %llu: the game's marker says fixed light, but the zone is "
                                  "under the game's sky: lit as before the marker",static_cast<unsigned long long>(r_.frame));
-        else log("native: zone light: %s from frame %llu (%s)",cave_share_>0.f ? cave : sun,static_cast<unsigned long long>(r_.frame),
+        else log("native: zone light: %s from frame %llu (%s)",(kind.known ? kind.fixed : cave_share_)>0.f ? cave : sun,static_cast<unsigned long long>(r_.frame),
                  kind.known ? "the game's marker" : "judged by the light: the game's marker was not found");
     }
     sun_areas_=!marked && !arc && sun_sky_seen_;
