@@ -378,7 +378,7 @@ std::vector<uint32_t> crystal_lamps_;   // glowing crystals of a kind the game l
 // run by the game and has not been drawn for 10 frames (by day the game goes on running a lamp's picture and draws
 // nothing of it: Upper Jeuno's street lamps at a held 12:00; it does the same for a picture behind the camera, which
 // is no reading); full, where it drew one farther off at a twentieth of the kind's brightest or more; none, where such
-// an undrawn one stands farther off, no farther than it has been drawn from. A frame with none of those leaves the
+// an undrawn one stands farther off, no farther than it has been drawn from (and half a unit). A frame with none of those leaves the
 // share as it was.
 struct FlameLamp { uint32_t first=0; std::vector<uint32_t> flames; float tint[3]{}; };
 std::vector<FlameLamp> flame_lamps_;
@@ -1197,7 +1197,7 @@ void look_lamps_frame(bool own) {
                     for (FlameLamp &l:flame_lamps_) for (const FlameLamp &w:was)
                         if (size_t(w.first)<n && w.tint[0]+w.tint[1]+w.tint[2]>0 && flames[l.first].id==flames[w.first].id) { memcpy(l.tint,w.tint,sizeof l.tint); break; }
                 }
-                constexpr float kNear=20.f,kInside=0.85f,kSeenFrom=0.8f; constexpr uint32_t kMissed=10,kSwitchedKept=90;
+                constexpr float kNear=20.f,kInside=0.85f,kSeenFrom=0.5f; constexpr uint32_t kMissed=10,kSwitchedKept=90;
                 flame_lamp_lit.assign(flame_lamps_.size(),0);
                 const bool camera=glow_view_frame_!=UINT64_MAX && glow_view_frame_+2>r_.frame;
                 const DirectX::XMMATRIX view=DirectX::XMLoadFloat4x4(reinterpret_cast<const DirectX::XMFLOAT4X4 *>(&glow_view_));
@@ -1218,7 +1218,7 @@ void look_lamps_frame(bool own) {
                         continue;
                     }
                     const bool inside=!f.switched && f.seen_frame+2>r_.frame && v.z>1.f && fabsf(v.x)*glow_projection_._11<kInside*v.z &&
-                        fabsf(v.y)*glow_projection_._22<kInside*v.z && away<=kSeenFrom*drawn.seen_from;
+                        fabsf(v.y)*glow_projection_._22<kInside*v.z && away<=drawn.seen_from+kSeenFrom;
                     drawn.missed=inside ? drawn.missed+1 : 0;
                     if (drawn.missed>=kMissed) { ++flame_off; read(); (away<=kNear ? kind.off_near : kind.off_far)=true; }
                 }
