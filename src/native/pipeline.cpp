@@ -503,10 +503,8 @@ cbuffer VSCommon : register(b3) {
 				s << " { float3 wn = normalize(mul(float4(dot(N, N) > 0 ? normalize(N) : float3(0, 0, -1), 0), view_to_world).xyz);\n"
 				     "   float sky; float4 met = bounce_read(mul(float4(P, 1), view_to_world).xyz, wn, wn, sky);\n"
 				     "   float inside = closed.x > 0 ? bounce_closed(met, sky, closed.x) : 0;\n"
-				     "   float3 flat = met.a * global_ambient.rgb, peak = amb - global_ambient.rgb + min(1, 220.0 / 255 * body.x); amb += (lerp(max(max(met.rgb * bounce.y, least.rgb) * body.x * body.z, bounce.z * flat), flat, body.y) - flat) * (1 - inside);\n"
-				     // (the target flash, as the game pulls its flat light toward 220, times the body's light factor, by the flash's
-				     // strength; under path tracing (body.w negative) the picture at the peak, path tracing keeping that share of it)
-				     "   amb = lerp(amb, peak, body.w < 0 ? 1 : body.w);\n"
+				     "   float3 flat = met.a * global_ambient.rgb, game_amb = amb; amb += (lerp(max(max(met.rgb * bounce.y, least.rgb) * body.x * body.z, bounce.z * flat), flat, body.y) - flat) * (1 - inside);\n"
+				     "   amb = lerp(amb, game_amb, body.w);\n"   // (the target flash: the game's flashing flat light, by its strength)
 				  << (term ? "   dif -= inside * ours; sun_dif *= 1 - inside; sun_spe *= 1 - inside;\n" : "")
 				  << (pixel ? "   pp_inside = inside;\n" : "") << " }\n";
 			if (pixel)   // the sums without the directional lights, unsaturated: the pixel shader adds them and saturates
@@ -528,7 +526,7 @@ cbuffer VSCommon : register(b3) {
 			// (a body's own brightness factor, body.x, as the game gives its lights; w: the share of its light path tracing
 			// keeps as drawn: a glowing body's own light, body.y, or a target's flash, body.w)
 			if (lamp_surface)
-				s << " o.lamp_unit = float4(0.25 * md.rgb * misc.z * body.x, max(body.y, abs(body.w))); o.lamp_n = N;\n";
+				s << " o.lamp_unit = float4(0.25 * md.rgb * misc.z * body.x, max(body.y, body.w)); o.lamp_n = N;\n";
 		}
 		else
 		{
