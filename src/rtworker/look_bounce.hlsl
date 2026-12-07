@@ -1085,6 +1085,10 @@ bool truth_pixel(uint2 px, inout uint rng, uint bounces, bool cached, out float3
         }
         if (!s.met) {
             bounced += through * truth_sky(way);
+            // In a cave (the game's fixed light) the sky gives nothing, and the light comes from all round: a ray that
+            // reaches it brings the meters' light where it left, as today's picture takes it (an open deck under a
+            // fixed light went black: only rays that met something brought the game's light).
+            if (cave.x > 0) bounced += through * cave.x * bounce_read(at, facing, side).rgb;
             break;
         }
         if (s.back) break;   // the inside of a wall or of the ground: no light
