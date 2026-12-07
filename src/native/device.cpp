@@ -5137,6 +5137,14 @@ namespace xi12::native
 				if (k.zenable)   // with depth off, write, function and bias don't change anything
 				{
 					k.zwrite = rs_[D3DRS_ZWRITEENABLE] ? 1 : 0;
+					// The game's heat haze and distortions: its copy of the world (a picture it rendered into) drawn back
+					// over the scene as a blended fan, with the alpha test off and depth writing on. The fan is air, not
+					// a surface: left in the depth, everything that reads it took the fan for a wall a few units away
+					// (light shafts stopped there: a dark diamond in the sky behind a brazier's flame). It writes none.
+					if (k.zwrite && rs_[D3DRS_ALPHABLENDENABLE] && !rs_[D3DRS_ALPHATESTENABLE] &&
+						(rt_->img == world_picture_ || (stereo_.mode && rt_ == stereo_scene_.Get())))
+						if (const Image *shown = image_of(tex_[0]); shown && shown->rt)
+							k.zwrite = 0;
 					k.zfunc = static_cast<uint8_t>(rs_[D3DRS_ZFUNC]);
 					k.zbias = static_cast<int8_t>(rs_[D3DRS_ZBIAS] & 0x1F);
 				}
