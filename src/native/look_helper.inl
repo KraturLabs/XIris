@@ -386,6 +386,7 @@ std::vector<int32_t> flame_lamp_of_;
 uint32_t flame_lamps_version_=UINT32_MAX;
 struct FlameKind { float most=0,share=1,reading=-1; bool off_near=false,far_on=false,off_far=false; uint64_t read_frame=UINT64_MAX; };
 std::unordered_map<uint64_t,FlameKind> flame_kinds_;
+std::unordered_map<uint32_t,float> flame_lamp_power_;   // each such lamp's power (by its first flame's number), eased
 // Since the last 600-frame line: the fewest and most lamps lit this way in a frame, the most that took the place of a
 // light of the game's, and the most pictures in view the game ran without drawing them.
 uint32_t flame_lamps_least_=UINT32_MAX,flame_lamps_most_=0,flame_lamps_took_most_=0,flame_off_most_=0;
@@ -839,7 +840,7 @@ void look_lamps_frame(bool own) {
             bounce_lamp_power_.clear(); lamp_kept_.clear(); lamp_kind_.clear(); lamp_last_.clear(); added_lamp_power_.clear(); added_at_once_.clear(); crystal_npc_power_.clear();
             zone_lights_.clear(); lamp_kinds_.clear(); flame_by_.clear(); lights_with_flame_.clear(); added_lamps_.clear(); lamp_pairing_version_=UINT32_MAX;
             kind_gain_.clear(); crystal_kind_colours_.clear();
-            flame_drawn_.clear(); flame_kinds_.clear(); flame_lamps_.clear(); flame_lamp_of_.clear(); flame_lamps_version_=UINT32_MAX;
+            flame_drawn_.clear(); flame_kinds_.clear(); flame_lamp_power_.clear(); flame_lamps_.clear(); flame_lamp_of_.clear(); flame_lamps_version_=UINT32_MAX;
             piece_lamps_.clear(); piece_lamp_power_.clear(); piece_lamps_inputs_=UINT64_MAX; piece_lamps_said_="-"; flame_copies_.clear();
             scenery_->registry.set_model_lamp_places({});
             bounce_lamp_epoch_=sun_epoch_;
@@ -1255,15 +1256,17 @@ void look_lamps_frame(bool own) {
                     float reach=0,full=0;
                     lamp_of_size(size>0 ? size : kMiddleLamp,reach,full);   // (no draw of it had its corners in memory: a middle lamp's)
                     const float raw=full*share;
-                    // (New: at once. It takes over from the game's light or from a light of the rules above, which share this power.)
-                    const auto found=added_lamp_power_.find(first.id);
-                    float &power=found!=added_lamp_power_.end() ? found->second : (added_lamp_power_[first.id]=raw);
+                    // From here on the lamp is lit this way, dark or not: the rules above no longer light it (they would
+                    // light it again whenever its own light went out, by day). New: at once, in place of their light.
+                    flame_lamp_lit[k]=1;
+                    const auto found=flame_lamp_power_.find(first.id);
+                    float &power=found!=flame_lamp_power_.end() ? found->second : (flame_lamp_power_[first.id]=raw);
                     power+=(raw-power)*ease;
                     if (!(power>0.05f*full)) continue;   // (under a twentieth of its full strength: off; at a held 12:00 the game still draws Upper Jeuno's glows at about 2 %)
-                    flame_lit.push_back({k,size,share,reach,power,0.f,0.f}); flame_lamp_lit[k]=1;
+                    flame_lit.push_back({k,size,share,reach,power,0.f,0.f});
                 }
             }
-            // (... and whether a flame's lamp is lit so this frame: the rules' own light for it gives way.)
+            // (... and whether a flame's lamp is lit this way: the rules' own light for it gives way.)
             const auto flame_first=[&](size_t flame) {
                 return !flame_lamp_lit.empty() && flame<flame_lamp_of_.size() && flame_lamp_of_[flame]>=0 && flame_lamp_lit[size_t(flame_lamp_of_[flame])]!=0;
             };
@@ -1417,9 +1420,17 @@ void look_lamps_frame(bool own) {
                     name(f.folder,a); name(f.tag,b); name(f.shown,c);
                     char took[96]="a light of its own";
                     if (l.took_reach>0) snprintf(took,sizeof took,"in place of the game's light (reach %.1f, strength %.2f)",l.took_reach,l.took_power);
+                    // (its first picture as the game last drew it: how long ago, and how bright against its kind's brightest)
+                    char last[64]="";
+                    if (const auto d=flame_drawn_.find(f.id); d!=flame_drawn_.end()) {
+                        const auto kind=flame_kinds_.find(kind_of(f)^(uint64_t(f.folder)*0x9e3779b97f4a7c15ull));
+                        snprintf(last,sizeof last,"; last drawn %llu frames ago at %.0f %% of its kind's brightest",
+                            static_cast<unsigned long long>(r_.frame-d->second.frame),
+                            kind!=flame_kinds_.end() && kind->second.most>0 ? 100.f*d->second.now/kind->second.most : 0.f);
+                    }
                     log("native: lamps you see: list: flame-first: %s/%s shows %s at %.2f %.2f %.2f, %.1f units from you, %zu pictures, drawn %.2f units "
-                        "across, at %.0f %% of full: reach %.1f, power %.2f, colour %.2f %.2f %.2f, %s",a,b,c,f.at.x,f.at.y,f.at.z,away,lamp.flames.size(),
-                        l.size,100.f*l.share,l.reach,l.power,lamp.tint[0],lamp.tint[1],lamp.tint[2],took);
+                        "across, at %.1f %% of full: reach %.1f, power %.2f, colour %.2f %.2f %.2f, %s%s",a,b,c,f.at.x,f.at.y,f.at.z,away,lamp.flames.size(),
+                        l.size,100.f*l.share,l.reach,l.power,lamp.tint[0],lamp.tint[1],lamp.tint[2],took,last);
                 }
                 for (const PieceLamp &l:piece_lamps_) {
                     const float away=sqrtf(d2(l.at,light_centre_));
