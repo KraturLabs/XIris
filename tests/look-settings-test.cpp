@@ -1444,7 +1444,7 @@ int main() {
             t.look = 1, t.traced = 0;
             CHECK(look_traced_dlss(t) == 0);
         }
-        // Local Light Intensity at 0 %: our lamps stay on, dark (0 itself would hand characters back the game's lamp light).
+        // Lamp & Torch Intensity at 0 %: our lamps stay on, dark (0 itself would hand characters back the game's lamp light).
         CHECK(look_lamp_direct(0.f) > 0.f && look_lamp_direct(0.f) < 0.001f && look_lamp_direct(1.5f) == 1.5f);
         CHECK(look_apply_command(w, "traced off") && w.traced == 0 && look_apply_command(w, "traced bounces 1"));
         CHECK(start.traced_dlss == DlssQuality && look_apply_command(w, "dlss traced balanced") && w.traced_dlss == DlssBalanced &&

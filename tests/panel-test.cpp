@@ -91,10 +91,10 @@ int main() {
     unsigned checks = 0;
 #define CHECK(x) do { ++checks; if (!(x)) { std::printf("FAIL %d: %s\n", __LINE__, #x); return 1; } } while (0)
     // The tabs and rows: every tab's labels are each drawn once (ImGui tells rows apart by them), in flat and in VR.
-    CHECK(tabs().size() == 6 && tabs().back().vr && tabs()[0].word == "lighting" && subtabs().size() == 5);
+    CHECK(tabs().size() == 6 && tabs().back().vr && tabs()[0].word == "display" && tabs()[1].word == "lighting" && subtabs().size() == 5);
     int sub = -1, sub2 = -1;
-    CHECK(tab_of("pt", &sub) == 0 && sub == 4 && tab_of("traced", &sub2) == 0 && sub2 == 4 && tab_of("nothing") == -1);
-    CHECK(tab_of("sun", &sub) == 0 && sub == 0 && tab_of("ao", &sub) == 0 && sub == 1 && tab_of("display", &sub) == 1 && sub == -1);
+    CHECK(tab_of("pt", &sub) == 1 && sub == 4 && tab_of("traced", &sub2) == 1 && sub2 == 4 && tab_of("nothing") == -1);
+    CHECK(tab_of("sun", &sub) == 1 && sub == 0 && tab_of("ao", &sub) == 1 && sub == 1 && tab_of("display", &sub) == 0 && sub == -1);
     CHECK(local("show_fps") && remembered("show_fps") && !remembered("headset_level") && command("nothing", "1").empty());
     CHECK(headset("headset_level") && headset_line("headset_level", "1") == "level 1" && headset_actions("headset_recenter"));
     for (const char *vr : { "0", "1" })
@@ -482,7 +482,7 @@ int main() {
         ImDrawData *d = frame();
         CHECK(d && d->TotalVtxCount > 0);
         CHECK(ImGui::GetIO().Fonts->Fonts.Size == 1);
-        CHECK(tabs()[1].title == "Display");
+        CHECK(tabs()[0].title == "Display");
     }
     // Language persists PC-wide before login, across character login, and across Reset to Defaults (never in character file).
     sent.clear();
@@ -490,7 +490,7 @@ int main() {
     CHECK(command("lang zh") == 1);
     frame();
     CHECK(read(settings / L"language.txt") == "2\n");
-    CHECK(tabs()[1].title == "自定义显示");
+    CHECK(tabs()[0].title == "自定义显示");
     CHECK(std::string(tr("Settings for %s.")) == "当前角色配置：%s");   // field-width override dropped
     CHECK(std::string(tr("%.0f%% darker")) == "变暗 %.0f%%");          // lone-% override dropped
     CHECK(std::string(tr("V-Sync")) == "垂直同步 (V-Sync)");            // stray-%s override dropped
@@ -517,7 +517,7 @@ int main() {
         CHECK(d && d->TotalVtxCount > 0);
     }
     CHECK(ImGui::GetIO().Fonts->Fonts.Size == 3);
-    CHECK(tabs()[1].title == "表示");
+    CHECK(tabs()[0].title == "表示");
     shutdown();
 
     // Remove test override so full coverage check tests the real shipped zh-CN.txt and ja.txt verbatim.

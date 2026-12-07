@@ -31,7 +31,7 @@ Upscaling=超分辨率
 Sun & Moon=太阳与月亮
 GI=全局光照
 Shadows & AO=阴影与 AO
-Local Lights=局部光源
+Lamps & Torches=灯具与火把
 Path Tracing=路径追踪
 Effects=氛围与特效
 Diagnostics=诊断视图
@@ -209,7 +209,7 @@ How much bounced light takes the color of what it bounced off (red brick gives r
 %lld lamps and torches near you light the probes.=附近有 %lld 盏灯具与火把正在照亮 GI 探针。
 Lamp GI Intensity=灯具 GI 强度
 How strongly lamps and torches near you light the walls and floors the light probes see, so their light spreads into covered streets and corners (the nearest 32 at a time). 100%: the game's own strength. 0%: none.=附近灯具和火把照亮 GI 探针所见墙面与地面的强度，使其光线扩散到有顶棚的街道和角落（每次最近的 32 个）。100%：游戏原版强度。0%：无。
-With path tracing: lamps are traced at Local Light Intensity; this changes only their light on trees and plants, after the last traced bounce (Light Bounces, Quality tab) and in reflections.=路径追踪下：灯具本身按局部光源强度追踪；此项只改变它们照在树木与植物上的光、最后一次追踪反弹之后的光（质量选项卡中的光线反弹次数）以及反射中的光。
+With path tracing: lamps are traced at Lamp & Torch Intensity; this changes only their light on trees and plants, after the last traced bounce (Light Bounces, Quality tab) and in reflections.=路径追踪下：灯具本身按灯具与火把强度追踪；此项只改变它们照在树木与植物上的光、最后一次追踪反弹之后的光（质量选项卡中的光线反弹次数）以及反射中的光。
 Ambient Light=环境光
 Ambient Light Through GI=通过 GI 接管环境光
 The game's own ambient light is no longer painted on the scenery: the light probes carry it, so it reaches into corners and changes smoothly through doorways. Path Tracing needs it.=不再将游戏原版平涂环境光直接画在场景上，而是交由 GI 探针传递，使角落与门洞过渡自然。路径追踪必须开启此项。
@@ -245,8 +245,8 @@ AO Radius=AO 半径
 How far away something still counts as closing a spot in. Small: thin lines in creases. Large: wide, soft shading.=遮蔽检测距离。小数值勾勒细腻折痕，大数值形成宽广柔和阴影。
 Path Tracing shades them itself=路径追踪自带角色遮蔽
 
-# ---- Tab: Local Lights ----
-Ray-Traced Local Lights=光追局部光源
+# ---- Tab: Lamps & Torches ----
+Ray-Traced Lamps & Torches=光追灯具与火把
 XIris works out each lamp's light at every point of the ground, walls and buildings, and a ray decides whether the lamp reaches it: lamp shadows, and light that fades out smoothly. Off: the game's lamp light, which shines through walls.=逐点计算每盏灯对地面、墙体与建筑的照明并用光追投射灯影，光照自然衰减，不再穿墙。关闭则恢复原版穿墙灯光。
 Lanterns Glow From Within=灯笼内部自发光
 A lantern's glass glows evenly with its own lamp's light, like a bulb, whichever way it faces. Its bracket and everything around it keep ordinary light.=让灯笼玻璃罩像灯泡一样被自身灯光均匀点亮，支架与周围保持正常受光。
@@ -266,9 +266,9 @@ In zones with no sun or moon: how much of the game's fixed light, and of Minimum
 Indoor Character Brightness=室内角色亮度
 In zones with no sun or moon: how much of the game's fixed light characters keep. Lower lets XIris's lamps show on them. 100%: as the game lights them.=纯无日月区域中角色保留原版固定光的比例。调低后 XIris 灯光会更明显地照在角色身上。100% 为原版亮度。
 The three above don't work here: this zone has a sun and moon.=以上三项在当前区域不生效：本区域拥有太阳与月亮。
-Local Light Intensity=局部光源强度
+Lamp & Torch Intensity=灯具与火把强度
 100%: the game's own strength.=100% 为游戏原版灯光强度。
-Local Light Range=局部光源照射范围
+Lamp & Torch Range=灯具与火把照射范围
 How far a lamp's light carries. 100% fades out where the game stops it; higher lets it thin out farther away, as real light does.=灯光传播距离。100% 为原版截断距离，调高可像真实灯光一样向远处柔和衰减。
 Light Source Size=光源物理尺寸
 How wide a lamp is, which sets how soft its shadows are. 0: a point of light, hard edges.=决定灯具阴影边缘的柔和程度。0 为点光源硬阴影。
@@ -297,7 +297,7 @@ How many bounces are traced ray by ray before the light probes take over. More: 
 Character Brightness=路径追踪角色亮度
 How bright characters are under path tracing, the sun and moon on them included. 100%: as bright as without path tracing.=路径追踪下角色的亮度（含太阳与月亮的光）。100% 与非路径追踪亮度相同。
 Not in this zone: Indoor Character Brightness (Light tab) sets characters here.=当前区域不生效：此处角色亮度由“室内角色亮度”（光线选项卡）设置。
-Local Light Sampling=局部光源采样方式
+Lamp & Torch Sampling=灯具与火把采样方式
 Every Lamp in Range=范围内全部灯具
 1 per Pixel=每像素采样 1 盏
 2 per Pixel=每像素采样 2 盏
@@ -342,7 +342,7 @@ Stabilize Distant Glows=稳定远景辉光朝向
 Each big card faces your character instead, at the lean it has from the usual camera height, so its light holds still. Off: as the game draws them.=让远景辉光片始终朝向角色而非随视角晃动。关闭则保持游戏原版方式。
 Not in VR: each eye turns them to itself=VR 模式下左右眼各自朝向不同，不支持
 Lamp Glow Cards=原版灯具光晕片
-The game's flat orange glow around lamps and torches: a card turned to face the camera, so it swings as you turn. Off: only the lamp's own light and flame. Needs Ray-Traced Local Lights (without them, the cards are all the light a lamp has).=原版路灯与火把周围面向镜头的橙色扁平光晕片。关闭后仅保留 XIris 真实灯光与火焰（需先开启光追局部光源）。
+The game's flat orange glow around lamps and torches: a card turned to face the camera, so it swings as you turn. Off: only the lamp's own light and flame. Needs Ray-Traced Lamps & Torches (without them, the cards are all the light a lamp has).=原版路灯与火把周围面向镜头的橙色扁平光晕片。关闭后仅保留 XIris 真实灯光与火焰（需先开启光追灯具与火把）。
 PS2-Style Gear Shine=PS2 风格装备高光
 Reflective gear (plate, helmets) shines as the PS2 drew it. Off: the PC game's own, which adds half.=让金属板甲、头盔等反光装备呈现 PS2 版的明亮高光效果。关闭则使用 PC 版偏弱高光。
 Partly: only in reflections=部分生效：仅在反射中生效
@@ -484,7 +484,7 @@ Ray-traced lighting and upscaling have stopped. They restart by themselves withi
 Lighting=光照
 Shadow Maps=阴影贴图
 Ray Tracing=光线追踪
-Which lighting XIris draws. Off: the game's own. Shadow Maps: real sun and moon shadows, on any graphics card. Ray Tracing: traced shadows, global illumination, local lights and AO. Path Tracing: every light traced at every pixel, the most demanding. Each setting keeps one value in every mode: switching changes no value.=XIris 绘制的光照方式。关闭：游戏原版光照。阴影贴图：真实的太阳与月亮阴影，任何显卡均可。光线追踪：光追阴影、全局光照、局部光源与 AO。路径追踪：每个像素追踪所有光线，性能需求最高。每项设置在所有模式下共用同一个值：切换模式不会改变任何数值。
+Which lighting XIris draws. Off: the game's own. Shadow Maps: real sun and moon shadows, on any graphics card. Ray Tracing: traced shadows, global illumination, lamps and torches, and AO. Path Tracing: every light traced at every pixel, the most demanding. Each setting keeps one value in every mode: switching changes no value.=XIris 绘制的光照方式。关闭：游戏原版光照。阴影贴图：真实的太阳与月亮阴影，任何显卡均可。光线追踪：光追阴影、全局光照、灯具与火把与 AO。路径追踪：每个像素追踪所有光线，性能需求最高。每项设置在所有模式下共用同一个值：切换模式不会改变任何数值。
 This graphics card can't ray trace: Shadow Maps run instead. Your choice stays for a card that can.=此显卡不支持光线追踪：改用阴影贴图。你的选择会保留，供支持的显卡使用。
 What the chosen lighting costs, in one step. It sets the expensive switches (soft shadows, GI, every lamp, AO, volumetric light, path tracing bounces and lamp sampling); brightness and colour dials stay as you set them. Custom: one of them changed since.=一键设定所选光照的性能开销。它会设置开销较大的开关（软阴影、GI、全部灯具、AO、体积光、路径追踪反弹次数与灯光采样）；亮度和颜色调节保持你的设定。自定义：之后改动过其中某项。
 Path Tracing uses its own upscaling mode while it runs: %s (Path Tracing, Quality).=路径追踪运行时使用其专属超分模式：%s（路径追踪 > 质量）。

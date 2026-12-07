@@ -31,7 +31,7 @@ Upscaling=超解像
 Sun & Moon=太陽と月
 GI=GI (大域照明)
 Shadows & AO=影と AO
-Local Lights=ローカルライト
+Lamps & Torches=ランプ・松明
 Path Tracing=パストレーシング
 Effects=エフェクト
 Diagnostics=診断表示
@@ -209,7 +209,7 @@ How much bounced light takes the color of what it bounced off (red brick gives r
 %lld lamps and torches near you light the probes.=周辺 %lld 個のランプ・松明が GI プローブを照らしています。
 Lamp GI Intensity=ランプ GI 強度
 How strongly lamps and torches near you light the walls and floors the light probes see, so their light spreads into covered streets and corners (the nearest 32 at a time). 100%: the game's own strength. 0%: none.=近くのランプや松明が、GI プローブの見る壁や床をどれだけ照らすか。その光が屋根付きの通りや隅へ広がります（一度に近い 32 個まで）。100%：ゲーム本来の強さ。0%：なし。
-With path tracing: lamps are traced at Local Light Intensity; this changes only their light on trees and plants, after the last traced bounce (Light Bounces, Quality tab) and in reflections.=パストレーシング時：ランプ自体はローカルライト強度でトレースされます。これが変えるのは、木や植物に当たる光、最後にトレースしたバウンス以降の光（クオリティタブの光バウンス回数）、反射の中の光だけです。
+With path tracing: lamps are traced at Lamp & Torch Intensity; this changes only their light on trees and plants, after the last traced bounce (Light Bounces, Quality tab) and in reflections.=パストレーシング時：ランプ自体はランプ・松明の強度でトレースされます。これが変えるのは、木や植物に当たる光、最後にトレースしたバウンス以降の光（クオリティタブの光バウンス回数）、反射の中の光だけです。
 Ambient Light=環境光
 Ambient Light Through GI=GI による環境光管理
 The game's own ambient light is no longer painted on the scenery: the light probes carry it, so it reaches into corners and changes smoothly through doorways. Path Tracing needs it.=ゲーム本来の均一環境光をプローブ経由へ置き換え、角や出入口を自然に繋ぎます。パストレーシングに必須。
@@ -245,8 +245,8 @@ AO Radius=AO 半径
 How far away something still counts as closing a spot in. Small: thin lines in creases. Large: wide, soft shading.=遮蔽を検出する範囲。小さいと細かい溝の影、大きいと広い柔らかな陰影になります。
 Path Tracing shades them itself=パストレーシングが自動で陰影を計算します
 
-# ---- Tab: Local Lights ----
-Ray-Traced Local Lights=レイトレース ローカルライト
+# ---- Tab: Lamps & Torches ----
+Ray-Traced Lamps & Torches=レイトレース ランプ・松明
 XIris works out each lamp's light at every point of the ground, walls and buildings, and a ray decides whether the lamp reaches it: lamp shadows, and light that fades out smoothly. Off: the game's lamp light, which shines through walls.=街灯や松明をレイトレースで計算し、壁を貫通せず自然な影と減衰を表現します。
 Lanterns Glow From Within=ランタンの内部発光
 A lantern's glass glows evenly with its own lamp's light, like a bulb, whichever way it faces. Its bracket and everything around it keep ordinary light.=ランタンのガラス面が電球のように内側から均一に光るようにします。
@@ -266,9 +266,9 @@ In zones with no sun or moon: how much of the game's fixed light, and of Minimum
 Indoor Character Brightness=屋内のキャラクター明るさ
 In zones with no sun or moon: how much of the game's fixed light characters keep. Lower lets XIris's lamps show on them. 100%: as the game lights them.=太陽・月のないエリアで、キャラクターに残す元の固定光の割合。下げると XIris のランプ光がキャラクターに映ります。100% で元の明るさです。
 The three above don't work here: this zone has a sun and moon.=上の 3 項目はこのエリアでは無効です（太陽・月のあるエリア）。
-Local Light Intensity=ローカルライト強度
+Lamp & Torch Intensity=ランプ・松明の強度
 100%: the game's own strength.=100% がゲーム標準の明るさです。
-Local Light Range=ローカルライト到達距離
+Lamp & Torch Range=ランプ・松明の到達距離
 How far a lamp's light carries. 100% fades out where the game stops it; higher lets it thin out farther away, as real light does.=ランプの光が届く距離。上げると現実の光のように遠くまで滑らかに減衰します。
 Light Source Size=光源サイズ
 How wide a lamp is, which sets how soft its shadows are. 0: a point of light, hard edges.=ランプ光源の広がり（影の柔らかさ）。0 で点光源の硬い影になります。
@@ -297,7 +297,7 @@ How many bounces are traced ray by ray before the light probes take over. More: 
 Character Brightness=キャラクター明るさ
 How bright characters are under path tracing, the sun and moon on them included. 100%: as bright as without path tracing.=パストレーシング時のキャラクターの明るさ（太陽・月の光を含む）。100% で非パストレーシングと同等の明るさになります。
 Not in this zone: Indoor Character Brightness (Light tab) sets characters here.=このエリアでは無効：キャラクターは「屋内のキャラクター明るさ」（ライトタブ）で設定します。
-Local Light Sampling=ローカルライトサンプリング
+Lamp & Torch Sampling=ランプ・松明のサンプリング
 Every Lamp in Range=範囲内の全ランプ
 1 per Pixel=ピクセル毎 1 灯
 2 per Pixel=ピクセル毎 2 灯
@@ -342,7 +342,7 @@ Stabilize Distant Glows=遠景グロウの向きを安定化
 Each big card faces your character instead, at the lean it has from the usual camera height, so its light holds still. Off: as the game draws them.=遠景グロウ板がカメラ回転で揺れないようキャラクター向きに安定化します。
 Not in VR: each eye turns them to itself=VR 非対応（左右の目で向きが異なるため）
 Lamp Glow Cards=ランプの元のグロウ板
-The game's flat orange glow around lamps and torches: a card turned to face the camera, so it swings as you turn. Off: only the lamp's own light and flame. Needs Ray-Traced Local Lights (without them, the cards are all the light a lamp has).=街灯や松明周囲の元の平面グロウ板を表示します。オフで XIris のリアルな光と炎のみになります。
+The game's flat orange glow around lamps and torches: a card turned to face the camera, so it swings as you turn. Off: only the lamp's own light and flame. Needs Ray-Traced Lamps & Torches (without them, the cards are all the light a lamp has).=街灯や松明周囲の元の平面グロウ板を表示します。オフで XIris のリアルな光と炎のみになります。
 PS2-Style Gear Shine=PS2 風装備グロス
 Reflective gear (plate, helmets) shines as the PS2 drew it. Off: the PC game's own, which adds half.=金属装備などの環境光沢を PS2 版と同等の強さで再現します。
 Partly: only in reflections=一部のみ適用：反射内のみ
@@ -484,7 +484,7 @@ Ray-traced lighting and upscaling have stopped. They restart by themselves withi
 Lighting=ライティング
 Shadow Maps=シャドウマップ
 Ray Tracing=レイトレーシング
-Which lighting XIris draws. Off: the game's own. Shadow Maps: real sun and moon shadows, on any graphics card. Ray Tracing: traced shadows, global illumination, local lights and AO. Path Tracing: every light traced at every pixel, the most demanding. Each setting keeps one value in every mode: switching changes no value.=XIris が描くライティングの種類。オフ：ゲーム本来のライティング。シャドウマップ：太陽と月の本物の影（どのグラフィックカードでも可）。レイトレーシング：レイトレースによる影、大域照明、ローカルライト、AO。パストレーシング：すべての光を全ピクセルでトレース（最も重い）。各設定の値はどのモードでも共通で、切り替えても値は変わりません。
+Which lighting XIris draws. Off: the game's own. Shadow Maps: real sun and moon shadows, on any graphics card. Ray Tracing: traced shadows, global illumination, lamps and torches, and AO. Path Tracing: every light traced at every pixel, the most demanding. Each setting keeps one value in every mode: switching changes no value.=XIris が描くライティングの種類。オフ：ゲーム本来のライティング。シャドウマップ：太陽と月の本物の影（どのグラフィックカードでも可）。レイトレーシング：レイトレースによる影、大域照明、ランプ・松明、AO。パストレーシング：すべての光を全ピクセルでトレース（最も重い）。各設定の値はどのモードでも共通で、切り替えても値は変わりません。
 This graphics card can't ray trace: Shadow Maps run instead. Your choice stays for a card that can.=このグラフィックカードはレイトレーシングに対応していないため、代わりにシャドウマップで描画します。選択は対応カードのために保持されます。
 What the chosen lighting costs, in one step. It sets the expensive switches (soft shadows, GI, every lamp, AO, volumetric light, path tracing bounces and lamp sampling); brightness and colour dials stay as you set them. Custom: one of them changed since.=選んだライティングの負荷を一括で設定します。負荷の大きい項目（ソフトシャドウ、GI、全ランプ、AO、ボリューメトリックライト、パストレーシングのバウンス数とランプのサンプリング）を切り替え、明るさや色の設定はそのまま残ります。カスタム：その後いずれかを変更した状態。
 Path Tracing uses its own upscaling mode while it runs: %s (Path Tracing, Quality).=パストレーシング中は専用の超解像モードを使用します：%s（パストレーシング、クオリティ）。

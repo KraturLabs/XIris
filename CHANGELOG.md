@@ -26,6 +26,9 @@
 - The game's daylight patches at doorways, cave mouths and tunnels are drawn again under Shadow Maps, which has no GI to
   light those places in their place, and stay left out under Ray Tracing and Path Tracing. The Experimental tab, which
   held only that switch, is gone.
+- Local Lights is now **Lamps & Torches**, with Ray-Traced Lamps & Torches, Lamp & Torch Intensity, Lamp & Torch Range
+  and (path tracing) Lamp & Torch Sampling. Display is the panel's first tab, so Panel Size is easy to find; the
+  lighting's tab comes after it.
 - Long notes and status lines in the panel wrap instead of stretching it. Diagnostics says what Surface Normals' colors
   and Material Map Coverage's material colors mean.
 

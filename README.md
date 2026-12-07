@@ -34,7 +34,7 @@ Open the settings panel with `/xiris` in Ashita or `//xiris` in Windower. Under 
 
 - **Sun and moon shadows.** Buildings, foliage, fences and on-screen characters cast shadows that follow the time of day. Choose crisp or soft edges. Graphics cards without ray tracing use shadow maps automatically.
 - **Global illumination (GI):** Light bounces off walls and ground, brightens shaded areas and carries the colors of nearby surfaces. Skylight adds natural ambient lighting.
-- **Ray-traced local lights:** Lamps and torches illuminate their surroundings and cast shadows instead of shining through walls. Missing lamp lights are restored, and glowing crystals, including Home Points, Waypoints, Ethereal Ingresses and Veridical Confluxes, can give off light in their own colour. Existing window lights are supported too.
+- **Ray-traced lamps and torches:** Lamps and torches illuminate their surroundings and cast shadows instead of shining through walls. Missing lamp lights are restored, and glowing crystals, including Home Points, Waypoints, Ethereal Ingresses and Veridical Confluxes, can give off light in their own colour. Existing window lights are supported too.
 - **Spell and ability lighting:** Spells, job abilities, weapon skills and monster attacks cast colored light and shadows on nearby surfaces. This feature works, but is still being refined to look more natural.
 - **Ambient occlusion (AO):** Adds subtle shading where surfaces meet, such as corners, underneath objects and around character equipment.
 - **Day and night lighting:** Smooth sunrises and sunsets, moving shadows and adjustable nighttime darkness, while lamps and torches retain their light.
@@ -47,9 +47,9 @@ Indoor zones can retain their original lighting style.
 
 ### Ray tracing, shadow maps and path tracing
 
-XIris's ray-traced lighting checks whether light from the sun, moon and local light sources reaches a surface, producing accurate shadows. Indirect light bouncing between surfaces is estimated.
+XIris's ray-traced lighting checks whether light from the sun, moon, lamps and torches reaches a surface, producing accurate shadows. Indirect light bouncing between surfaces is estimated.
 
-**Shadow maps** give graphics cards without ray tracing sun and moon shadows. XIris draws the scenery, foliage, fences and on-screen characters from the sun's or moon's side into four maps that follow the camera, and checks each point against them instead of tracing a ray. Soft edges and light shafts work with them. Global illumination, ambient occlusion, ray-traced local lights and path tracing still need ray tracing, and the settings panel greys them. XIris picks shadow maps on its own when the card cannot ray-trace; on a card that can, choose **Shadow Maps** under **Lighting**.
+**Shadow maps** give graphics cards without ray tracing sun and moon shadows. XIris draws the scenery, foliage, fences and on-screen characters from the sun's or moon's side into four maps that follow the camera, and checks each point against them instead of tracing a ray. Soft edges and light shafts work with them. Global illumination, ambient occlusion, ray-traced lamps and torches and path tracing still need ray tracing, and the settings panel greys them. XIris picks shadow maps on its own when the card cannot ray-trace; on a card that can, choose **Shadow Maps** under **Lighting**.
 
 **Path tracing** goes further by tracing light bounce by bounce, producing more detailed indirect lighting and reflections. It is the most demanding lighting mode, and it works with either upscaler: with DLSS, NVIDIA Ray Reconstruction removes its grain; with FSR, XIris's own grain filter does, so path tracing is not limited to NVIDIA. On Radeon RX 9000 cards and newer, AMD's FSR Ray Regeneration can remove the grain instead (an option, off by default). Path tracing always has its own upscaling mode (Quality at first, on its Quality tab), so it runs with the Upscaling tab off too. Surface reflections and water reflections (in supported areas) are optional.
 
@@ -80,7 +80,7 @@ See [Settings](docs/SETTINGS.md) for more details.
 
 - Windows 10 or 11 and a Direct3D 12-compatible graphics card. Windows 10 should work but has not been tested.
 - [Ashita v4](https://www.ashitaxi.com/) or [Windower 4](https://www.windower.net/). Windower support is newer and less extensively tested.
-- DirectX Raytracing Tier 1.1 support for the full enhanced lighting. Without it, sun and moon shadows come from shadow maps; GI, AO, ray-traced local lights and path tracing need ray tracing. Not required for playing with the original lighting.
+- DirectX Raytracing Tier 1.1 support for the full enhanced lighting. Without it, sun and moon shadows come from shadow maps; GI, AO, ray-traced lamps and torches and path tracing need ray tracing. Not required for playing with the original lighting.
 - A compatible NVIDIA graphics card for DLSS and NVIDIA Frame Generation. AMD FSR and FSR Frame Generation run on any Direct3D 12 graphics card, and path tracing runs with either.
 
 **Tested so far:** NVIDIA RTX 5090 with Ashita v4, including FSR, FSR Frame Generation and path tracing with FSR. Shadow maps were also tested on integrated AMD Radeon graphics, with ray tracing switched off as on a card without it. Other AMD and Intel graphics cards have not yet been tested.

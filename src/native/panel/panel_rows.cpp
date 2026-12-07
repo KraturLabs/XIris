@@ -194,7 +194,7 @@ std::vector<Row> top(const C &c) {
     const std::string *pt = c.get("state_traced");
     R mode = choice("lighting", "Lighting", { { 0, "Off (Game's Lighting)" }, { 1, "Shadow Maps" }, { 2, "Ray Tracing" }, { 3, "Path Tracing" } },
         "Which lighting XIris draws. Off: the game's own. Shadow Maps: real sun and moon shadows, on any graphics card. Ray "
-        "Tracing: traced shadows, global illumination, local lights and AO. Path Tracing: every light traced at every pixel, "
+        "Tracing: traced shadows, global illumination, lamps and torches, and AO. Path Tracing: every light traced at every pixel, "
         "the most demanding. Each setting keeps one value in every mode: switching changes no value.").off(look_off);
     const unsigned kinds = unsigned(c.num("state_sun_features"));
     for (Item &it : mode.items)
@@ -397,7 +397,7 @@ std::vector<Row> bounce(const C &c) {
         slider("bounce_lamp_strength", "Lamp GI Intensity", 0, 300, PCT, 100, "How strongly lamps and torches near you "
             "light the walls and floors the light probes see, so their light spreads into covered streets and corners (the "
             "nearest 32 at a time). 100%: the game's own strength. 0%: none.").indent(1).off(b)
-            .part("With path tracing: lamps are traced at Local Light Intensity; this changes only their light on trees and "
+            .part("With path tracing: lamps are traced at Lamp & Torch Intensity; this changes only their light on trees and "
                   "plants, after the last traced bounce (Light Bounces, Quality tab) and in reflections."),
         state(c.on("sun_bounce") && c.num("bounce_lamp_strength") > 0 && s == "on"
             ? f(tr("%lld lamps and torches near you light the probes."), (long long)c.num("state_bounce_lamps")) : ""),
@@ -438,7 +438,7 @@ std::vector<Row> shade(const C &c) {
 std::vector<Row> lamps(const C &c) {
     const bool off = !c.on("lamps_own");
     return {
-        toggle("lamps_own", "Ray-Traced Local Lights", "XIris works out each lamp's light at every point of the ground, "
+        toggle("lamps_own", "Ray-Traced Lamps & Torches", "XIris works out each lamp's light at every point of the ground, "
             "walls and buildings, and a ray decides whether the lamp reaches it: lamp shadows, and light that fades out "
             "smoothly. Off: the game's lamp light, which shines through walls."),
         toggle("lamps_body", "Lanterns Glow From Within", "A lantern's glass glows evenly with its own lamp's light, like a "
@@ -465,8 +465,8 @@ std::vector<Row> lamps(const C &c) {
             "lights them.").indent(2).off(!c.on("lamps_indoors")),
         state(c.on("lamps_indoors") && c.is("state_zone_sky", "1") ? "The three above don't work here: this zone has a sun "
             "and moon." : ""),
-        slider("lamp_strength", "Local Light Intensity", 0, 300, PCT, 100, "100%: the game's own strength.").indent(1).off(off),
-        slider("lamp_reach", "Local Light Range", 100, 400, PCT, 100, "How far a lamp's light carries. 100% fades out where "
+        slider("lamp_strength", "Lamp & Torch Intensity", 0, 300, PCT, 100, "100%: the game's own strength.").indent(1).off(off),
+        slider("lamp_reach", "Lamp & Torch Range", 100, 400, PCT, 100, "How far a lamp's light carries. 100% fades out where "
             "the game stops it; higher lets it thin out farther away, as real light does.").indent(1).off(off),
         slider("lamp_size", "Light Source Size", 0, 1, "%.2f units", 1, "How wide a lamp is, which sets how soft its "
             "shadows are. 0: a point of light, hard edges.").indent(1).off(off).step(0.05),
@@ -499,7 +499,7 @@ std::vector<Row> traced(const C &c) {
         slider("traced_bodies", "Character Brightness", 50, 300, PCT, 100, "How bright characters are under path "
             "tracing, the sun and moon on them included. 100%: as bright as without path tracing.").indent(1).off(off || kept),
         state(!off && kept ? "Not in this zone: Indoor Character Brightness (Light tab) sets characters here." : ""),
-        choice("traced_lamps", "Local Light Sampling", { { 0, "Every Lamp in Range" }, { 1, "1 per Pixel" },
+        choice("traced_lamps", "Lamp & Torch Sampling", { { 0, "Every Lamp in Range" }, { 1, "1 per Pixel" },
             { 2, "2 per Pixel" } }, "Per pixel: each pixel traces one or two lamps, picked by how much light they would "
             "give, so the cost no longer grows with the number of lamps.").indent(1).off(off),
         choice("traced_preset", "Ray Reconstruction Model", { { 0, "NVIDIA Default" }, { 1, "Preset D" }, { 2, "Preset E" },
@@ -545,8 +545,8 @@ std::vector<Row> effects(const C &c) {
             "from the usual camera height, so its light holds still. Off: as the game draws them.")
             .indent(1).off(c.num("glows") == 0).vr_why("Not in VR: each eye turns them to itself").any_card(),
         toggle("lamp_halos", "Lamp Glow Cards", "The game's flat orange glow around lamps and torches: a card turned to "
-            "face the camera, so it swings as you turn. Off: only the lamp's own light and flame. Needs Ray-Traced Local "
-            "Lights (without them, the cards are all the light a lamp has).").off(!c.on("lamps_own") || !sun || !c.on("sun_own")).rays(),
+            "face the camera, so it swings as you turn. Off: only the lamp's own light and flame. Needs Ray-Traced Lamps & "
+            "Torches (without them, the cards are all the light a lamp has).").off(!c.on("lamps_own") || !sun || !c.on("sun_own")).rays(),
         heading("Cel Shading"),
         toggle("cel", "Cel Shading (Toon)", "A drawn look: inked outlines and light painted in flat tones. Off: none of "
             "it, whatever the settings below. Menus and names are not affected.").vr_why(CEL_VR).any_card(),
@@ -707,7 +707,7 @@ std::vector<Row> vr(const C &c) {
     };
 }
 
-// Rows that need ray tracing: marked so, or on the tabs of light that needs rays (GI, local lights, path tracing), but for
+// Rows that need ray tracing: marked so, or on the tabs of light that needs rays (GI, lamps, path tracing), but for
 // what works on any card and the indoor zones' own light.
 bool needs_rays(const Row &r, const std::string &from) {
     const bool indoor = r.key == "lamps_indoors" || r.key == "lamps_indoor_light" || r.key == "lamps_indoor_characters";
@@ -727,7 +727,7 @@ const std::unordered_map<std::string, std::vector<Section>> &layouts() {
               { "sun_tilt", "sun_horizon", ">sun_horizon_height", "sun_rock", ">rock_soft" }, nullptr },
             { "Global Illumination", { "sun_bounce", "bounce_strength" },
               { "bounce_sky", "bounce_back", "bounce_colour", "bounce_lamp_strength" }, nullptr },
-            { "Local Lights", { "lamps_own", "lamp_strength", "lamps_all" },
+            { "Lamps & Torches", { "lamps_own", "lamp_strength", "lamps_all" },
               { "lamp_reach", "lamp_size", "lamps_far", "lamps_body",
                 "lamps_crystals", "lamps_windows", "lamps_plants", "halos" }, nullptr },
             { "Spells & Abilities", { "spell_light", ">spell_reach" }, {}, nullptr },
@@ -781,7 +781,7 @@ double num(const Values &v, const std::string &key) {
 
 // The tabs: the word that opens each (/xiris <word>) and its title. Old words open where their settings are now (tab_of).
 const std::vector<Tab> &tabs() {
-    static const std::vector<Tab> base = { { "lighting", "Lighting" }, { "display", "Display" }, { "dlss", "Upscaling" },
+    static const std::vector<Tab> base = { { "display", "Display" }, { "lighting", "Lighting" }, { "dlss", "Upscaling" },
         { "effects", "Effects" }, { "checks", "Diagnostics" }, { "vr", "VR", true } };
     static std::vector<Tab> cache;
     static unsigned gen = 0;
@@ -805,7 +805,7 @@ int tab_of(const std::string &word, int *sub) {
     for (size_t i = 0; i < subtabs().size(); ++i)
         if (subtabs()[i].word == name) {
             if (sub) *sub = int(i);
-            return 0;   // (the lighting tab, tabs()'s first)
+            return tab_of("lighting");   // (the lighting tab)
         }
     for (size_t i = 0; i < tabs().size(); ++i)
         if (tabs()[i].word == name) return int(i);
