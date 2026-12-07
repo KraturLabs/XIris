@@ -2,9 +2,39 @@
 
 ## Unreleased
 
+- A new settings panel layout. **Lighting**, at the top, picks Off (the game's own lighting), Shadow Maps, Ray Tracing or
+  Path Tracing; Quality Preset, under it, sets what that lighting costs. The lighting's settings sit on one tab named after
+  it, in Light, Shadows, Brightness, Surfaces and (with path tracing) Quality, and each mode shows only what it can use.
+  Each setting keeps one value in every mode: switching changes no value. Finer settings wait in a Fine-tune fold where a
+  section has three or more; a changed setting shows a reset mark (↺) that puts it back to its preset's value; on-off
+  switches sit two to a line; help is a small `?` after a setting's name.
+- Path tracing always has its own upscaling mode, starting at Quality, also when the Upscaling tab is off. A character
+  saved with it following the Upscaling tab takes that tab's mode, or Quality if it was off.
+- Sharpening starts at 10 % (was 30 %). A saved 30 % becomes 10 %; any other value stays.
+- Character Self-Glow is now Avatar & Monster Glow, with help that says what it is: the glow some avatars, trusts and
+  monsters have in the game, kept under XIris's light. Players are not affected.
+- PS2-Style Gear Shine, Ambient Light Through GI, Minimum Light (Older Mode) and GI in Caves & Indoor Zones are gone from
+  the panel: Gear Shine stays off and Ambient Light Through GI on, as they started; the other two only worked with it off.
+- Fewer switches. Character Shadows, Per-Pixel Character Lighting, Local Lighting on Characters & Foliage and No Fake
+  Sunlight Under Roofs are always on. Character AO now comes with Ambient Occlusion, so Medium shades characters too.
+  Lamps & Torches in GI is Lamp GI Intensity at 0 %; a saved "off" becomes 0 %. Enhanced Sun & Moon Lighting is always on
+  with Ray Tracing and Path Tracing and stays a switch under Shadow Maps, where Shadow Strength shows only with it off.
+  Show Baked Shading leaves Diagnostics (Baked Shading at 0 % does the same).
+- More settings stay at their starting values with no switch: Foliage & Fence Shadows and Foliage Self-Shadowing (100 %),
+  Sunlight in Covered Areas, Light at the Visible Flame, Add Missing Lamp Lights, One Light per Lamp, Light Dark Lantern
+  Copies, GI Response Speed (50 %), and path tracing's Directional Skylight (100 %) and Use the Game's Sky Colors.
+- The game's daylight patches at doorways, cave mouths and tunnels are drawn again under Shadow Maps, which has no GI to
+  light those places in their place, and stay left out under Ray Tracing and Path Tracing. The Experimental tab, which
+  held only that switch, is gone.
+- Local Lights is now **Lamps**, with Ray-Traced Lamps, Lamp Intensity, Lamp Range, Lamp Size, Lamp Draw Distance and
+  (path tracing) Lamp Sampling. Display is the panel's first tab, so Panel Size is easy to find; the
+  lighting's tab comes after it.
+- Long notes and status lines in the panel wrap instead of stretching it. Diagnostics says what Surface Normals' colors
+  and Material Map Coverage's material colors mean.
+
 - In caves and indoor zones (Gusgen Mines, for one) with Original Lighting in Indoor Zones on, XIris's lamps and
   torches now light characters as they light the walls around them, as they already did everywhere else. Before,
-  characters there kept only the game's light. Off with Local Lighting on Characters & Foliage.
+  characters there kept only the game's light.
 - Caves and indoor zones have two brightness sliders under Original Lighting in Indoor Zones: Indoor Wall Brightness
   (the old Original Indoor Brightness) and Indoor Character Brightness, new, starting at 75 %. Before, characters kept
   all of the zone's light and stood out brighter than the cave around them, so a lamp's light hardly showed on them.

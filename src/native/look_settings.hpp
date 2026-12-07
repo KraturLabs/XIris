@@ -92,7 +92,7 @@ struct LookOptions {
     // covered floors and walls after our scenery, take our light's ray too; off, they keep the game's sunlight as before
     // (the rest of our own light unchanged).
     uint32_t sun_layers = 1;
-    // With our own light, those layers drawn at all (the Experimental tab). Off: not drawn, so our own light alone
+    // With our own light, those layers drawn at all (look_always_on: under shadow maps only). Off: not drawn, so our own light alone
     // lights the stone under them. Drawn, they skip the Painted Shade dial: seams, bright patches and pale decals.
     uint32_t sun_layers_drawn = 0;
     // With our own light, on everything: scenery and characters the game
@@ -320,9 +320,9 @@ struct LookOptions {
     // ... the sky by direction, for the traced rays (0: one colour, as the light meters see it; to 1): toward the horizon
     // the hue of the game's haze (its fog colour), overhead what keeps a level floor's light as it was.
     float traced_sky = 1.f;
-    // ... `traced_dlss`: DLSS's mode while path tracing is on (LookDlss; 0: the same as `dlss`). Ray Reconstruction costs
-    // far more at full size than DLSS does (7.7 ms against 1.1 ms at 5 120 x 2 160, 3.8 ms at Quality), so path tracing can
-    // take a mode of its own, as the headset does.
+    // ... `traced_dlss`: DLSS's mode while path tracing is on (LookDlss; 0, an older choice: the same as `dlss`, or Quality
+    // with it off). Ray Reconstruction costs far more at full size than DLSS does (7.7 ms against 1.1 ms at 5 120 x 2 160,
+    // 3.8 ms at Quality), so path tracing has a mode of its own, as the headset does: it never waits for the Upscaling tab.
     uint32_t traced_dlss = 0;
     // Light from the game's effects, with lamps as our own lights (effect_lights.inl): a spell, a job ability, a weapon
     // skill, a monster's or a pet's move lights what is around it, with shadows, in the frame it shows. `spell_light` its
@@ -472,10 +472,34 @@ inline void look_hold_for_check(LookOptions &e) {
     }
     if (e.ao_view) e.ao = 1, e.traced = 0;   // (AO is not drawn under path tracing)
 }
+// What the lighting always has, the panel showing no switch for it (the frame applies it to the choices, after shadow
+// maps are settled for the card): characters in the sun's shadows and casting their own, lit at every pixel and by our
+// lamps as the ground is; the game's sunlit layers only where the sun reaches them; with ray or path tracing, our own sun
+// and moon light (a choice under shadow maps alone, kept for them); lamps in GI by their strength (0: none, no lamp
+// work); AO on characters with AO; trees, plants and fences casting and shading themselves fully, sunlight into
+// covered places through their openings; our lamps at their flames, added where the game has none (one a lamp) and
+// on dark lantern copies; GI following a change at half speed; path tracing's sky by direction in the game's sky
+// colours. The game's painted daylight layers are drawn only under shadow maps (no GI there to light doorways and
+// tunnels in their place). The typed commands still change the choices; these win.
+inline void look_always_on(LookOptions &o) {
+    o.sun_characters = o.bodies_pixel = o.lamps_marked = o.sun_layers = 1;
+    o.sun_cutouts = o.sun_all = 1, o.plant_self = 1.f;
+    o.lamps_place = o.lamps_add = o.lamps_single = o.lamps_models = 1;
+    o.bounce_speed = 0.5f;
+    o.traced_sky = 1.f, o.traced_dome = 1;
+    o.sun_layers_drawn = o.sun_maps;
+    if (o.sun && !o.sun_maps) o.sun_own = 1;
+    o.bounce_lamps = o.bounce_lamp_strength > 0.f;
+    o.ao_bodies = o.ao;
+}
 // What the frame uses: the choices when the master switch is on, today's path when it is off.
 inline LookOptions look_effective(const LookOptions &o) {
     LookOptions e = o;
     look_hold_for_check(e);
+    // Path tracing chosen with the lighting on: what it starts from is on with it (the panel hides their switches
+    // meanwhile), so nothing chosen elsewhere turns it off. The sun's switch (Lighting Off), shadow maps and the master
+    // switch still do.
+    if (e.traced && e.sun && !e.sun_maps) e.sun_own = e.sun_bounce = e.bounce_ours = e.lamps_own = 1;
     // Shadow maps: as on a card without ray tracing (the frame sets them on such a card: look_frame.inl). What needs rays
     // is off, also where a check would hold it on; the views of it fall back to the picture below.
     if (e.sun_maps) e.sun_bounce = e.lamps_own = e.ao = e.ao_view = e.traced = e.traced_view = 0;
@@ -545,28 +569,24 @@ inline LookOptions look_effective(const LookOptions &o) {
     return e;
 }
 // The lamps' strength as the helper is told it: 0 there means "no lamps of ours" (the game's lamp light comes back on
-// characters), so Local Light Intensity at 0 % goes as a hair above it: our lamps stay, dark.
+// characters), so Lamp Intensity at 0 % goes as a hair above it: our lamps stay, dark.
 inline float look_lamp_direct(float strength) { return strength > 0.f ? strength : 1e-4f; }
 // Path tracing's own DLSS mode (flat) where path tracing will run with it, also with the Upscaling tab off; else 0.
 inline uint32_t look_traced_dlss(const LookOptions &o) {
     LookOptions t = o;
     look_hold_for_check(t);   // (a check that holds path tracing on: its own mode too)
-    if (!t.look || !t.traced || !t.traced_dlss || t.traced_dlss >= DlssModes) return 0;
-    t.dlss = t.traced_dlss;
-    return look_effective(t).traced ? t.traced_dlss : 0;
+    if (!t.look || !t.traced) return 0;
+    const uint32_t mode = t.traced_dlss && t.traced_dlss < DlssModes ? t.traced_dlss : t.dlss ? t.dlss : uint32_t(DlssQuality);
+    t.dlss = mode;
+    return look_effective(t).traced ? mode : 0;
 }
 // What path tracing asked for still lacks (look_effective's gate), by the panel's names: "needs A, B", or empty.
 inline std::string look_traced_needs(const LookOptions &o, bool headset) {
     std::string s;
     const auto need = [&s](bool lacking, const char *name) { if (lacking) s += (s.empty() ? "needs " : ", ") + std::string(name); };
-    need(o.sun_maps, "ray tracing (Shadow Maps is on)");
+    need(o.sun_maps, "ray tracing (Shadow Maps is on)");   // (the rest it turns on itself, its own upscaling mode too)
     need(!o.sun, "Sun & Moon Shadows");
-    need(!o.sun_own, "Enhanced Sun & Moon Lighting");
-    need(!o.sun_bounce, "Global Illumination");
-    need(!o.bounce_ours, "Ambient Light Through GI");
-    need(!o.lamps_own, "Ray-Traced Local Lights");
     if (headset) need(!o.vr_dlss, "a VR upscaling mode (the VR tab)");
-    else need(!o.dlss && !(o.traced_dlss && o.traced_dlss < DlssModes), "an upscaling mode (the Upscaling tab, or Path Tracing Upscaling Mode)");
     return s;
 }
 // What the chosen check holds (look_hold_for_check), by the panel's names, for its Diagnostics tab: `on` the switches it
@@ -585,7 +605,7 @@ inline void look_check_holds(const LookOptions &o, std::string &on, std::string 
     static const struct { uint32_t LookOptions::*field; const char *name; } parts[] = {
         {&LookOptions::motion, "Motion Vectors"}, {&LookOptions::sun, "Sun & Moon Shadows"},
         {&LookOptions::sun_own, "Enhanced Sun & Moon Lighting"}, {&LookOptions::sun_bounce, "Global Illumination (GI)"},
-        {&LookOptions::bounce_ours, "Ambient Light Through GI"}, {&LookOptions::lamps_own, "Ray-Traced Local Lights"},
+        {&LookOptions::bounce_ours, "Ambient Light Through GI"}, {&LookOptions::lamps_own, "Ray-Traced Lamps"},
         {&LookOptions::ao, "Ambient Occlusion (AO)"}, {&LookOptions::dlss, "Upscaling (DLAA / Native AA)"},
         {&LookOptions::traced, "Path Tracing"}};
     for (const auto &p : parts) {
@@ -627,7 +647,7 @@ bool look_parse_world(const char *text, uint32_t &world);     // "game", "screen
 LookOptions look_start();
 // Quality presets 1 to 4 (Low, Medium, High, Ultra; `preset low` and so on): what costs the graphics card most, nothing of
 // DLSS, path tracing's switch or the look's dials; and 5, Off (`preset off`, the start): the game's own lighting.
-// look_preset_of: the preset the options match, Off whenever the sun is off, 0 when none (custom).
+// look_preset_of: the preset the options match, also while the sun is off (what it comes back with), 0 when none (custom).
 constexpr unsigned LookPresets = 4, LookPresetOff = 5;
 bool look_preset(LookOptions &o, unsigned preset);
 unsigned look_preset_of(const LookOptions &o);

@@ -17,6 +17,7 @@ std::mutex mutex;
 std::atomic<uint32_t> revision{0};
 bool ready = false;
 LookOptions current, start;   // start: the values at start (look_start, then xiris.ini's), for "defaults"
+LookOptions base;   // start with the last quality preset picked: what one setting goes back to (default_<key>)
 std::string report, state;
 CommandFile commands;
 
@@ -31,11 +32,11 @@ std::string headset_values() {
              o.ui_dist, o.ui_size, o.ui_down, o.labelscale, o.cursorscale, o.level, o.follow, o.scale, o.menu_width, o.menu_height);
     return s;
 }
-// The start values where they differ from the current ones, as default_<key>=<value> lines: the panels put a setting back
-// from them (Reset to Defaults, or one setting at a time). A key not listed is at its start value. (The two lists have the
-// same keys in the same order.)
+// The start values where they differ from the current ones, as default_<key>=<value> lines: the panels put one setting
+// back from them. What a quality preset sets goes back to the last preset picked. A key not listed is at that value. (The
+// two lists have the same keys in the same order.)
 std::string changed_defaults() {
-    const std::string now = look_values(current), was = look_values(start);
+    const std::string now = look_values(current), was = look_values(base);
     std::string out;
     for (size_t a = 0, b = 0; a < now.size() && b < was.size();) {
         const size_t ea = now.find('\n', a), eb = was.find('\n', b);
@@ -121,7 +122,6 @@ bool look_preset(LookOptions &o, unsigned preset) {
     return true;
 }
 unsigned look_preset_of(const LookOptions &o) {
-    if (!o.sun) return LookPresetOff;
     for (unsigned i = 0; i < LookPresets; ++i) {
         const LookPreset &p = kPresets[i];
         if (o.detail == p.detail && o.sun_cutouts == p.sun_cutouts && o.sun_soft == p.sun_soft && o.sun_bounce == p.sun_bounce &&
@@ -137,10 +137,11 @@ LookOptions look_start() {
     LookOptions o;
     o.look = 1;
     o.dlss = DlssOff, o.dlss_last = DlssDlaa;   // (DLSS off until the player picks a mode; "dlss toggle" switches DLAA on)
+    o.traced_dlss = DlssQuality;   // (path tracing's own: about twice as fast as DLAA)
     o.vr_dlss = DlssBalanced;
     o.detail = 1;
     o.aniso = 1;
-    o.sharpen = 0.3f;
+    o.sharpen = 0.1f;
     o.sun = o.sun_own = 1;
     o.rock_soft = 0.1f;
     o.sun_soft = 1, o.sun_size = 0.65f;
@@ -456,7 +457,7 @@ bool look_apply_command(LookOptions &o, const char *line) {
         ok = flag(count, "round", "flat", next.sun_rock);
     } else if (n == 3 && is(verb, "sun") && is(word, "layers")) {   // with it: the game's sun-lit layers take our light too
         ok = flag(count, "off", "on", next.sun_layers);
-    } else if (n == 3 && is(verb, "sun") && is(word, "gamelayers")) {   // those layers drawn at all (Experimental)
+    } else if (n == 3 && is(verb, "sun") && is(word, "gamelayers")) {   // those layers drawn at all (shadow maps: look_always_on)
         ok = flag(count, "off", "on", next.sun_layers_drawn);
     } else if (n == 3 && is(verb, "sun") && is(word, "everything")) {   // with it: pieces and characters lit by another light add ours
         ok = flag(count, "off", "on", next.sun_all);
@@ -942,7 +943,7 @@ void open_own(CommandFile &channel, const std::wstring &shared) {
 
 void look_settings_init(const LookOptions &defaults, const std::wstring &command_path) {
     std::lock_guard<std::mutex> lock(mutex);
-    current = start = defaults;
+    current = start = base = defaults;
     current.revision = revision.fetch_add(1, std::memory_order_release) + 1;
     if (commands.open(command_path)) log("native: look: a command left in look-command.txt from before this start was set aside");
     open_own(game_commands, command_path);
@@ -1064,9 +1065,14 @@ extern "C" int __cdecl xi12_look_command(const char *line) {
     if (!ready) return 0;
     LookOptions next = current;
     if (line && !std::strcmp(line, "defaults")) {   // every setting back to its start value (the panels' Reset to Defaults)
-        next = start;
+        next = base = start;
         next.stats_serial = current.stats_serial, next.helper_serial = current.helper_serial;
     } else if (!look_apply_command(next, line)) return 0;
+    else if (const unsigned p = !std::strncmp(line, "preset ", 7) ? look_preset_of(next) : 0; p >= 1 && p <= LookPresets) {
+        const uint32_t sun = base.sun;   // (a preset's values, not the lighting's switch)
+        look_preset(base, p);
+        base.sun = sun;
+    }
     if (!(next == current) || next.stats_serial != current.stats_serial || next.helper_serial != current.helper_serial) {
         current = next;
         current.revision = revision.fetch_add(1, std::memory_order_release) + 1;

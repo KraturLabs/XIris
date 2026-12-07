@@ -365,6 +365,7 @@ void look_frame_end() {
     chosen.framegen_by=framegen_maker_for(look_.framegen_by);   // (frame generation's maker, the same way)
     const unsigned features=r_.look_link.sun_features();
     if (features) chosen.sun_maps=(features & look::SunMaps) && (chosen.sun_maps || !(features & look::SunRays));
+    look_always_on(chosen);
     if (vr && chosen.look) chosen.dlss=chosen.vr_dlss;
     // Path tracing's own DLSS mode (flat), where path tracing will run with it: also with the DLSS tab off.
     else if (const uint32_t traced=look_traced_dlss(chosen)) chosen.dlss=traced;
