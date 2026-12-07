@@ -265,10 +265,12 @@ bool sun_swinging_=false;
 float sun_held_eye_[3]{},sun_held_forward_[3]{};
 // A weather blend between the sun and a cave's light (the game steps its light's direction through it, about half a
 // degree at a time): the sun's last way and fade before it, kept for the zone, are traced through a blend toward the cave
-// and fade with it; toward the sun there is none until the blend ends, then it comes up over 2 s (sun_back_since_, 0: not).
-float sun_kept_ray_[3]{},sun_kept_fade_=0.f;
-bool sun_kept_=false,sun_back_=false;
-uint64_t sun_kept_epoch_=UINT64_MAX,sun_back_since_=0;
+// and fade with it; toward the sun there is none until the blend ends. sun_up_: how much of the sun is shown, moving at
+// most from none to all in 2 s either way (the server can turn a blend back before it ends: the game's marker then jumps),
+// never up in a blend toward the cave, down to none in one toward the sun, else up to all.
+float sun_kept_ray_[3]{},sun_kept_fade_=0.f,sun_up_=1.f;
+bool sun_kept_=false;
+uint64_t sun_kept_epoch_=UINT64_MAX,sun_up_tick_=0;
 RtAssets::SunStats sun_stats_{};   // what was sent to the helper this frame
 double sun_publish_ms_=0, sun_publish_most_=0;   // the time choosing them took since the last log line: total, the most
 unsigned sun_publish_frames_=0;
@@ -2639,11 +2641,16 @@ void look_shape_sun(const D3DVECTOR &d,bool own,const DirectX::XMFLOAT3 &eye,uin
     bool shaped=false;
     const float length=sqrtf(d.x*d.x+d.y*d.y);
     const D3DMATRIX &v=xf_[0];
-    if (sun_kept_epoch_!=epoch) { sun_kept_epoch_=epoch; sun_kept_=sun_back_=false; sun_back_since_=0; }
+    const uint64_t tick=GetTickCount64();
+    if (sun_kept_epoch_!=epoch) { sun_kept_epoch_=epoch; sun_kept_=false; sun_up_=blend==2 ? 0.f : 1.f; sun_up_tick_=tick; }
+    {
+        const float step=float(tick-sun_up_tick_)/2000.f,target=blend==2 ? 0.f : blend==1 ? sun_up_ : 1.f;
+        sun_up_=target>sun_up_ ? (std::min)(target,sun_up_+step) : (std::max)(target,sun_up_-step);
+        sun_up_tick_=tick;
+    }
     if (blend) {
         if (blend==1 && sun_kept_) { memcpy(ray,sun_kept_ray_,sizeof ray); fade=sun_kept_fade_; shaped=true; }
         else fade=0.f;
-        sun_back_=blend==2;
         sun_held_=-1.f; sun_along_=-1.f; sun_swinging_=false;
     } else if (own && d.z==0.f && length>0 && d.y>=0) {
         constexpr float degrees=57.2957795f;
@@ -2695,15 +2702,8 @@ void look_shape_sun(const D3DVECTOR &d,bool own,const DirectX::XMFLOAT3 &eye,uin
             ray[1]=down*cosf(tilt); ray[2]=down*sinf(tilt); shaped=true;
         }
     } else { sun_held_=-1.f; sun_along_=-1.f; sun_swinging_=false; }
-    if (!blend) {
-        if (cave_share_<=0.f) { memcpy(sun_kept_ray_,ray,sizeof ray); sun_kept_fade_=fade; sun_kept_=true; }
-        if (sun_back_) { sun_back_=false; sun_back_since_=GetTickCount64(); }
-        if (sun_back_since_) {
-            const float t=float(GetTickCount64()-sun_back_since_)/2000.f;
-            if (t>=1.f) sun_back_since_=0; else fade*=t;
-        }
-    }
-    fade*=keep;
+    if (!blend && cave_share_<=0.f) { memcpy(sun_kept_ray_,ray,sizeof ray); sun_kept_fade_=fade; sun_kept_=true; }
+    fade*=sun_up_*keep;
     if (fade!=sun_fade_ || shaped!=sun_ray_shaped_ || memcmp(ray,sun_ray_,sizeof ray)) ++sun_shape_serial_;
     sun_fade_=fade; sun_ray_shaped_=shaped; memcpy(sun_ray_,ray,sizeof ray);
     sun_ray_view_[0]=ray[0]*v._11+ray[1]*v._21+ray[2]*v._31;
