@@ -97,6 +97,7 @@ const std::unordered_map<std::string, Form> &commands() {
         { "lamps_own", cmd_switch("lamps") },
         { "lamps_body", cmd_switch("lamps body") }, { "lamps_crystals", cmd_switch("lamps crystals") },
         { "lamps_windows", cmd_switch("lamps windows") }, { "lamps_plants", cmd_switch("lamps plants") }, { "lamps_all", cmd_switch("lamps all") },
+        { "lamps_flames", cmd_switch("lamps flames") },
         { "lamp_strength", cmd_number("lamps strength") }, { "lamp_reach", cmd_number("lamps reach") }, { "lamp_size", cmd_number("lamps size") },
         { "lamps_far", cmd_number("lamps far") },
         { "spell_light", cmd_number("lamps spells") }, { "spell_reach", cmd_number("lamps spellreach") }, { "halos", cmd_number("lamps halos") },
@@ -473,6 +474,10 @@ std::vector<Row> lamps(const C &c) {
             "that the game gives a light keep it. Off: they only glow.").indent(1).off(off),
         toggle("lamps_all", "All Lamps in View", "Every lamp whose light comes within 300 units of you is lit (up "
             "to 512), so a lamp far down a street already shines. Off: only the nearest 32.").indent(1).off(off),
+        toggle("lamps_flames", "Flame-First Lamps (Trial)", "A trial. Every fire, torch, candle and lamp gives light from "
+            "its own picture once the game has drawn it: at the flame, in the colour it is drawn in, on and off as the game "
+            "shows it, and stronger the larger it is drawn, so a candle is weaker than a street lamp. Off: lamp light as "
+            "before.").indent(1).off(off),
         slider("lamp_strength", "Lamp Intensity", 0, 300, PCT, 100, "100%: the game's own strength.").indent(1).off(off),
         slider("lamp_reach", "Lamp Range", 100, 400, PCT, 100, "How far a lamp's light carries. 100% fades out where "
             "the game stops it; higher lets it thin out farther away, as real light does.").indent(1).off(off),
@@ -731,7 +736,7 @@ const std::unordered_map<std::string, std::vector<Section>> &layouts() {
               { "bounce_sky", "bounce_back", "bounce_colour", "bounce_lamp_strength" }, nullptr },
             { "Lamps", { "lamps_own", "lamp_strength", "lamps_all" },
               { "lamp_reach", "lamp_size", "lamps_far", "lamps_body",
-                "lamps_crystals", "lamps_windows", "lamps_plants", "halos" }, nullptr },
+                "lamps_crystals", "lamps_windows", "lamps_plants", "lamps_flames", "halos" }, nullptr },
             { "Spells & Abilities", { "spell_light", ">spell_reach" }, {}, nullptr } } },
         { "shadows", {
             { "Sun & Moon Shadows", { "@sun", "sun_soft", ">sun_size" }, {}, nullptr },
@@ -976,7 +981,7 @@ const std::vector<std::string> &order() {
         "sun_rock", "rock_soft", "sun_size", "sun_soft", "sun_maps", "sun_horizon_height", "sun_horizon", "sun_tilt", "night",
         "bounce_strength", "bounce_sky", "bounce_back", "bounce_colour", "bounce_lamp_strength",
         "cave_light", "min_light", "glow_light", "sun_bounce", "lamp_strength", "lamp_reach", "lamp_size", "lamps_far",
-        "lamps_body", "lamps_plants", "lamps_crystals", "lamps_windows", "lamps_all",
+        "lamps_body", "lamps_plants", "lamps_crystals", "lamps_windows", "lamps_all", "lamps_flames",
         "lamps_own", "ao_strength", "ao_radius", "dlss_effects",
         "traced_bounces", "traced_bodies", "traced_lamps", "traced_preset", "traced_shine", "traced_rough",
         "traced_dlss", "traced", "spell_light", "spell_reach", "paint_shade", "air_fog", "streaks", "halos", "mist",

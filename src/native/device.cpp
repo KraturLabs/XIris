@@ -4810,6 +4810,8 @@ namespace xi12::native
 				effect_light_note(primitive_count);
 			if (effect_crystal_ >= 0 && !independent_view_target_ && !ui_count_ && rt_->img == world_picture_)
 				effect_crystal_note(primitive_count);   // (a glowing crystal's colour, for its light: look_helper.inl)
+			if (effect_flame_ >= 0 && !independent_view_target_ && !ui_count_ && rt_->img == world_picture_)
+				effect_flame_note();   // (a flame or lamp as the game draws it, for its light: lamps_flames)
 
 			// vertex input and shaders
 			const VertexDecl *decl = nullptr;

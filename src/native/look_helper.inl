@@ -365,6 +365,24 @@ std::vector<uint8_t> flame_by_;
 std::vector<const LampLight *> lights_with_flame_;
 std::vector<AddedLamp> added_lamps_;
 std::vector<uint32_t> crystal_lamps_;   // glowing crystals of a kind the game lights none of: a light of their own (lamps_crystals)
+// Flame-first lamps (lamps_flames, a trial beside the rules above). The lamps of the whole game's list (LampFlame::lamp):
+// each the listed flames within 2 units of its first (a sheet before a flat picture: the flame before its glow), worked
+// out anew when the flames change; and per flame of the zone, whatever it shows, the lamp whose first flame stands
+// within 2 units of it (-1: none), so that the rules above give way to a lamp lit this way. A lamp is lit so once the
+// game has drawn one of its pictures in this zone (effect_flame_note); until then it stays with the rules above.
+// Each kind of such flame (what it shows, sheet or flat, and its folder): the brightest the game has drawn one, and its
+// share of that now, which is the lamp's share of full strength (the game dims and hides a lamp's picture by its own
+// schedule): the newest reading of any of its kind within 20 units of the character (farther off the game fades a
+// picture by the camera's distance), as kind_gain_ is for the game's lights; 1 until there is one.
+struct FlameLamp { uint32_t first=0; std::vector<uint32_t> flames; float tint[3]{}; };
+std::vector<FlameLamp> flame_lamps_;
+std::vector<int32_t> flame_lamp_of_;
+uint32_t flame_lamps_version_=UINT32_MAX;
+struct FlameKind { float most=0,share=1,reading=0; uint64_t read_frame=UINT64_MAX; };
+std::unordered_map<uint64_t,FlameKind> flame_kinds_;
+// Since the last 600-frame line: the fewest and most lamps lit this way in a frame, and the most that took the place of
+// a light of the game's.
+uint32_t flame_lamps_least_=UINT32_MAX,flame_lamps_most_=0,flame_lamps_took_most_=0;
 // Lamps the game leaves dark on copies of a lamp's model (lamps_models; model_lamps): each in its scene piece (its key and
 // model), where, and its twin (a light of zone_lights_); worked out anew when the lamp pairing or the zone's pieces change.
 struct PieceLamp { uint64_t piece=0; uint32_t twin=0; DirectX::XMFLOAT3 at{}; char model[17]{}; };
@@ -815,6 +833,7 @@ void look_lamps_frame(bool own) {
             bounce_lamp_power_.clear(); lamp_kept_.clear(); lamp_kind_.clear(); lamp_last_.clear(); added_lamp_power_.clear(); added_at_once_.clear(); crystal_npc_power_.clear();
             zone_lights_.clear(); lamp_kinds_.clear(); flame_by_.clear(); lights_with_flame_.clear(); added_lamps_.clear(); lamp_pairing_version_=UINT32_MAX;
             kind_gain_.clear(); crystal_kind_colours_.clear();
+            flame_drawn_.clear(); flame_kinds_.clear(); flame_lamps_.clear(); flame_lamp_of_.clear(); flame_lamps_version_=UINT32_MAX;
             piece_lamps_.clear(); piece_lamp_power_.clear(); piece_lamps_inputs_=UINT64_MAX; piece_lamps_said_="-"; flame_copies_.clear();
             scenery_->registry.set_model_lamp_places({});
             bounce_lamp_epoch_=sun_epoch_;
@@ -923,6 +942,7 @@ void look_lamps_frame(bool own) {
             take(key,own_strength);
         }
         for (unsigned k=0;k<3;++k) { lamp_kinds_least_[k]=(std::min)(lamp_kinds_least_[k],kinds[k]); lamp_kinds_most_[k]=(std::max)(lamp_kinds_most_[k],kinds[k]); }
+        const size_t game_lights=nearest.size();   // (the list so far: the game's lights, each at the game's own place)
         // The lamps you can see, with lamps as our own lights. The game's
         // data names every lamp's flame and glow (the lamp registry's flames: the placed pictures of the zone's scenery
         // data files, read whole when a file is loaded), and the game's authors hung each lamp's light a unit or two
@@ -1145,6 +1165,92 @@ void look_lamps_frame(bool own) {
                     piece_lamps_said_=which;
                 }
             }
+            // Flame-first lamps (lamps_flames): this frame's, each with its light, and which lamps they are.
+            struct FlameLit { uint32_t lamp; float size,share,reach,power,took_reach,took_power; };
+            static thread_local std::vector<FlameLit> flame_lit;
+            static thread_local std::vector<uint8_t> flame_lamp_lit;
+            flame_lit.clear(); flame_lamp_lit.clear();
+            if (look_used_.lamps_flames) {
+                const auto flame_kind=[&](const LampFlame &f) { return kind_of(f)^(uint64_t(f.folder)*0x9e3779b97f4a7c15ull); };
+                if (flame_lamps_version_!=registry->flames_version() || flame_lamp_of_.size()!=flames.size()) {
+                    flame_lamps_version_=registry->flames_version();
+                    const size_t n=flames.size();
+                    std::vector<FlameLamp> was; was.swap(flame_lamps_);
+                    flame_lamp_of_.assign(n,-1);
+                    for (int pass=0;pass<2;++pass) for (size_t i=0;i<n;++i) {
+                        if (!flames[i].lamp || flames[i].sheet!=(pass==0)) continue;
+                        int32_t lamp=-1;
+                        for (size_t k=0;k<flame_lamps_.size();++k) if (d2(flames[flame_lamps_[k].first].at,flames[i].at)<=kSame) { lamp=int32_t(k); break; }
+                        if (lamp<0) { lamp=int32_t(flame_lamps_.size()); flame_lamps_.push_back({uint32_t(i)}); }
+                        flame_lamp_of_[i]=lamp; flame_lamps_[size_t(lamp)].flames.push_back(uint32_t(i));
+                    }
+                    for (size_t i=0;i<n;++i) if (flame_lamp_of_[i]<0) for (size_t k=0;k<flame_lamps_.size();++k)
+                        if (d2(flames[flame_lamps_[k].first].at,flames[i].at)<=kSame) { flame_lamp_of_[i]=int32_t(k); break; }
+                    // (a lamp keeps the colour it was last drawn in: by its first flame's number, which stays its own)
+                    for (FlameLamp &l:flame_lamps_) for (const FlameLamp &w:was)
+                        if (size_t(w.first)<n && w.tint[0]+w.tint[1]+w.tint[2]>0 && flames[l.first].id==flames[w.first].id) { memcpy(l.tint,w.tint,sizeof l.tint); break; }
+                }
+                const bool camera=glow_view_frame_!=UINT64_MAX && glow_view_frame_+2>r_.frame;
+                const DirectX::XMMATRIX view=DirectX::XMLoadFloat4x4(reinterpret_cast<const DirectX::XMFLOAT4X4 *>(&glow_view_));
+                constexpr float kNear=20.f*20.f; constexpr uint32_t kMissed=30,kSwitchedKept=90;
+                flame_lamp_lit.assign(flame_lamps_.size(),0);
+                // What the game drew of each kind near the character since the last frame; and one it did not draw for
+                // half a second while it stood near and before the camera: its kind is off (not one the server switches).
+                for (const FlameLamp &l:flame_lamps_) for (const uint32_t i:l.flames) {
+                    const LampFlame &f=flames[i];
+                    const auto d=flame_drawn_.find(f.id);
+                    if (d==flame_drawn_.end()) continue;
+                    FlameDrawn &drawn=d->second;
+                    FlameKind &kind=flame_kinds_[flame_kind(f)];
+                    const bool now=drawn.frame+2>r_.frame,near_by=d2(f.at,light_centre_)<=kNear;
+                    if (now) {
+                        drawn.missed=0; kind.most=(std::max)(kind.most,drawn.now);
+                        if (near_by) { if (kind.read_frame!=r_.frame) { kind.read_frame=r_.frame; kind.reading=0; } kind.reading=(std::max)(kind.reading,drawn.now); }
+                        continue;
+                    }
+                    bool before=false;
+                    if (camera && near_by && !f.switched) {
+                        DirectX::XMFLOAT3 v; DirectX::XMStoreFloat3(&v,DirectX::XMVector3TransformCoord(DirectX::XMLoadFloat3(&f.at),view));
+                        before=v.z>1.f && fabsf(v.x)<0.5f*v.z && fabsf(v.y)<0.4f*v.z;
+                    }
+                    drawn.missed=before ? drawn.missed+1 : 0;
+                    if (drawn.missed>=kMissed && kind.read_frame!=r_.frame) { kind.read_frame=r_.frame; kind.reading=0; }
+                }
+                for (auto &[key,kind]:flame_kinds_) if (kind.read_frame==r_.frame && kind.most>0) {
+                    const float share=(std::min)(kind.reading/kind.most,1.f);
+                    kind.share+=(share-kind.share)*ease;
+                }
+                for (uint32_t k=0;k<flame_lamps_.size();++k) {
+                    FlameLamp &l=flame_lamps_[k];
+                    const LampFlame &first=flames[l.first];
+                    float size=0,share=0,brightest=0; bool drawn_once=false,lately=false;
+                    for (const uint32_t i:l.flames) {
+                        const auto d=flame_drawn_.find(flames[i].id);
+                        if (d==flame_drawn_.end()) continue;
+                        const FlameDrawn &drawn=d->second;
+                        drawn_once=true; lately=lately || drawn.frame+kSwitchedKept>r_.frame;
+                        size=(std::max)(size,drawn.size);
+                        if (const auto kind=flame_kinds_.find(flame_kind(flames[i])); kind!=flame_kinds_.end()) share=(std::max)(share,kind->second.share);
+                        const float most=(std::max)(drawn.colour[0],(std::max)(drawn.colour[1],drawn.colour[2]));
+                        if (drawn.frame+2>r_.frame && most>0.02f && most>brightest) { brightest=most; for (int c=0;c<3;++c) l.tint[c]=drawn.colour[c]/most; }
+                    }
+                    // (One the server switches: only while the game has drawn it within the last 90 frames.)
+                    if (!drawn_once || (first.switched && !lately) || !(l.tint[0]+l.tint[1]+l.tint[2]>0)) continue;
+                    float reach=0,full=0;
+                    lamp_of_size(size>0 ? size : 1.36f,reach,full);   // (no draw of it had its corners in memory: the middle lamp's)
+                    const float raw=full*share;
+                    // (New: at once. It takes over from the game's light or from a light of the rules above, which share this power.)
+                    const auto found=added_lamp_power_.find(first.id);
+                    float &power=found!=added_lamp_power_.end() ? found->second : (added_lamp_power_[first.id]=raw);
+                    power+=(raw-power)*ease;
+                    if (!(power>1e-4f)) continue;
+                    flame_lit.push_back({k,size,share,reach,power,0.f,0.f}); flame_lamp_lit[k]=1;
+                }
+            }
+            // (... and whether a flame's lamp is lit so this frame: the rules' own light for it gives way.)
+            const auto flame_first=[&](size_t flame) {
+                return !flame_lamp_lit.empty() && flame<flame_lamp_of_.size() && flame_lamp_of_[flame]>=0 && flame_lamp_lit[size_t(flame_lamp_of_[flame])]!=0;
+            };
             // (A glowing crystal's light, the game's or ours, is as wide as the crystal: nothing inside it blocks it.)
             const auto width_of=[](const LampFlame &f) { return f.glow==GlowCrystal ? kCrystalWidth : 0.f; };
             if (look_used_.lamps_place) for (Near &e:nearest) for (const LampLight *z:lights_with_flame_) if (d2(z->at,e.point)<=kMoved) {
@@ -1160,6 +1266,7 @@ void look_lamps_frame(bool own) {
             if (look_used_.lamps_add) for (const AddedLamp &a:added_lamps_) {
                 const LampFlame &f=flames[a.flame];
                 if (f.switched && !f.ran) continue;   // (one the server switches, not seen lit since the zone was entered)
+                if (flame_first(a.flame)) continue;   // (lamps_flames: lit from its own picture this frame)
                 const auto twin=zone_lights_.find(a.twin);
                 if (twin==zone_lights_.end() || !twin->second.lit) continue;
                 const LampLight &t=twin->second;
@@ -1212,6 +1319,35 @@ void look_lamps_frame(bool own) {
                 nearest.push_back({0.f,{{f.at.x,f.at.y,f.at.z},kReach,{colour[0]*power,colour[1]*power,colour[2]*power},kCrystalWidth},f.at,2});
                 ++added;
             }
+            // Flame-first lamps into the list: each in place of the nearest light of the game's within 4 units of it (that
+            // light gives way: the game's own lighting still leaves it out, by the place the game has it at), else as a
+            // light of our own.
+            uint32_t flame_took=0;
+            if (!flame_lit.empty()) {
+                static thread_local std::vector<uint8_t> claimed;
+                claimed.assign(game_lights,0);
+                constexpr float kTakes=4.f*4.f;
+                for (FlameLit &l:flame_lit) {
+                    const FlameLamp &lamp=flame_lamps_[l.lamp];
+                    const DirectX::XMFLOAT3 &at=flames[lamp.first].at;
+                    size_t best=SIZE_MAX; float best_d=kTakes;
+                    for (size_t e=0;e<game_lights;++e) {
+                        if (claimed[e]) continue;
+                        const float d=d2(nearest[e].point,at);
+                        if (d<=best_d) { best=e; best_d=d; }
+                    }
+                    Near own_light{0.f,{{at.x,at.y,at.z},l.reach,{lamp.tint[0]*l.power,lamp.tint[1]*l.power,lamp.tint[2]*l.power},0.f},at,2};
+                    if (best!=SIZE_MAX) {
+                        const look::Lamp &was=nearest[best].lamp;
+                        l.took_reach=was.reach; l.took_power=(std::max)(was.colour[0],(std::max)(was.colour[1],was.colour[2]));
+                        claimed[best]=1; own_light.point=nearest[best].point; own_light.kind=1; nearest[best]=own_light; ++flame_took;
+                    } else nearest.push_back(own_light);
+                }
+            }
+            if (look_used_.lamps_flames) {
+                flame_lamps_least_=(std::min)(flame_lamps_least_,uint32_t(flame_lit.size())); flame_lamps_most_=(std::max)(flame_lamps_most_,uint32_t(flame_lit.size()));
+                flame_lamps_took_most_=(std::max)(flame_lamps_took_most_,flame_took);
+            }
             if (lamp_restarts_!=registry->restarts()) {   // the game's lamp objects started anew: nothing may have blinked
                 if (lamp_restarts_) log("native: lamps you see: the game's lamp objects started anew (a part of the zone swapped): this frame's list "
                     "has %zu lights before the nearest are chosen, %u lit from their flame and %u given one; the frame before %u, %u and %u",
@@ -1256,6 +1392,18 @@ void look_lamps_frame(bool own) {
                         !(flame_by_[i]&4) ? ", not a light source's kind" : (flame_by_[i]&10)==8 ? ", its lamp has a light" : "",
                         !ours ? ((flame_by_[i]&14)==4 ? " (a lamp of ours stands within 2 units)" : "") :
                         f.switched && !f.ran ? ", the server switches it and it has not been seen lit" : ", GIVEN A LIGHT",ran);
+                }
+                for (const FlameLit &l:flame_lit) {   // (lamps_flames: each lamp lit from its own picture)
+                    const FlameLamp &lamp=flame_lamps_[l.lamp];
+                    const LampFlame &f=flames[lamp.first];
+                    const float away=sqrtf(d2(f.at,light_centre_));
+                    if (away>40.f) continue;
+                    name(f.folder,a); name(f.tag,b); name(f.shown,c);
+                    char took[96]="a light of its own";
+                    if (l.took_reach>0) snprintf(took,sizeof took,"in place of the game's light (reach %.1f, strength %.2f)",l.took_reach,l.took_power);
+                    log("native: lamps you see: list: flame-first: %s/%s shows %s at %.2f %.2f %.2f, %.1f units from you, %zu pictures, drawn %.2f units "
+                        "across, at %.0f %% of full: reach %.1f, power %.2f, colour %.2f %.2f %.2f, %s",a,b,c,f.at.x,f.at.y,f.at.z,away,lamp.flames.size(),
+                        l.size,100.f*l.share,l.reach,l.power,lamp.tint[0],lamp.tint[1],lamp.tint[2],took);
                 }
                 for (const PieceLamp &l:piece_lamps_) {
                     const float away=sqrtf(d2(l.at,light_centre_));
@@ -2959,6 +3107,15 @@ bool look_sun_frame(const SceneRegistry &scene,const DirectX::XMFLOAT3 &eye,cons
                         "frame %u to %u of the game's lights were lit from their lamp's flame and %u to %u lamps without a light were given one",
                         lamp_flames_known_,lamps->files(),lamps->files_whole(),lamps->flames_recalled(),lamp_flame_kinds_,lamp_flame_lamp_kinds_,lamps->flames_checked(),
                         lamps->flames_odd(),lamps_moved_least_,lamps_moved_most_,lamps_added_least_,lamps_added_most_);
+            }
+            if (flame_lamps_least_!=UINT32_MAX) {
+                size_t drawn=0,sized=0;
+                for (const auto &[id,d]:flame_drawn_) { ++drawn; sized+=d.size>0; }
+                log("native: lamps you see: flame-first (a trial): %zu lamps of the whole game's list here; since the last line, in a frame %u to %u "
+                    "of them were lit from their own picture, at most %u in place of a light of the game's; the game has drawn %zu of their "
+                    "pictures in this zone, %zu with a size read from the draw",flame_lamps_.size(),flame_lamps_least_,flame_lamps_most_,
+                    flame_lamps_took_most_,drawn,sized);
+                flame_lamps_least_=UINT32_MAX; flame_lamps_most_=flame_lamps_took_most_=0;
             }
             if (piece_lamps_runs_) log("native: lamps you see: %zu lamps the game leaves dark on copies of a lamp's model have a light; worked out %u "
                 "times since the last line, the slowest in %.2f ms",piece_lamps_.size(),piece_lamps_runs_,piece_lamps_most_ms_);

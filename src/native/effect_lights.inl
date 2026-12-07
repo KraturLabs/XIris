@@ -112,12 +112,12 @@ uint32_t effect_light_said_=0,effect_light_draws_=0,effect_light_most_=0;
 // set around prepare() by the draw calls while such an element draws.
 const uint8_t *effect_light_vertices_=nullptr; UINT effect_light_stride_=0,effect_light_vertex_count_=0;
 void effect_light_corners(const void *data,UINT stride,UINT count) {
-    effect_light_vertices_=effect_light_kind_ || effect_crystal_>=0 ? static_cast<const uint8_t *>(data) : nullptr; effect_light_stride_=stride; effect_light_vertex_count_=count;
+    effect_light_vertices_=effect_light_kind_ || effect_crystal_>=0 || effect_flame_>=0 ? static_cast<const uint8_t *>(data) : nullptr; effect_light_stride_=stride; effect_light_vertex_count_=count;
 }
 // ... from stream 0's buffer, `first` corners in.
 void effect_light_corners_stream(UINT first,UINT count) {
     effect_light_vertices_=nullptr;
-    if((!effect_light_kind_ && effect_crystal_<0) || !streams_[0].vb || !streams_[0].stride) return;
+    if((!effect_light_kind_ && effect_crystal_<0 && effect_flame_<0) || !streams_[0].vb || !streams_[0].stride) return;
     const auto &b=streams_[0].vb->buf;
     const uint8_t *bytes=b.dynamic ? b.slice.cpu : (b.shadow.empty() ? nullptr : b.shadow.data());
     const UINT64 from=UINT64(first)*streams_[0].stride;
@@ -143,6 +143,57 @@ int32_t effect_crystal_enter(uintptr_t element) {
         if(f>=0 && size_t(f)<flames.size() && flames[size_t(f)].glow==GlowCrystal) effect_crystal_=f;
     }
     return prior;
+}
+// Flame-first lamps (lamps_flames, a trial): a flame or lamp of the whole game's list (LampFlame::lamp) whose picture is
+// being drawn (its flame; -1: none), and each such flame as the game last drew it, by its number, for this zone
+// (sun_epoch_): the frame, the colour its draws added (its texture's mean times the game's colour factors and its
+// opacity; summed over the frame's draws), the brightest of them (`now`: its strongest channel), and the box round its
+// draws' corners in the world (`size`: the largest that box has been, its diagonal over the square root of two, which
+// is a square card's side whichever way it is turned; 0 while no draw had its corners in memory). `missed`: frames in
+// a row it stood near and before the camera and was not drawn (look_lamps_frame).
+int32_t effect_flame_=-1;
+struct FlameDrawn { uint64_t frame=0; float colour[3]{},now=0,size=0,lo[3]{},hi[3]{}; uint32_t missed=0; };
+std::unordered_map<uint32_t,FlameDrawn> flame_drawn_;
+int32_t effect_flame_enter(uintptr_t element) {
+    const int32_t prior=effect_flame_;
+    effect_flame_=-1;
+    if(look_used_.lamps_flames && look_used_.lamps_own && scenery_ && scenery_->registry.lamps) {
+        const int32_t f=LampRegistry::flame_of(effect_generator(element));
+        const auto &flames=scenery_->registry.lamps->flames();
+        if(f>=0 && size_t(f)<flames.size() && flames[size_t(f)].lamp) effect_flame_=f;
+    }
+    return prior;
+}
+// One draw of such a flame's picture into the world picture (Device::prepare).
+void effect_flame_note() {
+    const auto &flames=scenery_->registry.lamps->flames();
+    if(size_t(effect_flame_)>=flames.size() || glow_view_frame_!=r_.frame) return;
+    const LampFlame &f=flames[size_t(effect_flame_)];
+    float colour[3],amount,corner_alpha;
+    if(!effect_draw_colour(colour,amount,corner_alpha)) return;
+    FlameDrawn &d=flame_drawn_[f.id];
+    if(d.frame!=r_.frame) {
+        d.frame=r_.frame; d.now=0; d.colour[0]=d.colour[1]=d.colour[2]=0;
+        for(int i=0;i<3;++i) { d.lo[i]=FLT_MAX; d.hi[i]=-FLT_MAX; }
+    }
+    for(int i=0;i<3;++i) { d.colour[i]+=colour[i]*amount; d.now=(std::max)(d.now,colour[i]*amount); }
+    // Its corners in the world (as effect_light_note takes a spell's), those within 10 units of the flame's own place.
+    if(!effect_light_vertices_ || effect_light_vertex_count_<3 || (vs_&0x80000000) || (vs_&D3DFVF_POSITION_MASK)==D3DFVF_XYZRHW || effect_light_stride_<12) return;
+    using namespace DirectX;
+    XMVECTOR det;
+    const XMMATRIX to=XMLoadFloat4x4(reinterpret_cast<const XMFLOAT4X4 *>(&xf_[10]))*XMLoadFloat4x4(reinterpret_cast<const XMFLOAT4X4 *>(&xf_[0]))*
+        XMMatrixInverse(&det,XMLoadFloat4x4(reinterpret_cast<const XMFLOAT4X4 *>(&glow_view_)));
+    for(UINT v=0,step=(std::max)(1u,effect_light_vertex_count_/64);v<effect_light_vertex_count_;v+=step) {
+        XMFLOAT3 p; memcpy(&p,effect_light_vertices_+size_t(v)*effect_light_stride_,12);
+        XMFLOAT3 w; XMStoreFloat3(&w,XMVector3TransformCoord(XMLoadFloat3(&p),to));
+        const float c[3]{w.x,w.y,w.z},from[3]{w.x-f.at.x,w.y-f.at.y,w.z-f.at.z};
+        if(!(from[0]*from[0]+from[1]*from[1]+from[2]*from[2]<=10.f*10.f)) continue;   // (also one that is no number)
+        for(int i=0;i<3;++i) { d.lo[i]=(std::min)(d.lo[i],c[i]); d.hi[i]=(std::max)(d.hi[i],c[i]); }
+    }
+    if(d.lo[0]<=d.hi[0]) {
+        const float x=d.hi[0]-d.lo[0],y=d.hi[1]-d.lo[1],z=d.hi[2]-d.lo[2];
+        d.size=(std::max)(d.size,sqrtf((x*x+y*y+z*z)/2));
+    }
 }
 // How much one draw covers, the opacity its alpha stages give it (the colour factor's alpha and its corners'
 // alpha, where a stage reads them) times its size in the world (the two longest sides of the box round its corners, at
