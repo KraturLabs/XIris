@@ -121,7 +121,7 @@ void eyes_scenery_eye(SceneryRenderer &color,unsigned i,bool before) {
     color.material_maps(look_used_.material_maps,material_pack_dir(),look_used_.material_check!=0,
         look_traced_wanted() && look_used_.traced_surfaces && look_used_.traced_shine>0);
     color.sun_targets(eye_sun_rtv_[i],look_used_.sun_cutouts!=0,look_used_.view==ViewSunOnly,look_used_.sun_rock==RockFlat,look_used_.sun_darkness,
-        look_used_.game_light!=0,1.f-look_used_.paint_shade,sun_all_on_,sun_fixed_kept_,sun_fixed_kept_ ? look_used_.lamps_indoor_light : 1.f,sun_areas_);
+        look_used_.game_light!=0,1.f-look_used_.paint_shade,sun_all_on_,sun_fixed_kept_,sun_fixed_kept_ ? look_used_.cave_light : 1.f,sun_areas_);
     color.sun_shape(sun_fade_,sun_ray_shaped_ ? sun_ray_ : nullptr);
     color.sun_lamp_points(&frame_lamp_lookup_,lamps_marked_);
     color.sun_paint(eye_sun_.paint(r_.frame) ? eye_sun_.paint_view(i) : D3D12_CPU_DESCRIPTOR_HANDLE{});   // (this eye's slice)

@@ -153,6 +153,7 @@ struct BounceJob {
     float water_box[16][4];             // the water's surface: each piece's box on the ground; water_height: their
     float water_height[16];             // heights; water_set: how many, the mirror's strength
     float water_set[4];
+    float cave[4];                      // x: how much of the zone's light is a cave's fixed one (Slot::cave), 0 to 1
 };
 // look_lamps.hlsli's lamp_job: this job's lamps and torches and a grid of world columns over their reach, each column
 // listing the lamps that can touch it, so a pixel of the picture or a meter's spot looks at those alone; one block a ring
@@ -195,7 +196,7 @@ constexpr uint32_t kSunTable = 0, kLampTable = 12, kAoTable = 24, kRayTables = 3
 // pictures that tell Ray Reconstruction of each surface and how far each mirror ray went, then the picture before effects
 // and each pixel's own colour as layered (t10).
 constexpr uint32_t kTraceTable = kRayTables, kTraceViews = 8, kGenerationViews = kTraceTable + kTraceViews;
-static_assert(sizeof(BounceJob) == 1008 && sizeof(BounceJob) <= kBounceSecond && kBounceSecond + sizeof(BounceJob) <= kBounceThird &&
+static_assert(sizeof(BounceJob) == 1024 && sizeof(BounceJob) <= kBounceSecond && kBounceSecond + sizeof(BounceJob) <= kBounceThird &&
               kBounceThird + sizeof(BounceJob) <= kBounceBlock && kBounceBlock % 256 == 0 && kBounceSecond % 256 == 0 &&
               kBounceThird % 256 == 0, "look_bounce.hlsl's job (VR: a second at kBounceSecond, a third at kBounceThird)");
 constexpr uint32_t kBounceRays = 128;   // look_bounce.hlsl's RAYS
@@ -2233,6 +2234,7 @@ bool Helper::bounce_pass(ID3D12GraphicsCommandList2 *list, const Slot &slot, uns
     j.tune[0] = slot.bounce_speed > 0.02f ? unit(slot.bounce_speed) : 0.02f;
     j.tune[1] = slot.bounce_fill > 0.f ? (slot.bounce_fill < 3.f ? slot.bounce_fill : 3.f) : 0.f;   // the game's light made ours
     j.tune[2] = slot.bounce_fill_edge > 0.005f ? (slot.bounce_fill_edge < 1.f ? slot.bounce_fill_edge : 1.f) : 0.005f;
+    j.cave[0] = unit(slot.cave);   // (a cave's light: every spot closed in by that share)
     // Lamps and torches: this job's lamp block (fill_lamps), at the meters' own dial (0: none).
     std::memcpy(bounce_lamp_constant_values_ + r * kLampBlock, &lamp_block_, sizeof lamp_block_);
     // The camera, for the check views (as the sun pass's).

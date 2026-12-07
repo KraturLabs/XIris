@@ -153,11 +153,15 @@ struct LookOptions {
     uint32_t bounce_caves = 0;
     // The game's own light made ours, with bounce light: the game's light is read, never drawn. Where the light meters see no open sky, the game's
     // ambient on each piece lights the surfaces they see, and its directional lights reach the meters from their own
-    // way, as the game lights a surface by them (`bounce_fill`, 0 to 3, how much of both); the game's fill, areas' lights
+    // way, as the game lights a surface by them (`cave_light`, how much of both); the game's fill, areas' lights
     // and lamps are off on the scenery, the least light is none, the closed-in rule is off, and the meters run in every
     // zone. Characters and the game's lit layers take the meters' light in their fill's place, as before.
     uint32_t bounce_ours = 1;
-    float bounce_fill = 1.f;
+    // Cave Brightness (0 to 2; 1: as the game gives it): how bright caves are. With GI, the share of the game's own light
+    // that closed-in surfaces take (above) in a zone the game marks as a cave, where every spot counts as closed in (none
+    // in outdoor zones). Without GI, in such a zone, the share of the game's fixed light kept on the ground, walls and
+    // characters.
+    float cave_light = 1.f;
     // The least light in our own light ("Minimum brightness", the players' choice), with the game's
     // light made ours: no place, scenery or character, gets less of the light from all around than this many times (0 to 3)
     // the zone's own ambient colour (the colour the sky light uses), the meters' light or not. 0: as before. (Up to 3: at 1
@@ -206,17 +210,9 @@ struct LookOptions {
     // and gives lamps of its kind a light only while its switch is on. Off, it looks as the game draws it and a light the
     // game hung by it stays where the game has it.
     uint32_t lamps_plants = 0, lamps_crystals = 1, lamps_windows = 1;
-    // In a zone whose light is not the sun or moon (a cave, an indoor zone: its fixed light), with our own light: that light
-    // is kept as the game draws it (no piece, tree, layer or character takes it as our sun, so nothing is traced or
-    // shadowed by it), and lamps and torches stay ours. Off: the fixed light is traced as a sun.
-    uint32_t lamps_indoors = 0;
-    // ... and how much of that fixed light our scenery keeps there (0 to 1; 1: as the game draws it), and of the game's light
-    // where no sky is seen (lamps_enclosed); in such a zone it dims Minimum Brightness's floor on the ground and walls too.
-    // `lamps_indoor_characters` (0 to 1): how much of it (the ambient and directional lights, not lamps) characters keep there.
-    float lamps_indoor_light = 1.f, lamps_indoor_characters = 1.f;
     // Where the light meters see no open sky (a closed-in room, hall or cave in a zone lit by the sun or moon: the
     // Metalworks' lifts, the Eldieme Necropolis), with bounce light: the game's light kept as it gives it, its ambient and
-    // the zone's light at lamps_indoor_light, nothing traced, no meters' light, our lamps on top
+    // the zone's light at cave_light, nothing traced, no meters' light, our lamps on top
     // Off: the zone's light is traced there as everywhere.
     uint32_t lamps_enclosed = 1;
     // The tuning tab, with our own light: `sun_darkness` (-1 to 1) moves that share of
@@ -397,10 +393,10 @@ inline bool LookOptions::operator==(const LookOptions &o) const {
         && sun_stage == o.sun_stage && sun_hour == o.sun_hour && sun_run == o.sun_run && sun_day_minutes == o.sun_day_minutes && eyes == o.eyes && eyes_strength == o.eyes_strength && eyes_speed == o.eyes_speed
         && ao == o.ao && ao_strength == o.ao_strength && ao_radius == o.ao_radius && ao_view == o.ao_view && ao_bodies == o.ao_bodies
         && shafts == o.shafts && shaft_strength == o.shaft_strength && glows == o.glows && glows_still == o.glows_still && lamp_halos == o.lamp_halos
-        && sun_turned == o.sun_turned && sun_turned_gate == o.sun_turned_gate && sun_own == o.sun_own && sun_rock == o.sun_rock && rock_soft == o.rock_soft && plant_self == o.plant_self && lamps_place == o.lamps_place && lamps_add == o.lamps_add && lamps_balls == o.lamps_balls && lamps_all == o.lamps_all && lamps_single == o.lamps_single && lamps_models == o.lamps_models && lamps_plants == o.lamps_plants && lamps_crystals == o.lamps_crystals && lamps_windows == o.lamps_windows && lamps_body == o.lamps_body && lamps_far == o.lamps_far && lamps_indoors == o.lamps_indoors && lamps_indoor_light == o.lamps_indoor_light && lamps_indoor_characters == o.lamps_indoor_characters && lamps_enclosed == o.lamps_enclosed
+        && sun_turned == o.sun_turned && sun_turned_gate == o.sun_turned_gate && sun_own == o.sun_own && sun_rock == o.sun_rock && rock_soft == o.rock_soft && plant_self == o.plant_self && lamps_place == o.lamps_place && lamps_add == o.lamps_add && lamps_balls == o.lamps_balls && lamps_all == o.lamps_all && lamps_single == o.lamps_single && lamps_models == o.lamps_models && lamps_plants == o.lamps_plants && lamps_crystals == o.lamps_crystals && lamps_windows == o.lamps_windows && lamps_body == o.lamps_body && lamps_far == o.lamps_far && lamps_enclosed == o.lamps_enclosed
         && sun_layers == o.sun_layers && sun_layers_drawn == o.sun_layers_drawn && sun_all == o.sun_all && sun_soft == o.sun_soft && sun_size == o.sun_size && sun_maps == o.sun_maps && sun_horizon == o.sun_horizon && sun_horizon_height == o.sun_horizon_height && sun_path == o.sun_path && sun_lowest == o.sun_lowest && sun_hold == o.sun_hold && sun_bounce == o.sun_bounce && bounce_strength == o.bounce_strength
         && bounce_sky == o.bounce_sky && bounce_back == o.bounce_back && bounce_colour == o.bounce_colour
-        && bounce_floor == o.bounce_floor && bounce_speed == o.bounce_speed && bounce_lamps == o.bounce_lamps && bounce_lamp_strength == o.bounce_lamp_strength && bounce_caves == o.bounce_caves && bounce_ours == o.bounce_ours && bounce_fill == o.bounce_fill && min_light == o.min_light && glow_light == o.glow_light && lamps_own == o.lamps_own && lamp_strength == o.lamp_strength && lamp_reach == o.lamp_reach && lamps_marked == o.lamps_marked && lamp_size == o.lamp_size && sun_darkness == o.sun_darkness && sun_characters_shade == o.sun_characters_shade && sun_tuning == o.sun_tuning
+        && bounce_floor == o.bounce_floor && bounce_speed == o.bounce_speed && bounce_lamps == o.bounce_lamps && bounce_lamp_strength == o.bounce_lamp_strength && bounce_caves == o.bounce_caves && bounce_ours == o.bounce_ours && cave_light == o.cave_light && min_light == o.min_light && glow_light == o.glow_light && lamps_own == o.lamps_own && lamp_strength == o.lamp_strength && lamp_reach == o.lamp_reach && lamps_marked == o.lamps_marked && lamp_size == o.lamp_size && sun_darkness == o.sun_darkness && sun_characters_shade == o.sun_characters_shade && sun_tuning == o.sun_tuning
         && game_light == o.game_light && scenery_paint == o.scenery_paint && characters_ambient == o.characters_ambient
         && paint_shade == o.paint_shade && air_fog == o.air_fog && gear_shine == o.gear_shine && traced_dome == o.traced_dome && traced_regen == o.traced_regen && streaks == o.streaks && halos == o.halos
         && vsync == o.vsync && fps_limit == o.fps_limit && fps_background == o.fps_background && cutscene_speed == o.cutscene_speed && framegen == o.framegen && framegen_by == o.framegen_by && game_shadows == o.game_shadows && detail == o.detail && aniso == o.aniso && sun_tilt == o.sun_tilt && sharpen == o.sharpen && cel == o.cel && cel_outline == o.cel_outline && cel_width == o.cel_width && cel_detail == o.cel_detail && cel_fade == o.cel_fade && cel_shade == o.cel_shade && cel_tones == o.cel_tones && night == o.night && bodies_pixel == o.bodies_pixel && dlss_effects == o.dlss_effects && mist == o.mist
@@ -535,7 +531,6 @@ inline LookOptions look_effective(const LookOptions &o) {
     if (!e.lamps_add) e.lamps_single = 0;   // (it narrows which lamps get one)
     if (!e.lamps_place && !e.lamps_add) e.lamps_models = 0;   // (it starts from their lamps and lights)
     if (!e.lamps_own) e.lamps_body = 0;
-    if (!e.sun || !e.sun_own) e.lamps_indoors = 0;   // (it keeps a light from our own light, which needs the sun pass)
     if (!e.sun_cutouts) e.plant_self = 1.f;          // no plant casts: nothing of its own to pass
     if (!e.sun_bounce && ((e.view >= ViewBounce && e.view <= ViewBounceRays) || e.view == ViewTruth)) e.view = ViewPicture;   // nothing to show
     if (!e.sun || !e.sun_own || !e.sun_bounce) e.lamps_enclosed = e.bounce_ours = 0;   // (the meters tell where no sky is seen)
@@ -544,7 +539,7 @@ inline LookOptions look_effective(const LookOptions &o) {
     if (!e.sun || !e.sun_own || !e.sun_bounce || !e.bounce_ours || !e.lamps_own || !e.dlss) e.traced = 0;
     if (!e.traced) e.traced_view = 0;
     if (!e.bounce_ours) e.min_light = 0.f;   // (the old path keeps its own least light, bounce_floor)
-    if (e.bounce_ours) {   // the game's own light read, not drawn: the meters carry it (bounce_fill)
+    if (e.bounce_ours) {   // the game's own light read, not drawn: the meters carry it (cave_light)
         e.game_light = 0;                          // no game fill or area light on the scenery
         e.bounce_floor = 0.f;                      // no share of the game's fill as the least light
         e.lamps_enclosed = 0;                      // no closed-in rule (the meters' fill does it smoothly)

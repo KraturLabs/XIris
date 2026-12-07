@@ -86,7 +86,7 @@ public:
     // 16x anisotropic filtering of the pieces' textures in the colour passes (look_settings.hpp's aniso; set with
     // material_state each frame).
     void aniso(bool on) { aniso_=on; }
-    // `fixed`: the zone's light is not the sun or moon and is kept as the game draws it (lamps_indoors): no piece takes it
+    // `fixed`: the zone's light is not the sun or moon and is kept as the game draws it (sun_fixed_kept_): no piece takes it
     // as our sun (none receives it: nothing to trace), while the pieces still write the lamp surface.
     // `areas`: the zone's light is a fixed one under the game's own sky (Al'Taieu): every piece's own directional light is
     // that sun's share, so an area's own light (the sea floor's) keeps its colour and takes the zone's shadows.
@@ -219,7 +219,7 @@ private:
     bool sun_paint_=false; D3D12_CPU_DESCRIPTOR_HANDLE sun_paint_rtv_{};   // ... and the layered own colour as a sixth (sun_paint)
     const LampPoints *lamp_points_=nullptr; bool sun_lamps_marked_=false;   // (sun_lamp_points)
     bool sun_fixed_=false;                                  // (sun_targets' `fixed`)
-    float sun_fixed_light_=1.f;                             // ... and how much of that fixed light is kept (lamps_indoor_light)
+    float sun_fixed_light_=1.f;                             // ... and how much of that fixed light is kept (Cave Brightness)
     bool sun_areas_=false;                                  // (sun_targets' `areas`)
     unsigned cut_lamp_draws_=0; float cut_lamp_nearest_=FLT_MAX; DirectX::XMFLOAT3 cut_lamp_at_{};             // (take_cut_lamps)
     std::unordered_map<uint64_t, Microsoft::WRL::ComPtr<ID3D12PipelineState>> pipelines_;

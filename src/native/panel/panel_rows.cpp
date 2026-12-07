@@ -88,7 +88,7 @@ const std::unordered_map<std::string, Form> &commands() {
         { "sun_bounce", cmd_switch("sun bounce") }, { "bounce_strength", cmd_number("bounce strength") }, { "bounce_sky", cmd_number("bounce sky") },
         { "bounce_back", cmd_number("bounce back") }, { "bounce_colour", cmd_number("bounce colour") },
         { "bounce_lamp_strength", cmd_number("bounce lampstrength") },
-        { "bounce_fill", cmd_number("bounce fill") }, { "min_light", cmd_number("bounce minimum") },
+        { "cave_light", cmd_number("cave light") }, { "min_light", cmd_number("bounce minimum") },
         { "glow_light", cmd_number("bounce glowing") },
         { "sun_darkness", cmd_number("sun darkness") }, { "sun_strength", cmd_number("sun strength") },
         { "sun_characters_shade", cmd_number("sun characters shade") },
@@ -97,8 +97,6 @@ const std::unordered_map<std::string, Form> &commands() {
         { "lamps_own", cmd_switch("lamps") },
         { "lamps_body", cmd_switch("lamps body") }, { "lamps_crystals", cmd_switch("lamps crystals") },
         { "lamps_windows", cmd_switch("lamps windows") }, { "lamps_plants", cmd_switch("lamps plants") }, { "lamps_all", cmd_switch("lamps all") },
-        { "lamps_indoors", cmd_switch("lamps indoors") }, { "lamps_indoor_light", cmd_number("lamps indoorlight") },
-        { "lamps_indoor_characters", cmd_number("lamps indoorchars") },
         { "lamp_strength", cmd_number("lamps strength") }, { "lamp_reach", cmd_number("lamps reach") }, { "lamp_size", cmd_number("lamps size") },
         { "lamps_far", cmd_number("lamps far") },
         { "spell_light", cmd_number("lamps spells") }, { "spell_reach", cmd_number("lamps spellreach") }, { "halos", cmd_number("lamps halos") },
@@ -378,6 +376,22 @@ std::vector<Row> sun(const C &c) {
     };
 }
 
+// What XIris takes the zone's light to be (look_helper's state_zone_*): the game's own marker, or judged by the light
+// where the marker was not found, and how far a weather blend between sunlight and a cave's light has come.
+std::string zone_line(const C &c) {
+    if (!c.on("sun") || !c.on("sun_own") || !c.has("state_zone_kind")) return "";
+    const std::string kind = c.str("state_zone_kind", ""), done = c.str("state_zone_change", "0");
+    const bool game = c.is("state_zone_by", "game");
+    if (kind == "to_cave") return f(tr("This zone: the weather is turning sunlight into cave light, %s%% done."), done.c_str());
+    if (kind == "to_outdoors") return f(tr("This zone: the weather is turning cave light into sunlight, %s%% done."), done.c_str());
+    if (kind == "open_fixed") return "This zone: Al'Taieu. The game marks its light as fixed, but it lies under an open sky: its light "
+                                     "is traced as a sun held in place, as before.";
+    if (kind == "cave") return game ? "This zone: a cave (the game's own marker). All of it counts as covered."
+                                    : "This zone: a cave (judged by its light; the game's marker was not found).";
+    return game ? "This zone: outdoors, under the sun and moon (the game's own marker)."
+                : "This zone: outdoors (judged by its light; the game's marker was not found).";
+}
+
 std::vector<Row> bounce(const C &c) {
     const bool b = !c.on("sun_bounce");
     const char *probes = "With path tracing: changes only the light after the last traced bounce (Light Bounces, Quality tab).";
@@ -404,8 +418,13 @@ std::vector<Row> bounce(const C &c) {
         slider("min_light", "Minimum Brightness", 0, 300, PCT, 100, "If nights, caves or dungeons are too dark: no place gets "
             "less light from all around than this share of the zone's ambient light. Sunlight and lamps are not touched. "
             "0%: XIris's light alone.").indent(1).off(b),
-        slider("bounce_fill", "Indoor Ambient Fill", 0, 300, PCT, 100, "How much of the game's ambient light closed-in "
-            "surfaces take. 100%: as the game gives it.").indent(1).off(b).part(probes),
+        // (any card: without GI it sets how much of the game's light cave zones keep)
+        slider("cave_light", "Cave Brightness", 0, 200, PCT, 100, "How bright caves are: the game's "
+            "own light there, spread by GI. Zones the game marks as caves (Fei'Yin, Gusgen Mines) count as covered throughout; "
+            "when the weather changes such a zone's light (Sealion's Den), it glides between the two. Outdoor zones are lit as "
+            "before. Without GI: how much of the game's light cave zones keep. 100%: as the game gives it.").indent(1).off(!c.on("sun") || !c.on("sun_own"))
+            .any_card(),
+        state(zone_line(c)),
         slider("glow_light", "Avatar & Monster Glow", 0, 100, PCT, 100, "Avatars, some trusts and some monsters glow in the "
             "game, which keeps them bright at night and in shade. How much of that glow they keep under XIris's light. 0%: lit "
             "like everything else. Players and other characters are not affected."),
@@ -454,18 +473,6 @@ std::vector<Row> lamps(const C &c) {
             "that the game gives a light keep it. Off: they only glow.").indent(1).off(off),
         toggle("lamps_all", "All Lamps in View", "Every lamp whose light comes within 300 units of you is lit (up "
             "to 512), so a lamp far down a street already shines. Off: only the nearest 32.").indent(1).off(off),
-        toggle("lamps_indoors", "Original Lighting in Indoor Zones", "Only in zones with no sun or moon at all (a whole "
-            "dungeon underground or indoors): their fixed light is kept as the game draws it, with XIris's lamps. A cave in "
-            "an outdoor zone (Qufim Island's) is lit by the sun and moon and GI instead. Off: the fixed light is traced.")
-            .indent(1).part("On: no Path Tracing in those zones"),
-        slider("lamps_indoor_light", "Indoor Wall Brightness", 0, 100, PCT, 100, "In zones with no sun or moon: how much "
-            "of the game's fixed light, and of Minimum Brightness, the ground and walls keep. 100%: as the game draws it. "
-            "0%: only XIris's lamps.").indent(2).off(!(c.on("lamps_indoors") || (c.on("lamps_enclosed") && c.on("sun_bounce") && !c.maps()))),
-        slider("lamps_indoor_characters", "Indoor Character Brightness", 0, 100, PCT, 100, "In zones with no sun or moon: "
-            "how much of the game's fixed light characters keep. Lower lets XIris's lamps show on them. 100%: as the game "
-            "lights them.").indent(2).off(!c.on("lamps_indoors")),
-        state(c.on("lamps_indoors") && c.is("state_zone_sky", "1") ? "The three above don't work here: this zone has a sun "
-            "and moon." : ""),
         slider("lamp_strength", "Lamp Intensity", 0, 300, PCT, 100, "100%: the game's own strength.").indent(1).off(off),
         slider("lamp_reach", "Lamp Range", 100, 400, PCT, 100, "How far a lamp's light carries. 100% fades out where "
             "the game stops it; higher lets it thin out farther away, as real light does.").indent(1).off(off),
@@ -485,8 +492,6 @@ std::vector<Row> lamps(const C &c) {
 
 std::vector<Row> traced(const C &c) {
     const bool off = !c.on("traced"), shine = c.num("traced_shine") > 0;
-    // (a zone whose fixed light is kept: no path tracing there, characters set by Indoor Character Brightness)
-    const bool kept = c.on("lamps_indoors") && c.is("state_zone_sky", "0");
     const Upscaler u = upscaler_of(c);
     return {
         choice("traced_dlss", "Path Tracing Upscaling Mode", { { 1, u.dlaa }, { 2, "Quality" }, { 3, "Balanced" }, { 4, "Performance" } },
@@ -498,8 +503,7 @@ std::vector<Row> traced(const C &c) {
             "grain and cost. Leaves, grass and fences use the probes alone, so they stay steady as you move.")
             .indent(1).off(off),
         slider("traced_bodies", "Character Brightness", 50, 300, PCT, 100, "How bright characters are under path "
-            "tracing, the sun and moon on them included. 100%: as bright as without path tracing.").indent(1).off(off || kept),
-        state(!off && kept ? "Not in this zone: Indoor Character Brightness (Light tab) sets characters here." : ""),
+            "tracing, the sun and moon on them included. 100%: as bright as without path tracing.").indent(1).off(off),
         choice("traced_lamps", "Lamp Sampling", { { 0, "Every Lamp in Range" }, { 1, "1 per Pixel" },
             { 2, "2 per Pixel" } }, "Per pixel: each pixel traces one or two lamps, picked by how much light they would "
             "give, so the cost no longer grows with the number of lamps.").indent(1).off(off),
@@ -592,7 +596,7 @@ const std::vector<const char *> VIEW_KEYS = {
     "Probe's-Eye View: the world as a probe's rays see it, each surface in its flat bounce color, lit as its spots "
         "are; violet: a surface met from behind.",
     "Where No Sky Is Seen: violet where XIris counts a place as covered (its light probes see little or no open sky), "
-        "deeper the more closed in. There Indoor Ambient Fill adds the game's own light.",
+        "deeper the more closed in. There Cave Brightness sets the game's own light.",
     "Path-Traced Reference: traced all the way from every pixel; hold the camera still and it clears up.",
     "Generated Frames Only: only frame generation's made frames, each halfway between two real ones.",
 };
@@ -709,18 +713,15 @@ std::vector<Row> vr(const C &c) {
 }
 
 // Rows that need ray tracing: marked so, or on the tabs of light that needs rays (GI, lamps, path tracing), but for
-// what works on any card and the indoor zones' own light.
+// what works on any card.
 bool needs_rays(const Row &r, const std::string &from) {
-    const bool indoor = r.key == "lamps_indoors" || r.key == "lamps_indoor_light" || r.key == "lamps_indoor_characters";
-    return r.rays || ((from == "bounce" || from == "lamps" || from == "traced") && !indoor && !r.any_card);
+    return r.rays || ((from == "bounce" || from == "lamps" || from == "traced") && !r.any_card);
 }
 
 // The tabs placed in sections: each section's settings by key, in order (">" before a key: under the one before it;
 // "@<maker>": that row maker's lines before its first setting). The fine-tune ones are folded away when there are three
 // or more of them; one or two show with the rest.
 struct Section { const char *title; std::vector<const char *> main, fine; const char *note; };
-const char *const CAVES = "Only zones that are a cave or indoors throughout, with no outdoors at all (such as Gusgen Mines). "
-    "A zone with any outdoors uses the settings above.";
 const std::unordered_map<std::string, std::vector<Section>> &layouts() {
     static const std::unordered_map<std::string, std::vector<Section>> list = {
         { "light", {
@@ -731,14 +732,13 @@ const std::unordered_map<std::string, std::vector<Section>> &layouts() {
             { "Lamps", { "lamps_own", "lamp_strength", "lamps_all" },
               { "lamp_reach", "lamp_size", "lamps_far", "lamps_body",
                 "lamps_crystals", "lamps_windows", "lamps_plants", "halos" }, nullptr },
-            { "Spells & Abilities", { "spell_light", ">spell_reach" }, {}, nullptr },
-            { "Caves & Indoor Zones", { "lamps_indoors", ">lamps_indoor_light", ">lamps_indoor_characters" }, {}, CAVES } } },
+            { "Spells & Abilities", { "spell_light", ">spell_reach" }, {}, nullptr } } },
         { "shadows", {
             { "Sun & Moon Shadows", { "@sun", "sun_soft", ">sun_size" }, {}, nullptr },
             { "Shadow Darkness", { "sun_darkness" }, { "sun_characters_shade", "paint_shade" }, nullptr },
             { "Ambient Occlusion", { "ao", ">ao_strength", ">ao_radius" }, {}, nullptr } } },
         { "brightness", {
-            { "Night & Dark Places", { "night", "min_light" }, { "bounce_fill" }, nullptr },
+            { "Night & Dark Places", { "night", "min_light", "cave_light" }, {}, nullptr },
             { "Characters", { "traced_bodies", "glow_light" }, {}, nullptr } } },
         { "surfaces", {
             { "Materials", { "material_maps" }, {}, nullptr },
@@ -975,9 +975,9 @@ const std::vector<std::string> &order() {
         "detail", "aniso", "sharpen", "cel", "cel_outline", "cel_width", "cel_detail", "cel_fade", "cel_shade", "cel_tones",
         "sun_rock", "rock_soft", "sun_size", "sun_soft", "sun_maps", "sun_horizon_height", "sun_horizon", "sun_tilt", "night",
         "bounce_strength", "bounce_sky", "bounce_back", "bounce_colour", "bounce_lamp_strength",
-        "bounce_fill", "min_light", "glow_light", "sun_bounce", "lamp_strength", "lamp_reach", "lamp_size", "lamps_far",
+        "cave_light", "min_light", "glow_light", "sun_bounce", "lamp_strength", "lamp_reach", "lamp_size", "lamps_far",
         "lamps_body", "lamps_plants", "lamps_crystals", "lamps_windows", "lamps_all",
-        "lamps_indoor_light", "lamps_indoor_characters", "lamps_indoors", "lamps_own", "ao_strength", "ao_radius", "dlss_effects",
+        "lamps_own", "ao_strength", "ao_radius", "dlss_effects",
         "traced_bounces", "traced_bodies", "traced_lamps", "traced_preset", "traced_shine", "traced_rough",
         "traced_dlss", "traced", "spell_light", "spell_reach", "paint_shade", "air_fog", "streaks", "halos", "mist",
         "traced_surfaces", "traced_screen", "traced_water", "traced_regen", "material_maps", "ao", "shaft_strength", "shafts",
