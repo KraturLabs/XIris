@@ -293,6 +293,26 @@ int main() {
     init(nullptr, root.wstring());
     frame();
     CHECK(sent == std::vector<std::string>{ command("aniso", "4") });
+    // The panel's first opening: the first frame shown is already the panel's size, not a taller one that shrinks the
+    // frame after (the lines that wrap at its edge measured at the panel's own width).
+    {
+        const auto bottom = [] {   // (the lowest point drawn; -1: nothing drawn, the frame hidden)
+            float y = -1;
+            if (ImDrawData *d = frame()) for (ImDrawList *l : d->CmdLists) for (const ImDrawVert &v : l->VtxBuffer) y = (std::max)(y, v.pos.y);
+            return y;
+        };
+        // (as after an earlier game: its saved size there, so ImGui measures it new; Display's notes, as in the game)
+        write(settings / L"panel-layout.ini", "[Window][XIris]\nPos=100,8\nSize=962,1539\nCollapsed=0\n");
+        renderer["state_timing"] = "on", renderer["state_smooth"] = "51 of 51";
+        renderer["state_world"] = renderer["state_window"] = "2560x1040";
+        CHECK(command("") == 1);
+        float first = -1;
+        for (int i = 0; i < 4 && first < 0; ++i) first = bottom();
+        CHECK(first > 0 && bottom() == first && bottom() == first);
+        command("hide");
+        CHECK(frame() == nullptr);
+        for (const char *k : { "state_timing", "state_smooth", "state_world", "state_window" }) renderer.erase(k);
+    }
     // The FPS counter: the panel's own (never sent), saved with the character's settings.
     sent.clear();
     CHECK(command("fps") == 1);
@@ -477,7 +497,7 @@ int main() {
     // Explicit English: NO CJK font loaded (Fonts.Size == 1).
     CHECK(command("lang en") == 1);
     CHECK(command("display") == 1);
-    frame();
+    frame(), frame();   // (a panel made new is measured on two hidden frames)
     {
         ImDrawData *d = frame();
         CHECK(d && d->TotalVtxCount > 0);

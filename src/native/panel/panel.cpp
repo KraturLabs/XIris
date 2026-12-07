@@ -9,6 +9,7 @@
 #include "../look_settings.hpp"
 #include "xi.hpp"
 #include "imgui.h"
+#include "imgui_internal.h"   // (ImGuiWindow: the panel window's hidden frames)
 #include <algorithm>
 #include <atomic>
 #include <cfloat>
@@ -31,6 +32,7 @@ HWND window = nullptr;
 std::wstring folder;   // ...\xiris\settings\ (with its backslash)
 std::string layout;    // panel-layout.ini there (ImGui's window places), UTF-8
 ImGuiContext *context = nullptr;
+bool panel_made = false;   // this context's panel window made (panel_window)
 ImFont *font_en = nullptr, *font_zh = nullptr, *font_ja = nullptr;
 float scale_now = 0;
 LARGE_INTEGER ticks_per_second{}, last_tick{};
@@ -459,6 +461,7 @@ void select_locale_font() {
 void make_context() {
     IMGUI_CHECKVERSION();
     context = ImGui::CreateContext();
+    panel_made = false;
     ImGuiIO &io = ImGui::GetIO();
     layout = narrow(folder + L"panel-layout.ini");
     io.IniFilename = layout.c_str();
@@ -711,6 +714,10 @@ void copy_row(ULONGLONG now) {
 void panel_window(ULONGLONG now) {
     ImGui::SetNextWindowSize(ImVec2(560 * scale_now, 0), ImGuiCond_FirstUseEver);
     if (ImGui::Begin("XIris", &open, ImGuiWindowFlags_AlwaysAutoResize)) {
+        // ImGui measures a window it makes on one hidden frame, at almost no width when a saved size is in
+        // panel-layout.ini: the lines that wrap at the panel's edge break after every word there, so the first frame
+        // shown would be far too tall. One more hidden frame measures them at the panel's own width.
+        if (!panel_made) ImGui::GetCurrentWindow()->HiddenFramesCannotSkipItems = 2, panel_made = true;
         if (value("ready") != "1") {
             ImGui::TextUnformatted(tr("XIris is starting."));
         } else {
