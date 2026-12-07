@@ -434,7 +434,6 @@ std::vector<Row> bounce(const C &c) {
 
 std::vector<Row> shade(const C &c) {
     const bool ao = !c.on("ao");
-    const char *traced_ao = "Path Tracing shades corners itself";   // (it keeps only Minimum Brightness's lift: nothing to see)
     return {
         slider("sun_darkness", "Shadow Darkness", -100, 100, "%+.0f%%", 100, "How dark the shade is on ground, rock, "
             "buildings and plants: cast shadows and faces turned from the light. Above 0% darker, below lighter.").step(10),
@@ -447,11 +446,11 @@ std::vector<Row> shade(const C &c) {
         heading("Ambient Occlusion"),
         toggle("ao", "Ambient Occlusion (AO)", "Spots with little open space around them (where a wall meets the floor, under "
             "a ledge, at your feet; on characters under hats and arms) get less of the soft light from all around. Sunlight "
-            "and lamp light are not touched; plants and fences don't count.").why(traced_ao).rays(),
+            "and lamp light are not touched; plants and fences don't count.").rays(),
         slider("ao_strength", "AO Intensity", 0, 100, PCT, 100, "How much of that light a fully closed-in spot loses.")
-            .indent(1).off(ao).why(traced_ao).rays(),
+            .indent(1).off(ao).rays(),
         slider("ao_radius", "AO Radius", 0.25, 4, "%.2f units", 1, "How far away something still counts as closing a spot "
-            "in. Small: thin lines in creases. Large: wide, soft shading.").indent(1).off(ao).why(traced_ao).step(0.25).rays(),
+            "in. Small: thin lines in creases. Large: wide, soft shading.").indent(1).off(ao).step(0.25).rays(),
     };
 }
 

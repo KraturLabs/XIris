@@ -229,7 +229,6 @@ Character Self-Glow=角色自发光保留
 Avatars, some trusts and monsters glow: the game keeps them bright at night and in shade. This much of that glow stays theirs. 0%: lit like everyone else.=召唤兽、部分 Trust 与发光怪物在夜晚和阴影中自带亮光。调节保留比例，0% 按普通角色受光。
 
 # ---- Tab: Shadows & AO ----
-Path Tracing shades corners itself=路径追踪自带角落遮蔽着色
 Shadow Darkness=阴影深度
 How dark the shade is on ground, rock, buildings and plants: cast shadows and faces turned from the light. Above 0% darker, below lighter.=地面、岩石、建筑与植物背光面和阴影的暗度。高于 0% 更暗，低于 0% 更亮。
 Character Shadow Darkness=角色阴影深度

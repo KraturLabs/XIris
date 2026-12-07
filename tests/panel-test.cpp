@@ -151,7 +151,11 @@ int main() {
         // greyed for a GI switch left off.
         Values pt = v;
         pt["traced"] = "1", pt["sun_bounce"] = "0", pt["lamps_own"] = "0";
-        CHECK(!has("light", pt, "sun_own") && !has("light", pt, "sun_bounce") && !has("light", pt, "lamps_own") && !has("shadows", pt, "ao"));
+        CHECK(!has("light", pt, "sun_own") && !has("light", pt, "sun_bounce") && !has("light", pt, "lamps_own"));
+        // (contact shading darkens path tracing's shortcut light: its switch and dials are there and not greyed)
+        pt["ao"] = "1";
+        for (const char *key : { "ao", "ao_strength", "ao_radius" })
+            CHECK(has("shadows", pt, key) && !find(rows("shadows", pt), key).off);
         CHECK(has("light", pt, "bounce_strength") && !find(rows("light", pt), "bounce_strength").off && !find(rows("light", pt), "lamp_strength").off);
         CHECK(has("quality", pt, "traced_dlss") && find(rows("quality", pt), "traced_dlss").items.size() == 4 && has("surfaces", pt, "traced_shine"));
         // Soft Shadows and its size side by side in the list; switches that follow each other two to a line.

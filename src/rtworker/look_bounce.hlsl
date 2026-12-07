@@ -1060,7 +1060,23 @@ bool truth_pixel(uint2 px, inout uint rng, uint bounces, bool cached, out float3
     // between them at random, too unlike from one pixel and frame to the next for the grain remover while the camera
     // moved (trees and grass flickered walking, and stood steady standing still).
     const bool steady = cached && marked && !character;
-    for (uint k = 0; k < (steady || closed ? 0 : bounces); ++k) {
+    // Contact shading: its own rule, look_sun.hlsl's ao_pixel, at its strength and reach, by a short ray of its own aimed
+    // round the true face, as that one's is. (Round the smooth normal, as the light's rays go, it leaned out of a crease on
+    // rounded rock: a cave's creases took a third of ray tracing's shading.) As there, only the nearest SOLID thing closes
+    // a spot in: leaves and blades, met at random each frame and swaying, made a trunk's light come and go.
+    if (traced_dials.x > 0 && traced_dials.y > 0 && !steady && !closed) {
+        const float3 way = truth_cosine(face, rng);
+        const float3 from = p + (marked ? way : face) * lift;
+        const Spot s = nearest(from, way, traced_dials.y, PICTURE_RAYS, plant);
+        float body;
+        float3 tint;
+        const float closing = truth_body(from, way, marked ? 0.25 : 0.05, s.met ? s.t : traced_dials.y, body, tint) ? body : s.sight;
+        if (closing < traced_dials.y) {
+            const float far = closing / traced_dials.y;
+            open = 1 - traced_dials.x * (1 - far * far);
+        }
+    }
+    for (uint k = 0; k < (steady || closed || mirror_only ? 0 : bounces); ++k) {
         float3 way = truth_cosine(facing, rng);
         if (!along && dot(way, side) <= 0) way = reflect(way, side);   // never into its own face
         const float3 from = at + (along ? way : side) * off;
@@ -1070,15 +1086,6 @@ bool truth_pixel(uint2 px, inout uint rng, uint bounces, bool cached, out float3
         float body;
         float3 tint;
         const bool figure = truth_body(from, way, !k && marked ? 0.25 : 0.05, s.met ? s.t : 4000, body, tint);
-        // (the least light's corners: contact shading's own rule, look_sun.hlsl's ao_pixel, at its strength and reach;
-        // as there, only the nearest SOLID thing closes a spot in: leaves and blades, met at random each frame and swaying,
-        // made a trunk's light come and go under path tracing)
-        const float closing = figure ? body : s.sight;
-        if (!k && traced_dials.y > 0 && closing < traced_dials.y) {
-            const float far = closing / traced_dials.y;
-            open = 1 - traced_dials.x * (1 - far * far);
-        }
-        if (mirror_only) break;   // (the first ray only for the least light's corners)
         if (figure) {
             bounced += through * tint * sun_colour.w * bounce_read(from + way * body, -way, -way).rgb;
             break;
@@ -1117,7 +1124,10 @@ bool truth_pixel(uint2 px, inout uint rng, uint bounces, bool cached, out float3
             here += sun_colour.w * bounce_read(at, facing, side).rgb;
         bounced += through * here;
     }
-    bounced = least.w * min(bounced, 8);   // (a rare ray that finds a lamp at arm's length must not blind)
+    // Contact shading on all the bounced light, as ray tracing takes it off all but the sun; never on the sun, moon or
+    // lamps on the pixel itself (`direct`, `sunlit`). (On the meters' share alone, covered streets' corners hardly changed:
+    // most of their light from all round is traced.)
+    bounced = least.w * min(open * bounced, 8);   // (a rare ray that finds a lamp at arm's length must not blind)
     if (bounces_only) bounced /= 1 - mirror_odds;
     if (steady) bounced = held;
     const float3 lifted = open * max(least.rgb - held, 0);
