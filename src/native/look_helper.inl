@@ -269,7 +269,7 @@ float sun_held_eye_[3]{},sun_held_forward_[3]{};
 // most from none to all in 2 s either way (the server can turn a blend back before it ends: the game's marker then jumps),
 // never up in a blend toward the cave, down to none in one toward the sun, else up to all.
 float sun_kept_ray_[3]{},sun_kept_fade_=0.f,sun_up_=1.f;
-bool sun_kept_=false;
+bool sun_kept_=false,sun_kept_arc_=false,sun_off_arc_said_=false;   // (... whether that way was on the game's arc)
 uint64_t sun_kept_epoch_=UINT64_MAX,sun_up_tick_=0;
 RtAssets::SunStats sun_stats_{};   // what was sent to the helper this frame
 double sun_publish_ms_=0, sun_publish_most_=0;   // the time choosing them took since the last log line: total, the most
@@ -2638,15 +2638,22 @@ std::string sun_smooth_state(const LookOptions &want) const {
 }
 // This frame's light as we use it (see sun_fade_). `d`: the game's light direction, toward the ground (+y is down); `own`:
 // our own light draws this frame; `keep`: the share of it that is a sun (with GI, none of a cave's fixed light); `blend`:
-// a weather blend toward a cave's light (1) or toward the sun (2), see sun_kept_ray_. Shaped only on the game's arc (its z
-// exactly 0) and above the horizon; otherwise the game's.
+// a weather blend toward a cave's light (1) or toward the sun (2), or the sun by the game's marker with its light not on the
+// arc (3: after a blend turned back quickly the game keeps the fixed light's way for a while), see sun_kept_ray_. Shaped
+// only on the game's arc (its z exactly 0) and above the horizon; otherwise the game's.
 void look_shape_sun(const D3DVECTOR &d,bool own,const DirectX::XMFLOAT3 &eye,uint64_t epoch,float keep,int blend) {
     float fade=1.f,ray[3]{d.x,d.y,d.z};
     bool shaped=false;
     const float length=sqrtf(d.x*d.x+d.y*d.y);
     const D3DMATRIX &v=xf_[0];
     const uint64_t tick=GetTickCount64();
-    if (sun_kept_epoch_!=epoch) { sun_kept_epoch_=epoch; sun_kept_=false; sun_up_=blend==2 ? 0.f : 1.f; sun_up_tick_=tick; }
+    if (sun_kept_epoch_!=epoch) { sun_kept_epoch_=epoch; sun_kept_=sun_kept_arc_=false; sun_up_=blend==2 ? 0.f : 1.f; sun_up_tick_=tick; }
+    if (blend==3 && !sun_kept_arc_) blend=0;   // (a zone whose light was never on the arc: the game's, as always)
+    if ((blend==3)!=sun_off_arc_said_) {
+        sun_off_arc_said_=blend==3;
+        log("native: zone light: the sun by the game's marker, its light %s at frame %llu",sun_off_arc_said_ ?
+            "off the arc (the fixed light's way): our sun kept where it last was" : "back on the arc",static_cast<unsigned long long>(r_.frame));
+    }
     {
         const float step=float(tick-sun_up_tick_)/2000.f,target=blend==2 ? 0.f : blend==1 ? sun_up_ : 1.f;
         sun_up_=target>sun_up_ ? (std::min)(target,sun_up_+step) : (std::max)(target,sun_up_-step);
@@ -2706,7 +2713,7 @@ void look_shape_sun(const D3DVECTOR &d,bool own,const DirectX::XMFLOAT3 &eye,uin
             ray[1]=down*cosf(tilt); ray[2]=down*sinf(tilt); shaped=true;
         }
     } else { sun_held_=-1.f; sun_along_=-1.f; sun_swinging_=false; }
-    if (!blend && cave_share_<=0.f) { memcpy(sun_kept_ray_,ray,sizeof ray); sun_kept_fade_=fade; sun_kept_=true; }
+    if (!blend && cave_share_<=0.f) { memcpy(sun_kept_ray_,ray,sizeof ray); sun_kept_fade_=fade; sun_kept_=true; sun_kept_arc_=d.z==0.f; }
     fade*=(std::min)(sun_up_,keep);   // (the lesser: as the cave's light hands over, the sun comes up as fast as it goes)
     if (fade!=sun_fade_ || shaped!=sun_ray_shaped_ || memcmp(ray,sun_ray_,sizeof ray)) ++sun_shape_serial_;
     sun_fade_=fade; sun_ray_shaped_=shaped; memcpy(sun_ray_,ray,sizeof ray);
@@ -2843,8 +2850,8 @@ bool look_sun_frame(const SceneRegistry &scene,const DirectX::XMFLOAT3 &eye,cons
     sun_areas_=!marked && !arc && sun_sky_seen_;
     sun_all_on_=own_state==SunOwnOn && look_used_.sun_all && sunlike;
     sun_layer_darkness_=own_state==SunOwnOn ? look_used_.sun_darkness : 0.f;
-    // (a blend still under way: toward the cave 1, toward the sun 2)
-    const int blend=turning && kind.weight<1.f ? kind.to ? 1 : 2 : 0;
+    // (a blend still under way: toward the cave 1, toward the sun 2; 3: the sun by the marker, its light off the arc)
+    const int blend=turning && kind.weight<1.f ? kind.to ? 1 : 2 : marked && kind.fixed<=0.f && !arc ? 3 : 0;
     look_shape_sun(d,own_state==SunOwnOn,eye,scene.epoch,look_used_.bounce_ours ? 1.f-cave_share_ : 1.f,blend);
     {   // darker nights: outdoors (the game's word, or the zone's light on the arc), with our own light; lamps keep theirs
         const auto &arc=environment_.celestial_frame();
