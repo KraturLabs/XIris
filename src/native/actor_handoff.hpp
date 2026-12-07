@@ -36,6 +36,7 @@ struct ActorPass {
     DWORD environment_coords = D3DTSS_TCI_CAMERASPACENORMAL;
     // What the game multiplied the zone's flat light by in `ambient` (the light factor; 1 for cloth, whose flat light is as it is).
     float ambient_gain = 1;
+    float flash = 0;   // the target flash (0 to 1): under GI, the game's flat light takes back that share
 };
 // The two stage-1 texture matrices the game's body draw (0x1002B6F0 in the local client) uses for environment passes:
 // `normal` for the actor's environment map (its +0x858, coordinates from the camera-space normal), `reflection` for

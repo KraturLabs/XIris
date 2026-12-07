@@ -44,6 +44,7 @@ inline std::vector<std::vector<ActorPass>> owned_actor_passes(const OwnedActorAs
                 part.cloth && gain > 1.5f ? gain - 1.5f : 0.f};
             pass.environment_coords = coords;
             if (!part.cloth) pass.ambient_gain = gain;
+            pass.flash = material.flash;
             result[p].push_back(pass);
         }
     }

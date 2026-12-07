@@ -1233,9 +1233,10 @@ namespace xi12::native
 						}
 						dirty_ |= DIRTY_FFVS;
 					}
-					if (body_gain_ != pass.ambient_gain)
+					if (body_gain_ != pass.ambient_gain || body_flash_ != pass.flash)
 					{
 						body_gain_ = pass.ambient_gain;
+						body_flash_ = pass.flash;
 						dirty_ |= DIRTY_FFVS;
 					}
 					if (environment != pass.environment || (environment && environment_coords != pass.environment_coords))
@@ -1305,7 +1306,7 @@ namespace xi12::native
 				if (!success)
 					break;
 			}
-			body_gain_ = 1;
+			body_gain_ = 1; body_flash_ = 0;
 			memcpy(rs_, render, sizeof render);
 			memcpy(tss_, stages, sizeof stages);
 			material_ = old_material;
@@ -5584,7 +5585,7 @@ namespace xi12::native
 			memcpy(c.mat_emissive, &material_.Emissive, 16);
 			color4(rs_[D3DRS_AMBIENT], c.global_ambient);
 			c.misc[0] = material_.Power;
-			c.body[0] = body_gain_; c.body[1] = body_own_light_; c.body[2] = 1.f;
+			c.body[0] = body_gain_; c.body[1] = body_own_light_; c.body[2] = 1.f; c.body[3] = body_flash_;
 			int count = 0;
 			const D3DMATRIX &view = xf_[0];
 			for (size_t i = 0; i < lights_.size() && count < 8; ++i)
@@ -6355,7 +6356,7 @@ namespace xi12::native
         std::unordered_map<uint64_t,Microsoft::WRL::ComPtr<IDirect3DTexture8>> fade_targets_; // one offscreen per view size (fading bodies)
         std::unordered_map<uint64_t,Microsoft::WRL::ComPtr<IDirect3DTexture8>> glow_targets_; // by size: the picture a body's glow is taken from
         GlowPass glow_pass_;
-        float body_gain_=1,body_own_light_=0;   // the body's pass being drawn (FFVSConstants::body)
+        float body_gain_=1,body_own_light_=0,body_flash_=0;   // the body's pass being drawn (FFVSConstants::body)
         const SceneryTarget *independent_view_target_=nullptr;
 		D3DVIEWPORT8 vp_ = {};
 		float clip_[6][4] = {};

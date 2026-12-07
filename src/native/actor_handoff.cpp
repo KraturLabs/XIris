@@ -1,6 +1,7 @@
 #include "actor_handoff.hpp"
 #include "native_owned_memory.hpp"
 #include "scene_registry.hpp"
+#include "body_fade_math.hpp"
 #include "lamps.hpp"
 #include "client_discovery.hpp"
 #include "owned_actor_animation.hpp"
@@ -603,7 +604,9 @@ void ActorHandoff::scene_material_object(SceneRegistry &scene, SceneObject &o) {
         selection = (selection & ~0x06000004u) | (out.selection & 0x06000004u);
         pulse = out.pulse;
     }
+    const auto pulse_before = pulse, selection_before = selection;
     reinterpret_cast<void(__thiscall *)(uint32_t)>(actor_pose.prepare_lights)(actor);
+    out.flash = target_flash(pulse_before, pulse, selection_before);
     memcpy(out.filtered.data(), filtered, sizeof out.filtered);
     out.flags = flags; out.selection = selection; out.pulse = pulse;
     out.ambient = ambient;
