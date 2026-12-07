@@ -117,8 +117,8 @@ Vertex vs_main(Input v) {
 // Bounce light: where the helper's light meters know this pixel's place, their light takes the place of the game's flat
 // ambient, and is never less than the share of that ambient kept as the least light (`swap`, added wherever the ambient
 // was), nor than the least light anywhere (`least`: minimum brightness, of the zone's ambient, where the meters are or
-// not). Asked for with the piece's own smooth normal (its true face where that normal looks away from it), from a point
-// lifted off the true face.
+// not). Asked for with the piece's own smooth normal, bent by its relief where given (`lit_n`; its true face where that
+// normal looks away from it), from a point lifted off the true face.
 // Closed-in places (closed.x): where the meters around a piece see no
 // open sky (a lift car under the Metalworks' roof, the Eldieme Necropolis, Fei'Yin) it keeps the game's light as the
 // game gives it: nothing traced (no sun or moon of ours added either), no meters' light in the ambient's place, its
@@ -127,15 +127,16 @@ Vertex vs_main(Input v) {
 // `cutout`: the program may draw a cut-out (material.y); ps_sun_own never does, and without the test that could discard
 // its pixels the card can test depth before shading.
 // `own_bump`: a bump piece's normal in the game's tangent frame from the material maps (w 1; ps_sun_own), in place of the
-// game's own bump map (w 0).
-float4 shade(Vertex v,float visibility,out float3 shadowed,float3 added,bool cutout,float4 own_bump) {
+// game's own bump map (w 0). `lit_n`: the normal the meters are asked with, bent by the piece's relief (ps_sun_own's
+// rn; 0: the smooth one).
+float4 shade(Vertex v,float visibility,out float3 shadowed,float3 added,bool cutout,float4 own_bump,float3 lit_n) {
  float4 texel=(material.x<.5 && material.z<.5) ? float4(0,0,0,1) : base_map.Sample(sampler0,v.uv);
  float3 face=cross(ddy(v.view_at),ddx(v.view_at)),swap=0,alone=0;   // (the slopes outside the branch)
  float inside=0,no_sky=0;
  [branch] if(bounce.x>.5) {
   face=dot(face,face)>0 ? normalize(face) : -normalize(v.view_at);
   if(dot(face,v.view_at)>0) face=-face;
-  float3 n=dot(v.view_n,v.view_n)>0 ? normalize(v.view_n) : face;
+  float3 n=dot(lit_n,lit_n)>0 ? lit_n : dot(v.view_n,v.view_n)>0 ? normalize(v.view_n) : face;
   if(dot(n,face)<0) n=face;
   float sky;
   const float4 met=bounce_read(mul(float4(v.view_at,1),view_to_world).xyz,normalize(mul(float4(n,0),view_to_world).xyz),
@@ -169,7 +170,7 @@ float4 shade(Vertex v,float visibility,out float3 shadowed,float3 added,bool cut
 }
 float4 ps_main(Vertex v):SV_Target {
  float3 shadowed;
- return shade(v,1,shadowed,0,true,0);
+ return shade(v,1,shadowed,0,true,0,0);
 }
 )" R"(
 // The ray-traced sun: today's colour in full light, and beside it the
@@ -182,7 +183,7 @@ float4 ps_main(Vertex v):SV_Target {
 struct SunOut { float4 color:SV_Target0; float4 term:SV_Target1; float depth:SV_Target2; };
 SunOut ps_sun(Vertex v) {
  SunOut o; float3 shadowed;
- o.color=shade(v,1,shadowed,v.add,true,0);   // a cut-out that adds our light: its smooth share (v.add), traced from its point
+ o.color=shade(v,1,shadowed,v.add,true,0,0);   // a cut-out that adds our light: its smooth share (v.add), traced from its point
  o.term=float4(shadow_flags.y>.5 || own_view.w>.5 ? max(o.color.rgb-shadowed,0) : 0,o.color.a);
  o.depth=v.p.z+half_pixel.z;
  if(half_pixel.w>.5) o.depth=-o.depth;
@@ -280,7 +281,16 @@ OwnOut ps_sun_own(OwnVertex o) {
  // game's rounded light by how much more or less the bent smooth normal faces the light (0 to twice). `rn` also goes to
  // the lamp surface, so path tracing's lamps, bounces, mirrors and grain remover take the relief. None: as before.
  const bool mapped=maps.x>0;
- const float3 fn=mapped ? bend(n,tilt,dp1,dp2,du1,du2) : n,rn=mapped ? bend(sn,tilt,dp1,dp2,du1,du2) : sn;
+ const float3 fn=mapped ? bend(n,tilt,dp1,dp2,du1,du2) : n;
+ float3 rn=mapped ? bend(sn,tilt,dp1,dp2,du1,du2) : sn;
+ // A bump piece without our maps: the game's own bump map bends the smooth normal on the game's tangent frame, so our
+ // light (the meters, lamps, bounces and grain remover) keeps the relief the game's own light, which ours replaces, drew.
+ if(bump && !mapped) {
+  float3 t=o.tangent-sn*dot(sn,o.tangent);
+  t=dot(t,t)>1e-12 ? normalize(t) : normalize(cross(sn,abs(sn.x)<.9 ? float3(1,0,0) : float3(0,1,0)));
+  const float3 g=m.x*t+m.y*own.w*cross(sn,t)+m.z*sn;
+  if(dot(g,g)>1e-12) rn=normalize(g);
+ }
  const float fndl=dot(fn,own.xyz),relief=mapped && !bump ? min(saturate(dot(rn,own.xyz))/max(dot(sn,own.xyz),.05),2) : 1;
  // A bump piece (the game's kind 3: much of the zones' ground and walls) with our maps takes them in place of the game's
  // own bump map (as Vana Client does), as a normal in the game's tangent frame: on the true face in the flat mode (as the
@@ -321,7 +331,7 @@ OwnOut ps_sun_own(OwnVertex o) {
    added=v.color.rgb*own_color.rgb*saturate(dot(m,tl*2-1))*soft;
   } else added=own_view.y>.5 ? v.color.rgb*own_color.rgb*max(fndl,0) : v.add*soft*relief;
  }
- OwnOut r; float3 shadowed; r.color=shade(v,visibility,shadowed,added,false,float4(m,bump && mapped ? 1 : 0));   // (never a cut-out: state() picks it for alpha_mode != 1 only)
+ OwnOut r; float3 shadowed; r.color=shade(v,visibility,shadowed,added,false,float4(m,bump && mapped ? 1 : 0),rn);   // (never a cut-out: state() picks it for alpha_mode != 1 only)
  r.term=float4(receives || adds ? max(r.color.rgb-shadowed,0) : 0,r.color.a);
  [branch] if(own_view.x>.5) {   // sun only: our light alone (no ambient, other light or lamps), fogged toward black
   const float4 texel=(!bump && material.z<.5) ? float4(0,0,0,1) : base_map.Sample(sampler0,v.uv);
@@ -336,7 +346,8 @@ OwnOut ps_sun_own(OwnVertex o) {
  r.surface=uint2(asuint(o.at.w),(oct16(n)&0xFFF0FFF0u)|(rough&15)|((rough>>4)<<16));
  // Lamps and torches as our own lights (written only where the lamp surface is a target): what the helper lights this
  // pixel by: the surface's own colour (its texture times its painted colour, half of what a light of 1 shows), the
- // fog's share, and the piece's smooth normal turned to the side the camera sees (sn), bent by the material maps (rn).
+ // fog's share, and the piece's smooth normal turned to the side the camera sees (sn), bent by the material maps or the
+// game's own bump map (rn).
  float3 own_colour=((!bump && material.z<.5) ? float3(0,0,0) : base_map.Sample(sampler0,v.uv).rgb)*v.color.rgb;
  // The material maps' check: green where this texture has maps, red where the pack has none for it, over the picture and
  // over the own colour path tracing lights.
@@ -761,11 +772,10 @@ bool SceneryRenderer::render(const SceneRegistry &scene,const SceneryTarget &tar
     else r_->list->OMSetRenderTargets(1,&target.rtv,FALSE,&target.dsv);
     // Our own sun light, once for the pass: toward the zone's light in view space (the direction the helper's ray takes),
     // and the view's handedness (with each piece's own, the tangent frame's).
-    XMFLOAT3 own_light{}; bool own_view_mirrored=false;
+    XMFLOAT3 own_light{}; const bool own_view_mirrored=XMVectorGetX(XMMatrixDeterminant(XMLoadFloat4x4(&view)))<0;
     if(sun_own_ && light) {
         const XMVECTOR travels=sun_ray_set_ ? XMVectorSet(sun_ray_[0],sun_ray_[1],sun_ray_[2],0) : XMVectorSet(light->light.Direction.x,light->light.Direction.y,light->light.Direction.z,0);
         XMStoreFloat3(&own_light,-XMVector3Normalize(XMVector3TransformNormal(travels,XMLoadFloat4x4(&view))));
-        own_view_mirrored=XMVectorGetX(XMMatrixDeterminant(XMLoadFloat4x4(&view)))<0;
     }
     const D3D12_VIEWPORT viewport{0,0,float(target.width),float(target.height),0,1}; const D3D12_RECT scissor{0,0,LONG(target.width),LONG(target.height)};
     r_->list->RSSetViewports(1,&viewport); r_->list->RSSetScissorRects(1,&scissor);
