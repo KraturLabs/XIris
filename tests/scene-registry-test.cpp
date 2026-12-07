@@ -1645,6 +1645,53 @@ int main(int argc,char **argv) {
             printf("effects' time of day: producer +0x%X\n",unsigned(clock.producer-uintptr_t(image)));
             auto *scale=reinterpret_cast<uint8_t *>(clock.producer+0x1e2); const auto saved_scale=*scale; *scale=0xd9;
             uintptr_t none=1; CHECK(discover_effect_day(t,clock,none)!=nullptr && !none); *scale=saved_scale;
+            // The game's cave marker: the arc routine's own fixed-light test, the light set's blender and record, the
+            // blender's outgoing weather and weight, the hour's two records. Any of them changed, another arc routine or an
+            // ambiguous image: refused (caves judged by the light, as before).
+            ZoneLightSets sets{}; reason=discover_zone_light_sets(t,clock,sets); if(reason) printf("cave marker: %s\n",reason);
+            CHECK(!reason && sets.zone==clock.zone);
+            for (const uintptr_t site : { clock.update+0x2b+2, t.find("8B 4E 10 85 C9 74 05 E8 ?? ?? ?? ?? 8B 46 10 85 C0 74 14 8B 40 20 8B CE 50 E8")+21 }) {
+                auto *b=reinterpret_cast<uint8_t *>(site); const auto saved=*b; *b^=4;
+                ZoneLightSets refused{}; CHECK(discover_zone_light_sets(t,clock,refused)!=nullptr && !refused.zone); *b=saved;
+            }
+            {   // the blender's weight (+0x1C) and the hour's records' +0x30, each one byte changed
+                const auto set=t.find("8B 4E 10 85 C9 74 05 E8 ?? ?? ?? ?? 8B 46 10 85 C0 74 14 8B 40 20 8B CE 50 E8");
+                const auto blender=t.branch(t.branch(set+7),0xe9), hour=t.branch(blender+0x5b);
+                for (const uintptr_t site : { blender+0x60+0x20, hour+0x255+0x27 }) {
+                    auto *b=reinterpret_cast<uint8_t *>(site); const auto saved=*b; *b^=8;
+                    ZoneLightSets refused{}; CHECK(discover_zone_light_sets(t,clock,refused)!=nullptr); *b=saved;
+                }
+            }
+            CelestialClockHooks moved=clock; moved.update+=4; ZoneLightSets no_sets{};
+            CHECK(discover_zone_light_sets(t,moved,no_sets)!=nullptr);
+            CHECK(discover_zone_light_sets(ambiguous,clock,no_sets)!=nullptr);
+            CHECK(!discover_zone_light_sets(t,clock,no_sets) && no_sets.zone==clock.zone);
+        }
+        {   // The marker read (zone_light_kind) over a made-up zone object: settled either way, a blend each way by the new
+            // weather's weight, a blend between two of a kind, a blender with no hour record (its blended copy's bit), a weight
+            // out of range, and nothing read without an object or a record.
+            alignas(4) uint8_t object[0x40]{}, blender[0x40]{}, outgoing[0x40]{}, copy[4]{}, fixed_res[0x34]{}, sun_res[0x34]{};
+            const auto put=[](uint8_t *at,size_t off,const void *p) { const uint32_t v=uint32_t(reinterpret_cast<uintptr_t>(p)); memcpy(at+off,&v,4); };
+            const auto weight=[&](float w) { memcpy(blender+0x1c,&w,4); };
+            fixed_res[0x30]=0x01; sun_res[0x30]=0x00;
+            CHECK(!zone_light_kind(0).known && !zone_light_kind(uintptr_t(object)).known);
+            put(object,0x18,copy); copy[0]=0x01;
+            ZoneLightKind k=zone_light_kind(uintptr_t(object)); CHECK(k.known && !k.blending && k.fixed==1.f && k.from && k.to);
+            copy[0]=0x04; k=zone_light_kind(uintptr_t(object)); CHECK(k.known && !k.blending && k.fixed==0.f);   // (bit 2: a blended copy)
+            put(object,0x10,blender);
+            k=zone_light_kind(uintptr_t(object)); CHECK(!k.blending && k.fixed==0.f);   // a blender, nothing outgoing: settled
+            put(blender,0x08,outgoing); put(blender,0x24,fixed_res); put(outgoing,0x24,sun_res); copy[0]=0x05; weight(0.25f);
+            k=zone_light_kind(uintptr_t(object)); CHECK(k.blending && !k.from && k.to && k.weight==0.25f && k.fixed==0.25f);
+            put(blender,0x24,sun_res); put(outgoing,0x24,fixed_res); weight(0.75f);
+            k=zone_light_kind(uintptr_t(object)); CHECK(k.blending && k.from && !k.to && k.fixed==0.25f);
+            put(blender,0x24,fixed_res); weight(0.5f);
+            k=zone_light_kind(uintptr_t(object)); CHECK(k.blending && k.from && k.to && k.fixed==1.f);
+            put(blender,0x24,nullptr); copy[0]=0x00;
+            k=zone_light_kind(uintptr_t(object)); CHECK(k.blending && k.from && !k.to && k.fixed==0.5f);
+            weight(7.f); k=zone_light_kind(uintptr_t(object)); CHECK(k.weight==1.f && k.fixed==0.f);
+            weight(-1.f); k=zone_light_kind(uintptr_t(object)); CHECK(k.weight==0.f && k.fixed==1.f);
+            weight(std::numeric_limits<float>::quiet_NaN()); k=zone_light_kind(uintptr_t(object)); CHECK(k.weight==0.f && k.fixed==1.f);
+            put(object,0x18,nullptr); CHECK(!zone_light_kind(uintptr_t(object)).known);
         }
         {
             // R2's contract: the only writers of a placement's state are the state pass and the marker toggle.

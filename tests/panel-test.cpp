@@ -129,7 +129,7 @@ int main() {
             CHECK(!has("brightness", v, "traced_bodies") && !has("shadows", v, "ao") && !has("shadows", v, "plant_self"));
             CHECK(has("shadows", v, "sun_darkness") && !find(rows("shadows", v), "sun_darkness").off);
             CHECK(find(rows("checks", v), "ao_view").off && find(rows("checks", v), "view").items.size() == 9 && find(rows("effects", v), "lamp_halos").off);
-            CHECK(!find(rows("light", v), "lamps_indoors").off && !find(rows("effects", v), "shafts").off);
+            CHECK(has("brightness", v, "cave_light") && !find(rows("brightness", v), "cave_light").off && !find(rows("effects", v), "shafts").off);
             // (the choice says so when it is not what the card runs)
             bool told = false;
             for (const Row &r : rows("top", v)) told |= r.kind == Kind::State && r.label.find("can't ray trace") != std::string::npos;
@@ -140,7 +140,7 @@ int main() {
             CHECK(!find(rows("effects", off), "cel").off && !find(rows("effects", off), "cel_outline").off);
             CHECK(!find(rows("effects", off), "glows_still").off && !has("effects", off, "gear_shine"));
             CHECK(!find(rows("light", off), "lamps_far").off && find(rows("effects", off), "lamp_halos").off);
-            CHECK(find(rows("effects", off), "shafts").off && find(rows("light", off), "lamps_indoors").off);
+            CHECK(find(rows("effects", off), "shafts").off && find(rows("brightness", off), "cave_light").off);
             CHECK(find(rows("top", off), "preset").off && !find(rows("top", off), "lighting").off);
         }
         const Values v = { { "ready", "1" }, { "sun", "1" }, { "sun_own", "1" }, { "sun_cutouts", "1" }, { "state_rt", "yes" },
@@ -179,22 +179,28 @@ int main() {
         CHECK(find(rows("shadows", moved), "sun_darkness").reset && !find(rows("shadows", v), "sun_darkness").reset);
         CHECK(!find(rows("top", moved), "preset").reset && !find(rows("checks", moved), "view").reset);
         CHECK(changed({ { "panel_size", "150" } }, "panel_size") && !changed({ { "panel_size", "100" } }, "panel_size"));
-        // A zone whose fixed light is kept (no sun or moon, Original Lighting in Indoor Zones on): no path tracing there, so
-        // its Character Brightness is greyed and Indoor Character Brightness sets characters; under a sky it is not.
-        Values kept = v;
-        kept["lamps_indoors"] = "1", kept["state_zone_sky"] = "0", kept["traced"] = "1";
-        kept["state_traced"] = "not in caves and indoor zones that keep the game's light";
-        bool told = false;
-        for (const Row &r : rows("brightness", kept)) told |= r.kind == Kind::State && r.label.find("Indoor Character Brightness") != std::string::npos;
-        CHECK(find(rows("brightness", kept), "traced_bodies").off && told && !find(rows("light", kept), "lamps_indoor_characters").off &&
-              !find(rows("light", kept), "lamps_indoor_light").off);
-        Values sky = kept;
-        sky["state_zone_sky"] = "1", sky["state_traced"] = "on";
-        CHECK(!find(rows("brightness", sky), "traced_bodies").off);
-        Values indoors_off = kept;
-        indoors_off["lamps_indoors"] = "0";
-        CHECK(find(rows("light", indoors_off), "lamps_indoor_characters").off && !find(rows("brightness", indoors_off), "traced_bodies").off);
-        CHECK(command("lamps_indoor_characters", "0.5") == "lamps indoorchars 0.500" && remembered("lamps_indoor_characters"));
+        // Cave Brightness on the brightness tab, with a line saying what XIris takes the zone to be; path tracing runs in
+        // caves too, so its Character Brightness is never greyed for one. The old indoor switch and sliders are gone.
+        Values cave = v;
+        cave["traced"] = "1", cave["state_zone_kind"] = "cave", cave["state_zone_by"] = "game", cave["state_zone_change"] = "100";
+        const auto zone_said = [&](const Values &z, const char *text) {
+            for (const Row &r : rows("brightness", z)) if (r.kind == Kind::State && r.label.find(text) != std::string::npos) return true;
+            return false;
+        };
+        CHECK(!find(rows("brightness", cave), "traced_bodies").off && !find(rows("brightness", cave), "cave_light").off &&
+              zone_said(cave, "a cave (the game's own marker)"));
+        Values turning = cave;
+        turning["state_zone_kind"] = "to_outdoors", turning["state_zone_change"] = "40";
+        CHECK(zone_said(turning, "turning cave light into sunlight, 40% done") && !zone_said(turning, "a cave ("));
+        Values judged = cave;
+        judged["state_zone_kind"] = "outdoors", judged["state_zone_by"] = "light";
+        CHECK(zone_said(judged, "outdoors (judged by its light"));
+        Values dark = cave;
+        dark["sun_own"] = "0", dark["state_rt"] = "maps";   // (shadow maps without our own light: nothing for it to keep)
+        CHECK(find(rows("brightness", dark), "cave_light").off && !zone_said(dark, "This zone"));
+        CHECK(command("cave_light", "1.5") == "cave light 1.500" && remembered("cave_light") && !remembered("bounce_fill"));
+        for (const char *gone : { "lamps_indoors", "lamps_indoor_light", "lamps_indoor_characters" })
+            CHECK(!remembered(gone) && command(gone, "1").empty() && !has("light", v, gone));
         CHECK(!remembered("gear_shine") && !remembered("bounce_ours") && !remembered("bounce_floor") && !remembered("bounce_caves"));
         // Always on now (look_always_on): no row, command or saved value for them; Character AO goes with AO, Lamps &
         // Torches in GI with Lamp GI Intensity at 0 %, Show Baked Shading with Baked Shading at 0 %.
@@ -616,9 +622,14 @@ int main() {
           { "sun", "1" }, { "sun_own", "1" }, { "sun_cutouts", "1" }, { "state_sun", "on" }, { "state_sun_casters", "12" }, { "state_sun_shapes", "8" },
           { "state_sun_cutouts", "4" }, { "state_sun_overflow", "2" }, { "material_maps", "1" }, { "state_materials", "10 of 20" },
           { "sun_bounce", "1" }, { "bounce_lamps", "1" }, { "state_bounce", "on" }, { "state_bounce_lamps", "5" },
-          { "lamps_own", "1" }, { "lamps_indoors", "1" }, { "state_zone_sky", "1" }, { "traced", "1" }, { "state_traced", "on" }, { "view", "5" } },
+          { "lamps_own", "1" }, { "state_zone_kind", "to_cave" }, { "state_zone_by", "game" }, { "state_zone_change", "25" }, { "traced", "1" }, { "state_traced", "on" }, { "view", "5" } },
         { { "ready", "1" }, { "state_vr", "0" }, { "state_rt", "yes" }, { "sun", "1" }, { "sun_own", "1" }, { "sun_bounce", "1" }, { "lamps_own", "1" },
-          { "lamps_indoors", "1" }, { "state_zone_sky", "0" }, { "traced", "1" }, { "state_traced", "not in caves and indoor zones that keep the game's light" } },
+          { "state_zone_kind", "cave" }, { "state_zone_by", "light" }, { "traced", "1" }, { "state_traced", "not in caves and indoor zones that keep the game's light" } },
+        { { "ready", "1" }, { "state_vr", "0" }, { "state_rt", "yes" }, { "sun", "1" }, { "sun_own", "1" }, { "state_zone_kind", "to_outdoors" },
+          { "state_zone_by", "game" }, { "state_zone_change", "60" } },
+        { { "ready", "1" }, { "state_vr", "0" }, { "state_rt", "maps" }, { "sun", "1" }, { "sun_own", "1" }, { "state_zone_kind", "cave" }, { "state_zone_by", "game" } },
+        { { "ready", "1" }, { "state_vr", "0" }, { "state_rt", "yes" }, { "sun", "1" }, { "sun_own", "1" }, { "state_zone_kind", "outdoors" }, { "state_zone_by", "game" } },
+        { { "ready", "1" }, { "state_vr", "0" }, { "state_rt", "yes" }, { "sun", "1" }, { "sun_own", "1" }, { "state_zone_kind", "outdoors" }, { "state_zone_by", "light" } },
         { { "ready", "1" }, { "state_vr", "1" }, { "headset_ready", "1" }, { "state_upscaler", "fsr" },
           { "sun", "1" }, { "sun_own", "1" }, { "sun_bounce", "1" }, { "lamps_own", "1" }, { "traced", "1" }, { "traced_regen", "1" },
           { "state_regen", "unavailable" }, { "state_traced", "on" }, { "view", "11" } },

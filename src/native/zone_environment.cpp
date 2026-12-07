@@ -60,6 +60,13 @@ bool ZoneEnvironment::init(IDirect3DDevice8 &device, PublishLight publish, World
         log("native: sun and moon clock found at +0x%X (the arc call; smoothing switches live, the shared game clock "
             "unchanged)", unsigned(celestial_.call - base));
     }
+    // The game's marker of a fixed light (caves and indoor zones) and its weather blend: read each frame, never patched.
+    // Without it XIris judges a cave by the light it is handed, as before.
+    sets_reason_ = celestial_reason_ ? "the sun and moon clock was not found" : discover_zone_light_sets(text, celestial_, sets_);
+    if (sets_reason_)
+        log("native: the game's cave marker unavailable (%s); caves are judged by the light, as before", sets_reason_);
+    else
+        log("native: the game's cave marker found (the zone's light record and its weather blend, read each frame)");
     // The time-of-day reader, for a held hour (set_staged_time): found once, patched only when first wanted.
     ZoneClockReader found{};
     reader_reason_ = celestial_reason_ ? "the sun and moon clock was not found" : discover_zone_clock_reader(text, celestial_, found);

@@ -61,6 +61,11 @@ public:
     // The calls made while smoothing was on (smoothed + passed) and those passed through, over the last 64 frames.
     void continuous_recent(uint32_t &calls, uint32_t &passed) const { calls = recent_.smoothed + recent_.passed; passed = recent_.passed; }
 
+    // The game's own word on the zone's light (a cave's fixed light or the sun and moon, and a weather blend between
+    // them), read now; not `known` where the game's marker was not found (zone_kind_unavailable says why) or between zones.
+    ZoneLightKind zone_kind() const { return sets_.zone && active_ == this ? zone_light_kind(*reinterpret_cast<const uint32_t *>(sets_.zone)) : ZoneLightKind{}; }
+    const char *zone_kind_unavailable() const { return sets_reason_; }
+
     const ZoneLight *light() const { return fresh_ ? &light_ : nullptr; }
     const PlayerPresence &players() const { return player_; }
     bool enable_position();
@@ -84,6 +89,8 @@ private:
     const char *celestial_reason_ = "the zone environment did not start";
     bool celestial_installed_ = false, celestial_want_ = false, celestial_on_ = false, celestial_switched_ = false;
     const char *reader_reason_ = "the zone environment did not start";
+    ZoneLightSets sets_{};
+    const char *sets_reason_ = "the zone environment did not start";
     int staged_want_ = -1, staged_ = -1;
     CelestialFrame celestial_frame_{}, window_{}, recent_{};
     unsigned window_frames_ = 0;

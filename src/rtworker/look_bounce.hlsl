@@ -93,6 +93,8 @@ cbuffer job : register(b0) {
     float4 water_box[16];    // the water's surface (water_set.x pieces, 16 at most): each one's box on the ground (min
     float4 water_height[4];  // x, min z, max x, max z) and its height in the world (one a component); water_set.y: its
     float4 water_set;        // mirror's strength (0: none)
+    float4 cave;             // x: how much of the zone's light is a cave's fixed one (the game's own marker), 0 the sun and moon
+                             // to 1: every spot counts that much closed in for the game's light made ours (tune.y)
 };
 #include "look_lamps.hlsli"   // the lamps and torches, as the picture has them (b1; the meters' dial: lamp_more.y)
 #include "look_bounce_read.hlsli"
@@ -242,7 +244,7 @@ float3 sky_from(float3 way) { return sky.rgb * saturate(0.5 - 8 * way.y); }
 // `given`: that light, for a spot facing `facing` of colour `colour` on a piece whose game light is `fill`, where the meters
 // hold `met` and see `open` of the sky (path tracing's bounces send it too).
 float3 fill_given(float3 facing, float3 colour, uint2 fill, float4 met, float open) {
-    const float closed = tune.y * bounce_closed(met, open, tune.z);
+    const float closed = tune.y * max(bounce_closed(met, open, tune.z), cave.x * met.a);   // (in a cave every known spot)
     float3 given = closed * float3(fill.x & 255, (fill.x >> 8) & 255, (fill.x >> 16) & 255) / 127.5 * saturate(1 - colour * sun_colour.w);
     if (fill.y)
         given -= closed * colour * sun_colour.w *
@@ -410,7 +412,7 @@ void meters(uint3 group : SV_GroupID, uint thread : SV_GroupIndex) {
         // as the game lights a surface by it: a floor under a light from above takes all of it, a wall or a character's
         // back none (from all round, it lit them with the whole room: the Metalworks' lift car 78 against the game's 48).
         if (!buried && tune.y > 0 && shine_all.w > 0 && dot(aim_all.xyz, aim_all.xyz) > 0)
-            light += tune.y * (1 - smoothstep(0, tune.z, open)) * shine_all.rgb / shine_all.w *
+            light += tune.y * max(1 - smoothstep(0, tune.z, open), cave.x) * shine_all.rgb / shine_all.w *
                      max(dot(n, normalize(aim_all.xyz)), 0);
         if (!fresh) light = lerp(held.rgb, light, tune.x);
         light_out[light_square + px] = float4(light, open);
@@ -1101,7 +1103,7 @@ bool truth_pixel(uint2 px, inout uint rng, uint bounces, bool cached, out float3
             // directional game light, from that light's way, where the pixel sees no open sky (a floor under a light
             // from above: all of it)
             if (!k && s.fill.y)
-                bounced += tune.y * (1 - smoothstep(0, tune.z, sky)) *
+                bounced += tune.y * max(1 - smoothstep(0, tune.z, sky), cave.x) *
                            float3((s.fill.y >> 16) & 31, (s.fill.y >> 21) & 63, s.fill.y >> 27) / float3(31, 63, 31) * 2 *
                            max(dot(n, bounce_unoct(float2(s.fill.y & 255, (s.fill.y >> 8) & 255) / 255 * 2 - 1)), 0);
         }

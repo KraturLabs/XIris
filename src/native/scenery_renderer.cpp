@@ -906,9 +906,9 @@ bool SceneryRenderer::render(const SceneRegistry &scene,const SceneryTarget &tar
                 if(c.shadow_flags.z>.5f) { c.diffuse.x*=night_moon_; c.diffuse.y*=night_moon_; c.diffuse.z*=night_moon_; }
                 if(c.shadow_flags.w>.5f) { c.diffuse2.x*=night_moon_; c.diffuse2.y*=night_moon_; c.diffuse2.z*=night_moon_; }
             }
-            if(sun_fixed_) {   // a cave's or indoor zone's fixed light, kept as the game draws it (lamps_indoors)
+            if(sun_fixed_) {   // a cave's or indoor zone's fixed light, kept as the game draws it (sun_fixed_kept_)
                 c.shadow_flags.y=0;
-                if(sun_fixed_light_<1.f) {   // ... at the dial's share (a check): its ambient and its own light
+                if(sun_fixed_light_!=1.f) {   // ... at Cave Brightness: its ambient and its own light
                     const float k=sun_fixed_light_<0.f ? 0.f : sun_fixed_light_;
                     c.ambient.x*=k; c.ambient.y*=k; c.ambient.z*=k;
                     if(c.shadow_flags.z>.5f) { c.diffuse.x*=k; c.diffuse.y*=k; c.diffuse.z*=k; }
