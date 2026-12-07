@@ -20,6 +20,12 @@
   Lamps & Torches in GI is Lamp GI Intensity at 0 %; a saved "off" becomes 0 %. Enhanced Sun & Moon Lighting is always on
   with Ray Tracing and Path Tracing and stays a switch under Shadow Maps, where Shadow Strength shows only with it off.
   Show Baked Shading leaves Diagnostics (Baked Shading at 0 % does the same).
+- More settings stay at their starting values with no switch: Foliage & Fence Shadows and Foliage Self-Shadowing (100 %),
+  Sunlight in Covered Areas, Light at the Visible Flame, Add Missing Lamp Lights, One Light per Lamp, Light Dark Lantern
+  Copies, GI Response Speed (50 %), and path tracing's Directional Skylight (100 %) and Use the Game's Sky Colors.
+- The game's daylight patches at doorways, cave mouths and tunnels are drawn again under Shadow Maps, which has no GI to
+  light those places in their place, and stay left out under Ray Tracing and Path Tracing. The Experimental tab, which
+  held only that switch, is gone.
 - Long notes and status lines in the panel wrap instead of stretching it. Diagnostics says what Surface Normals' colors
   and Material Map Coverage's material colors mean.
 

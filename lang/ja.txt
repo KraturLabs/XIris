@@ -34,7 +34,6 @@ Shadows & AO=影と AO
 Local Lights=ローカルライト
 Path Tracing=パストレーシング
 Effects=エフェクト
-Experimental=実験的機能
 Diagnostics=診断表示
 
 # ---- Shared notes & format units ----
@@ -160,12 +159,8 @@ Cast sun and moon shadows from scenery, foliage, fences and characters. Off uses
 Global illumination, ambient occlusion, ray-traced local lights and path tracing require ray tracing.=大域照明、アンビエントオクルージョン、レイトレースのローカルライト、パストレーシングにはレイトレーシングが必要です。
 Unavailable in the helper (code %s).=ヘルパー側で利用不可（コード %s）。
 Starting.=起動中...
-Foliage & Fence Shadows=植生・柵の透過シャドウ
-Trees, bushes, grass, fences and grilles cast shadows too, through the gaps between their leaves and bars.=木・茂み・草・柵の葉や隙間を通して繊細な影を落とします。
 Of them %s trees, plants and fences%s.=うち木・植物・柵 %s 個%s。
 , %lld farther ones left out (the limit)=（上限により遠方の %lld 個を除外）
-Foliage Self-Shadowing=植生セルフシャドウ
-How strongly a plant or fence shades itself. 100%: every leaf shades the leaves behind it (half a bush in shade under a low sun). 0%: evenly lit, as the game drew it; it still casts its shadow on everything else. Shadow maps filter the shadows on leaves and fences automatically.=植物や柵が自身に落とす影の強さ。100% で葉同士が影を落とし、0% で均一照明（周囲への投影は維持）。シャドウマップ使用時は葉と柵の影を自動でフィルタリングします。
 Enhanced Sun & Moon Lighting=強化太陽・月ライティング
 XIris lights the scenery from the sun or moon's real direction, and shadows determine where that light reaches. Off: the game's sunlight with XIris shadows. Most lighting tabs need it.=実際の太陽・月の方向から背景照明を計算し、影がその光の届く範囲を決めます。オフ時は元の太陽光に XIris の影のみ重ねます。多くの照明タブで必須。
 Unavailable (the game's sunlight meanwhile; xiris.log says why).=利用不可（一時的にゲーム本来の太陽光を使用中。詳細は xiris.log）。
@@ -178,8 +173,6 @@ Low-poly rock and ground. Smooth keeps the game's rounded light where a face tur
 Terrain Shadow Smoothing=地形シャドウの滑らかさ
 Where a rock turns from the light, Smooth cuts the light face by face. Higher: the cut follows the rock's rounded shape, a soft fade across its faces.=スムーズ選択時に岩の明暗境界をどれだけ柔らかく繋ぐか調整します。
 Partly: only at the edge of light and shade=一部のみ適用：明暗の境界部のみ
-Sunlight in Covered Areas=屋根・屋内への自然光差し込み
-Covered streets, rooms and the characters in them get sun or moon light wherever a ray reaches them through an opening. Only where there is a real sun or moon, not in caves.=開口部から光線が差し込む屋根付き通りや室内に太陽・月光を届けます（洞窟を除く）。
 Sun & Moon Path Tilt=太陽・月軌道の傾き
 The sun and moon cross the sky a little to the south: south walls lit, north walls in shade, shadows lean. 0: straight overhead, as in the game.=太陽・月の軌道を南側へ傾け、立体的な斜めの影を作ります。0 度でゲーム本来の真上軌道。
 Night Darkness=夜の暗さ
@@ -213,8 +206,6 @@ Secondary Bounces=二次バウンス
 How much light carries on after its first bounce. 0%: one bounce only, darker rooms and deep shade.=最初の反射後にさらに光が回り込む割合。0% で 1 回反射のみ（暗所がより暗くなります）。
 Color Bleeding=カラーブリーディング
 How much bounced light takes the color of what it bounced off (red brick gives reddish light). 0%: plain grey light.=反射光が表面の色を帯びる度合い（赤レンガなら赤い間接光）。0% で無彩色。
-GI Response Speed=GI 応答速度
-How quickly bounced light follows a change (the sun moving, a cloud). 100%: at once.=太陽の移動や天候変化に対する GI の追従速度。100% で即時反映。
 %lld lamps and torches near you light the probes.=周辺 %lld 個のランプ・松明が GI プローブを照らしています。
 Lamp GI Intensity=ランプ GI 強度
 How strongly lamps and torches near you light the walls and floors the light probes see, so their light spreads into covered streets and corners (the nearest 32 at a time). 100%: the game's own strength. 0%: none.=近くのランプや松明が、GI プローブの見る壁や床をどれだけ照らすか。その光が屋根付きの通りや隅へ広がります（一度に近い 32 個まで）。100%：ゲーム本来の強さ。0%：なし。
@@ -257,14 +248,6 @@ Path Tracing shades them itself=パストレーシングが自動で陰影を計
 # ---- Tab: Local Lights ----
 Ray-Traced Local Lights=レイトレース ローカルライト
 XIris works out each lamp's light at every point of the ground, walls and buildings, and a ray decides whether the lamp reaches it: lamp shadows, and light that fades out smoothly. Off: the game's lamp light, which shines through walls.=街灯や松明をレイトレースで計算し、壁を貫通せず自然な影と減衰を表現します。
-Light at the Visible Flame=炎の位置から発光
-The game hangs a lamp's light a unit or two below its flame. On: a light that belongs to a lamp you can see shines from the flame itself.=原版で炎の下にずれている光源位置を、実際の炎の位置へ合わせます。
-Add Missing Lamp Lights=未発光の街灯に光源を追加
-Many lamps and torches have no light in the game. On: each gets the light of its nearest lit twin, from its own flame.=本来光源を持たない街灯や松明にも、近くの点灯済み同型ランプから光源を補完します。
-One Light per Lamp=1 灯につき 1 光源に制限
-A lamp that already has a game light within 4 units gets no second one (castle torches stand in pairs).=4 単位以内に既存光源がある場合は重複追加しません（城内の対になる松明など）。
-Light Dark Lantern Copies=未点灯の同型ランタンを点灯
-Some lanterns, torches and lamp posts are drawn unlit in the game while other copies of the same model in the zone are lit (5 wall lanterns in Upper Jeuno). On: each gets the light and flame of its nearest lit copy, from the same place in the lantern; with Lanterns Glow From Within its glass glows too.=同エリア内で同型モデルが点灯しているのに未点灯のランタン・松明・街灯（ジュノ上層の壁ランタンなど）へ最寄りの点灯個体から光源と炎を補完します。「ランタンの内部発光」有効時はガラスも発光します。
 Lanterns Glow From Within=ランタンの内部発光
 A lantern's glass glows evenly with its own lamp's light, like a bulb, whichever way it faces. Its bracket and everything around it keep ordinary light.=ランタンのガラス面が電球のように内側から均一に光るようにします。
 Crystals Give Light=クリスタル・HP の発光
@@ -328,11 +311,6 @@ Which NVIDIA Ray Reconstruction model removes the grain (DLSS only). A change ta
 AMD Ray Regeneration=AMD Ray Regeneration
 With FSR: AMD's own grain remover in place of XIris's, on Radeon RX 9000 cards and newer (Windows 11). Not yet tested on such a card.=FSR 使用時に XIris ではなく AMD 公式デノイザーを使用します（Radeon RX 9000 以降・Win11）。
 AMD Ray Regeneration does not run here: XIris's grain filter instead.=この環境では AMD Ray Regeneration 非対応のため XIris デノイザーを使用中。
-Sky=空の照明
-Directional Skylight=指向性スカイライト
-The sky lights by direction: toward the horizon in the color of the game's haze. 0%: one color for the whole sky.=方位・高度ごとに空の色を反映します（地平線側は霧色）。0% で単色。
-Use the Game's Sky Colors=ゲームの空の色を使用
-The sky's light takes the colors of the sky the game draws, for the hour and the weather.=時間帯や天候に応じたゲーム描画の空色をそのまま天空光に反映します。
 Reflections=リアルタイム反射
 Reflection Strength=反射強度
 The scenery reflects what is around it. 0%: matte, as the game draws it.=床や建物が周囲の景色を映し込む強さ。0% で元のマットな質感。
@@ -493,14 +471,9 @@ The game turns its camera with your head, so it also draws what you turn toward.
 Recenter View=正面位置をリセット
 Straight ahead becomes the way you face now (also /xiris recenter).=現在向いている方向を正面に設定します（/xiris recenter でも可）。
 
-# ---- Tab: Experimental ----
-Game's Daylight Layers=ゲーム本来の日光レイヤー描画
-The game lays see-through sunlit copies of the floor and walls at doorways, cave mouths and tunnels to fake daylight. Over XIris's own light they show as seams, bright patches and pale decals. Off (at first start): not drawn, so XIris's own light alone lights the stone under them. On: drawn, as before. The game's moving water, sand and smoke are drawn either way.=出入口・洞窟口・トンネルの床や壁に重ねられた疑似日光レイヤーの描画切替。XIris の照明と重なると継ぎ目や白飛びが出るため初期値はオフです。動く水・砂・煙はどちらでも描画されます。
-
 # ---- Tab-level notices & helper_stopped ----
 Sun shadows are unavailable. %s=太陽・月の影は利用できません。%s
 Controls that require ray tracing are unavailable with Shadow Maps.=シャドウマップ使用中は、レイトレーシングが必要な設定は利用できません。
-These need a lighting mode (Lighting, at the top) and Enhanced Sun & Moon Lighting (Light tab).=これらにはライティングモード（上部の「ライティング」）と「強化太陽・月ライティング」（ライトタブ）が必要です。
 Volumetric Lighting, Ground Mist, Weather-Based Fog and God Rays need Sun & Moon Shadows (the Sun & Moon tab).=ボリューメトリックライト、地霧、天候連動フォグ、ゴッドレイには「太陽と月」タブの「太陽・月シャドウ」が必要です。
 VR only: start XIris VR to use these.=VR 専用：使用するには XIris VR を起動してください。
 Ray-traced lighting and upscaling have stopped: xiris-helper.exe is not in the xiris folder beside d3d8.dll. Copy that folder there from the XIris download (or restore the file if your antivirus removed it), then press Restart Lighting & Upscaling.=レイトレース照明と超解像が停止しました：d3d8.dll 横の xiris フォルダに xiris-helper.exe が見つかりません。復元後に再起動を押してください。

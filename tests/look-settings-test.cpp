@@ -634,7 +634,7 @@ int main() {
                 LookOptions before = ly; CHECK(!look_apply_command(ly, bad) && ly == before);
             }
         }
-        // The game's daylight layers themselves: not drawn at start (Experimental), a switch of their own.
+        // The game's daylight layers themselves: not drawn at start, a command of their own (shadow maps draw them: look_always_on).
         CHECK(LookOptions{}.sun_layers_drawn == 0);
         {
             LookOptions gl = s; gl.sun_own = 1;
@@ -1567,14 +1567,20 @@ int main() {
         LookOptions o = look_start();
         o.sun_characters = o.bodies_pixel = o.lamps_marked = o.sun_layers = o.sun_own = o.ao_bodies = 0;
         o.bounce_lamps = 1, o.bounce_lamp_strength = 0.f, o.ao = 1, o.sun = 1, o.sun_maps = 0;
+        // (and the ones kept at their starting values; the game's daylight layers drawn under shadow maps alone)
+        o.sun_cutouts = o.sun_all = o.lamps_place = o.lamps_add = o.lamps_single = o.lamps_models = o.traced_dome = 0;
+        o.plant_self = 0.f, o.bounce_speed = 1.f, o.traced_sky = 0.f, o.sun_layers_drawn = 1;
         LookOptions a = o;
         look_always_on(a);
         CHECK(a.sun_characters == 1 && a.bodies_pixel == 1 && a.lamps_marked == 1 && a.sun_layers == 1 && a.sun_own == 1);
         CHECK(a.bounce_lamps == 0 && a.ao_bodies == 1);
+        CHECK(a.sun_cutouts == 1 && a.sun_all == 1 && a.plant_self == 1.f && a.lamps_place == 1 && a.lamps_add == 1 &&
+              a.lamps_single == 1 && a.lamps_models == 1 && a.bounce_speed == 0.5f && a.traced_sky == 1.f && a.traced_dome == 1);
+        CHECK(a.sun_layers_drawn == 0 && look_start().bounce_speed == 0.5f && look_start().traced_sky == 1.f);
         LookOptions m = o;
-        m.sun_maps = 1, m.ao = 0, m.bounce_lamp_strength = 0.5f;
+        m.sun_maps = 1, m.ao = 0, m.bounce_lamp_strength = 0.5f, m.sun_layers_drawn = 0;
         look_always_on(m);
-        CHECK(m.sun_own == 0 && m.ao_bodies == 0 && m.bounce_lamps == 1 && m.sun_characters == 1);
+        CHECK(m.sun_own == 0 && m.ao_bodies == 0 && m.bounce_lamps == 1 && m.sun_characters == 1 && m.sun_layers_drawn == 1);
         LookOptions game = o;
         game.sun = 0;
         look_always_on(game);

@@ -91,7 +91,7 @@ int main() {
     unsigned checks = 0;
 #define CHECK(x) do { ++checks; if (!(x)) { std::printf("FAIL %d: %s\n", __LINE__, #x); return 1; } } while (0)
     // The tabs and rows: every tab's labels are each drawn once (ImGui tells rows apart by them), in flat and in VR.
-    CHECK(tabs().size() == 7 && tabs().back().vr && tabs()[0].word == "lighting" && subtabs().size() == 5);
+    CHECK(tabs().size() == 6 && tabs().back().vr && tabs()[0].word == "lighting" && subtabs().size() == 5);
     int sub = -1, sub2 = -1;
     CHECK(tab_of("pt", &sub) == 0 && sub == 4 && tab_of("traced", &sub2) == 0 && sub2 == 4 && tab_of("nothing") == -1);
     CHECK(tab_of("sun", &sub) == 0 && sub == 0 && tab_of("ao", &sub) == 0 && sub == 1 && tab_of("display", &sub) == 1 && sub == -1);
@@ -145,7 +145,7 @@ int main() {
         }
         const Values v = { { "ready", "1" }, { "sun", "1" }, { "sun_own", "1" }, { "sun_cutouts", "1" }, { "state_rt", "yes" },
                            { "sun_bounce", "1" }, { "lamps_own", "1" } };
-        CHECK(!find(rows("light", v), "sun_bounce").off && !find(rows("shadows", v), "plant_self").off && !find(rows("effects", v), "lamp_halos").off);
+        CHECK(!find(rows("light", v), "sun_bounce").off && !find(rows("shadows", v), "sun_soft").off && !find(rows("effects", v), "lamp_halos").off);
         CHECK(has("shadows", v, "ao") && !has("quality", v, "traced_dlss") && !has("surfaces", v, "traced_shine") && has("surfaces", v, "material_maps"));
         // Path tracing: what it turns on itself and what it does itself are not there; its own are, and its GI rows are not
         // greyed for a GI switch left off.
@@ -198,10 +198,16 @@ int main() {
         CHECK(!remembered("gear_shine") && !remembered("bounce_ours") && !remembered("bounce_floor") && !remembered("bounce_caves"));
         // Always on now (look_always_on): no row, command or saved value for them; Character AO goes with AO, Lamps &
         // Torches in GI with Lamp GI Intensity at 0 %, Show Baked Shading with Baked Shading at 0 %.
-        for (const char *k : { "sun_characters", "bodies_pixel", "lamps_marked", "sun_layers", "bounce_lamps", "ao_bodies", "scenery_paint" }) {
+        // So are the ones kept at their starting values (foliage shadows, covered areas, the lamp fixes, GI's speed, path
+        // tracing's sky) and the game's daylight layers (by the lighting); the Experimental tab, which held only those, is gone.
+        for (const char *k : { "sun_characters", "bodies_pixel", "lamps_marked", "sun_layers", "bounce_lamps", "ao_bodies", "scenery_paint",
+                               "sun_cutouts", "plant_self", "sun_all", "bounce_speed", "lamps_place", "lamps_add", "lamps_single",
+                               "lamps_models", "traced_sky", "traced_dome", "sun_layers_drawn" }) {
             CHECK(!remembered(k) && command(k, "1").empty());
-            for (const char *page : { "light", "shadows", "brightness", "checks" }) CHECK(!has(page, v, k) && !has(page, pt, k));
+            for (const char *page : { "light", "shadows", "brightness", "surfaces", "quality", "checks", "effects" })
+                CHECK(!has(page, v, k) && !has(page, pt, k));
         }
+        CHECK(rows("experimental", v).empty() && tab_of("experimental") < 0);
         CHECK(has("light", v, "bounce_lamp_strength") && find(rows("light", v), "bounce_lamp_strength").indent == 0);
         // Enhanced Sun & Moon Lighting: a switch under shadow maps alone, on under ray tracing whatever was saved (nothing
         // greyed for it there); Shadow Strength only under shadow maps with it off.

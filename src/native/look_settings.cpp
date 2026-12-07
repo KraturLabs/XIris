@@ -457,7 +457,7 @@ bool look_apply_command(LookOptions &o, const char *line) {
         ok = flag(count, "round", "flat", next.sun_rock);
     } else if (n == 3 && is(verb, "sun") && is(word, "layers")) {   // with it: the game's sun-lit layers take our light too
         ok = flag(count, "off", "on", next.sun_layers);
-    } else if (n == 3 && is(verb, "sun") && is(word, "gamelayers")) {   // those layers drawn at all (Experimental)
+    } else if (n == 3 && is(verb, "sun") && is(word, "gamelayers")) {   // those layers drawn at all (shadow maps: look_always_on)
         ok = flag(count, "off", "on", next.sun_layers_drawn);
     } else if (n == 3 && is(verb, "sun") && is(word, "everything")) {   // with it: pieces and characters lit by another light add ours
         ok = flag(count, "off", "on", next.sun_all);

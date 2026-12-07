@@ -92,7 +92,7 @@ struct LookOptions {
     // covered floors and walls after our scenery, take our light's ray too; off, they keep the game's sunlight as before
     // (the rest of our own light unchanged).
     uint32_t sun_layers = 1;
-    // With our own light, those layers drawn at all (the Experimental tab). Off: not drawn, so our own light alone
+    // With our own light, those layers drawn at all (look_always_on: under shadow maps only). Off: not drawn, so our own light alone
     // lights the stone under them. Drawn, they skip the Painted Shade dial: seams, bright patches and pale decals.
     uint32_t sun_layers_drawn = 0;
     // With our own light, on everything: scenery and characters the game
@@ -476,9 +476,18 @@ inline void look_hold_for_check(LookOptions &e) {
 // maps are settled for the card): characters in the sun's shadows and casting their own, lit at every pixel and by our
 // lamps as the ground is; the game's sunlit layers only where the sun reaches them; with ray or path tracing, our own sun
 // and moon light (a choice under shadow maps alone, kept for them); lamps in GI by their strength (0: none, no lamp
-// work); AO on characters with AO. The typed commands still change the choices; these win.
+// work); AO on characters with AO; trees, plants and fences casting and shading themselves fully, sunlight into
+// covered places through their openings; our lamps at their flames, added where the game has none (one a lamp) and
+// on dark lantern copies; GI following a change at half speed; path tracing's sky by direction in the game's sky
+// colours. The game's painted daylight layers are drawn only under shadow maps (no GI there to light doorways and
+// tunnels in their place). The typed commands still change the choices; these win.
 inline void look_always_on(LookOptions &o) {
     o.sun_characters = o.bodies_pixel = o.lamps_marked = o.sun_layers = 1;
+    o.sun_cutouts = o.sun_all = 1, o.plant_self = 1.f;
+    o.lamps_place = o.lamps_add = o.lamps_single = o.lamps_models = 1;
+    o.bounce_speed = 0.5f;
+    o.traced_sky = 1.f, o.traced_dome = 1;
+    o.sun_layers_drawn = o.sun_maps;
     if (o.sun && !o.sun_maps) o.sun_own = 1;
     o.bounce_lamps = o.bounce_lamp_strength > 0.f;
     o.ao_bodies = o.ao;

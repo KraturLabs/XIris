@@ -79,15 +79,14 @@ const std::unordered_map<std::string, Form> &commands() {
         { "dlss_effects", cmd_switch("dlss effects") }, { "upscaler", cmd("upscaler", word(0, { "auto", "dlss", "fsr" }, "auto")) },
         { "framegen", [](const std::string &s) { const double n = number_or(s, 0); return "framegen " + (n >= 1 && n <= 3 ? tostring(n + 1) + "x" : "off"); } },
         { "framegen_by", cmd("framegen by", word(0, { "auto", "dlss", "fsr" }, "auto")) },
-        { "sun", cmd_switch("sun") }, { "sun_cutouts", cmd_switch("sun cutouts") }, { "plant_self", cmd_number("sun plantself") },
+        { "sun", cmd_switch("sun") },
         { "sun_own", cmd_switch("sun own") },
         { "sun_rock", [](const std::string &s) { return std::string("sun rock ") + (number_or(s, 0) != 0 ? "flat" : "round"); } },
-        { "rock_soft", cmd_number("sun rocksoft") }, { "sun_layers_drawn", cmd_switch("sun gamelayers") },
-        { "sun_all", cmd_switch("sun everything") },
+        { "rock_soft", cmd_number("sun rocksoft") },
         { "sun_soft", cmd_switch("sun soft") }, { "sun_maps", cmd_switch("sun maps") }, { "sun_size", cmd_number("sun size") }, { "sun_horizon", cmd_switch("sun horizon") },
         { "sun_horizon_height", cmd_number("sun fadeheight") }, { "sun_tilt", cmd_number("sun tilt") }, { "night", cmd_number("night") },
         { "sun_bounce", cmd_switch("sun bounce") }, { "bounce_strength", cmd_number("bounce strength") }, { "bounce_sky", cmd_number("bounce sky") },
-        { "bounce_back", cmd_number("bounce back") }, { "bounce_colour", cmd_number("bounce colour") }, { "bounce_speed", cmd_number("bounce speed") },
+        { "bounce_back", cmd_number("bounce back") }, { "bounce_colour", cmd_number("bounce colour") },
         { "bounce_lamp_strength", cmd_number("bounce lampstrength") },
         { "bounce_fill", cmd_number("bounce fill") }, { "min_light", cmd_number("bounce minimum") },
         { "glow_light", cmd_number("bounce glowing") },
@@ -95,8 +94,8 @@ const std::unordered_map<std::string, Form> &commands() {
         { "sun_characters_shade", cmd_number("sun characters shade") },
         { "paint_shade", cmd_number("sun paintshade") }, { "ao", cmd_switch("ao") }, { "ao_strength", cmd_number("ao strength") },
         { "ao_radius", cmd_number("ao radius") },
-        { "lamps_own", cmd_switch("lamps") }, { "lamps_place", cmd_switch("lamps place") }, { "lamps_add", cmd_switch("lamps add") },
-        { "lamps_body", cmd_switch("lamps body") }, { "lamps_single", cmd_switch("lamps single") }, { "lamps_models", cmd_switch("lamps models") }, { "lamps_crystals", cmd_switch("lamps crystals") },
+        { "lamps_own", cmd_switch("lamps") },
+        { "lamps_body", cmd_switch("lamps body") }, { "lamps_crystals", cmd_switch("lamps crystals") },
         { "lamps_windows", cmd_switch("lamps windows") }, { "lamps_plants", cmd_switch("lamps plants") }, { "lamps_all", cmd_switch("lamps all") },
         { "lamps_indoors", cmd_switch("lamps indoors") }, { "lamps_indoor_light", cmd_number("lamps indoorlight") },
         { "lamps_indoor_characters", cmd_number("lamps indoorchars") },
@@ -107,7 +106,7 @@ const std::unordered_map<std::string, Form> &commands() {
         { "traced_dlss", cmd("dlss traced", word(0, { "same", "dlaa", "quality", "balanced", "performance" }, "quality")) },
         { "traced_bounces", cmd_number("traced bounces") }, { "traced_bodies", cmd_number("traced characters") },
         { "traced_lamps", cmd_number("traced lamps") }, { "traced_preset", cmd("traced preset", word(0, { "default", "d", "e", "f" }, "default")) },
-        { "traced_sky", cmd_number("traced sky") }, { "traced_dome", cmd_switch("traced dome") }, { "traced_regen", cmd_switch("traced regen") },
+        { "traced_regen", cmd_switch("traced regen") },
         { "traced_shine", cmd_number("traced shine") },
         { "traced_rough", cmd_number("traced rough") }, { "traced_surfaces", cmd_switch("traced surfaces") }, { "traced_water", cmd_number("traced water") },
         { "traced_screen", cmd_switch("traced screen") }, { "material_maps", cmd_number("traced maps") },
@@ -340,14 +339,8 @@ std::vector<Row> sun(const C &c) {
             : s == "stopped" ? f(tr("Shadow rendering stopped: %s."), c.str("state_sun_why", "").c_str())
             : s == "unavailable" ? f(tr("Unavailable in the helper (code %s)."), c.str("state_sun_code", "?").c_str())
             : s == "starting" ? "Starting." : ""),
-        toggle("sun_cutouts", "Foliage & Fence Shadows", "Trees, bushes, grass, fences and grilles cast shadows too, through "
-            "the gaps between their leaves and bars.").indent(1).off(!on),
-        state(s == "on" && c.on("sun_cutouts") ? f(tr("Of them %s trees, plants and fences%s."), c.str("state_sun_cutouts", "?").c_str(),
+        state(s == "on" ? f(tr("Of them %s trees, plants and fences%s."), c.str("state_sun_cutouts", "?").c_str(),
             over > 0 ? f(tr(", %lld farther ones left out (the limit)"), (long long)over).c_str() : "") : ""),
-        slider("plant_self", "Foliage Self-Shadowing", 0, 100, PCT, 100, "How strongly a plant or fence shades itself. "
-            "100%: every leaf shades the leaves behind it (half a bush in shade under a low sun). 0%: evenly lit, as the "
-            "game drew it; it still casts its shadow on everything else. Shadow maps filter the shadows on leaves and fences automatically.")
-            .indent(2).off(!own || !c.on("sun_cutouts") || maps).rays(),
         toggle("sun_own", "Enhanced Sun & Moon Lighting", "XIris lights the scenery from the sun or moon's real direction, "
             "and shadows determine where that light reaches. Off: the game's sunlight with XIris shadows. Most lighting tabs "
             "need it.").indent(1).off(!on),
@@ -363,9 +356,6 @@ std::vector<Row> sun(const C &c) {
         slider("rock_soft", "Terrain Shadow Smoothing", 0, 100, PCT, 100, "Where a rock turns from the light, Smooth cuts "
             "the light face by face. Higher: the cut follows the rock's rounded shape, a soft fade across its faces.")
             .indent(3).off(!own || c.num("sun_rock") != 0).part("With path tracing: only at the edge of light and shade."),
-        toggle("sun_all", "Sunlight in Covered Areas", "Covered streets, rooms and the characters in them get sun or moon "
-            "light wherever a ray reaches them through an opening. Only where there is a real sun or moon, not in caves.")
-            .indent(1).off(!own),
         slider("sun_tilt", "Sun & Moon Path Tilt", 0, 45, "%.0f degrees", 1, "The sun and moon cross the sky a little to "
             "the south: south walls lit, north walls in shade, shadows lean. 0: straight overhead, as in the game.")
             .indent(1).off(!own).step(5),
@@ -404,8 +394,6 @@ std::vector<Row> bounce(const C &c) {
             "one bounce only, darker rooms and deep shade.").indent(1).off(b),
         slider("bounce_colour", "Color Bleeding", 0, 100, PCT, 100, "How much bounced light takes the color of what it "
             "bounced off (red brick gives reddish light). 0%: plain grey light.").indent(1).off(b).part(probes),
-        slider("bounce_speed", "GI Response Speed", 5, 100, PCT, 100, "How quickly bounced light follows a change (the sun "
-            "moving, a cloud). 100%: at once.").indent(1).off(b).part(probes),
         slider("bounce_lamp_strength", "Lamp GI Intensity", 0, 300, PCT, 100, "How strongly lamps and torches near you "
             "light the walls and floors the light probes see, so their light spreads into covered streets and corners (the "
             "nearest 32 at a time). 100%: the game's own strength. 0%: none.").indent(1).off(b)
@@ -453,16 +441,6 @@ std::vector<Row> lamps(const C &c) {
         toggle("lamps_own", "Ray-Traced Local Lights", "XIris works out each lamp's light at every point of the ground, "
             "walls and buildings, and a ray decides whether the lamp reaches it: lamp shadows, and light that fades out "
             "smoothly. Off: the game's lamp light, which shines through walls."),
-        toggle("lamps_place", "Light at the Visible Flame", "The game hangs a lamp's light a unit or two below its flame. "
-            "On: a light that belongs to a lamp you can see shines from the flame itself.").indent(1).off(off),
-        toggle("lamps_add", "Add Missing Lamp Lights", "Many lamps and torches have no light in the game. On: each gets the "
-            "light of its nearest lit twin, from its own flame.").indent(1).off(off),
-        toggle("lamps_single", "One Light per Lamp", "A lamp that already has a game light within 4 units gets no second "
-            "one (castle torches stand in pairs).").indent(2).off(off || !c.on("lamps_add")),
-        toggle("lamps_models", "Light Dark Lantern Copies", "Some lanterns, torches and lamp posts are drawn unlit in the game "
-            "while other copies of the same model in the zone are lit (5 wall lanterns in Upper Jeuno). On: each gets the "
-            "light and flame of its nearest lit copy, from the same place in the lantern; with Lanterns Glow From Within its glass glows "
-            "too.").indent(1).off(off || (!c.on("lamps_place") && !c.on("lamps_add"))),
         toggle("lamps_body", "Lanterns Glow From Within", "A lantern's glass glows evenly with its own lamp's light, like a "
             "bulb, whichever way it faces. Its bracket and everything around it keep ordinary light.").indent(1).off(off),
         toggle("lamps_crystals", "Crystals Give Light", "Glowing crystals light what is around them in their own colour, from "
@@ -531,10 +509,6 @@ std::vector<Row> traced(const C &c) {
             "RX 9000 cards and newer (Windows 11). Not yet tested on such a card.").indent(1).off(off || !u.fsr),
         state(c.on("traced") && u.fsr && c.on("traced_regen") && c.is("state_regen", "unavailable")
             ? "AMD Ray Regeneration does not run here: XIris's grain filter instead." : ""),
-        slider("traced_sky", "Directional Skylight", 0, 100, PCT, 100, "The sky lights by direction: toward the horizon in "
-            "the color of the game's haze. 0%: one color for the whole sky.").indent(1).off(off),
-        toggle("traced_dome", "Use the Game's Sky Colors", "The sky's light takes the colors of the sky the game draws, "
-            "for the hour and the weather.").indent(2).off(off || c.num("traced_sky") == 0),
         slider("traced_shine", "Reflection Strength", 0, 100, PCT, 100, "The scenery reflects what is around it. 0%: matte, "
             "as the game draws it.").indent(1).off(off),
         slider("traced_rough", "Surface Roughness", 5, 100, PCT, 100, "How blurred reflections are: 5% a mirror, 100% matte.")
@@ -733,16 +707,6 @@ std::vector<Row> vr(const C &c) {
     };
 }
 
-// Settings still being tried: they change how XIris draws, and are kept between starts.
-std::vector<Row> experimental(const C &) {
-    return {
-        toggle("sun_layers_drawn", "Game's Daylight Layers", "The game lays see-through sunlit copies of the floor and "
-            "walls at doorways, cave mouths and tunnels to fake daylight. Over XIris's own light they show as seams, "
-            "bright patches and pale decals. Off (at first start): not drawn, so XIris's own light alone lights the stone "
-            "under them. On: drawn, as before. The game's moving water, sand and smoke are drawn either way."),
-    };
-}
-
 // Rows that need ray tracing: marked so, or on the tabs of light that needs rays (GI, local lights, path tracing), but for
 // what works on any card and the indoor zones' own light.
 bool needs_rays(const Row &r, const std::string &from) {
@@ -760,17 +724,16 @@ const std::unordered_map<std::string, std::vector<Section>> &layouts() {
     static const std::unordered_map<std::string, std::vector<Section>> list = {
         { "light", {
             { "Sun & Moon", { "sun_own", ">sun_strength" },
-              { "sun_tilt", "sun_horizon", ">sun_horizon_height", "sun_rock", ">rock_soft", "sun_all" }, nullptr },
-            { "Sky", { "traced_sky", ">traced_dome" }, {}, nullptr },
+              { "sun_tilt", "sun_horizon", ">sun_horizon_height", "sun_rock", ">rock_soft" }, nullptr },
             { "Global Illumination", { "sun_bounce", "bounce_strength" },
-              { "bounce_sky", "bounce_back", "bounce_colour", "bounce_speed", "bounce_lamp_strength" }, nullptr },
+              { "bounce_sky", "bounce_back", "bounce_colour", "bounce_lamp_strength" }, nullptr },
             { "Local Lights", { "lamps_own", "lamp_strength", "lamps_all" },
-              { "lamp_reach", "lamp_size", "lamps_far", "lamps_place", "lamps_add", ">lamps_single", "lamps_models", "lamps_body",
+              { "lamp_reach", "lamp_size", "lamps_far", "lamps_body",
                 "lamps_crystals", "lamps_windows", "lamps_plants", "halos" }, nullptr },
             { "Spells & Abilities", { "spell_light", ">spell_reach" }, {}, nullptr },
             { "Caves & Indoor Zones", { "lamps_indoors", ">lamps_indoor_light", ">lamps_indoor_characters" }, {}, CAVES } } },
         { "shadows", {
-            { "Sun & Moon Shadows", { "@sun", "sun_cutouts", ">plant_self", "sun_soft", ">sun_size" }, {}, nullptr },
+            { "Sun & Moon Shadows", { "@sun", "sun_soft", ">sun_size" }, {}, nullptr },
             { "Shadow Darkness", { "sun_darkness" }, { "sun_characters_shade", "paint_shade" }, nullptr },
             { "Ambient Occlusion", { "ao", ">ao_strength", ">ao_radius" }, {}, nullptr } } },
         { "brightness", {
@@ -819,7 +782,7 @@ double num(const Values &v, const std::string &key) {
 // The tabs: the word that opens each (/xiris <word>) and its title. Old words open where their settings are now (tab_of).
 const std::vector<Tab> &tabs() {
     static const std::vector<Tab> base = { { "lighting", "Lighting" }, { "display", "Display" }, { "dlss", "Upscaling" },
-        { "effects", "Effects" }, { "experimental", "Experimental" }, { "checks", "Diagnostics" }, { "vr", "VR", true } };
+        { "effects", "Effects" }, { "checks", "Diagnostics" }, { "vr", "VR", true } };
     static std::vector<Tab> cache;
     static unsigned gen = 0;
     return localized(base, cache, gen);
@@ -875,7 +838,7 @@ std::vector<Row> rows(const std::string &tab, const Values &v) {
     using Make = std::vector<Row> (*)(const C &);
     static const std::unordered_map<std::string, Make> build = { { "top", top }, { "display", display }, { "dlss", dlss },
         { "sun", sun }, { "bounce", bounce }, { "shade", shade }, { "lamps", lamps }, { "traced", traced }, { "effects", effects },
-        { "experimental", experimental }, { "checks", checks }, { "vr", vr } };
+        { "checks", checks }, { "vr", vr } };
     const auto lay = layouts().find(tab);
     if (lay == layouts().end() && !build.count(tab)) return {};
     // (the one this card runs: shadow maps in place of rays without them, rays in place of shadow maps without those)
@@ -885,7 +848,8 @@ std::vector<Row> rows(const std::string &tab, const Values &v) {
     // What the lighting always has (look_always_on) reads as on in every row; ray and path tracing have our own sun and
     // moon light, path tracing what it starts from (look_effective).
     Values forced = v;
-    for (const char *k : { "sun_characters", "bodies_pixel", "lamps_marked", "sun_layers" }) forced[k] = "1";
+    for (const char *k : { "sun_characters", "bodies_pixel", "lamps_marked", "sun_layers", "sun_cutouts", "sun_all", "lamps_place",
+                           "lamps_add", "lamps_single", "lamps_models", "traced_dome" }) forced[k] = "1";
     if (mode >= 2) forced["sun_own"] = "1";
     if (mode == 3)
         for (const char *k : { "sun_bounce", "bounce_ours", "lamps_own" }) forced[k] = "1";
@@ -896,10 +860,7 @@ std::vector<Row> rows(const std::string &tab, const Values &v) {
     std::vector<std::pair<std::string, Row>> list;   // each row and the maker it came from
     if (lay == layouts().end()) {
         for (Row &r : build.at(tab)(c)) list.emplace_back(tab, std::move(r));
-        const bool needs_own = tab == "experimental";
-        if (unavailable && needs_own) list.insert(list.begin(), { tab, state(f(tr("Sun shadows are unavailable. %s"), c.str("state_rt_why", "").c_str())) });
-        else if (needs_own && !lit) list.insert(list.begin(), { tab, state("These need a lighting mode (Lighting, at the top) and Enhanced Sun & Moon Lighting (Light tab).") });
-        else if (tab == "vr" && !c.vr) list.insert(list.begin(), { tab, state("VR only: start XIris VR to use these.") });
+        if (tab == "vr" && !c.vr) list.insert(list.begin(), { tab, state("VR only: start XIris VR to use these.") });
     } else {
         // Each setting's row with the lines after it, and its maker; a maker's lines before its first setting under "@<maker>".
         struct Entry { std::string from; std::vector<Row> rows; };
@@ -973,7 +934,7 @@ std::vector<Row> rows(const std::string &tab, const Values &v) {
         if (r.kind == Kind::State && r.label.empty()) continue;
         // (in the headset: what it turns off greyed, with why on its line; the headset's own settings need the renderer's)
         // Rows marked any_card work on any card, with or without our own light: greyed by none of the makers' rules.
-        const bool needs_own = from == "bounce" || from == "shade" || from == "lamps" || from == "traced" || from == "experimental";
+        const bool needs_own = from == "bounce" || from == "shade" || from == "lamps" || from == "traced";
         const bool air = r.key == "shafts" || r.key == "shaft_strength" || r.key == "mist" || r.key == "air_fog" || r.key == "streaks";
         const bool soft = r.key == "sun_soft" || r.key == "sun_size";
         const bool missing = features && ((soft && !(features & look::SunSoft))
@@ -1010,16 +971,15 @@ std::string command(const std::string &key, const std::string &value) {
 // path tracing, DLSS last.
 const std::vector<std::string> &order() {
     static const std::vector<std::string> list = { "look", "preset", "world", "vsync", "fps_limit", "fps_background", "cutscene_speed",
-        "detail", "aniso", "sharpen", "cel", "cel_outline", "cel_width", "cel_detail", "cel_fade", "cel_shade", "cel_tones", "sun_cutouts",
-        "sun_rock", "rock_soft",
-        "plant_self", "sun_layers_drawn", "sun_all", "sun_size", "sun_soft", "sun_maps", "sun_horizon_height", "sun_horizon", "sun_tilt", "night",
-        "bounce_strength", "bounce_sky", "bounce_back", "bounce_colour", "bounce_speed", "bounce_lamp_strength",
+        "detail", "aniso", "sharpen", "cel", "cel_outline", "cel_width", "cel_detail", "cel_fade", "cel_shade", "cel_tones",
+        "sun_rock", "rock_soft", "sun_size", "sun_soft", "sun_maps", "sun_horizon_height", "sun_horizon", "sun_tilt", "night",
+        "bounce_strength", "bounce_sky", "bounce_back", "bounce_colour", "bounce_lamp_strength",
         "bounce_fill", "min_light", "glow_light", "sun_bounce", "lamp_strength", "lamp_reach", "lamp_size", "lamps_far",
-        "lamps_place", "lamps_add", "lamps_body", "lamps_single", "lamps_models", "lamps_plants", "lamps_crystals", "lamps_windows", "lamps_all",
+        "lamps_body", "lamps_plants", "lamps_crystals", "lamps_windows", "lamps_all",
         "lamps_indoor_light", "lamps_indoor_characters", "lamps_indoors", "lamps_own", "ao_strength", "ao_radius", "dlss_effects",
-        "traced_bounces", "traced_bodies", "traced_lamps", "traced_preset", "traced_shine", "traced_rough", "traced_sky",
+        "traced_bounces", "traced_bodies", "traced_lamps", "traced_preset", "traced_shine", "traced_rough",
         "traced_dlss", "traced", "spell_light", "spell_reach", "paint_shade", "air_fog", "streaks", "halos", "mist",
-        "traced_dome", "traced_surfaces", "traced_screen", "traced_water", "traced_regen", "material_maps", "ao", "shaft_strength", "shafts",
+        "traced_surfaces", "traced_screen", "traced_water", "traced_regen", "material_maps", "ao", "shaft_strength", "shafts",
         "glows_still", "glows", "lamp_halos", "sun_own",
         "sun_strength", "sun_darkness", "sun_characters_shade", "sun", "upscaler", "dlss", "vr_dlss", "vr_edge", "vr_spacewarp", "framegen_by",
         "framegen", "show_fps", "panel_size" };
