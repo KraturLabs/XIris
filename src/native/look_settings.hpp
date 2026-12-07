@@ -472,6 +472,17 @@ inline void look_hold_for_check(LookOptions &e) {
     }
     if (e.ao_view) e.ao = 1, e.traced = 0;   // (AO is not drawn under path tracing)
 }
+// What the lighting always has, the panel showing no switch for it (the frame applies it to the choices, after shadow
+// maps are settled for the card): characters in the sun's shadows and casting their own, lit at every pixel and by our
+// lamps as the ground is; the game's sunlit layers only where the sun reaches them; with ray or path tracing, our own sun
+// and moon light (a choice under shadow maps alone, kept for them); lamps in GI by their strength (0: none, no lamp
+// work); AO on characters with AO. The typed commands still change the choices; these win.
+inline void look_always_on(LookOptions &o) {
+    o.sun_characters = o.bodies_pixel = o.lamps_marked = o.sun_layers = 1;
+    if (o.sun && !o.sun_maps) o.sun_own = 1;
+    o.bounce_lamps = o.bounce_lamp_strength > 0.f;
+    o.ao_bodies = o.ao;
+}
 // What the frame uses: the choices when the master switch is on, today's path when it is off.
 inline LookOptions look_effective(const LookOptions &o) {
     LookOptions e = o;

@@ -136,6 +136,7 @@ bool read_into(const std::wstring &path, Saved &into) {
     if (!f) return false;
     char line[512];
     int format = 1;
+    bool lamps_gi_off = false;   // the switch Lamps & Torches in GI, now Lamp GI Intensity's 0 %
     while (fgets(line, sizeof line, f)) {
         const char *eq = std::strchr(line, '=');
         if (!eq) continue;
@@ -146,9 +147,11 @@ bool read_into(const std::wstring &path, Saved &into) {
         // Path tracing's Character Brightness saved before it took in the sun's share (traced_characters): that 1.3 is
         // today's 1, so it comes over divided by 1.3 and the character looks as it did.
         if (key == "traced_characters" && number(v, n)) key = "traced_bodies", v = text(std::clamp(n / 1.3, 0.5, 3.0));
+        if (key == "bounce_lamps" && number(v, n) && n == 0) lamps_gi_off = true;
         if (remembered(key) && number(v, n)) into[key] = v;
     }
     fclose(f);
+    if (lamps_gi_off) into["bounce_lamp_strength"] = "0";
     if (format < 2) from_older(into);
     return true;
 }
@@ -581,9 +584,15 @@ void reset_mark(const Row &r) {
 const Set set_fn = [](const std::string &key, const std::string &v) { set(key, v); };
 const Send send_fn = [](const std::string &line) { send(line); };
 
+// A dim line that wraps at the panel's edge rather than widening it (the panel sizes itself to its settings).
+void dim_line(const std::string &text) {
+    ImGui::PushTextWrapPos(0.f);
+    ImGui::TextDisabled("%s", text.c_str());
+    ImGui::PopTextWrapPos();
+}
 void row(const Row &r) {
     if (r.kind == Kind::Heading) { ImGui::Spacing(); ImGui::SeparatorText(r.label.c_str()); return; }
-    if (r.kind == Kind::State) { ImGui::TextDisabled("%s", r.label.c_str()); return; }
+    if (r.kind == Kind::State) { dim_line(r.label); return; }
     if (r.pair) {   // beside the switch before it, at the panel's middle when that is free
         ImGui::SameLine();
         const float x = ImGui::GetWindowPos().x + ImGui::GetStyle().WindowPadding.x + 300 * scale_now;
@@ -648,7 +657,12 @@ void row(const Row &r) {
     ImGui::EndDisabled();
     help(r.help);
     reset_mark(r);
-    if (!r.note.empty()) ImGui::TextDisabled("    %s", r.note.c_str());
+    if (!r.note.empty()) {
+        const float in = ImGui::CalcTextSize("    ").x;
+        ImGui::Indent(in);
+        dim_line(r.note);
+        ImGui::Unindent(in);
+    }
     if (indent > 0) ImGui::Unindent(indent);
 }
 

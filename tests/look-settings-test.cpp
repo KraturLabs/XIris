@@ -1517,12 +1517,15 @@ int main() {
         for (const Tab &t : tabs()) if (t.word != "lighting") pages.push_back(t.word);
         for (const Tab &t : subtabs()) pages.push_back(t.word);
         for (const char *vr : {"0", "1"})
-            for (const char *traced : {"0", "1"})
+            for (const std::string lit : {"rays", "traced", "maps"})
             for (const std::string &page : pages) {
                 // (a failed upscaler and every diagnostic on: the buttons only there then, each doing all it can; the
-                // lighting on, with and without path tracing: each lighting's own rows)
+                // lighting on, with rays, with path tracing and with shadow maps (Enhanced Sun & Moon Lighting off, for
+                // Shadow Strength): each lighting's own rows)
                 const Values v = {{"ready", "1"}, {"state_vr", vr}, {"headset_ready", "1"}, {"state_dlss", "failed"}, {"lamps_balls", "1"},
-                                  {"material_check", "1"}, {"sun_stage", "1"}, {"sun_run", "1"}, {"sun", "1"}, {"traced", traced}};
+                                  {"material_check", "1"}, {"sun_stage", "1"}, {"sun_run", "1"}, {"sun", "1"},
+                                  {"traced", lit == "traced" ? "1" : "0"}, {"sun_maps", lit == "maps" ? "1" : "0"},
+                                  {"sun_own", lit == "maps" ? "0" : "1"}};
                 for (const Row &r : rows(page, v)) {
                     // Every row's setting is saved, or it would be lost at the next start: all but the diagnostics (they
                     // reset at every start), the headset's own and the language (each kept in its own file). The Lighting
@@ -1557,6 +1560,25 @@ int main() {
             CHECK(taken && shown);
         }
         DeleteFileW(file.c_str());
+    }
+    {   // What the lighting always has (look_always_on): the switches the panel dropped, on whatever the choices say; our
+        // own sun and moon light with rays, the choice kept for shadow maps; lamps in GI by their strength; AO on
+        // characters with AO.
+        LookOptions o = look_start();
+        o.sun_characters = o.bodies_pixel = o.lamps_marked = o.sun_layers = o.sun_own = o.ao_bodies = 0;
+        o.bounce_lamps = 1, o.bounce_lamp_strength = 0.f, o.ao = 1, o.sun = 1, o.sun_maps = 0;
+        LookOptions a = o;
+        look_always_on(a);
+        CHECK(a.sun_characters == 1 && a.bodies_pixel == 1 && a.lamps_marked == 1 && a.sun_layers == 1 && a.sun_own == 1);
+        CHECK(a.bounce_lamps == 0 && a.ao_bodies == 1);
+        LookOptions m = o;
+        m.sun_maps = 1, m.ao = 0, m.bounce_lamp_strength = 0.5f;
+        look_always_on(m);
+        CHECK(m.sun_own == 0 && m.ao_bodies == 0 && m.bounce_lamps == 1 && m.sun_characters == 1);
+        LookOptions game = o;
+        game.sun = 0;
+        look_always_on(game);
+        CHECK(game.sun_own == 0 && look_effective(game).sun_characters == 0);   // (Lighting Off: nothing of ours)
     }
     std::printf("look settings: %u checks passed\n", checks);
     return 0;

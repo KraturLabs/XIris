@@ -159,10 +159,11 @@ int main() {
         for (size_t i = 0; i + 1 < shadows.size(); ++i)
             if (shadows[i].key == "sun_soft") CHECK(shadows[i + 1].key == "sun_size" && shadows[i + 1].indent == 1);
         CHECK(find(rows("display", v), "show_fps").pair && !find(rows("display", v), "vsync").pair);
-        // Fine-tune folds: three or more settings only.
+        // Fine-tune folds: three or more settings only, and only under a setting of the section's own (with rays the
+        // Sun & Moon section has none left to show: its settings show unfolded).
         int folds = 0;
         for (const Row &r : rows("light", v)) folds += r.kind == Kind::Fold;
-        CHECK(folds == 3);
+        CHECK(folds == 2 && !find(rows("light", v), "sun_tilt").fine);
         for (const Row &r : rows("brightness", v)) CHECK(r.kind != Kind::Fold && !r.fine);
         // Shadow maps chosen where the card has none: ray tracing runs, and its rows are there.
         Values ray_only = v;
@@ -195,6 +196,34 @@ int main() {
         CHECK(find(rows("light", indoors_off), "lamps_indoor_characters").off && !find(rows("brightness", indoors_off), "traced_bodies").off);
         CHECK(command("lamps_indoor_characters", "0.5") == "lamps indoorchars 0.500" && remembered("lamps_indoor_characters"));
         CHECK(!remembered("gear_shine") && !remembered("bounce_ours") && !remembered("bounce_floor") && !remembered("bounce_caves"));
+        // Always on now (look_always_on): no row, command or saved value for them; Character AO goes with AO, Lamps &
+        // Torches in GI with Lamp GI Intensity at 0 %, Show Baked Shading with Baked Shading at 0 %.
+        for (const char *k : { "sun_characters", "bodies_pixel", "lamps_marked", "sun_layers", "bounce_lamps", "ao_bodies", "scenery_paint" }) {
+            CHECK(!remembered(k) && command(k, "1").empty());
+            for (const char *page : { "light", "shadows", "brightness", "checks" }) CHECK(!has(page, v, k) && !has(page, pt, k));
+        }
+        CHECK(has("light", v, "bounce_lamp_strength") && find(rows("light", v), "bounce_lamp_strength").indent == 0);
+        // Enhanced Sun & Moon Lighting: a switch under shadow maps alone, on under ray tracing whatever was saved (nothing
+        // greyed for it there); Shadow Strength only under shadow maps with it off.
+        CHECK(!has("light", v, "sun_own") && !has("light", v, "sun_strength"));
+        Values own_off = v;
+        own_off["sun_own"] = "0";
+        CHECK(!has("light", own_off, "sun_own") && !find(rows("light", own_off), "lamps_far").off && !find(rows("shadows", own_off), "sun_darkness").off);
+        Values maps = v;
+        maps["sun_maps"] = "1";
+        CHECK(has("light", maps, "sun_own") && !has("light", maps, "sun_strength"));
+        maps["sun_own"] = "0";
+        CHECK(has("light", maps, "sun_own") && has("light", maps, "sun_strength") && !find(rows("light", maps), "sun_strength").off);
+        // The legends: Surface Normals' colors and the material classes' under Material Map Coverage.
+        const auto said = [&](const char *page, const Values &with, const char *text) {
+            bool there = false;
+            for (const Row &r : rows(page, with)) there |= r.kind == Kind::State && r.label.find(text) != std::string::npos;
+            return there;
+        };
+        Values normals = pt, classes = v;
+        normals["traced_view"] = "6", classes["material_check"] = "1";
+        CHECK(said("checks", normals, "Floors purple") && !said("checks", pt, "Floors purple"));
+        CHECK(said("checks", classes, "terracotta ceramic") && !said("checks", v, "terracotta ceramic"));
     }
 
     wchar_t temp[MAX_PATH];
@@ -238,6 +267,13 @@ int main() {
     CHECK(command("character Iris") == 1);
     frame();
     CHECK(sent == (std::vector<std::string>{ "defaults", command("sharpen", "0.3"), command("traced_dlss", "1") }));
+    // Lamps & Torches in GI saved off comes over as Lamp GI Intensity at 0 %; the switches that are always on now are
+    // read no more.
+    write(characters / L"Juno.txt", "format=2\nbounce_lamps=0\nbounce_lamp_strength=1.5\nsun_characters=0\nao_bodies=0\n");
+    sent.clear();
+    CHECK(command("character Juno") == 1);
+    frame();
+    CHECK(sent == (std::vector<std::string>{ "defaults", command("bounce_lamp_strength", "0") }));
     // Another character: the start values first, then theirs.
     sent.clear();
     write(characters / L"Yuki.txt", "aniso=4\n");
