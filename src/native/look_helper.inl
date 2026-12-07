@@ -1217,8 +1217,10 @@ void look_lamps_frame(bool own) {
                         else if (drawn.now>=0.05f*kind.most) kind.far_on=true;
                         continue;
                     }
-                    const bool inside=!f.switched && f.seen_frame+2>r_.frame && v.z>1.f && fabsf(v.x)*glow_projection_._11<kInside*v.z &&
-                        fabsf(v.y)*glow_projection_._22<kInside*v.z && away<=drawn.seen_from+kSeenFrom;
+                    // (Before the camera by the projection's own sign: the game looks along the view's -z.)
+                    const float ahead=v.z*glow_projection_._34;
+                    const bool inside=!f.switched && f.seen_frame+2>r_.frame && ahead>1.f && fabsf(v.x*glow_projection_._11)<kInside*ahead &&
+                        fabsf(v.y*glow_projection_._22)<kInside*ahead && away<=drawn.seen_from+kSeenFrom;
                     drawn.missed=inside ? drawn.missed+float((std::min)((std::max)(passed,0.0),0.1)) : 0.f;   // (seconds)
                     if (drawn.missed>=kMissed) { ++flame_off; read(); (away<=kNear ? kind.off_near : kind.off_far)=true; }
                 }
