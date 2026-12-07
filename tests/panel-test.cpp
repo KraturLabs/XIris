@@ -195,6 +195,9 @@ int main() {
         Values judged = cave;
         judged["state_zone_kind"] = "outdoors", judged["state_zone_by"] = "light";
         CHECK(zone_said(judged, "outdoors (judged by its light"));
+        Values open_fixed = cave;   // (Al'Taieu: marked fixed, lit as a held sun)
+        open_fixed["state_zone_kind"] = "open_fixed";
+        CHECK(zone_said(open_fixed, "Al'Taieu") && !zone_said(open_fixed, "a cave ("));
         Values dark = cave;
         dark["sun_own"] = "0", dark["state_rt"] = "maps";   // (shadow maps without our own light: nothing for it to keep)
         CHECK(find(rows("brightness", dark), "cave_light").off && !zone_said(dark, "This zone"));

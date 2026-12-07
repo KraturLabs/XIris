@@ -66,7 +66,8 @@ bool ZoneEnvironment::init(IDirect3DDevice8 &device, PublishLight publish, World
     if (sets_reason_)
         log("native: the game's cave marker unavailable (%s); caves are judged by the light, as before", sets_reason_);
     else
-        log("native: the game's cave marker found (the zone's light record and its weather blend, read each frame)");
+        log("native: the game's cave marker found (the zone's light record and its weather blend, read each frame)%s",
+            sets_.number ? "" : "; the zone's number not found: Al'Taieu is lit as a cave too");
     // The time-of-day reader, for a held hour (set_staged_time): found once, patched only when first wanted.
     ZoneClockReader found{};
     reader_reason_ = celestial_reason_ ? "the sun and moon clock was not found" : discover_zone_clock_reader(text, celestial_, found);

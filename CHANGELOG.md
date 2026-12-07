@@ -35,9 +35,11 @@
 - **Cave Brightness** replaces Indoor Ambient Fill, Original Lighting in Indoor Zones and Original Indoor Brightness.
   XIris now reads the game's own marker for a cave's light, so caves the old guess missed (Fei'Yin) are lit as caves.
   With Ray Tracing and Path Tracing every spot in such a zone counts as covered, and Cave Brightness (0 to 200 %,
-  starting at 100 %: the game's own light) sets how bright it is; path tracing now runs in caves too. Covered places in
-  outdoor zones take it as before. When the weather turns a zone's light between sunlight and cave light (Sealion's
-  Den), XIris follows the game's own blend, so the change glides. Under Shadow Maps a cave keeps the game's light at
+  starting at 100 %: the game's own light) sets how bright it is; path tracing now runs in caves too. Outdoor zones are
+  lit as before, covered places in them too. Al'Taieu, which the game marks as a cave though it lies under an open sky,
+  keeps its light as a sun held in place, as before. When the weather turns a zone's light between sunlight and cave
+  light (Sealion's Den), XIris follows the game's own blend, so the change glides: the shadows stay where the sun put
+  them and fade, and come back over about 2 seconds once the sun returns. Under Shadow Maps a cave keeps the game's light at
   Cave Brightness, characters too. Minimum Brightness stays the floor everywhere. Saved values of the old settings are
   not carried over: everyone starts at 100 %. A line under it says what XIris takes the zone to be.
 - In caves under Shadow Maps (Gusgen Mines, for one), XIris's lamps and torches now light characters as they light the

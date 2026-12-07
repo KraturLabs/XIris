@@ -1649,7 +1649,7 @@ int main(int argc,char **argv) {
             // blender's outgoing weather and weight, the hour's two records. Any of them changed, another arc routine or an
             // ambiguous image: refused (caves judged by the light, as before).
             ZoneLightSets sets{}; reason=discover_zone_light_sets(t,clock,sets); if(reason) printf("cave marker: %s\n",reason);
-            CHECK(!reason && sets.zone==clock.zone);
+            CHECK(!reason && sets.zone==clock.zone && sets.number==0x1b4);   // (the zone's number, from the game's own read of it)
             for (const uintptr_t site : { clock.update+0x2b+2, t.find("8B 4E 10 85 C9 74 05 E8 ?? ?? ?? ?? 8B 46 10 85 C0 74 14 8B 40 20 8B CE 50 E8")+21 }) {
                 auto *b=reinterpret_cast<uint8_t *>(site); const auto saved=*b; *b^=4;
                 ZoneLightSets refused{}; CHECK(discover_zone_light_sets(t,clock,refused)!=nullptr && !refused.zone); *b=saved;
@@ -1670,13 +1670,15 @@ int main(int argc,char **argv) {
         {   // The marker read (zone_light_kind) over a made-up zone object: settled either way, a blend each way by the new
             // weather's weight, a blend between two of a kind, a blender with no hour record (its blended copy's bit), a weight
             // out of range, and nothing read without an object or a record.
-            alignas(4) uint8_t object[0x40]{}, blender[0x40]{}, outgoing[0x40]{}, copy[4]{}, fixed_res[0x34]{}, sun_res[0x34]{};
+            alignas(4) uint8_t object[0x1c0]{}, blender[0x40]{}, outgoing[0x40]{}, copy[4]{}, fixed_res[0x34]{}, sun_res[0x34]{};
             const auto put=[](uint8_t *at,size_t off,const void *p) { const uint32_t v=uint32_t(reinterpret_cast<uintptr_t>(p)); memcpy(at+off,&v,4); };
             const auto weight=[&](float w) { memcpy(blender+0x1c,&w,4); };
             fixed_res[0x30]=0x01; sun_res[0x30]=0x00;
             CHECK(!zone_light_kind(0).known && !zone_light_kind(uintptr_t(object)).known);
             put(object,0x18,copy); copy[0]=0x01;
-            ZoneLightKind k=zone_light_kind(uintptr_t(object)); CHECK(k.known && !k.blending && k.fixed==1.f && k.from && k.to);
+            ZoneLightKind k=zone_light_kind(uintptr_t(object)); CHECK(k.known && !k.blending && k.fixed==1.f && k.from && k.to && k.zone==-1);
+            const int32_t altaieu=33; memcpy(object+0x1b4,&altaieu,4);
+            CHECK(zone_light_kind(uintptr_t(object),0x1b4).zone==33 && zone_light_kind(uintptr_t(object)).zone==-1);
             copy[0]=0x04; k=zone_light_kind(uintptr_t(object)); CHECK(k.known && !k.blending && k.fixed==0.f);   // (bit 2: a blended copy)
             put(object,0x10,blender);
             k=zone_light_kind(uintptr_t(object)); CHECK(!k.blending && k.fixed==0.f);   // a blender, nothing outgoing: settled

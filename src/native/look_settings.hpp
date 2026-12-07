@@ -157,9 +157,10 @@ struct LookOptions {
     // and lamps are off on the scenery, the least light is none, the closed-in rule is off, and the meters run in every
     // zone. Characters and the game's lit layers take the meters' light in their fill's place, as before.
     uint32_t bounce_ours = 1;
-    // Cave Brightness (0 to 2; 1: as the game gives it): how bright caves, rooms and covered places are. With GI, the share
-    // of the game's own light that closed-in surfaces take (above); in a zone the game marks as a cave every spot counts as
-    // closed in. Without GI, in such a zone, the share of the game's fixed light kept on the ground, walls and characters.
+    // Cave Brightness (0 to 2; 1: as the game gives it): how bright caves are. With GI, the share of the game's own light
+    // that closed-in surfaces take (above) in a zone the game marks as a cave, where every spot counts as closed in (none
+    // in outdoor zones). Without GI, in such a zone, the share of the game's fixed light kept on the ground, walls and
+    // characters.
     float cave_light = 1.f;
     // The least light in our own light ("Minimum brightness", the players' choice), with the game's
     // light made ours: no place, scenery or character, gets less of the light from all around than this many times (0 to 3)

@@ -384,6 +384,8 @@ std::string zone_line(const C &c) {
     const bool game = c.is("state_zone_by", "game");
     if (kind == "to_cave") return f(tr("This zone: the weather is turning sunlight into cave light, %s%% done."), done.c_str());
     if (kind == "to_outdoors") return f(tr("This zone: the weather is turning cave light into sunlight, %s%% done."), done.c_str());
+    if (kind == "open_fixed") return "This zone: Al'Taieu. The game marks its light as fixed, but it lies under an open sky: its light "
+                                     "is traced as a sun held in place, as before.";
     if (kind == "cave") return game ? "This zone: a cave (the game's own marker). All of it counts as covered."
                                     : "This zone: a cave (judged by its light; the game's marker was not found).";
     return game ? "This zone: outdoors, under the sun and moon (the game's own marker)."
@@ -417,10 +419,10 @@ std::vector<Row> bounce(const C &c) {
             "less light from all around than this share of the zone's ambient light. Sunlight and lamps are not touched. "
             "0%: XIris's light alone.").indent(1).off(b),
         // (any card: without GI it sets how much of the game's light cave zones keep)
-        slider("cave_light", "Cave Brightness", 0, 200, PCT, 100, "How bright caves, rooms and covered places are: the game's "
+        slider("cave_light", "Cave Brightness", 0, 200, PCT, 100, "How bright caves are: the game's "
             "own light there, spread by GI. Zones the game marks as caves (Fei'Yin, Gusgen Mines) count as covered throughout; "
-            "when the weather changes such a zone's light (Sealion's Den), it glides between the two. Without GI: how much of "
-            "the game's light cave zones keep. 100%: as the game gives it.").indent(1).off(!c.on("sun") || !c.on("sun_own"))
+            "when the weather changes such a zone's light (Sealion's Den), it glides between the two. Outdoor zones are lit as "
+            "before. Without GI: how much of the game's light cave zones keep. 100%: as the game gives it.").indent(1).off(!c.on("sun") || !c.on("sun_own"))
             .any_card(),
         state(zone_line(c)),
         slider("glow_light", "Avatar & Monster Glow", 0, 100, PCT, 100, "Avatars, some trusts and some monsters glow in the "

@@ -444,15 +444,21 @@ const char *discover_zone_light_sets(ClientText text, const CelestialClockHooks 
                                              "3B FB 0F 84 ?? ?? ?? ?? 8D 43 30 8D 4F 30"))
         return "the weather's records around the hour";
     out.zone = arc.zone;
+    // The zone's number, where the game reads it to treat two zones' sets apart (Walk of Echoes 182, Abyssea - La Theine
+    // 132): the same zone object, its field's offset inside the object.
+    if (const auto number = text.find("8B 15 ?? ?? ?? ?? 8B 82 ?? ?? 00 00 3D B6 00 00 00 74 ?? 3D 84 00 00 00");
+        number && text.data_operand(number + 2) == arc.zone && word(number + 8) >= 0x20 && word(number + 8) < 0x1DC)
+        out.number = word(number + 8);
     return nullptr;
 }
 
-ZoneLightKind zone_light_kind(uintptr_t object) {
+ZoneLightKind zone_light_kind(uintptr_t object, uint32_t number) {
     ZoneLightKind k{};
     const auto at = [](uintptr_t p) { return uintptr_t(*reinterpret_cast<const uint32_t *>(p)); };
     const auto record = object ? at(object + 0x18) : 0;
     if (!record) return k;
     k.known = true;
+    if (number) k.zone = *reinterpret_cast<const int32_t *>(object + number);
     // (In a blend the record in use is the two weathers' blended copy, its bit 0 the OR of theirs.)
     const bool now = *reinterpret_cast<const uint8_t *>(record) & 1;
     k.fixed = now ? 1.f : 0.f, k.from = k.to = now;
