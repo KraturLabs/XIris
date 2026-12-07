@@ -569,7 +569,7 @@ inline LookOptions look_effective(const LookOptions &o) {
     return e;
 }
 // The lamps' strength as the helper is told it: 0 there means "no lamps of ours" (the game's lamp light comes back on
-// characters), so Lamp & Torch Intensity at 0 % goes as a hair above it: our lamps stay, dark.
+// characters), so Lamp Intensity at 0 % goes as a hair above it: our lamps stay, dark.
 inline float look_lamp_direct(float strength) { return strength > 0.f ? strength : 1e-4f; }
 // Path tracing's own DLSS mode (flat) where path tracing will run with it, also with the Upscaling tab off; else 0.
 inline uint32_t look_traced_dlss(const LookOptions &o) {
@@ -605,7 +605,7 @@ inline void look_check_holds(const LookOptions &o, std::string &on, std::string 
     static const struct { uint32_t LookOptions::*field; const char *name; } parts[] = {
         {&LookOptions::motion, "Motion Vectors"}, {&LookOptions::sun, "Sun & Moon Shadows"},
         {&LookOptions::sun_own, "Enhanced Sun & Moon Lighting"}, {&LookOptions::sun_bounce, "Global Illumination (GI)"},
-        {&LookOptions::bounce_ours, "Ambient Light Through GI"}, {&LookOptions::lamps_own, "Ray-Traced Lamps & Torches"},
+        {&LookOptions::bounce_ours, "Ambient Light Through GI"}, {&LookOptions::lamps_own, "Ray-Traced Lamps"},
         {&LookOptions::ao, "Ambient Occlusion (AO)"}, {&LookOptions::dlss, "Upscaling (DLAA / Native AA)"},
         {&LookOptions::traced, "Path Tracing"}};
     for (const auto &p : parts) {

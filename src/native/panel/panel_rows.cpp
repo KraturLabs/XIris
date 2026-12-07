@@ -194,7 +194,7 @@ std::vector<Row> top(const C &c) {
     const std::string *pt = c.get("state_traced");
     R mode = choice("lighting", "Lighting", { { 0, "Off (Game's Lighting)" }, { 1, "Shadow Maps" }, { 2, "Ray Tracing" }, { 3, "Path Tracing" } },
         "Which lighting XIris draws. Off: the game's own. Shadow Maps: real sun and moon shadows, on any graphics card. Ray "
-        "Tracing: traced shadows, global illumination, lamps and torches, and AO. Path Tracing: every light traced at every pixel, "
+        "Tracing: traced shadows, global illumination, lamps, and AO. Path Tracing: every light traced at every pixel, "
         "the most demanding. Each setting keeps one value in every mode: switching changes no value.").off(look_off);
     const unsigned kinds = unsigned(c.num("state_sun_features"));
     for (Item &it : mode.items)
@@ -360,7 +360,7 @@ std::vector<Row> sun(const C &c) {
             "the south: south walls lit, north walls in shade, shadows lean. 0: straight overhead, as in the game.")
             .indent(1).off(!own).step(5),
         slider("night", "Night Darkness", 0, 100, PCT, 100, "Outdoors, nights get darker from dusk and lighter again by "
-            "morning, while lamps and torches keep their light. 0%: the game's nights.").indent(1).off(!own),
+            "morning, while lamps keep their light. 0%: the game's nights.").indent(1).off(!own),
         toggle("sun_soft", "Soft Shadows", "A shadow's edge is sharp near what casts it and softer the farther away it "
             "is, as with real sunlight. Off: hard edges.").indent(1).off(!own),
         slider("sun_size", "Sun & Moon Size", 0.1, 2, "%.2f degrees", 1, "How wide the sun and moon are in the sky, which "
@@ -394,13 +394,13 @@ std::vector<Row> bounce(const C &c) {
             "one bounce only, darker rooms and deep shade.").indent(1).off(b),
         slider("bounce_colour", "Color Bleeding", 0, 100, PCT, 100, "How much bounced light takes the color of what it "
             "bounced off (red brick gives reddish light). 0%: plain grey light.").indent(1).off(b).part(probes),
-        slider("bounce_lamp_strength", "Lamp GI Intensity", 0, 300, PCT, 100, "How strongly lamps and torches near you "
+        slider("bounce_lamp_strength", "Lamp GI Intensity", 0, 300, PCT, 100, "How strongly lamps near you "
             "light the walls and floors the light probes see, so their light spreads into covered streets and corners (the "
             "nearest 32 at a time). 100%: the game's own strength. 0%: none.").indent(1).off(b)
-            .part("With path tracing: lamps are traced at Lamp & Torch Intensity; this changes only their light on trees and "
+            .part("With path tracing: lamps are traced at Lamp Intensity; this changes only their light on trees and "
                   "plants, after the last traced bounce (Light Bounces, Quality tab) and in reflections."),
         state(c.on("sun_bounce") && c.num("bounce_lamp_strength") > 0 && s == "on"
-            ? f(tr("%lld lamps and torches near you light the probes."), (long long)c.num("state_bounce_lamps")) : ""),
+            ? f(tr("%lld lamps near you light the probes."), (long long)c.num("state_bounce_lamps")) : ""),
         slider("min_light", "Minimum Brightness", 0, 300, PCT, 100, "If nights, caves or dungeons are too dark: no place gets "
             "less light from all around than this share of the zone's ambient light. Sunlight and lamps are not touched. "
             "0%: XIris's light alone.").indent(1).off(b),
@@ -438,9 +438,10 @@ std::vector<Row> shade(const C &c) {
 std::vector<Row> lamps(const C &c) {
     const bool off = !c.on("lamps_own");
     return {
-        toggle("lamps_own", "Ray-Traced Lamps & Torches", "XIris works out each lamp's light at every point of the ground, "
-            "walls and buildings, and a ray decides whether the lamp reaches it: lamp shadows, and light that fades out "
-            "smoothly. Off: the game's lamp light, which shines through walls."),
+        toggle("lamps_own", "Ray-Traced Lamps", "Lamps are all the lights the game places in the scenery: lanterns, lamp posts, "
+            "torches and the like. XIris works out each lamp's light at every point of the ground, walls and buildings, and "
+            "a ray decides whether the lamp reaches it: lamp shadows, and light that fades out smoothly. Off: the game's "
+            "lamp light, which shines through walls."),
         toggle("lamps_body", "Lanterns Glow From Within", "A lantern's glass glows evenly with its own lamp's light, like a "
             "bulb, whichever way it faces. Its bracket and everything around it keep ordinary light.").indent(1).off(off),
         toggle("lamps_crystals", "Crystals Give Light", "Glowing crystals light what is around them in their own colour, from "
@@ -451,7 +452,7 @@ std::vector<Row> lamps(const C &c) {
             "dark. XIris adds no light to other windows.").indent(1).off(off),
         toggle("lamps_plants", "Glowing Plant Lights", "Glowing plants and mushrooms (Crawlers' Nest, Carpenters' Landing) "
             "that the game gives a light keep it. Off: they only glow.").indent(1).off(off),
-        toggle("lamps_all", "All Lamps in View", "Every lamp and torch whose light comes within 300 units of you is lit (up "
+        toggle("lamps_all", "All Lamps in View", "Every lamp whose light comes within 300 units of you is lit (up "
             "to 512), so a lamp far down a street already shines. Off: only the nearest 32.").indent(1).off(off),
         toggle("lamps_indoors", "Original Lighting in Indoor Zones", "Only in zones with no sun or moon at all (a whole "
             "dungeon underground or indoors): their fixed light is kept as the game draws it, with XIris's lamps. A cave in "
@@ -465,20 +466,20 @@ std::vector<Row> lamps(const C &c) {
             "lights them.").indent(2).off(!c.on("lamps_indoors")),
         state(c.on("lamps_indoors") && c.is("state_zone_sky", "1") ? "The three above don't work here: this zone has a sun "
             "and moon." : ""),
-        slider("lamp_strength", "Lamp & Torch Intensity", 0, 300, PCT, 100, "100%: the game's own strength.").indent(1).off(off),
-        slider("lamp_reach", "Lamp & Torch Range", 100, 400, PCT, 100, "How far a lamp's light carries. 100% fades out where "
+        slider("lamp_strength", "Lamp Intensity", 0, 300, PCT, 100, "100%: the game's own strength.").indent(1).off(off),
+        slider("lamp_reach", "Lamp Range", 100, 400, PCT, 100, "How far a lamp's light carries. 100% fades out where "
             "the game stops it; higher lets it thin out farther away, as real light does.").indent(1).off(off),
-        slider("lamp_size", "Light Source Size", 0, 1, "%.2f units", 1, "How wide a lamp is, which sets how soft its "
+        slider("lamp_size", "Lamp Size", 0, 1, "%.2f units", 1, "How wide a lamp is, which sets how soft its "
             "shadows are. 0: a point of light, hard edges.").indent(1).off(off).step(0.05),
-        slider("lamps_far", "Light Effect Draw Distance", 100, 500, PCT, 100, "How far away the game keeps showing a lamp's "
+        slider("lamps_far", "Lamp Draw Distance", 100, 500, PCT, 100, "How far away the game keeps showing a lamp's "
             "flame, glow and crystal, and the glass they hang in (Port Jeuno's wall lanterns go out at about 25 units, "
             "the room in plain sight). 100%: the game's distances.").step(50).any_card(),
         slider("spell_light", "Spell & Ability Lighting", 0, 300, PCT, 100, "Spells, job abilities, weapon skills and "
             "monster moves light what is around them, with shadows, while they show. 0%: none.").indent(1).off(off).step(25),
         slider("spell_reach", "Spell Light Range", 3, 15, "%.1f units", 1, "How far a spell's light carries.")
             .indent(2).off(off || c.num("spell_light") == 0).step(1),
-        slider("halos", "Light Halos", 0, 100, PCT, 100, "A soft glow in the air around each lamp and torch, stronger in "
-            "ground mist.").indent(1).off(off),
+        slider("halos", "Light Halos", 0, 100, PCT, 100, "A soft glow in the air around each lamp, stronger in ground "
+            "mist.").indent(1).off(off),
     };
 }
 
@@ -499,7 +500,7 @@ std::vector<Row> traced(const C &c) {
         slider("traced_bodies", "Character Brightness", 50, 300, PCT, 100, "How bright characters are under path "
             "tracing, the sun and moon on them included. 100%: as bright as without path tracing.").indent(1).off(off || kept),
         state(!off && kept ? "Not in this zone: Indoor Character Brightness (Light tab) sets characters here." : ""),
-        choice("traced_lamps", "Lamp & Torch Sampling", { { 0, "Every Lamp in Range" }, { 1, "1 per Pixel" },
+        choice("traced_lamps", "Lamp Sampling", { { 0, "Every Lamp in Range" }, { 1, "1 per Pixel" },
             { 2, "2 per Pixel" } }, "Per pixel: each pixel traces one or two lamps, picked by how much light they would "
             "give, so the cost no longer grows with the number of lamps.").indent(1).off(off),
         choice("traced_preset", "Ray Reconstruction Model", { { 0, "NVIDIA Default" }, { 1, "Preset D" }, { 2, "Preset E" },
@@ -544,9 +545,9 @@ std::vector<Row> effects(const C &c) {
         toggle("glows_still", "Stabilize Distant Glows", "Each big card faces your character instead, at the lean it has "
             "from the usual camera height, so its light holds still. Off: as the game draws them.")
             .indent(1).off(c.num("glows") == 0).vr_why("Not in VR: each eye turns them to itself").any_card(),
-        toggle("lamp_halos", "Lamp Glow Cards", "The game's flat orange glow around lamps and torches: a card turned to "
-            "face the camera, so it swings as you turn. Off: only the lamp's own light and flame. Needs Ray-Traced Lamps & "
-            "Torches (without them, the cards are all the light a lamp has).").off(!c.on("lamps_own") || !sun || !c.on("sun_own")).rays(),
+        toggle("lamp_halos", "Lamp Glow Cards", "The game's flat orange glow around lamps: a card turned to face the "
+            "camera, so it swings as you turn. Off: only the lamp's own light and flame. Needs Ray-Traced Lamps (without "
+            "them, the cards are all the light a lamp has).").off(!c.on("lamps_own") || !sun || !c.on("sun_own")).rays(),
         heading("Cel Shading"),
         toggle("cel", "Cel Shading (Toon)", "A drawn look: inked outlines and light painted in flat tones. Off: none of "
             "it, whatever the settings below. Menus and names are not affected.").vr_why(CEL_VR).any_card(),
@@ -727,7 +728,7 @@ const std::unordered_map<std::string, std::vector<Section>> &layouts() {
               { "sun_tilt", "sun_horizon", ">sun_horizon_height", "sun_rock", ">rock_soft" }, nullptr },
             { "Global Illumination", { "sun_bounce", "bounce_strength" },
               { "bounce_sky", "bounce_back", "bounce_colour", "bounce_lamp_strength" }, nullptr },
-            { "Lamps & Torches", { "lamps_own", "lamp_strength", "lamps_all" },
+            { "Lamps", { "lamps_own", "lamp_strength", "lamps_all" },
               { "lamp_reach", "lamp_size", "lamps_far", "lamps_body",
                 "lamps_crystals", "lamps_windows", "lamps_plants", "halos" }, nullptr },
             { "Spells & Abilities", { "spell_light", ">spell_reach" }, {}, nullptr },

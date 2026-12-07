@@ -34,7 +34,7 @@ Windower's `addons\xiris\data`) come over by themselves the first time the new a
 ## Lighting and quality presets
 
 **Lighting**, at the top of the panel, picks the lighting XIris draws: **Off (Game's Lighting)**, **Shadow Maps** (sun and
-moon shadows, on any graphics card), **Ray Tracing** (traced shadows, global illumination, lamps and torches, and AO) or **Path
+moon shadows, on any graphics card), **Ray Tracing** (traced shadows, global illumination, lamps, and AO) or **Path
 Tracing** (every light traced at every pixel, the most demanding). XIris starts at Off: the game's own lighting, with
 XIris's sharper picture and frame rates. Each setting keeps one value in every mode, so switching changes no value; a
 setting the chosen mode cannot use is hidden while it runs. On a graphics card without ray tracing, Ray Tracing and Path
@@ -49,7 +49,7 @@ greyed with Lighting Off, and keeps its level under it.
 |---|---|---|---|---|
 | Sun & moon shadows | hard edges, foliage and fence shadows | soft edges, foliage and fence shadows | as Medium | as Medium |
 | Global Illumination (GI) | off | on | on | on |
-| Ray-traced lamps and torches | off | the nearest 32, hard shadows | all lamps in view, soft shadows | farthest draw distance |
+| Ray-traced lamps | off | the nearest 32, hard shadows | all lamps in view, soft shadows | farthest draw distance |
 | Ambient Occlusion (AO) | off | on, characters too | on, characters too | on, characters too |
 | Volumetric lighting | off | off | on | on |
 | Maximum Level of Detail (LOD) | off | on | on | on |
@@ -62,14 +62,14 @@ greyed with Lighting Off, and keeps its level under it.
 |---|---|
 | (top of the panel) | XIris Graphics (off: the game's original look, to compare), Lighting, Quality Preset |
 | Display | V-Sync, FPS Counter (`/xiris fps`), Max FPS (Match Display at start; the game keeps its normal speed at any rate), Background FPS, Render Scale, Sharpening (10% at first start), Maximum Level of Detail (LOD), Anisotropic Filtering, Cutscene Speed; Panel Size (100%: as big as Windows' display scaling makes other programs), Language (PC-wide in `xiris\settings\language.txt`, kept across characters and Reset to Defaults; Auto follows Windows' display language; ships with English, Simplified Chinese and Japanese in `xiris\lang\`, with optional user overrides in `xiris\settings\lang\<code>.txt` and `/xiris lang auto\|en\|zh\|ja`) |
-| Shadow Maps, Ray Tracing or Path Tracing (named after the lighting chosen; not there with Lighting Off) | Five tabs of its own. **Light**: Sun & Moon (Enhanced Sun & Moon Lighting and Shadow Strength under Shadow Maps, path tilt, sunrise and sunset, terrain shading), Global Illumination (its intensity, skylight, secondary bounces, color bleeding, Lamp GI Intensity: 0 % leaves lamps out of GI), Lamps & Torches (which lamps give light: crystals, windows, plants, every lamp in view; intensity, range, source size, draw distance, light halos), Spells & Abilities, Caves & Indoor Zones (the game's own light there, with wall and character brightness). **Shadows**: Sun & Moon Shadows (soft shadows), Shadow Darkness (with character shadow darkness and baked shading), Ambient Occlusion (AO, on characters too). **Brightness**: Night & Dark Places (night darkness, Minimum Brightness), Characters (path tracing's Character Brightness, Avatar & Monster Glow). **Surfaces**: Material Maps; Reflections and water reflections (path tracing). **Quality**, with Path Tracing only: its own upscaling mode, light bounces, lamp and torch sampling, Ray Reconstruction Model, AMD Ray Regeneration. Where a section has three or more finer settings, they wait in a **Fine-tune** fold under it, which says how many it holds and how many are changed |
+| Shadow Maps, Ray Tracing or Path Tracing (named after the lighting chosen; not there with Lighting Off) | Five tabs of its own. **Light**: Sun & Moon (Enhanced Sun & Moon Lighting and Shadow Strength under Shadow Maps, path tilt, sunrise and sunset, terrain shading), Global Illumination (its intensity, skylight, secondary bounces, color bleeding, Lamp GI Intensity: 0 % leaves lamps out of GI), Lamps (every light the game places in the scenery; which ones give light: crystals, windows, plants, every lamp in view; intensity, range, size, draw distance, light halos), Spells & Abilities, Caves & Indoor Zones (the game's own light there, with wall and character brightness). **Shadows**: Sun & Moon Shadows (soft shadows), Shadow Darkness (with character shadow darkness and baked shading), Ambient Occlusion (AO, on characters too). **Brightness**: Night & Dark Places (night darkness, Minimum Brightness), Characters (path tracing's Character Brightness, Avatar & Monster Glow). **Surfaces**: Material Maps; Reflections and water reflections (path tracing). **Quality**, with Path Tracing only: its own upscaling mode, light bounces, lamp sampling, Ray Reconstruction Model, AMD Ray Regeneration. Where a section has three or more finer settings, they wait in a **Fine-tune** fold under it, which says how many it holds and how many are changed |
 | Upscaling | Upscaler: Automatic (DLSS where it runs, else FSR), NVIDIA DLSS or AMD FSR; its modes: Off (at first start), DLAA (FSR: Native AA), Quality, Balanced, Performance; Reduce Particle Ghosting; Frame Generation and its Frame Generator: NVIDIA's (2x on RTX 40 and newer, 3x and 4x on RTX 50, with NVIDIA Reflex on while it runs) or AMD's FSR (2x, on any card) |
 | Effects | Volumetric lighting, ground mist, weather-based fog, god rays; the game's distant glows and lamp glow cards; Cel Shading (off at start): inked outlines with their strength, width, detail lines and distance, and flat shading with its number of tones |
 | Diagnostics | Every diagnostic view (the light's parts, GI's probes, where no sky is seen, the shadow check, motion and depth, generated frames), light sources, material map coverage, and switches for comparing. Each turns on what it needs while it shows and puts it back after; they reset at every start |
 | VR | XIris VR's headset: VR DLSS, lens edge optimization, Spacewarp, VR render scale, the menu panel, names and the camera. Greyed when you play flat |
 
 With XIris Graphics on, the lighting chosen determines which settings can run. Ray Tracing and Path Tracing always run
-with Enhanced Sun & Moon Lighting, and Path Tracing also turns on Global Illumination and Ray-Traced Lamps & Torches: their
+with Enhanced Sun & Moon Lighting, and Path Tracing also turns on Global Illumination and Ray-Traced Lamps: their
 switches are hidden then and keep their values for the other modes. In every mode characters take the sun's and the
 lamps' shadows and cast their own, lit at every pixel, and the game's sunlit see-through layers are lit only where the
 sun really reaches them. Trees, plants and fences cast shadows and shade themselves, and sunlight reaches covered places
@@ -84,8 +84,8 @@ Ray Tracing and Path Tracing, where GI lights them. None of these has a switch.
 | Scenery, foliage, fence and on-screen character shadows | Off | Available | Available |
 | Soft edges and shadow darkness | Off | With Enhanced Sun & Moon Lighting | Available |
 | Volumetric lighting, ground mist, weather-based fog and god rays | Off | Available (volumetric lighting in sunlit zones) | Available (volumetric lighting in sunlit zones) |
-| GI with Avatar & Monster Glow, ambient occlusion, ray-traced lamps and torches with Lamp Glow Cards, and path tracing | Off | Unavailable | Available with their usual prerequisites |
-| Cel shading in flat mode, distant glows, light effect draw distance, the motion and depth views, and the held time of day | Available | Available | Available |
+| GI with Avatar & Monster Glow, ambient occlusion, ray-traced lamps with Lamp Glow Cards, and path tracing | Off | Unavailable | Available with their usual prerequisites |
+| Cel shading in flat mode, distant glows, lamp draw distance, the motion and depth views, and the held time of day | Available | Available | Available |
 | DLSS and FSR upscaling | On supported hardware | On supported hardware | On supported hardware |
 
 `/xiris light`, `shadows`, `brightness`, `surfaces` and `quality` open the lighting tab's own tabs, and the older words
