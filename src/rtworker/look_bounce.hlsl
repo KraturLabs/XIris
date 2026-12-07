@@ -1052,9 +1052,7 @@ bool truth_pixel(uint2 px, inout uint rng, uint bounces, bool cached, out float3
     const bool pick = shiny && !closed;
     const float mirror_odds = pick ? clamp(shine_share / (shine_share + 0.4 * (1 - shine_share)), 0.1, 0.9) : 1;
     const bool mirror_only = pick && truth_random(rng) < mirror_odds, bounces_only = pick && !mirror_only;
-    // `fed`: the bounced light that came from shortcuts (the meters, the game's light made ours), which contact shading
-    // darkens below; `bounced`: what a ray really found (the sky, the sun and lamps at a hit), shadowed already.
-    float3 bounced = 0, fed = 0, through = 1, at = p, facing = n, side = face;
+    float3 bounced = 0, through = 1, at = p, facing = n, side = face;
     bool along = marked;
     float off = lift, open = 1;
     // A cut-out's own pixel (a leaf, a blade of grass, a trunk, a fence) under path tracing takes its bounced light from
@@ -1082,7 +1080,7 @@ bool truth_pixel(uint2 px, inout uint rng, uint bounces, bool cached, out float3
         }
         if (mirror_only) break;   // (the first ray only for contact shading)
         if (figure) {
-            fed += through * tint * sun_colour.w * bounce_read(from + way * body, -way, -way).rgb;
+            bounced += through * tint * sun_colour.w * bounce_read(from + way * body, -way, -way).rgb;
             break;
         }
         if (!s.met) {
@@ -1090,7 +1088,7 @@ bool truth_pixel(uint2 px, inout uint rng, uint bounces, bool cached, out float3
             // In a cave (the game's fixed light) the sky gives nothing, and the light comes from all round: a ray that
             // reaches it brings the meters' light where it left, as today's picture takes it (an open deck under a
             // fixed light went black: only rays that met something brought the game's light).
-            if (cave.x > 0) fed += through * cave.x * bounce_read(at, facing, side).rgb;
+            if (cave.x > 0) bounced += through * cave.x * bounce_read(at, facing, side).rgb;
             break;
         }
         if (s.back) break;   // the inside of a wall or of the ground: no light
@@ -1104,23 +1102,25 @@ bool truth_pixel(uint2 px, inout uint rng, uint bounces, bool cached, out float3
         if (tune.y > 0 && any(s.fill)) {
             float open_here;
             const float4 m = bounce_read(at, facing, side, open_here);
-            fed += through * max(fill_given(facing, s.colour, s.fill, m, open_here), 0);
+            bounced += through * max(fill_given(facing, s.colour, s.fill, m, open_here), 0);
             // ... and its directional part on this pixel, as a meter takes it (meters()): the first ray's piece's
             // directional game light, from that light's way, where the pixel sees no open sky (a floor under a light
             // from above: all of it)
             if (!k && s.fill.y)
-                fed += tune.y * max(1 - smoothstep(0, tune.z, sky), cave.x) *
+                bounced += tune.y * max(1 - smoothstep(0, tune.z, sky), cave.x) *
                            float3((s.fill.y >> 16) & 31, (s.fill.y >> 21) & 63, s.fill.y >> 27) / float3(31, 63, 31) * 2 *
                            max(dot(n, bounce_unoct(float2(s.fill.y & 255, (s.fill.y >> 8) & 255) / 255 * 2 - 1)), 0);
         }
         through *= s.colour;
-        bounced += through * truth_direct(at, facing, side, off, false, 0, false, rng);
+        float3 here = truth_direct(at, facing, side, off, false, 0, false, rng);
         if (cached && k + 1 == bounces)   // every bounce after this one, as the meters there hold it
-            fed += through * sun_colour.w * bounce_read(at, facing, side).rgb;
+            here += sun_colour.w * bounce_read(at, facing, side).rgb;
+        bounced += through * here;
     }
-    // Contact shading on the shortcuts' light only, as ray tracing takes it off all but the sun: the meters are too coarse
-    // to know a corner, and a ray that meets the wall a hand's width away was handed about the open floor's light.
-    bounced = least.w * min(bounced + open * fed, 8);   // (a rare ray that finds a lamp at arm's length must not blind)
+    // Contact shading on all the bounced light, as ray tracing takes it off all but the sun; never on the sun, moon or
+    // lamps on the pixel itself (`direct`, `sunlit`). (On the meters' share alone, covered streets' corners hardly changed:
+    // most of their light from all round is traced.)
+    bounced = least.w * min(open * bounced, 8);   // (a rare ray that finds a lamp at arm's length must not blind)
     if (bounces_only) bounced /= 1 - mirror_odds;
     if (steady) bounced = held;
     const float3 lifted = open * max(least.rgb - held, 0);
