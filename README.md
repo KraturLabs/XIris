@@ -123,6 +123,14 @@ patched one. XIris says so at start, in `xiris.log` and in the settings panel, a
 loaded. To fix it, close the game, back up `pol.exe` and set its large-address-aware flag with a 4 GB patch tool (Visual
 Studio's `editbin /LARGEADDRESSAWARE pol.exe` does it too). Do it again if the warning comes back after a PlayOnline update.
 
+**If Microsoft Defender or another antivirus flags XIris:** XIris is a new, unsigned `d3d8.dll` that a game loader puts
+inside FFXI, and every release is a file the antivirus has never seen. Some then block the download or remove the DLL on
+a guess rather than on a match with known malware; Microsoft Defender's names for such a guess end in `!ml`. To check
+that your download is the file published here, run `Get-FileHash XIris-<version>.zip` in PowerShell and compare the
+result with the SHA-256 in that version's release notes. If it matches and the files are still removed, restore them
+from your antivirus's quarantine and allow them there. The whole source is in this repository, and
+[docs/BUILDING.md](docs/BUILDING.md) says how to build it yourself.
+
 To uninstall, close the game, remove `d3d8.dll`, `shader-cache.bin`, the `xiris` folder and the optional addon, and restore your previous renderer if needed.
 
 ## Documentation
