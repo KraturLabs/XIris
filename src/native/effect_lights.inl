@@ -150,9 +150,10 @@ int32_t effect_crystal_enter(uintptr_t element) {
 // opacity; summed over the frame's draws), the brightest of them (`now`: its strongest channel), and the box round its
 // draws' corners in the world (`size`: the largest that box has been, its diagonal over the square root of two, which
 // is a square card's side whichever way it is turned; 0 while no draw had its corners in memory). `missed`: frames in
-// a row it stood near and before the camera and was not drawn (look_lamps_frame).
+// a row the game ran it in view and did not draw it; `seen_from`: the farthest from the camera it has been drawn
+// (look_lamps_frame).
 int32_t effect_flame_=-1;
-struct FlameDrawn { uint64_t frame=0; float colour[3]{},now=0,size=0,lo[3]{},hi[3]{}; uint32_t missed=0; };
+struct FlameDrawn { uint64_t frame=0; float colour[3]{},now=0,size=0,lo[3]{},hi[3]{},seen_from=0; uint32_t missed=0; };
 std::unordered_map<uint32_t,FlameDrawn> flame_drawn_;
 int32_t effect_flame_enter(uintptr_t element) {
     const int32_t prior=effect_flame_;

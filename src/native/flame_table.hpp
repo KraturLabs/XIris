@@ -31,14 +31,16 @@ inline bool flame_is_lamp(uint32_t shown, bool sheet, uint32_t folder) {
     want.sheet = sheet;
     return std::binary_search(std::begin(kFlameKinds), std::end(kFlameKinds), want, less);
 }
-// A lamp's light by the size of its picture as drawn, in the game's units (the largest picture of the lamp: a candle's
-// flame 0.2, a wall lantern's glow 0.8, a house fireplace 1.5, a street lamp's glow 3.9): its reach and its power, in
-// the game's own measures for a light. At the middle lamp of the game's files (1.36 units) it is the game's own middle
-// light (reach 9, power 6); power grows with the square root of the size and reach with its cube root, so a candle is
-// about a quarter as bright as a street lamp. Sizes count from 0.1 to 8 units: larger pictures are surfaces, not lamps.
+// A lamp's light by the size its picture is drawn at, in the game's units (the largest picture of the lamp, measured
+// from the game's own draws as the box round their corners: a glow's whole card, clear rim and all; Upper Jeuno's
+// street lamps 7.2, Southern San d'Oria's 4.7): its reach and its power, in the game's own measures for a light. At a
+// middle lamp (5 units) it is the game's own middle light (reach 8, power 6: the game gives Upper Jeuno's street lamps
+// reach 6 and power 8, Southern San d'Oria's 3 to 6 and 6 to 8); power grows with the square root of the size and
+// reach with its cube root. Sizes count from 0.3 to 16 units: larger pictures are surfaces, not lamps.
+inline constexpr float kMiddleLamp = 5.f;
 inline void lamp_of_size(float size, float &reach, float &power) {
-    const float s = std::clamp(std::isfinite(size) ? size : 1.36f, 0.1f, 8.f) / 1.36f;
+    const float s = std::clamp(std::isfinite(size) ? size : kMiddleLamp, 0.3f, 16.f) / kMiddleLamp;
     power = 6.f * std::sqrt(s);
-    reach = 9.f * std::cbrt(s);
+    reach = 8.f * std::cbrt(s);
 }
 }

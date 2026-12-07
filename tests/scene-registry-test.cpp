@@ -165,15 +165,15 @@ int main(int argc,char **argv) {
             CHECK(flame_is_lamp(cc("ltcu"),false,cc("ligh")) && !flame_is_lamp(cc("ltcu"),true,cc("ligh")));
             CHECK(flame_is_lamp(cc("hi12"),true,cc("hi  ")) && !flame_is_lamp(cc("hi11"),true,cc("smk2")) && !flame_is_lamp(0,false,0));
             CHECK(flame_is_lamp(cc("hi12"),true,cc("tai\0")) && !flame_is_lamp(cc("hi12"),true,cc("lrnd")));
-            // A lamp's light by its drawn size: the game's middle light at the middle lamp; a candle about a quarter as
-            // bright as a street lamp and reaching about a third as far; no size below 0.1 or above 8 units counts.
+            // A lamp's light by its drawn size: the game's middle light at a middle lamp; a small flame about a third as
+            // bright as a street lamp and reaching less than half as far; no size below 0.3 or above 16 units counts.
             float reach=0,power=0,r2=0,p2=0;
-            lamp_of_size(1.36f,reach,power); CHECK(fabsf(reach-9.f)<1e-4f && fabsf(power-6.f)<1e-4f);
-            lamp_of_size(0.2f,reach,power); lamp_of_size(3.9f,r2,p2);
-            CHECK(power<p2 && reach<r2 && p2/power>4.f && p2/power<5.f && r2/reach>2.5f && r2/reach<3.f);
-            lamp_of_size(0.f,reach,power); lamp_of_size(0.1f,r2,p2); CHECK(reach==r2 && power==p2 && power>1.f);
-            lamp_of_size(440.f,reach,power); lamp_of_size(8.f,r2,p2); CHECK(reach==r2 && power==p2 && power<15.f && reach<17.f);
-            lamp_of_size(NAN,reach,power); CHECK(fabsf(reach-9.f)<1e-4f && fabsf(power-6.f)<1e-4f);
+            lamp_of_size(kMiddleLamp,reach,power); CHECK(fabsf(reach-8.f)<1e-4f && fabsf(power-6.f)<1e-4f);
+            lamp_of_size(0.6f,reach,power); lamp_of_size(7.2f,r2,p2);
+            CHECK(power<p2 && reach<r2 && p2/power>3.f && p2/power<4.f && r2/reach>2.f && r2/reach<2.5f && p2>7.f && p2<7.5f && r2>8.5f && r2<9.5f);
+            lamp_of_size(0.f,reach,power); lamp_of_size(0.3f,r2,p2); CHECK(reach==r2 && power==p2 && power>1.f);
+            lamp_of_size(440.f,reach,power); lamp_of_size(16.f,r2,p2); CHECK(reach==r2 && power==p2 && power<11.f && reach<12.f);
+            lamp_of_size(NAN,reach,power); CHECK(fabsf(reach-8.f)<1e-4f && fabsf(power-6.f)<1e-4f);
         }
         // A draw moved by a world offset: in the effect pass (identity view, the world matrix placing it in the camera's
         // space) the offset turns with the camera; in a pass whose view is the camera, it is the offset itself.
