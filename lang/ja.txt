@@ -229,7 +229,6 @@ Character Self-Glow=キャラクター自己発光
 Avatars, some trusts and monsters glow: the game keeps them bright at night and in shade. This much of that glow stays theirs. 0%: lit like everyone else.=召喚獣や一部フェイス・モンスターの自己発光を残す割合。0% で通常キャラクター同様に照らされます。
 
 # ---- Tab: Shadows & AO ----
-Path Tracing shades corners itself=パストレーシングが角の陰影を自動計算します
 Shadow Darkness=影の暗さ
 How dark the shade is on ground, rock, buildings and plants: cast shadows and faces turned from the light. Above 0% darker, below lighter.=地面・岩・建物・植物の影と逆光面の暗さを調整します。プラスで濃く、マイナスで明るく。
 Character Shadow Darkness=キャラクターの影の暗さ
