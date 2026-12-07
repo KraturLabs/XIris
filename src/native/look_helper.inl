@@ -443,7 +443,8 @@ bool sun_areas_=false,sun_sky_seen_=false,sun_areas_said_=false;
 uint64_t sun_sky_epoch_=UINT64_MAX;
 // ... and where it is not (a cave's, an indoor zone's fixed light), with "lamps indoors" on and our own light in use: that
 // light is kept as the game draws it. Our scenery, trees and the game's lit layers do not take it as our sun, nor do
-// characters (they keep the game's light there, its lamps' too); our lamps light the rest. One log line at each change.
+// characters (they keep the game's fixed light); our lamps light everything, characters too (sun_lamps_only_), with
+// the game's lamps of our list left out of the characters' own lighting. One log line at each change.
 bool sun_fixed_kept_=false,sun_fixed_said_=false;
 // A character's draw under our own light on everything (prepare; device.cpp): which of its game lights that are no copy
 // of the zone's are left out: bit 0 the covered light (straight down), bit 1 any other directional light (a lamp's, a
@@ -453,6 +454,7 @@ uint64_t body_roof_out_=0,body_other_out_=0,body_kept_=0;
 float body_out_sample_[6]{},body_kept_sample_[6]{};   // the last one left out, and kept: direction (world), colour
 LARGE_INTEGER lamp_eased_at_{};   // when the lamps' power was last eased (look_lamps_frame)
 bool sun_draw_lamps_=false;      // prepare: this character draw writes the lamp surface as a fourth target
+bool sun_lamps_only_=false;      // ... and takes no other share (sun_body_draw: a zone whose fixed light the game keeps)
 uint64_t ff_lamps_bound_=0;      // the frame (plus 1) whose lamps the bound fixed-function constants left out; 0: none
 uint64_t lamp_ff_out_=0,lamp_ff_kept_=0;   // a character's game lamps left out, and kept (not in the list), since the last 600-frame line
 bool own_lamp(const D3DVECTOR &at) const { return frame_lamp_count_ && frame_lamp_lookup_.contains(at.x,at.y,at.z); }
@@ -543,7 +545,10 @@ void look_bounce_frame(const SceneRegistry &scene,const ZoneLight &light,bool ow
     bounce_sky_[0]=float((light.ambient>>16)&255)/255; bounce_sky_[1]=float((light.ambient>>8)&255)/255; bounce_sky_[2]=float(light.ambient&255)/255;
     // Minimum brightness: that share of the zone's own ambient colour, in caves too (before the balance and the dial).
     for (unsigned i=0;i<3;++i) bounce_sun_[i]*=night_moon_, bounce_sky_[i]*=night_ambient_;   // darker nights (the floor too)
-    for (unsigned i=0;i<3;++i) bounce_least_[i]=bounce_sky_[i]*look_used_.min_light;
+    // In a zone whose fixed light is kept (lamps indoors), Indoor Wall Brightness dims that floor too: with the game's light
+    // made ours, the floor and our lamps are all that light the ground and walls there (characters take none of it).
+    const float least=look_used_.min_light*(look_used_.lamps_indoors && !celestial ? look_used_.lamps_indoor_light : 1.f);
+    for (unsigned i=0;i<3;++i) bounce_least_[i]=bounce_sky_[i]*least;
     if (look_used_.sun_darkness) look_move_light(bounce_sky_,bounce_sun_,look_used_.sun_darkness);
     for (float &c:bounce_sky_) c*=look_used_.bounce_sky;
     // The try-out in a zone without a sun or moon: its fixed light is no sun for the meters and there is no sky over
@@ -1361,6 +1366,14 @@ uint32_t ff_shape_bound_=0;      // ... and the shaped light they were built wit
 // The tuning tab's characters in shade this frame (with our own light in use), and what the bound constants were built
 // with (its value, the draw's colour sources).
 float sun_body_shade_=0.f, ff_shade_bound_=0.f;
+// A character's draw in a zone whose fixed light the game keeps, in a frame of our own light: the share of the game's
+// ambient and directional light it keeps (lamps_indoor_characters); 1 for any other draw. And as bound.
+float ff_fixed_bound_=1.f;
+float body_fixed_light() const {
+    const bool eye=independent_view_target_ && (independent_view_target_->view_id==1 || independent_view_target_->view_id==2);
+    if (!sun_fixed_kept_ || sun_light_frame_!=r_.frame || (!body_scope_actor_ && !(eye && sun_body_view_))) return 1.f;
+    return look_used_.lamps_indoor_characters;
+}
 uint32_t ff_shade_sources_=0;
 bool sun_char_ambient_off_=false, ff_ambient_off_bound_=false;   // the check "characters' ambient light off" this frame; as bound
 bool sun_bound_=false;           // the bound targets include the sun's two pictures
@@ -1477,8 +1490,11 @@ uint32_t sun_body_draw(const VertexDecl &decl,bool translated) {
     // (In VR, only our bodies' draws into an eye, which take that eye's pictures: look_eyes.inl.)
     const bool eye=independent_view_target_ && (independent_view_target_->view_id==1 || independent_view_target_->view_id==2);
     // (Our bodies in the eyes are drawn outside the game's own draw of the body: their eye view is their scope.)
+    // A zone whose fixed light is kept as the game draws it (lamps indoors): no share of a sun, but the lamp surface still,
+    // so our lamps light characters there as everywhere else (the zone's own light on them stays the game's).
+    sun_lamps_only_=sun_fixed_kept_;
     if (!look_used_.sun_characters || (!body_scope_actor_ && !(eye && sun_body_view_)) || translated || ps_ || decl.rhw || !rs_[D3DRS_LIGHTING] || (stereo_.mode && !eye) ||
-        sun_fixed_kept_)
+        (sun_fixed_kept_ && !lamps_marked_))
         return 0;
     if (drawing_flare_ || drawing_flare_tint_ || drawing_halo_) return 0;
     bool normals=false;
@@ -1499,6 +1515,11 @@ uint32_t sun_body_draw(const VertexDecl &decl,bool translated) {
     }
     if (sun_light_frame_==r_.frame && !into.drawable(r_.frame)) { sun_draw_kind_=SunDrawLate; return 0; }   // after the cut
     if (sun_light_frame_!=r_.frame || w!=into.width() || h!=into.height()) { sun_draw_kind_=SunDrawMissed; return 0; }
+    if (sun_lamps_only_) {
+        if (frame_lamps_frame_!=r_.frame || !into.lamps(r_.frame)) return 0;
+        sun_draw_kind_=SunDrawShare;
+        return kSunNoCopy;
+    }
     uint32_t copies=sun_body_mask_>=0 ? uint32_t(sun_body_mask_) : sun_body_device_copies();
     if (!copies && sun_all_on_) copies=kSunBodyAdd;   // lit by another light (a covered area's): our sun or moon on top
     else if (!copies && sun_own_state_==SunOwnOn && sun_zone_dim()) copies=kSunNoCopy;   // (the meters all the same)

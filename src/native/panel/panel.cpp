@@ -130,6 +130,9 @@ bool read_into(const std::wstring &path, Saved &into) {
         std::string key(line, size_t(eq - line)), v(eq + 1);
         v.resize(std::strcspn(v.c_str(), " \t\r\n"));
         double n;
+        // Path tracing's Character Brightness saved before it took in the sun's share (traced_characters): that 1.3 is
+        // today's 1, so it comes over divided by 1.3 and the character looks as it did.
+        if (key == "traced_characters" && number(v, n)) key = "traced_bodies", v = text(std::clamp(n / 1.3, 0.5, 3.0));
         if (remembered(key) && number(v, n)) into[key] = v;
     }
     fclose(f);

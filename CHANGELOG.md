@@ -1,5 +1,22 @@
 # Changes
 
+## Unreleased
+
+- In caves and indoor zones (Gusgen Mines, for one) with Original Lighting in Indoor Zones on, XIris's lamps and
+  torches now light characters as they light the walls around them, as they already did everywhere else. Before,
+  characters there kept only the game's light. Off with Local Lighting on Characters & Foliage.
+- Caves and indoor zones have two brightness sliders under Original Lighting in Indoor Zones: Indoor Wall Brightness
+  (the old Original Indoor Brightness) and Indoor Character Brightness, new, starting at 75 %. Before, characters kept
+  all of the zone's light and stood out brighter than the cave around them, so a lamp's light hardly showed on them.
+  100 % leaves them as the game lights them.
+- Indoor Wall Brightness now works on Medium, High and Ultra. It dims Minimum Brightness there too, which was all that
+  lit the walls besides the lamps, so it seemed to do nothing. At its 50 % start, caves are darker than before; 100 %
+  gives the old look.
+- Path tracing's Character Brightness now changes the whole character, the sun and moon on them included, and starts at
+  100 %, which looks the same as the old 130 %. Before, sunlit arms and faces hardly changed with it. In caves and
+  indoor zones where path tracing doesn't run, it is greyed and points to Indoor Character Brightness. A value you set
+  yourself before is converted to the new scale, so your characters look as they did.
+
 ## 1.0.13
 
 - With path tracing and Reflections by Surface, scenery shines by what it is made of: stone, wood, metal, sand, soil,

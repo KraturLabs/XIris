@@ -211,9 +211,9 @@ struct LookOptions {
     // shadowed by it), and lamps and torches stay ours. Off: the fixed light is traced as a sun.
     uint32_t lamps_indoors = 0;
     // ... and how much of that fixed light our scenery keeps there (0 to 1; 1: as the game draws it), and of the game's light
-    // where no sky is seen (lamps_enclosed). A check on how dark a cave may be: characters keep the
-    // game's light whatever it says.
-    float lamps_indoor_light = 1.f;
+    // where no sky is seen (lamps_enclosed); in such a zone it dims Minimum Brightness's floor on the ground and walls too.
+    // `lamps_indoor_characters` (0 to 1): how much of it (the ambient and directional lights, not lamps) characters keep there.
+    float lamps_indoor_light = 1.f, lamps_indoor_characters = 1.f;
     // Where the light meters see no open sky (a closed-in room, hall or cave in a zone lit by the sun or moon: the
     // Metalworks' lifts, the Eldieme Necropolis), with bounce light: the game's light kept as it gives it, its ambient and
     // the zone's light at lamps_indoor_light, nothing traced, no meters' light, our lamps on top
@@ -284,11 +284,10 @@ struct LookOptions {
     // today's light (the sun, lamp, contact shading and soft edges' passes). `traced_bounces` 1 to 3: how many bounces are
     // traced before the meters' light is read (1 the least grain).
     uint32_t traced = 0, traced_bounces = 1;
-    // ... `traced_characters` (0.5 to 3): the dial on the light characters take under path tracing (the game lights a
-    // character by a copy of the sun about 1.3 times the world's;
-    // the same here keeps them as bright as today's picture has them). `traced_view`: a check view of its light
-    // (look_protocol.hpp's TracedView...; not remembered by the add-on).
-    float traced_characters = 1.3f;
+    // ... `traced_characters` (0.5 to 3): the dial on characters' light under path tracing, the sun's or moon's share on
+    // them included; 1 keeps them as bright as today's picture has them (look_bounce.hlsl's truth_pixel). `traced_view`: a
+    // check view of its light (look_protocol.hpp's TracedView...; not remembered by the add-on).
+    float traced_characters = 1.f;
     uint32_t traced_view = 0;
     // ... `traced_lamps`: how many lamps and torches a pixel picks at random each frame, by how much each would give (0:
     // a ray to every lamp in reach, as today's lamp pass; 1 or 2: the cost no longer grows with the lamps). `traced_preset`:
@@ -398,7 +397,7 @@ inline bool LookOptions::operator==(const LookOptions &o) const {
         && sun_stage == o.sun_stage && sun_hour == o.sun_hour && sun_run == o.sun_run && sun_day_minutes == o.sun_day_minutes && eyes == o.eyes && eyes_strength == o.eyes_strength && eyes_speed == o.eyes_speed
         && ao == o.ao && ao_strength == o.ao_strength && ao_radius == o.ao_radius && ao_view == o.ao_view && ao_bodies == o.ao_bodies
         && shafts == o.shafts && shaft_strength == o.shaft_strength && glows == o.glows && glows_still == o.glows_still && lamp_halos == o.lamp_halos
-        && sun_turned == o.sun_turned && sun_turned_gate == o.sun_turned_gate && sun_own == o.sun_own && sun_rock == o.sun_rock && rock_soft == o.rock_soft && plant_self == o.plant_self && lamps_place == o.lamps_place && lamps_add == o.lamps_add && lamps_balls == o.lamps_balls && lamps_all == o.lamps_all && lamps_single == o.lamps_single && lamps_models == o.lamps_models && lamps_plants == o.lamps_plants && lamps_crystals == o.lamps_crystals && lamps_windows == o.lamps_windows && lamps_body == o.lamps_body && lamps_far == o.lamps_far && lamps_indoors == o.lamps_indoors && lamps_indoor_light == o.lamps_indoor_light && lamps_enclosed == o.lamps_enclosed
+        && sun_turned == o.sun_turned && sun_turned_gate == o.sun_turned_gate && sun_own == o.sun_own && sun_rock == o.sun_rock && rock_soft == o.rock_soft && plant_self == o.plant_self && lamps_place == o.lamps_place && lamps_add == o.lamps_add && lamps_balls == o.lamps_balls && lamps_all == o.lamps_all && lamps_single == o.lamps_single && lamps_models == o.lamps_models && lamps_plants == o.lamps_plants && lamps_crystals == o.lamps_crystals && lamps_windows == o.lamps_windows && lamps_body == o.lamps_body && lamps_far == o.lamps_far && lamps_indoors == o.lamps_indoors && lamps_indoor_light == o.lamps_indoor_light && lamps_indoor_characters == o.lamps_indoor_characters && lamps_enclosed == o.lamps_enclosed
         && sun_layers == o.sun_layers && sun_layers_drawn == o.sun_layers_drawn && sun_all == o.sun_all && sun_soft == o.sun_soft && sun_size == o.sun_size && sun_maps == o.sun_maps && sun_horizon == o.sun_horizon && sun_horizon_height == o.sun_horizon_height && sun_path == o.sun_path && sun_lowest == o.sun_lowest && sun_hold == o.sun_hold && sun_bounce == o.sun_bounce && bounce_strength == o.bounce_strength
         && bounce_sky == o.bounce_sky && bounce_back == o.bounce_back && bounce_colour == o.bounce_colour
         && bounce_floor == o.bounce_floor && bounce_speed == o.bounce_speed && bounce_lamps == o.bounce_lamps && bounce_lamp_strength == o.bounce_lamp_strength && bounce_caves == o.bounce_caves && bounce_ours == o.bounce_ours && bounce_fill == o.bounce_fill && min_light == o.min_light && glow_light == o.glow_light && lamps_own == o.lamps_own && lamp_strength == o.lamp_strength && lamp_reach == o.lamp_reach && lamps_marked == o.lamps_marked && lamp_size == o.lamp_size && sun_darkness == o.sun_darkness && sun_characters_shade == o.sun_characters_shade && sun_tuning == o.sun_tuning

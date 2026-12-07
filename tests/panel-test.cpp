@@ -127,6 +127,22 @@ int main() {
         CHECK(find(rows("sun", ray_only), "sun_maps").key.empty() && !find(rows("bounce", ray_only), "sun_bounce").off);
         CHECK(find(rows("sun", ray_only), "sun_soft").off && find(rows("effects", ray_only), "shafts").off);
         CHECK(find(rows("checks", v), "view").items.size() == 14 && command("sun_maps", "1") == "sun maps on" && remembered("sun_maps"));
+        // A zone whose fixed light is kept (no sun or moon, Original Lighting in Indoor Zones on): no path tracing there, so
+        // its Character Brightness is greyed and Indoor Character Brightness sets characters; under a sky it is not.
+        Values kept = v;
+        kept["lamps_indoors"] = "1", kept["state_zone_sky"] = "0", kept["traced"] = "1";
+        kept["state_traced"] = "not in caves and indoor zones that keep the game's light";
+        bool told = false;
+        for (const Row &r : rows("traced", kept)) told |= r.kind == Kind::State && r.label.find("Indoor Character Brightness") != std::string::npos;
+        CHECK(find(rows("traced", kept), "traced_bodies").off && told && !find(rows("lamps", kept), "lamps_indoor_characters").off &&
+              !find(rows("lamps", kept), "lamps_indoor_light").off);
+        Values sky = kept;
+        sky["state_zone_sky"] = "1", sky["state_traced"] = "on";
+        CHECK(!find(rows("traced", sky), "traced_bodies").off);
+        Values indoors_off = kept;
+        indoors_off["lamps_indoors"] = "0";
+        CHECK(find(rows("lamps", indoors_off), "lamps_indoor_characters").off && !find(rows("traced", indoors_off), "traced_bodies").off);
+        CHECK(command("lamps_indoor_characters", "0.5") == "lamps indoorchars 0.500" && remembered("lamps_indoor_characters"));
     }
 
     wchar_t temp[MAX_PATH];
@@ -149,6 +165,13 @@ int main() {
     CHECK(sent == (std::vector<std::string>{ "cel on", "defaults", command("dlss", "2") }));
     // A name that cannot be a file's is refused.
     CHECK(command("character ../Zulu") == 0 && command("character ") == 0);
+    // Path tracing's Character Brightness saved under its older name, before it took in the sun's share: that 1.3 is
+    // today's 1, so a saved 1.5 comes over as 1.5 / 1.3 and the character looks as it did.
+    sent.clear();
+    write(characters / L"Tora.txt", "traced_characters=1.5\n");
+    CHECK(command("character Tora") == 1);
+    frame();
+    CHECK(sent == (std::vector<std::string>{ "defaults", "traced characters 1.154" }));
     // Another character: the start values first, then theirs.
     sent.clear();
     write(characters / L"Yuki.txt", "aniso=4\n");
@@ -455,6 +478,8 @@ int main() {
           { "state_sun_cutouts", "4" }, { "state_sun_overflow", "2" }, { "material_maps", "1" }, { "state_materials", "10 of 20" },
           { "sun_bounce", "1" }, { "bounce_lamps", "1" }, { "state_bounce", "on" }, { "state_bounce_lamps", "5" },
           { "lamps_own", "1" }, { "lamps_indoors", "1" }, { "state_zone_sky", "1" }, { "traced", "1" }, { "state_traced", "on" }, { "view", "5" } },
+        { { "ready", "1" }, { "state_vr", "0" }, { "state_rt", "yes" }, { "sun", "1" }, { "sun_own", "1" }, { "sun_bounce", "1" }, { "lamps_own", "1" },
+          { "lamps_indoors", "1" }, { "state_zone_sky", "0" }, { "traced", "1" }, { "state_traced", "not in caves and indoor zones that keep the game's light" } },
         { { "ready", "1" }, { "state_vr", "1" }, { "headset_ready", "1" }, { "state_upscaler", "fsr" },
           { "sun", "1" }, { "sun_own", "1" }, { "sun_bounce", "1" }, { "lamps_own", "1" }, { "traced", "1" }, { "traced_regen", "1" },
           { "state_regen", "unavailable" }, { "state_traced", "on" }, { "view", "11" } },
