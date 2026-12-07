@@ -454,8 +454,12 @@ uint64_t sun_sky_epoch_=UINT64_MAX;
 // while the game's weather blend moves from one to the other (the game's own marker, ZoneEnvironment::zone_kind; where it
 // was not found, judged as before: the arc or the game's sky 0, else 1). Toward 1: every spot counts as closed in (Cave
 // Brightness lights it through the meters), and with GI the fixed light is no sun; no darker nights, shafts, mist or
-// streaks come of it. One log line at each change of kind and at each quarter of a blend between kinds.
+// streaks come of it. One log line at each change of kind and at each quarter of a blend between kinds. The marker jumps
+// when the server turns a blend back before it ends: within a zone, the marker's share is followed at most from none to
+// all in 2 s (the game's own blends move under a tenth of that). Through a blend toward the sun it never falls: there is no
+// sun until that blend ends (sun_up_), so the cave's light stays until then and hands over to the sun in those 2 s.
 float cave_share_=0.f;
+uint64_t cave_share_epoch_=UINT64_MAX,cave_share_tick_=0;
 ZoneLightKind cave_kind_{};   // ... and the game's word it came from (the panel's line)
 int cave_said_=-1;
 // Al'Taieu (zone 33): the game marks its light fixed, but it is open ground under the game's sky. It keeps the rule from
@@ -2816,7 +2820,15 @@ bool look_sun_frame(const SceneRegistry &scene,const DirectX::XMFLOAT3 &eye,cons
     cave_kind_=environment_.zone_kind();
     const ZoneLightKind &kind=cave_kind_;
     const bool open_fixed=kind.known && kind.zone==cave_open_zone_,marked=kind.known && !open_fixed;
-    cave_share_=marked ? kind.fixed : arc || sun_sky_seen_ ? 0.f : 1.f;
+    {
+        float share=marked ? kind.fixed : arc || sun_sky_seen_ ? 0.f : 1.f;
+        const uint64_t tick=GetTickCount64();
+        const float step=float(tick-cave_share_tick_)/2000.f;
+        if (marked && kind.blending && kind.from && !kind.to && kind.weight<1.f && cave_share_epoch_==scene.epoch) share=(std::max)(share,cave_share_);
+        cave_share_=!marked || cave_share_epoch_!=scene.epoch ? share :
+                    share>cave_share_ ? (std::min)(share,cave_share_+step) : (std::max)(share,cave_share_-step);
+        cave_share_epoch_=scene.epoch; cave_share_tick_=tick;
+    }
     const bool sunlike=cave_share_<1.f,turning=marked && kind.blending && kind.from!=kind.to;
     if (const int said=open_fixed ? 14 : !kind.known ? (cave_share_>0.f ? 1 : 0) : turning ? 4+5*int(kind.to)+int(kind.weight*4.f) : 2+int(kind.to); said!=cave_said_) {
         cave_said_=said;
