@@ -30,7 +30,8 @@ namespace xi12::native
 		                      // w = 1: the last light is our sun or moon added (kSunBodyAdd)
 		float body[4];        // a body's own brightness (what the game multiplies its flat light by; 1), and the share of its
 		                      // flat light it keeps in the meters' light's place (a glowing body; 0); z: the share of the meters' light it keeps (Character
-		                      // Shadow Darkness under GI; 1); w: the target flash's strength, the game's flat light taken back (0)
+		                      // Shadow Darkness under GI; 1); w: the target flash's strength: the game's flat light taken back, and under path
+		                      // tracing that share of the drawn picture kept (0)
 		FFLight lights[8];
 	};
 	struct VSCommon        // b3

@@ -523,9 +523,10 @@ cbuffer VSCommon : register(b3) {
 			}
 			if (term)
 				s << " o.shadow_pos = 0;\n";
-			// (a body's own brightness factor, body.x, as the game gives its lights; w: a glowing body's own light, body.y)
+			// (a body's own brightness factor, body.x, as the game gives its lights; w: the share of its light path tracing
+			// keeps as drawn: a glowing body's own light, body.y, or a target's flash, body.w)
 			if (lamp_surface)
-				s << " o.lamp_unit = float4(0.25 * md.rgb * misc.z * body.x, body.y); o.lamp_n = N;\n";
+				s << " o.lamp_unit = float4(0.25 * md.rgb * misc.z * body.x, max(body.y, body.w)); o.lamp_n = N;\n";
 		}
 		else
 		{
