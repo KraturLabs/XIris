@@ -4113,6 +4113,51 @@ int wmain(int argc, wchar_t **argv) {
         check(link.state() == LookLink::Off, "stop: the link is off");
     }
 
+    // 8b. No shared fences, as under Wine (look_relay.hpp; XIRIS_HELPER_FENCES=cpu here): checked round trips, a new
+    // generation, a killed helper rescued with a wait queued, and a clean stop.
+    SetEnvironmentVariableW(L"XIRIS_HELPER_FENCES", L"cpu");
+    check(link.start(gpu.dev.Get(), gpu.fence.Get(), g_exe, g_debug) && wait_ready(link, 15000), "no shared fences: helper Ready");
+    check(link.cpu_fences(), "no shared fences: the link hands over through the processor");
+    {
+        Trips trips(gpu, link);
+        check(trips.generation(203, 117), "no shared fences: generation acknowledged");
+        bool all = true;
+        const double t0 = now_ms();
+        for (uint32_t f = 1; f <= 300 && all; ++f)
+            all = trips.frame(f, f & 1 ? look::ModeCopy : look::ModeMark);
+        check(trips.drain() && all, "no shared fences: 300 round trips, every pixel exact");
+        printf("no shared fences: 300 round trips in %.0f ms\n", now_ms() - t0);
+        check(trips.generation(150, 90), "no shared fences: second generation acknowledged");
+        all = true;
+        for (uint32_t f = 301; f <= 340 && all; ++f)
+            all = trips.frame(f, look::ModeCopy);
+        check(trips.drain() && all, "no shared fences: round trips on the second generation");
+        link.test_hold(true);
+        Sleep(50);
+        const int before = xi12::g_stopped_lines;
+        check(trips.frame(341, look::ModeCopy), "no shared fences: hand-off queued before the kill");
+        TerminateProcess(link.process(), 7);
+        const double t1 = now_ms();
+        gpu.wait(gpu.value);
+        const double rescue = now_ms() - t1;
+        printf("no shared fences, killed: queue ran on after %.0f ms\n", rescue);
+        check(rescue < 2500, "no shared fences, killed helper: the queue runs on within the rescue time");
+        link.poll();
+        check(link.state() == LookLink::Dead && xi12::g_stopped_lines == before + 1, "no shared fences, killed helper: stopped, one log line");
+        trips.frame_value[341 % kRing] = 0;
+    }
+    link.poll();
+    check(link.rearm(), "no shared fences: re-arm after the kill");
+    check(link.start(gpu.dev.Get(), gpu.fence.Get(), g_exe, g_debug) && wait_ready(link, 15000), "no shared fences: second helper Ready");
+    {
+        Trips trips(gpu, link);
+        check(trips.generation(64, 64) && trips.frame(1, look::ModeMark) && trips.drain(), "no shared fences: second helper's round trip");
+        gpu.wait(gpu.value);
+        link.stop();
+        check(link.state() == LookLink::Off && !link.cpu_fences(), "no shared fences: a clean stop");
+    }
+    SetEnvironmentVariableW(L"XIRIS_HELPER_FENCES", nullptr);
+
     // 9. A missing file: one failure, no retries.
     {
         const int before = xi12::g_stopped_lines;

@@ -13,7 +13,7 @@
 #include <windows.h>
 
 namespace xi12::look {
-constexpr uint32_t magic = 0x4B4F4F4C, version = 47;   // 32: the effects mask; 33: the true picture; 34: path tracing; 35: each area's fog; 36: the air, the painted colours' dial; 37: the sky's rings; 38: which surfaces mirror, lamp halos, still water; 39: path tracing and streaks in the eyes; 40: frame generation; 41: its answer on a fence of its own ("<mapping>-between"); 42: FSR; 43: FSR frame generation; 44: AMD's Ray Regeneration; 45: sun capabilities; 46: a cave's light   // 'LOOK'; the parked ray role's block has its own magic
+constexpr uint32_t magic = 0x4B4F4F4C, version = 48;   // 32: the effects mask; 33: the true picture; 34: path tracing; 35: each area's fog; 36: the air, the painted colours' dial; 37: the sky's rings; 38: which surfaces mirror, lamp halos, still water; 39: path tracing and streaks in the eyes; 40: frame generation; 41: its answer on a fence of its own ("<mapping>-between"); 42: FSR; 43: FSR frame generation; 44: AMD's Ray Regeneration; 45: sun capabilities; 46: a cave's light; 48: no shared fences under Wine (cpu_fences, look_relay.hpp)   // 'LOOK'; the parked ray role's block has its own magic
 enum : LONG { Starting = 0, Ready = 1, Failed = 2, Stopped = 3 };
 constexpr DWORD exit_other_version = 4;   // the helper's exit code when this block is another XIris version's
 enum : uint32_t { ModeOff = 0, ModeCopy = 1, ModeMark = 2 };
@@ -411,6 +411,11 @@ struct alignas(8) Control {
     volatile LONG between_most, regen_state;
     Slot slots[slot_count];
     volatile LONG sun_features;          // SunFeature bits published once the helper has opened its pipelines
+    // (version 48) 1: no fence is shared (under Wine, look_relay.hpp); set by the renderer before the helper starts. Then
+    // "<mapping>-tohelper" and "<mapping>-togame" are the relays' events, and these the fences' values carried across:
+    // inputs (renderer), done and fgdone (helper).
+    volatile LONG cpu_fences;
+    volatile LONG64 relay_inputs, relay_done, relay_between;
 };
 enum SunFeature : unsigned { SunRays = 1, SunMaps = 2, SunSoft = 4, RayShafts = 8, MapShafts = 16 };
 constexpr uint64_t bodies_refused_all = ~0ull;
@@ -430,7 +435,8 @@ static_assert(offsetof(Control, sun_passes) == 208 && offsetof(Control, sun_body
               offsetof(Control, sun_class) == 288 && offsetof(Control, sun_turned_passes) == 384 && offsetof(Control, bounce_state) == 416 &&
               offsetof(Control, bounce_passes) == 424 && offsetof(Control, lamp_state) == 432 && offsetof(Control, traced_state) == 440 &&
               offsetof(Control, between_state) == 448 && offsetof(Control, between_most) == 456 && offsetof(Control, slots) == 464 &&
-              offsetof(Control, sun_features) == 464 + slot_count * sizeof(Slot) && sizeof(Control) == 472 + slot_count * sizeof(Slot), "the control block's layout is part of the ABI");
+              offsetof(Control, sun_features) == 464 + slot_count * sizeof(Slot) && offsetof(Control, cpu_fences) == 468 + slot_count * sizeof(Slot) &&
+              offsetof(Control, relay_inputs) == 472 + slot_count * sizeof(Slot) && sizeof(Control) == 496 + slot_count * sizeof(Slot), "the control block's layout is part of the ABI");
 
 inline uint64_t read64(const volatile LONG64 &v) { return uint64_t(InterlockedCompareExchange64(const_cast<volatile LONG64 *>(&v), 0, 0)); }
 inline void write64(volatile LONG64 &v, uint64_t value) { InterlockedExchange64(&v, LONG64(value)); }

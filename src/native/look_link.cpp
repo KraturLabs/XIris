@@ -101,22 +101,34 @@ bool LookLink::start(ID3D12Device *dev, ID3D12Fence *own, const std::wstring &ex
     }
     if (SUCCEEDED(hr)) {
         step = "the fences";
-        hr = dev->CreateFence(0, D3D12_FENCE_FLAG_SHARED, IID_PPV_ARGS(&inputs_));
-        if (SUCCEEDED(hr)) {
-            look::object_name(name, name_, L"inputs");
-            hr = dev->CreateSharedHandle(inputs_.Get(), nullptr, GENERIC_ALL, name, &inputs_handle_);
+        // Under Wine none is shared: our own three, their values carried across by the relay (look_relay.hpp).
+        cpu_fences_ = look::cpu_fences_wanted();
+        const D3D12_FENCE_FLAGS flags = cpu_fences_ ? D3D12_FENCE_FLAG_NONE : D3D12_FENCE_FLAG_SHARED;
+        const struct { Microsoft::WRL::ComPtr<ID3D12Fence> &fence; HANDLE &handle; const wchar_t *kind; } fences[] = {
+            {inputs_, inputs_handle_, L"inputs"}, {done_, done_handle_, L"done"}, {between_, between_handle_, L"fgdone"}};
+        for (const auto &f : fences) {
+            if (SUCCEEDED(hr))
+                hr = dev->CreateFence(0, flags, IID_PPV_ARGS(&f.fence));
+            if (SUCCEEDED(hr) && !cpu_fences_) {
+                look::object_name(name, name_, f.kind);
+                hr = dev->CreateSharedHandle(f.fence.Get(), nullptr, GENERIC_ALL, name, &f.handle);
+            }
         }
-        if (SUCCEEDED(hr))
-            hr = dev->CreateFence(0, D3D12_FENCE_FLAG_SHARED, IID_PPV_ARGS(&done_));
-        if (SUCCEEDED(hr)) {
-            look::object_name(name, name_, L"done");
-            hr = dev->CreateSharedHandle(done_.Get(), nullptr, GENERIC_ALL, name, &done_handle_);
-        }
-        if (SUCCEEDED(hr))
-            hr = dev->CreateFence(0, D3D12_FENCE_FLAG_SHARED, IID_PPV_ARGS(&between_));
-        if (SUCCEEDED(hr)) {
-            look::object_name(name, name_, L"fgdone");
-            hr = dev->CreateSharedHandle(between_.Get(), nullptr, GENERIC_ALL, name, &between_handle_);
+        if (SUCCEEDED(hr) && cpu_fences_) {
+            step = "the fences' relay";
+            look::object_name(name, name_, L"tohelper");
+            to_helper_ = CreateEventW(nullptr, FALSE, FALSE, name);
+            look::object_name(name, name_, L"togame");
+            to_game_ = to_helper_ ? CreateEventW(nullptr, FALSE, FALSE, name) : nullptr;
+            control_->cpu_fences = 1;
+            if (!to_game_)
+                hr = HRESULT_FROM_WIN32(GetLastError());
+            else if (!relay_.start({{inputs_.Get(), &control_->relay_inputs}},
+                                   {{done_.Get(), &control_->relay_done}, {between_.Get(), &control_->relay_between}}, to_helper_, to_game_))
+                hr = E_OUTOFMEMORY;
+            else
+                log("native: look helper: no shared fences (%s): frames are handed over through the processor",
+                    GetProcAddress(GetModuleHandleW(L"ntdll.dll"), "wine_get_version") ? "Wine" : "XIRIS_HELPER_FENCES=cpu");
         }
     }
     if (SUCCEEDED(hr)) {
@@ -238,6 +250,8 @@ void LookLink::poll() {
     } else if (state_ == Ready || record_) {
         check(own_->GetCompletedValue());
     }
+    if (cpu_fences_ && scene_)   // shapes' uploads go by it (rt::AssetSlot::ready_after)
+        InterlockedExchange64(&scene_->owner_done, LONG64(own_->GetCompletedValue()));
     if (control_) {
         const LONG errors = InterlockedCompareExchange(&control_->debug_errors, 0, 0);
         if (errors != logged_errors_) {
@@ -355,6 +369,7 @@ void LookLink::fail(const char *fmt, ...) {
     }
     if (process_)
         WaitForSingleObject(process_, 2000);
+    relay_.stop();   // (no late value from the helper may lower what raise() sets)
     const char *release = "nothing was waiting";
     if (queued) {
         release = raise() ? "the wait released here" : "the wait was already released";
@@ -678,10 +693,14 @@ void LookLink::release() {
         TerminateJobObject(job_, 1);
         close(job_);
     }
+    relay_.stop();
     if (queued_)
         raise();   // nothing may stay blocked on a fence we are about to let go
     close(process_);
     close(wake_);
+    close(to_helper_);
+    close(to_game_);
+    cpu_fences_ = false;
     close(inputs_handle_);
     close(done_handle_);
     close(between_handle_);

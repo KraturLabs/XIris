@@ -6,6 +6,7 @@
 #include "look_role.hpp"
 #include "../front/log_trim.hpp"
 #include "look_protocol.hpp"
+#include "look_relay.hpp"
 #include "look_open.hpp"
 #include "look_map_axes.hpp"
 #include "look_upscale.hpp"
@@ -370,7 +371,8 @@ class Helper {
     ~Helper() {
         if (time_writer_.joinable())
             time_writer_.join();
-        for (HANDLE h : {owner_, wake_, event_})
+        relay_.stop();
+        for (HANDLE h : {owner_, wake_, event_, to_helper_, to_game_})
             if (h)
                 CloseHandle(h);
     }
@@ -546,6 +548,10 @@ class Helper {
     ComPtr<ID3D12InfoQueue> info_;
     ComPtr<ID3D12CommandQueue> queue_;
     ComPtr<ID3D12Fence> fence_, inputs_, done_;
+    // Under Wine (Control::cpu_fences) inputs_, done_ and between_done_ are our own, unshared, and the relay carries
+    // their values across (look_relay.hpp). (After every fence: it stops before they go.)
+    HANDLE to_helper_ = nullptr, to_game_ = nullptr;
+    FenceRelay relay_;
     ComPtr<ID3D12RootSignature> root_;
     ComPtr<ID3D12PipelineState> pso_;
     // Eyes that adapt to brightness (Slot::eye): each job measures its picture into its slot of `eye_seen_` (copied back
@@ -1084,12 +1090,32 @@ HRESULT Helper::start() {
         if (!(wake_ = OpenEventW(SYNCHRONIZE | EVENT_MODIFY_STATE, FALSE, name)))
             hr = HRESULT_FROM_WIN32(GetLastError());
     }
-    if (SUCCEEDED(hr))
-        hr = open_shared(L"inputs", 0, IID_PPV_ARGS(&inputs_));
-    if (SUCCEEDED(hr))
-        hr = open_shared(L"done", 0, IID_PPV_ARGS(&done_));
-    if (SUCCEEDED(hr))
-        hr = open_shared(L"fgdone", 0, IID_PPV_ARGS(&between_done_));
+    if (InterlockedCompareExchange(&c_->cpu_fences, 0, 0)) {   // under Wine: our own three, and the relay
+        step(hr, "the fences' relay (no shared fences)");
+        if (SUCCEEDED(hr))
+            hr = dev_->CreateFence(0, D3D12_FENCE_FLAG_NONE, IID_PPV_ARGS(&inputs_));
+        if (SUCCEEDED(hr))
+            hr = dev_->CreateFence(0, D3D12_FENCE_FLAG_NONE, IID_PPV_ARGS(&done_));
+        if (SUCCEEDED(hr))
+            hr = dev_->CreateFence(0, D3D12_FENCE_FLAG_NONE, IID_PPV_ARGS(&between_done_));
+        wchar_t name[128];
+        object_name(name, mapping_, L"tohelper");
+        if (SUCCEEDED(hr) && !(to_helper_ = OpenEventW(SYNCHRONIZE | EVENT_MODIFY_STATE, FALSE, name)))
+            hr = HRESULT_FROM_WIN32(GetLastError());
+        object_name(name, mapping_, L"togame");
+        if (SUCCEEDED(hr) && !(to_game_ = OpenEventW(SYNCHRONIZE | EVENT_MODIFY_STATE, FALSE, name)))
+            hr = HRESULT_FROM_WIN32(GetLastError());
+        if (SUCCEEDED(hr) && !relay_.start({{done_.Get(), &c_->relay_done}, {between_done_.Get(), &c_->relay_between}},
+                                           {{inputs_.Get(), &c_->relay_inputs}}, to_game_, to_helper_))
+            hr = E_OUTOFMEMORY;
+    } else {
+        if (SUCCEEDED(hr))
+            hr = open_shared(L"inputs", 0, IID_PPV_ARGS(&inputs_));
+        if (SUCCEEDED(hr))
+            hr = open_shared(L"done", 0, IID_PPV_ARGS(&done_));
+        if (SUCCEEDED(hr))
+            hr = open_shared(L"fgdone", 0, IID_PPV_ARGS(&between_done_));
+    }
     if (SUCCEEDED(hr) && FAILED(open_shared(L"fgskip", 0, IID_PPV_ARGS(&fg_skip_))))
         fg_skip_.Reset();   // (the renderer could not make it: made frames shown as they come)
     ComPtr<ID3DBlob> code, errors;

@@ -150,9 +150,11 @@ bool RtAssets::send(const std::shared_ptr<SceneryAsset> &asset, uint32_t pose_co
     desc.Height = desc.DepthOrArraySize = desc.MipLevels = desc.SampleDesc.Count = 1;
     desc.Layout = D3D12_TEXTURE_LAYOUT_ROW_MAJOR;
     Shared shared;
+    // Under Wine no fence is shared (look_relay.hpp): the helper goes by our own fence's value instead (ready_after).
+    const bool cpu_fences = renderer_.look_link.cpu_fences();
     HRESULT hr = renderer_.dev->CreateCommittedResource(
         &heap, D3D12_HEAP_FLAG_SHARED, &desc, D3D12_RESOURCE_STATE_COPY_DEST, nullptr, IID_PPV_ARGS(&shared.buffer));
-    if (SUCCEEDED(hr))
+    if (SUCCEEDED(hr) && !cpu_fences)
         hr = renderer_.dev->CreateFence(0, D3D12_FENCE_FLAG_SHARED, IID_PPV_ARGS(&shared.ready));
     static LONG next_serial = 0;
     const uint32_t serial = uint32_t(InterlockedIncrement(&next_serial));
@@ -161,7 +163,7 @@ bool RtAssets::send(const std::shared_ptr<SceneryAsset> &asset, uint32_t pose_co
     if (SUCCEEDED(hr))
         hr = renderer_.dev->CreateSharedHandle(shared.buffer.Get(), nullptr, GENERIC_ALL, name, &shared.buffer_handle);
     rt::asset_name(name, GetCurrentProcessId(), serial, L'f');
-    if (SUCCEEDED(hr))
+    if (SUCCEEDED(hr) && !cpu_fences)
         hr = renderer_.dev->CreateSharedHandle(shared.ready.Get(), nullptr, GENERIC_ALL, name, &shared.ready_handle);
     shared.textures.resize(images.size());shared.texture_handles.resize(images.size());
     for(size_t i=0;i<images.size() && SUCCEEDED(hr);++i) {
@@ -196,7 +198,9 @@ bool RtAssets::send(const std::shared_ptr<SceneryAsset> &asset, uint32_t pose_co
     renderer_.transition(shared.buffer.Get(), state, D3D12_RESOURCE_STATE_COMMON);
     // Ready with the frame's own submission (the helper builds it once the fence reads 1): a submission of its own made
     // the render thread wait for the graphics card's command allocators.
-    renderer_.signal_after_submit(shared.ready.Get());
+    if (shared.ready)
+        renderer_.signal_after_submit(shared.ready.Get());
+    slot.ready_after = cpu_fences ? renderer_.pending_value() : 0;   // (the frame's own submission, as the fence's signal)
     shared.serial = serial;
     slot.serial = serial;
     slot.geometry_count = uint32_t(shape.geometry.size());

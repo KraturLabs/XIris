@@ -595,7 +595,8 @@ void LookScene::update(uint64_t completed) {
             rt::asset_name(name, c_->owner_pid, slot.serial, L'b');
             open(name, p.source, "buffer");
             rt::asset_name(name, c_->owner_pid, slot.serial, L'f');
-            open(name, p.upload, "upload fence");
+            if (!slot.ready_after)   // (else no fence is shared: the renderer's own fence's value, rt::Control::owner_done)
+                open(name, p.upload, "upload fence");
             p.textures.resize(slot.texture_count);   // (a cut-out's for its test; an opaque shape's for the mirror ray)
             for (uint32_t k = 0; k < p.textures.size(); ++k) {
                 rt::asset_texture_name(name, c_->owner_pid, slot.serial, k);
@@ -618,7 +619,9 @@ void LookScene::update(uint64_t completed) {
     for (int alpha = 0; alpha < 2; ++alpha)
         for (size_t i = 0; i < pending_.size() && spent < kBuildBudget;) {
             Pending &p = pending_[i];
-            if ((p.slot.alpha_test != 0) != (alpha != 0) || p.retry > newest_frame_ || p.upload->GetCompletedValue() < 1) {
+            const bool uploaded = p.slot.ready_after ? uint64_t(InterlockedCompareExchange64(&c_->owner_done, 0, 0)) >= p.slot.ready_after
+                                                     : p.upload->GetCompletedValue() >= 1;
+            if ((p.slot.alpha_test != 0) != (alpha != 0) || p.retry > newest_frame_ || !uploaded) {
                 ++i;
                 continue;
             }
