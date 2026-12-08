@@ -730,7 +730,7 @@ float3 truth_direct(float3 p, float3 n, float3 face, float lift, bool along, flo
             lamps += truth_lamp(lamp_of(walk, k), p, n, face, lift, along, body_gap, rng, own);
         lamps /= max(1, max(lamps.r, max(lamps.g, lamps.b)) / 1.5);
     } else if (walk.count)
-        lamps = truth_lamps_picked(walk, every ? min(traced_job.w, 4) : 1, p, n, face, lift, along, body_gap, rng, own);
+        lamps = truth_lamps_picked(walk, every ? traced_job.w : 1, p, n, face, lift, along, body_gap, rng, own);
     by_lamps = asfloat(lamp_set.y) * lamps;
     return light + by_lamps;
 }
@@ -914,8 +914,8 @@ bool truth_shown(float3 at, out int2 px, bool figure) {
     return !figure || (asuint(sd) >> 31) != 0 || abs(sd - d) > 2 * depth_map.w;
 }
 // What a ray sees, for a mirror: the surface it meets in the light that falls on it (its mean colour times the sun or
-// moon, one lamp and the light the meters hold there), a character as a grey figure in the meters' light (the bodies
-// carry no colours of their own yet), or the open sky's light. `far`: how far it went (65504: into the sky).
+// moon, one lamp and the light the meters hold there), a character as a figure of its textures' average colour in the
+// meters' light (truth_body), or the open sky's light. `far`: how far it went (65504: into the sky).
 // `spread`, `lead`: the spot the ray covers, for the texture's level (nearest()). A character shows in its own colour.
 // With true_job.w's bit 1, what is in the picture shows as the game drew it: a character there is its own pixel (its
 // textures, its gear, the glows on it), and a piece of scenery takes what the game's effects laid over it there (a
@@ -1108,7 +1108,8 @@ bool truth_pixel(uint2 px, inout uint rng, uint bounces, bool cached, out float3
     // true_job.w's upper half in 100 000ths): where no open sky is seen the game's own light stands as the renderer drew
     // it (its picture less the sun's share), with the lamps' traced light on it; nothing else is traced there. Between,
     // the two blend. Known before any bounce: a pixel the game's light replaces whole traces none, and its mirror's hit
-    // is not lit.
+    // is not lit. Only in the true picture's check view (view truth) without the game's light made ours: path tracing
+    // forces that on, which turns the closed-in rule off (look_settings.hpp's look_effective), so its edge is 0 there.
     float sky;
     const float4 met = bounce_read(p, n, face, sky);
     const float3 held = least.w * met.rgb;   // the meters' light here, as today's picture takes it
@@ -1163,7 +1164,8 @@ bool truth_pixel(uint2 px, inout uint rng, uint bounces, bool cached, out float3
         const float3 from = at + (along ? way : side) * off;
         const Spot s = nearest(from, way, 4000, PICTURE_RAYS, k ? 0xFFFFFFFF : plant);   // (a leaf's first bounce passes its own plant)
         // A character in the way (its own pixel's first ray passes its own limbs within a quarter unit, as its sun ray
-        // does): a grey figure in the light the meters hold there, as a mirror sees it; the path ends on it.
+        // does): a figure of its textures' average colour in the light the meters hold there, as a mirror sees it; the
+        // path ends on it.
         float body;
         float3 tint;
         const bool figure = truth_body(from, way, !k && marked ? 0.25 : 0.05, s.met ? s.t : 4000, body, tint);
@@ -1265,7 +1267,19 @@ bool truth_pixel(uint2 px, inout uint rng, uint bounces, bool cached, out float3
     if (inside > 0 && !traced_job.y) colour = lerp(colour, max(truth_base(px) - term, 0) + keep * own * by_lamps, inside);
     if (glowing > 0 && !traced_job.y) colour = lerp(colour, max(truth_base(px) - term, 0), glowing);   // (its own light, as drawn)
     if (traced_job.y <= 1) colour += sunlit * (1 - mirror) * body;   // (the share is in the picture's units, fogged already)
-    albedo = lerp(0.5, 0.5 * own * (1 - mirror), keep);
+    // The relief's share of the light from all round (the renderer's relief_marked: the meters' light at the bent normal
+    // over theirs at the smooth one) goes with the surface's colour the grain remover divides by, for the share of this
+    // pixel's light that comes from all round (the meters' against the sun's or moon's on it): the bump map's shading
+    // then stays as the texture does. The light itself is as traced; it carried that shading only as grain, which the
+    // grain remover smoothed away (Fei'Yin's rock kept three quarters of ray tracing's detail).
+    float relief = 1;
+    if (!marked) {
+        const uint q = ((l.y >> 2) & 15) | (((l.y >> 17) & 15) << 4);
+        const float3 w = float3(0.2126, 0.7152, 0.0722);
+        const float round_light = dot(keep * own * held, w), sun_light = dot(sunlit, w);
+        if (q) relief = lerp(1, exp2((float(q) - 128) / 127), round_light / max(round_light + sun_light, 1e-6));
+    }
+    albedo = lerp(0.5, 0.5 * own * relief * (1 - mirror), keep);
     specular = mirror > 0 ? mirror * keep : truth_specular(0.04, 1, dot(n, toward));
     if (own_water) { albedo = lerp(0.5, 0.5 * own, keep) * (1 - mirror); specular = mirror; }
     mirror_light = float4(seen, (own_water ? mirror : mirror * keep) * (traced_job.y ? 1 : (1 - inside) * (1 - glowing)));
@@ -1295,8 +1309,8 @@ void truth(uint3 id : SV_DispatchThreadID) {
 // The true picture's light at one frame for every pixel, grainy: nothing is added up here. Its first bounces are
 // traced (traced_job.x of them) and what comes after is read from the light meters, which hold it without grain.
 // DLSS Ray Reconstruction then removes the grain and brings the picture to the result's size (look_rr.cpp), told each
-// pixel's surface by the three pictures written beside the light. Every surface is matte for now (roughness 1, the
-// specular colour of a plain non-metal). The game's effects are not in our light (the picture before them is the base
+// pixel's surface by the pictures written beside the light (a surface is matte unless surface shine gives it a mirror:
+// truth_pixel's shine). The game's effects are not in our light (the picture before them is the base
 // wherever a pixel is not ours: water, the sky, the game's own draws, a fading character): they are laid over it here,
 // before the grain is removed (truth_effects: exact for effects that add light and for those that darken, close for
 // those that blend), and Ray Reconstruction gets the picture without them beside it (trace_under), which tells it what

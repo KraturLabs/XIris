@@ -43,7 +43,7 @@ cbuffer Object : register(b0) {
  float4 water;      // the zone's water (water_map.hpp): x, y the world x and z of the map's first square's corner; z 1: the
                     // map is there on this draw; w 1: a solid piece's own colour carries its depth under the water
  float4 water_size; // ... x, y the map's squares each way; z 1: the game's own picture of the water's surface (a sea drawn
-                    // as scenery), left to the game's light
+                    // as scenery), left to the game's light; w 1: path tracing reads the relief (relief_marked)
 };
 Texture2D base_map : register(t0); Texture2D normal_map : register(t1);
 Texture2D mat_normal : register(t2); Texture2D mat_rm : register(t3);   // the material maps (empty views without)
@@ -260,6 +260,23 @@ float3 bend(float3 base,float2 tilt,float3 dp1,float3 dp2,float2 du1,float2 du2)
 // Path tracing's fog: which of the frame's fog colours this piece is fogged toward (closed.z: 0 none of them, 1 to 3),
 // in the lowest bit of each half of the lamp surface's normal (a 65 535th of its range: every reader may ignore it).
 uint fog_marked(uint n) { const uint i=uint(closed.z+.5); return (n&0xFFFEFFFCu)|(i&1)|((i&4)>>1)|((i&2)<<15); }
+// Path tracing (water_size.w): the relief's share of the light from all round, the meters' light at the bent normal
+// over theirs at the smooth one (0.5 to 2), in the normal's bits 2 to 5 and 17 to 20 (a 4 096th of its range), as
+// 128 + 127 log2 of it (128 where nothing bends the normal or no meters are read). Path tracing hands it to the grain
+// remover with the surface's colour, so the bump map's shading is kept as the texture is: traced, it came only as
+// grain, which the grain remover smoothed away (Fei'Yin's rock). View space in; `face` the true face.
+uint relief_marked(uint n,float3 at,float3 sn,float3 rn,float3 face) {
+ if(water_size.w<.5) return n;
+ uint q=128;
+ [branch] if(bounce.x>.5 && any(rn!=sn)) {
+  const float3 p=mul(float4(at,1),view_to_world).xyz,f=normalize(mul(float4(face,0),view_to_world).xyz);
+  const float3 w=float3(.2126,.7152,.0722);
+  const float s=dot(bounce_read(p,normalize(mul(float4(sn,0),view_to_world).xyz),f).rgb,w);
+  const float r=dot(bounce_read(p,normalize(mul(float4(dot(rn,face)<0 ? face : rn,0),view_to_world).xyz),f).rgb,w);
+  if(s>1e-4 && r>1e-4) q=uint(clamp(round(128+127*log2(r/s)),1,255));
+ }
+ return (n&0xFFE1FFC3u)|((q&15)<<2)|((q>>4)<<17);
+}
 )" R"(
 struct OwnOut { float4 color:SV_Target0; float4 term:SV_Target1; float depth:SV_Target2; uint2 surface:SV_Target3; uint2 lamps:SV_Target4; float4 paint:SV_Target5; };
 OwnOut ps_sun_own(OwnVertex o) {
@@ -404,7 +421,7 @@ OwnOut ps_sun_own(OwnVertex o) {
  // an effect (lit by ours, the piece was a paler rectangle in that sea, round the ship).
  if(water_size.z>.5 && deep<.05) { own_colour=0; deep=-1; }
  const uint3 q=uint3(saturate(own_colour)*255+.5);
- r.lamps=uint2(q.x|(q.y<<8)|(q.z<<16)|(uint(saturate(v.fog)*255+.5)<<24),fog_marked(oct16(rn)));
+ r.lamps=uint2(q.x|(q.y<<8)|(q.z<<16)|(uint(saturate(v.fog)*255+.5)<<24),relief_marked(fog_marked(oct16(rn)),v.view_at,sn,rn,n));
  // (where it is a target: a ground layer blends it by its alpha, and leaves the alpha under it. A solid piece's alpha
  // (water.w) says how deep under the zone's water it lies, 0 for dry, as the root of its 64th, 254 255ths at most:
  // path tracing's water mirror goes by it, look_bounce.hlsl. 1: the game's own picture of the sea, above: no mirror
@@ -1088,6 +1105,7 @@ bool SceneryRenderer::render(const SceneRegistry &scene,const SceneryTarget &tar
                 c.water_size={float(scene.water_map.width),float(scene.water_map.height),0,0}; c.view_to_world=view_to_world;
             }
             c.water_size.z=s.sea ? 1.f : 0.f;
+            c.water_size.w=bounce_on_ && bounce_.relief ? 1.f : 0.f;   // (relief_marked)
         }
         const auto constants=r_->upload(sizeof c,256); if(!constants.cpu) {complete=false;continue;} memcpy(constants.cpu,&c,sizeof c);
         const int clamp=o.alpha_mode==2?1:0;
