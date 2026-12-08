@@ -1010,13 +1010,14 @@ bool truth_pixel(uint2 px, inout uint rng, uint bounces, bool cached, out float3
     // of a beach as water too (Valkurm's, a tenth of a unit under the level), where a full mirror was a grey sheet on dry
     // sand with the marking's straight edge.
     float shallow = 1;
+    bool own_water = false;   // (wet by our own water's depth: its mirror lies over the fog, below)
     if (!wet && !marked && (traced_job.x & 768) == 768 && water_set.y > 0 && !traced_job.y) {
         const float code = view_paint[uint3(px, 0)].a, deep = 64 * code * code;
         const float3 eye_at = inverse_view[3].xyz;
         if (code > 0 && eye_at.y < p.y - deep - 0.05) {
             water_at = lerp(eye_at, p, saturate((p.y - deep - eye_at.y) / max(p.y - eye_at.y, 1e-4)));
             shallow = smoothstep(0, 1, deep);
-            wet = true;
+            wet = own_water = true;
         }
     }
     if (!(l.x & 0xFFFFFF) && !wet) return false;
@@ -1192,11 +1193,16 @@ bool truth_pixel(uint2 px, inout uint rng, uint bounces, bool cached, out float3
     const uint area = (l.y & 1) | ((l.y >> 15) & 2);
     const uint f = area ? asuint(traced_more[area]) : true_job.x;
     colour = lerp(float3((f >> 16) & 255, (f >> 8) & 255, f & 255) / 255, own * light * (1 - mirror) + mirror * seen, keep);
+    // Our own water's mirror lies on the water, over the fog its bed is seen through: the game colours deep water by an
+    // area's own fog on the sea floor (Valkurm's lagoon), and a mirror under that fog showed on the beach's slope and
+    // stopped at the area's edge, a straight line in the water.
+    if (own_water) colour = lerp(lerp(float3((f >> 16) & 255, (f >> 8) & 255, f & 255) / 255, own * light, keep), seen, mirror);
     if (inside > 0 && !traced_job.y) colour = lerp(colour, max(truth_base(px) - term, 0) + keep * own * by_lamps, inside);
     if (glowing > 0 && !traced_job.y) colour = lerp(colour, max(truth_base(px) - term, 0), glowing);   // (its own light, as drawn)
     if (traced_job.y <= 1) colour += sunlit * (1 - mirror) * body;   // (the share is in the picture's units, fogged already)
     albedo = lerp(0.5, 0.5 * own * (1 - mirror), keep);
     specular = mirror > 0 ? mirror * keep : truth_specular(0.04, 1, dot(n, toward));
+    if (own_water) { albedo = lerp(0.5, 0.5 * own, keep) * (1 - mirror); specular = mirror; }
     normal = n;
     return true;
 }
