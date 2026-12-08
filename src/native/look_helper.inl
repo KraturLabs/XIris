@@ -2348,7 +2348,15 @@ void effects_mask_pass() {
         D3D12_RESOURCE_STATES colour=D3D12_RESOURCE_STATE_COMMON;
         r_.transition(effects_before_texture(),colour,D3D12_RESOURCE_STATE_PIXEL_SHADER_RESOURCE);
         r_.transition(world_picture_->res,world_picture_->state,D3D12_RESOURCE_STATE_PIXEL_SHADER_RESOURCE);
-        drawn=look_passes_.mask(rtv,helper_size_[0],helper_size_[1],r_.srv_cpu.at(world_picture_->srv),r_.srv_cpu.at(effects_before_srv_),4.f);
+        // (the world's depth, where it can be read: no mask on the sky)
+        const bool depth=world_depth_ && world_depth_->res && format_info(world_depth_->format).dxgi==DXGI_FORMAT_R24G8_TYPELESS;
+        D3D12_CPU_DESCRIPTOR_HANDLE depth_view{};
+        if (depth) {
+            r_.transition(world_depth_->res,world_depth_->state,D3D12_RESOURCE_STATE_PIXEL_SHADER_RESOURCE);
+            depth_view=r_.srv_cpu.at(world_depth_->srv);
+        }
+        drawn=look_passes_.mask(rtv,helper_size_[0],helper_size_[1],r_.srv_cpu.at(world_picture_->srv),r_.srv_cpu.at(effects_before_srv_),4.f,
+            depth ? &depth_view : nullptr,depth ? world_depth_->real_width() : 0,depth ? world_depth_->real_height() : 0);
         r_.transition(effects_before_texture(),colour,D3D12_RESOURCE_STATE_COMMON);
         invalidate_owned_state();
     }

@@ -2,6 +2,10 @@
 
 ## Unreleased
 
+- Far trees no longer flicker with FSR. Reduce Particle Ghosting marks where the game's effects changed the picture, so
+  the upscaler follows this frame there; the game draws the sky after its first effect, so the whole sky was marked, and
+  FSR flickered at every edge against it: leaves, a tower's outline. The sky is now left out. A spell or particle seen
+  directly against the sky is no longer marked there.
 - **Water (Trial)**, on the Experimental tab, off at first (ray tracing or path tracing). The game marks where its water
   is (where characters wade and splash). With it on, the colours the game paints under that level stay whatever Baked
   Shading is set to: in Windurst and 79 other zones that paint is the only water there is, so Baked Shading below 100%
