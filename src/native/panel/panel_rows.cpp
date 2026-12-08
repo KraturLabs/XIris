@@ -352,7 +352,7 @@ std::vector<Row> sun(const C &c) {
             .indent(2).off(!own),
         slider("rock_soft", "Terrain Shadow Smoothing", 0, 100, PCT, 100, "Where a rock turns from the light, Smooth cuts "
             "the light face by face. Higher: the cut follows the rock's rounded shape, a soft fade across its faces.")
-            .indent(3).off(!own || c.num("sun_rock") != 0).part("With path tracing: only at the edge of light and shade."),
+            .indent(3).off(!own || c.num("sun_rock") != 0),
         slider("sun_tilt", "Sun & Moon Path Tilt", 0, 45, "%.0f degrees", 1, "The sun and moon cross the sky a little to "
             "the south: south walls lit, north walls in shade, shadows lean. 0: straight overhead, as in the game.")
             .indent(1).off(!own).step(5),
