@@ -115,7 +115,7 @@ int main() {
     // lighting comes back with): with the lighting on, the whole lighting chain is in effect.
     {
         const LookOptions start = look_start(), off = look_effective(start);
-        CHECK(start.sun == 0 && look_preset_of(start) == 2 && start.sharpen == 0.1f && start.traced_dlss == DlssQuality &&
+        CHECK(start.sun == 0 && look_preset_of(start) == 2 && start.sharpen == 0.1f &&
               look_values(start).find("\npreset=2\npreset_keys=sun,detail,") != std::string::npos);
         CHECK(off.sun == 0 && off.sun_own == 0 && off.sun_bounce == 0 && off.lamps_own == 0 && off.ao == 0 && off.sun_soft == 0);
         LookOptions lit = start;
@@ -191,8 +191,7 @@ int main() {
             CHECK(pe.traced == 1 && pe.traced_view == 1 && pe.dlss == DlssDlaa && pe.sun_bounce == 1 && pe.bounce_ours == 1);
             look_check_holds(p, on, gone);
             CHECK(on == "Sun & Moon Shadows, Upscaling (DLAA / Native AA), Path Tracing" && gone.empty());
-            p.traced_dlss = DlssQuality;
-            CHECK(look_traced_dlss(p) == DlssQuality);   // (its own mode with it)
+            CHECK(look_traced_dlss(p) == DlssDlaa);   // (the check's DLAA, without a mode)
             CHECK(look_apply_command(p, "view sunonly") && p.traced_view == 0 && p.view == ViewSunOnly);
             CHECK(look_apply_command(p, "ao view on") && p.view == ViewPicture && p.ao_view == 1);
             CHECK(look_apply_command(p, "traced view albedo") && p.ao_view == 0 && p.traced_view == 5);
@@ -1453,13 +1452,10 @@ int main() {
             const bool with_fsr = look_effective(t).traced == 1 && look_traced_needs(t, false).empty();
             t.upscaler = UpscalerAuto, t.dlss = DlssOff;
             CHECK(with && turned_on && with_fsr);
-            // Its own mode: the one chosen; an older "same as the Upscaling tab" (0) that tab's, or Quality with it off.
-            t.traced_dlss = 0;
+            // Its mode: the Upscaling tab's, Quality with that off (an ini: commands never leave it off with path tracing).
             CHECK(look_traced_dlss(t) == DlssQuality && look_traced_needs(t, false).empty());
             t.dlss = DlssBalanced;
             CHECK(look_traced_dlss(t) == DlssBalanced);
-            t.traced_dlss = DlssPerformance;
-            CHECK(look_traced_dlss(t) == DlssPerformance);
             t.sun_maps = 1;
             CHECK(look_traced_dlss(t) == 0 && look_effective(t).traced == 0 && look_traced_needs(t, false) == "needs ray tracing (Shadow Maps is on)");
             t.sun_maps = 0, t.vr_dlss = DlssOff;
@@ -1474,10 +1470,18 @@ int main() {
         // Lamp Intensity at 0 %: our lamps stay on, dark (0 itself would hand characters back the game's lamp light).
         CHECK(look_lamp_direct(0.f) > 0.f && look_lamp_direct(0.f) < 0.001f && look_lamp_direct(1.5f) == 1.5f);
         CHECK(look_apply_command(w, "traced off") && w.traced == 0 && look_apply_command(w, "traced bounces 1"));
-        CHECK(start.traced_dlss == DlssQuality && look_apply_command(w, "dlss traced balanced") && w.traced_dlss == DlssBalanced &&
-              look_apply_command(w, "dlss traced quality") && w.traced_dlss == DlssQuality &&
-              !look_apply_command(w, "dlss traced off") && look_values(w).find("\ntraced_dlss=2\n") != std::string::npos &&
-              look_apply_command(w, "dlss traced same") && w.traced_dlss == 0);
+        // One upscaling mode: path tracing chosen with it off sets Quality, off asked for with path tracing keeps the mode,
+        // and path tracing's own mode is gone.
+        {
+            LookOptions u = start;
+            CHECK(u.dlss == DlssOff && look_apply_command(u, "traced on") && u.dlss == DlssQuality);
+            CHECK(look_apply_command(u, "dlss balanced") && u.dlss == DlssBalanced && look_apply_command(u, "dlss off") && u.dlss == DlssBalanced);
+            CHECK(look_apply_command(u, "dlss toggle") && u.dlss == DlssBalanced && look_apply_command(u, "traced off") && u.dlss == DlssBalanced);
+            CHECK(look_apply_command(u, "dlss off") && u.dlss == DlssOff);   // (without path tracing: off)
+            u.dlss = DlssDlaa;
+            CHECK(look_apply_command(u, "traced on") && u.dlss == DlssDlaa);   // (a mode already chosen stays)
+            CHECK(!look_apply_command(u, "dlss traced balanced") && look_values(u).find("traced_dlss") == std::string::npos);
+        }
         CHECK(start.traced_shine == 0.f && look_apply_command(w, "traced shine 0.5") && w.traced_shine == 0.5f && !look_apply_command(w, "traced shine 2") &&
               look_apply_command(w, "traced rough 0.2") && look_apply_command(w, "traced lamps 2") && w.traced_lamps == 2 &&
               start.traced_sky == 1.f && look_apply_command(w, "traced sky 0.25") && w.traced_sky == 0.25f && !look_apply_command(w, "traced sky 2") &&
@@ -1549,7 +1553,8 @@ int main() {
                 // (a failed upscaler and every diagnostic on: the buttons only there then, each doing all it can; the
                 // lighting on, with rays, with path tracing and with shadow maps (Enhanced Sun & Moon Lighting off, for
                 // Shadow Strength): each lighting's own rows)
-                const Values v = {{"ready", "1"}, {"state_vr", vr}, {"headset_ready", "1"}, {"state_dlss", "failed"}, {"lamps_balls", "1"},
+                // (a mode chosen: Retry sends it again, and path tracing never has Off)
+                const Values v = {{"ready", "1"}, {"state_vr", vr}, {"headset_ready", "1"}, {"state_dlss", "failed"}, {"dlss", "2"}, {"lamps_balls", "1"},
                                   {"material_check", "1"}, {"sun_stage", "1"}, {"sun_run", "1"}, {"sun", "1"},
                                   {"traced", lit == "traced" ? "1" : "0"}, {"sun_maps", lit == "maps" ? "1" : "0"},
                                   {"sun_own", lit == "maps" ? "0" : "1"}};
@@ -1565,7 +1570,10 @@ int main() {
                     case Kind::Toggle: set(r.key, "0"); set(r.key, "1"); break;
                     case Kind::Slider: for (double at : {r.lo, (r.lo + r.hi) / 2, r.hi}) set(r.key, number(at / r.scale)); break;
                     case Kind::Choice: for (const Item &i : r.items) set(r.key, number(i.value)); break;
-                    case Kind::Modes: for (int mode = 0; mode < 5; ++mode) set(r.key, number(mode)); break;
+                    case Kind::Modes:   // (upscaling Off only without path tracing, which an earlier line may have left on)
+                        if (r.key == "dlss" && !r.first) set("traced", "0");
+                        for (int mode = r.first; mode < 5; ++mode) set(r.key, number(mode));
+                        break;
                     case Kind::View: for (const Item &i : r.items) lines.push_back({r.key, number(i.value), "view " + i.word}); break;
                     case Kind::Button: r.act(set, bare); break;
                     default: break;

@@ -29,8 +29,11 @@
   (Frame Generator's choices are now Automatic, NVIDIA DLSS and AMD FSR); a changed
   setting shows a reset mark (↺) that puts it back to its preset's value; on-off switches sit two to a line; help is a
   small `?` after a setting's name.
-- Path tracing always has its own upscaling mode, starting at Quality, also when the Upscaling tab is off. A character
-  saved with it following the Upscaling tab takes that tab's mode, or Quality if it was off.
+- One upscaling mode for every lighting: the Upscaling tab's mode is path tracing's too, and the Path Tracing tab's own
+  mode row is gone. Path tracing needs an upscaler, so while it is on the Upscaling tab offers no Off, and choosing Path
+  Tracing with upscaling off sets Quality. A character saved with path tracing keeps the mode path tracing had.
+- Frame Generation's help says why the frame rate can stop at a fixed number: without G-Sync, frame generation holds the
+  game at the screen's refresh divided by 2, 3 or 4 (82.5 FPS at 2x on a 165 Hz screen), whatever Max FPS says.
 - Sharpening starts at 10 % (was 30 %). A saved 30 % becomes 10 %; any other value stays.
 - Character Self-Glow is now Avatar & Monster Glow, with help that says what it is: the glow some avatars, trusts and
   monsters have in the game, kept under XIris's light. Players are not affected.
