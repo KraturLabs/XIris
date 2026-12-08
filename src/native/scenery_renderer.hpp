@@ -135,6 +135,9 @@ public:
         // kept there (the indoor dial), the check view.
         float closed_edge=0,closed_light=1;
         float closed_view=0;
+        // Path tracing reads the relief's share of the meters' light from the lamp surface (scenery_renderer.cpp's
+        // relief_marked).
+        bool relief=false;
     };
     void bounce(const Bounce *b) { bounce_on_=b!=nullptr; if(b) bounce_=*b; }
     // What bounce() last set (VR: the frame's meters, kept for both eyes' draws).

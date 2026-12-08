@@ -2517,7 +2517,8 @@ bool Helper::truth_start(Opened &g, const Slot &slot, uint32_t width, uint32_t h
     j.truth[3] = (j.truth[3] & 0xFFFFFFFCu) | (g.before && (slot.traced_flags & TracedBefore) ? 1u : 0u) |   // the picture before effects
                  (slot.traced_flags & TracedScreen ? 2u : 0u);
     // The sun's or moon's radius: half its size (soft shadow edges' setting, in degrees; 0: a point, hard edges).
-    const float radius = slot.sun_soft > 0.f && slot.sun_soft <= 10.f ? slot.sun_soft * (0.5f * 3.14159265f / 180.f) : 0.f;
+    // (at most 2 degrees wide, as ray tracing's soft edges take it: soft_degrees)
+    const float radius = slot.sun_soft > 0.f ? (slot.sun_soft < 2.f ? slot.sun_soft : 2.f) * (0.5f * 3.14159265f / 180.f) : 0.f;
     std::memcpy(&j.truth[1], &radius, sizeof radius);
     j.traced[0] = (j.traced[0] & 255u) | (g.paint ? 256u : 0u) |   // each pixel's own colour as layered is there
                   (g.paint && (slot.traced_flags & TracedWaterDepth) ? 512u : 0u);   // ... and its depth under our own water
@@ -2568,7 +2569,8 @@ bool Helper::traced_pass(ID3D12GraphicsCommandList2 *list, Opened &g, const Slot
     j.truth[2] = slot.lamp_marked != 0;    // characters and cut-outs wrote the lamp surface
     j.truth[3] = (j.truth[3] & 0xFFFFFFFCu) | (g.before && (slot.traced_flags & TracedBefore) ? 1u : 0u) |
                  (slot.traced_flags & TracedScreen ? 2u : 0u);
-    const float radius = slot.sun_soft > 0.f && slot.sun_soft <= 10.f ? slot.sun_soft * (0.5f * 3.14159265f / 180.f) : 0.f;
+    // (at most 2 degrees wide, as ray tracing's soft edges take it: soft_degrees)
+    const float radius = slot.sun_soft > 0.f ? (slot.sun_soft < 2.f ? slot.sun_soft : 2.f) * (0.5f * 3.14159265f / 180.f) : 0.f;
     std::memcpy(&j.truth[1], &radius, sizeof radius);
     const float dial = slot.traced_set[TracedBounce];
     j.least[3] = dial > 0.f ? (dial < 3.f ? dial : 3.f) : 0.f;

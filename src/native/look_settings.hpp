@@ -285,9 +285,10 @@ struct LookOptions {
     // Characters lit by the sun and moon per pixel, with the sun on (a character's directional lights in its pixel shader;
     // lamps, ambient and bounce light stay per vertex): smooth light across a low-polygon body. Off: per vertex, the game's.
     uint32_t bodies_pixel = 0;
-    // Path tracing, with our own light, bounce light and lamps as our own lights (the flat screen only): every pixel of our
-    // scenery, characters, trees and fences sends random rays each frame (the sun or moon, lamps and torches, one bounce
-    // that ends in the light meters, the open sky), and NVIDIA's Ray Reconstruction removes the grain in DLSS's place. Off:
+    // Path tracing, with our own light, bounce light and lamps as our own lights (in the headset for each eye): every pixel
+    // of our scenery, characters, trees and fences sends random rays each frame (the sun or moon, lamps and torches, one
+    // bounce that ends in the light meters, the open sky), and NVIDIA's Ray Reconstruction removes the grain in DLSS's
+    // place (with FSR, our own grain remover before it: look_clean.hlsl). Off:
     // today's light (the sun, lamp, contact shading and soft edges' passes). `traced_bounces` 1 to 3: how many bounces are
     // traced before the meters' light is read (1 the least grain).
     uint32_t traced = 0, traced_bounces = 1;

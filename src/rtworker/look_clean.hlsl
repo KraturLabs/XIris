@@ -1,6 +1,6 @@
 // Path tracing's own grain remover, for every graphics card (Ray Reconstruction is NVIDIA's): the traced picture's
-// grain taken out at the render size, then the upscaler in use (FSR, or DLSS's Super Resolution) brings it to the result's
-// size as it does the game's picture. Our own code from the published idea (spatiotemporal variance-guided filtering,
+// grain taken out at the render size, then FSR brings it to the result's size as it does the game's picture (with DLSS,
+// Ray Reconstruction does both: look_role.cpp's traced_pass runs this only before FSR). Our own code from the published idea (spatiotemporal variance-guided filtering,
 // Schied et al. 2017: each pixel's light added up over the frames it stayed in view, then smoothed among its neighbours on
 // the same surface, by less where its light is already steady).
 //
