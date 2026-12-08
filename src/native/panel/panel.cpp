@@ -18,6 +18,7 @@
 #include <cstdlib>
 #include <cstring>
 #include <mutex>
+#include <set>
 #include <unordered_map>
 #include <vector>
 
@@ -33,6 +34,7 @@ std::wstring folder;   // ...\xiris\settings\ (with its backslash)
 std::string layout;    // panel-layout.ini there (ImGui's window places), UTF-8
 ImGuiContext *context = nullptr;
 bool panel_made = false;   // this context's panel window made (panel_window)
+std::set<std::string> folded;   // the sections the player folded, by heading key ("light/Lamps"); kept in panel-layout.ini
 ImFont *font_en = nullptr, *font_zh = nullptr, *font_ja = nullptr;
 float scale_now = 0;
 LARGE_INTEGER ticks_per_second{}, last_tick{};
@@ -466,6 +468,21 @@ void make_context() {
     layout = narrow(folder + L"panel-layout.ini");
     io.IniFilename = layout.c_str();
     io.LogFilename = nullptr;
+    // The folded sections, a [XIrisSections][Panel] part of the same file ("Folded=<key>" lines).
+    folded.clear();
+    ImGuiSettingsHandler sections;
+    sections.TypeName = "XIrisSections";
+    sections.TypeHash = ImHashStr(sections.TypeName);
+    sections.ReadOpenFn = [](ImGuiContext *, ImGuiSettingsHandler *, const char *) -> void * { return &folded; };
+    sections.ReadLineFn = [](ImGuiContext *, ImGuiSettingsHandler *, void *, const char *line) {
+        if (std::strncmp(line, "Folded=", 7) == 0 && line[7]) folded.insert(line + 7);
+    };
+    sections.WriteAllFn = [](ImGuiContext *, ImGuiSettingsHandler *h, ImGuiTextBuffer *out) {
+        out->appendf("[%s][Panel]\n", h->TypeName);
+        for (const std::string &k : folded) out->appendf("Folded=%s\n", k.c_str());
+        out->append("\n");
+    };
+    ImGui::AddSettingsHandler(&sections);
     io.BackendRendererName = "xiris_d3d8";
     io.BackendFlags |= ImGuiBackendFlags_RendererHasTextures;
     io.ConfigFlags |= ImGuiConfigFlags_NoMouseCursorChange;
@@ -594,7 +611,6 @@ void dim_line(const std::string &text) {
     ImGui::PopTextWrapPos();
 }
 void row(const Row &r) {
-    if (r.kind == Kind::Heading) { ImGui::Spacing(); ImGui::SeparatorText(r.label.c_str()); return; }
     if (r.kind == Kind::State) { dim_line(r.label); return; }
     if (r.pair) {   // beside the switch before it, at the panel's middle when that is free
         ImGui::SameLine();
@@ -669,23 +685,46 @@ void row(const Row &r) {
     if (indent > 0) ImGui::Unindent(indent);
 }
 
-// A tab's rows; a fold's open or shut (its rows marked fine after it).
+// A tab's rows, each section under a heading the player can fold (open at first; kept in `folded`).
 void draw(const std::vector<Row> &list) {
-    bool fold = false, shut = false;
+    bool shut = false;
     for (const Row &r : list) {
-        if (fold && !r.fine) { if (!shut) ImGui::TreePop(); fold = shut = false; }
-        if (r.kind == Kind::Fold) {
-            fold = true, shut = !ImGui::TreeNode((r.label + "###" + r.key).c_str());
+        if (r.kind != Kind::Heading) {
+            if (!shut) row(r);
             continue;
         }
-        if (!(r.fine && shut)) row(r);
+        ImGui::Spacing();
+        const bool was = folded.count(r.key) != 0;
+        ImGui::SetNextItemOpen(!was, ImGuiCond_Always);
+        shut = !ImGui::CollapsingHeader((r.label + "###" + r.key).c_str());
+        if (shut == was) continue;
+        if (shut) folded.insert(r.key);
+        else folded.erase(r.key);
+        ImGui::MarkIniSettingsDirty();
     }
-    if (fold && !shut) ImGui::TreePop();
+}
+// A tab's rows in a part of their own that scrolls when the panel would grow past 85% of the screen's height: what is
+// over the tabs and the lines under them stay in view.
+// As wide as the panel's other lines (the top, the tabs, and the footer as last drawn), so its headings reach the panel's
+// edge; never from the panel's own width, or the panel could not narrow again (another tab, a smaller Panel Size).
+float footer_right = 0, footer_seen = 0;   // where the footer's lines end, from the panel's left: the frame before, this one
+void footer_end() { footer_seen = (std::max)(footer_seen, ImGui::GetItemRectMax().x - ImGui::GetWindowPos().x); }
+void page(const std::vector<Row> &list) {
+    const ImGuiStyle &s = ImGui::GetStyle();
+    const ImVec2 at = ImGui::GetCursorScreenPos();
+    const float over = at.y - ImGui::GetWindowPos().y;
+    const float under = 2 * ImGui::GetFrameHeightWithSpacing() + 2 * s.ItemSpacing.y + s.WindowPadding.y;   // (the footer)
+    const float most = (std::max)(160 * scale_now, ImGui::GetIO().DisplaySize.y * 0.85f - over - under);
+    const float wide = (std::max)(ImGui::GetCurrentWindow()->DC.CursorMaxPos.x, ImGui::GetWindowPos().x + footer_right) - at.x;
+    ImGui::SetNextWindowSizeConstraints(ImVec2((std::max)(0.f, wide), 0), ImVec2(FLT_MAX, (std::max)(0.f, most)));
+    if (ImGui::BeginChild("##xiris_page", ImVec2(0, 0), ImGuiChildFlags_AutoResizeX | ImGuiChildFlags_AutoResizeY)) draw(list);
+    ImGui::EndChild();
 }
 
 void copy_row(ULONGLONG now) {
     if (character.empty()) return;
     ImGui::TextDisabled(tr("Settings for %s."), character.c_str());
+    footer_end();
     const auto &list = others(now);
     if (list.empty()) return;
     if (std::find(list.begin(), list.end(), copy_from) == list.end()) copy_from = list[0];
@@ -701,6 +740,7 @@ void copy_row(ULONGLONG now) {
         char tip[512];
         snprintf(tip, sizeof tip, tr("Replaces %s's settings with the chosen character's, at once and at every login. The VR tab's headset placement settings are kept."), character.c_str());
         help(tip);
+        footer_end();
     }
     if (ImGui::BeginPopup("##xiris_copy")) {
         ImGui::Text(tr("Replace %s's settings with %s's?"), character.c_str(), copy_from.c_str());
@@ -712,12 +752,14 @@ void copy_row(ULONGLONG now) {
 }
 
 void panel_window(ULONGLONG now) {
+    footer_right = footer_seen, footer_seen = 0;
     ImGui::SetNextWindowSize(ImVec2(560 * scale_now, 0), ImGuiCond_FirstUseEver);
     if (ImGui::Begin("XIris", &open, ImGuiWindowFlags_AlwaysAutoResize)) {
         // ImGui measures a window it makes on one hidden frame, at almost no width when a saved size is in
         // panel-layout.ini: the lines that wrap at the panel's edge break after every word there, so the first frame
-        // shown would be far too tall. One more hidden frame measures them at the panel's own width.
-        if (!panel_made) ImGui::GetCurrentWindow()->HiddenFramesCannotSkipItems = 2, panel_made = true;
+        // shown would be far too tall. More hidden frames measure them at the panel's own width, and let the tab's
+        // scrolling part (page) take its size before the panel takes it from that.
+        if (!panel_made) ImGui::GetCurrentWindow()->HiddenFramesCannotSkipItems = 3, panel_made = true;
         if (value("ready") != "1") {
             ImGui::TextUnformatted(tr("XIris is starting."));
         } else {
@@ -753,13 +795,13 @@ void panel_window(ULONGLONG now) {
                             if (subs[j].word == "quality" && mode != 3) continue;   // (path tracing's own)
                             const std::string sub_label = subs[j].title + "###sub_" + subs[j].word;
                             if (ImGui::BeginTabItem(sub_label.c_str(), nullptr, select_sub == j ? ImGuiTabItemFlags_SetSelected : 0)) {
-                                draw(rows(subs[j].word, values));
+                                page(rows(subs[j].word, values));
                                 ImGui::EndTabItem();
                             }
                         }
                         ImGui::EndTabBar();
                     } else if (!lit) {
-                        draw(rows(all[i].word, values));
+                        page(rows(all[i].word, values));
                     }
                     ImGui::EndTabItem();
                 }
@@ -776,6 +818,7 @@ void panel_window(ULONGLONG now) {
             ImGui::SameLine();
             if (ImGui::Button(tr("Reset to Defaults"))) ImGui::OpenPopup("##xiris_reset");
             help(tr("Every setting back to XIris's starting values, at once and at the next start. The VR tab's headset placement settings are kept."));
+            footer_end();
             if (ImGui::BeginPopup("##xiris_reset")) {
                 ImGui::TextUnformatted(tr("Put every setting back to XIris's starting values?"));
                 if (ImGui::Button((std::string(tr("Reset Everything")) + "##xiris_reset").c_str())) { reset_all(); ImGui::CloseCurrentPopup(); }

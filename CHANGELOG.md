@@ -23,9 +23,11 @@
 - A new settings panel layout. **Lighting**, at the top, picks Off (the game's own lighting), Shadow Maps, Ray Tracing or
   Path Tracing; Quality Preset, under it, sets what that lighting costs. The lighting's settings sit on one tab named after
   it, in Light, Shadows, Brightness, Surfaces and (with path tracing) Quality, and each mode shows only what it can use.
-  Each setting keeps one value in every mode: switching changes no value. Finer settings wait in a Fine-tune fold where a
-  section has three or more; a changed setting shows a reset mark (↺) that puts it back to its preset's value; on-off
-  switches sit two to a line; help is a small `?` after a setting's name.
+  Each setting keeps one value in every mode: switching changes no value. Every setting is in view, under section headings
+  you can click to fold a section away (the panel remembers which); a tab with more settings than fit scrolls inside the
+  panel, which stays under 85 % of the screen's height with Lighting, Quality Preset and the tabs always in view; a changed
+  setting shows a reset mark (↺) that puts it back to its preset's value; on-off switches sit two to a line; help is a
+  small `?` after a setting's name.
 - Path tracing always has its own upscaling mode, starting at Quality, also when the Upscaling tab is off. A character
   saved with it following the Upscaling tab takes that tab's mode, or Quality if it was off.
 - Sharpening starts at 10 % (was 30 %). A saved 30 % becomes 10 %; any other value stays.

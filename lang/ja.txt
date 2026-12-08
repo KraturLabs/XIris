@@ -505,7 +505,5 @@ Light=ライト
 Shadows=影
 Brightness=明るさ
 Most of these settings need Enhanced Sun & Moon Lighting (Light tab).=これらの設定の多くには「強化太陽・月ライティング」が必要です（ライトタブ）。
-Fine-tune (%d more, %d changed)=詳細設定（他 %d 項目、%d 項目変更済み）
-Fine-tune (%d more)=詳細設定（他 %d 項目）
 On=オン
 Reset to %s=%s に戻す
