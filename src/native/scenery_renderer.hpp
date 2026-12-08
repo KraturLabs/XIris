@@ -75,9 +75,6 @@ public:
     // one.
     struct Water { float height, box[4]; };
     const std::vector<Water> &water() const { return water_; }
-    // XIris's own water, with our own light (look_settings.hpp's `water`, 0 to 1; 0: none): what lies under the zone's
-    // water level loses the game's painted darkness and shows through the water above it, darker and bluer the deeper.
-    void water_strength(float strength) { water_strength_=strength>0.f ? (strength<1.f ? strength : 1.f) : 0.f; }
     // Where the game's fog ends for the piece our scenery last drew (its area's; units from the eye), for the air's
     // thickness; false before any piece, or when the game's fog was off for it.
     bool fog_range(float &end) const { end=fog_end_; return fog_seen_ok_; }
@@ -206,8 +203,8 @@ private:
     float night_ambient_=1,night_moon_=1;                   // darker nights (night)
     float fog_end_=0.f; bool fog_seen_ok_=false;             // where the last piece's fog ends (fog_range)
     std::vector<Water> water_;
-    // Our own water (water_strength): the zone's water map as a texture (SceneRegistry::water_map, by its generation).
-    float water_strength_=0.f; Microsoft::WRL::ComPtr<ID3D12Resource> water_res_; UINT water_srv_=UINT_MAX; uint64_t water_generation_=UINT64_MAX;
+    // The zone's water map as a texture (SceneRegistry::water_map, by its generation), with our own light.
+    Microsoft::WRL::ComPtr<ID3D12Resource> water_res_; UINT water_srv_=UINT_MAX; uint64_t water_generation_=UINT64_MAX;
     bool water_upload(const SceneRegistry &scene);
     void note_water(const DirectX::XMFLOAT4X4 &world,const ScenerySurface &surface);
     DWORD fog_colour_=0;                                    // the last piece's fog colour (fog_colour)

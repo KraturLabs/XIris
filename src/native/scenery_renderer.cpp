@@ -40,9 +40,10 @@ cbuffer Object : register(b0) {
  float4 least;      // bounce light: the least light anywhere, a colour (minimum brightness; 0 none), meters or not
  float4 maps;       // material maps (material_maps.hpp): x their tilt's strength on this draw (0: none); y the check view:
                     // 1 maps, 2 missing from pack, 3 + class for labelled scenery (class 0 unassigned). z is its roughness byte.
- float4 water;      // XIris's own water (water_map.hpp): x, y the world x and z of the map's first square's corner; z its
-                    // strength on this draw (0: none); w 1: a solid piece's own colour carries its depth under the water
- float4 water_size; // ... x, y the map's squares each way
+ float4 water;      // the zone's water (water_map.hpp): x, y the world x and z of the map's first square's corner; z 1: the
+                    // map is there on this draw; w 1: a solid piece's own colour carries its depth under the water
+ float4 water_size; // ... x, y the map's squares each way; z 1: the game's own picture of the water's surface (a sea drawn
+                    // as scenery), left to the game's light
 };
 Texture2D base_map : register(t0); Texture2D normal_map : register(t1);
 Texture2D mat_normal : register(t2); Texture2D mat_rm : register(t3);   // the material maps (empty views without)
@@ -52,9 +53,9 @@ SamplerState sampler0 : register(s0); SamplerState sampler1 : register(s1);
 // text the helper reads them with).
 Texture2D<float4> bounce_light : register(t36); Texture2D<float2> bounce_reach : register(t37);
 SamplerState bounce_linear : register(s5);
-// XIris's own water (water.z): the zone's water from above, its level over each unit square of the world (1e30: none;
-// +y is down). What lies under the level is under water, and shows its colour through the water above it: less the
-// deeper, red first (about a fifth of the light at 2.5 units, the darkness the game paints on Windurst's pond beds).
+// The zone's water (water.z): from above, its level over each unit square of the world (1e30: none; +y is down). What
+// lies under the level is under water: it keeps the colours the game paints there (the game's own water: the darkness
+// on Windurst's pond beds), and path tracing's water mirror lies over it.
 Texture2D<float> water_map : register(t38);
 float water_level(float3 at) {
  const float2 cell=floor(at.xz-water.xy);
@@ -65,7 +66,6 @@ float water_deep(float3 view_at) {   // how far under the water's level a point 
  const float3 at=mul(float4(view_at,1),view_to_world).xyz;
  return max(at.y-water_level(at),0);
 }
-float3 water_through(float deep) { return exp(-float3(.85,.54,.51)*water.z*deep); }
 )"
 #include "look_bounce_read.inc"
 R"(
@@ -148,7 +148,6 @@ Vertex vs_main(Input v) {
 // rn; 0: the smooth one).
 float4 shade(Vertex v,float visibility,out float3 shadowed,float3 added,bool cutout,float4 own_bump,float3 lit_n) {
  float4 texel=(material.x<.5 && material.z<.5) ? float4(0,0,0,1) : base_map.Sample(sampler0,v.uv);
- [branch] if(water.z>0) texel.rgb*=water_through(water_deep(v.view_at));   // under our own water: its colour through the water
  float3 face=cross(ddy(v.view_at),ddx(v.view_at)),swap=0,alone=0;   // (the slopes outside the branch)
  float inside=0,no_sky=0;
  [branch] if(bounce.x>.5) {
@@ -218,10 +217,10 @@ OwnVertex vs_own(Input i) {
  // The painted colours' dial (own_view.z: how much of their shade is taken out, 0 none to 1 all): a colour painted
  // darker than the game's neutral grey is brightened toward it, its hue kept; a brighter one (a glowing piece) is left
  // as it is. (The stream's order is blue, green, red: vs_main turns it.) look_bounce.hlsl's rays do the same.
- // Under our own water the painted shade goes whole, whatever the dial: there it is the game's painted water, and the
- // water's darkness is ours (water_through). Within .3 of the level too: the shore's corners are painted with the bed's.
+ // Under the zone's water the painted shade stays whole, whatever the dial: there it is the game's painted water (at
+ // none of it Windurst's ponds were bare beds). Within .3 over the level too: the shore's corners are painted with the bed's.
  float lift=own_view.z;
- [branch] if(water.z>0) { const float3 at=mul(float4(mul(float4(i.p,1),world_to_view).xyz,1),view_to_world).xyz; if(at.y>water_level(at)-.3) lift=1; }
+ [branch] if(water.z>0) { const float3 at=mul(float4(mul(float4(i.p,1),world_to_view).xyz,1),view_to_world).xyz; if(at.y>water_level(at)-.3) lift=0; }
  if(lift>0) { const float l=2*dot(i.color.xyz,float3(.114,.587,.299)); if(l<1) i.color.xyz*=1+lift*(1/max(l,.05)-1); }
  OwnVertex o; o.v=vs_main(i);
  o.at=float4(mul(float4(i.p,1),world_to_view).xyz,o.v.p.w);   // the view-space point; the clip w
@@ -284,10 +283,9 @@ OwnOut ps_sun_own(OwnVertex o) {
  n=dot(n,n)>0 ? normalize(n) : -normalize(o.at.xyz);
  if(dot(n,o.at.xyz)>0) n=-n;
  Vertex v=o.v; const bool bump=material.x>.5;
- // Our own water over this pixel: how deep under it, and what comes through (shade takes it into the colour; the sun-only
- // term and the own colour take it here).
- float deep=0; float3 through=1;
- [branch] if(water.z>0) { deep=water_deep(v.view_at); through=water_through(deep); }
+ // The zone's water over this pixel: how deep under it this point lies (0: dry).
+ float deep=0;
+ [branch] if(water.z>0) deep=water_deep(v.view_at);
  // It receives the light where the game's own light here is the zone's (plain: either directional light; bump: its one).
  const bool receives=shadow_flags.y>.5 && (shadow_flags.z>.5 || (!bump && shadow_flags.w>.5));
  const float3 cs=diffuse.rgb*shadow_flags.z+diffuse2.rgb*shadow_flags.w;   // the game's celestial colour (tinted)
@@ -362,7 +360,6 @@ OwnOut ps_sun_own(OwnVertex o) {
  r.term=float4(receives || adds ? max(r.color.rgb-shadowed,0) : 0,r.color.a);
  [branch] if(own_view.x>.5) {   // sun only: our light alone (no ambient, other light or lamps), fogged toward black
   float4 texel=(!bump && material.z<.5) ? float4(0,0,0,1) : base_map.Sample(sampler0,v.uv);
-  texel.rgb*=through;
   const float3 alone=adds ? saturate(added) : !receives ? 0 : bump ? v.direct*saturate(dot(m,v.tangent_light*2-1))*visibility :
                      own_view.y>.5 ? saturate(v.color.rgb*cs*max(fndl,0)) : saturate(o.sun)*soft*relief;
   r.term.rgb=saturate(v.fog)*saturate(2*texel.rgb*alone);
@@ -376,7 +373,7 @@ OwnOut ps_sun_own(OwnVertex o) {
  // pixel by: the surface's own colour (its texture times its painted colour, half of what a light of 1 shows), the
  // fog's share, and the piece's smooth normal turned to the side the camera sees (sn), bent by the material maps or the
 // game's own bump map (rn).
- float3 own_colour=((!bump && material.z<.5) ? float3(0,0,0) : base_map.Sample(sampler0,v.uv).rgb)*v.color.rgb*through;
+ float3 own_colour=((!bump && material.z<.5) ? float3(0,0,0) : base_map.Sample(sampler0,v.uv).rgb)*v.color.rgb;
  // The material maps' check: green where this texture has maps, red where the pack has none for it, over the picture and
  // over the own colour path tracing lights.
  if(maps.y>=3) {
@@ -391,11 +388,15 @@ OwnOut ps_sun_own(OwnVertex o) {
   const float3 tint=maps.y<1.5 ? float3(.1,.85,.1) : float3(.9,.1,.1);
   r.color.rgb=lerp(r.color.rgb,tint,.55); own_colour=lerp(own_colour,tint*.5,.6);
  }
+ // The game's own picture of the water's surface, where it is not under the water (a ship's sea, at the level): no
+ // colour of its own, so path tracing leaves it to the game's light, as it leaves the sea the game draws beyond it as
+ // an effect (lit by ours, the piece was a paler rectangle in that sea, round the ship).
+ if(water_size.z>.5 && deep<.05) { own_colour=0; deep=0; }
  const uint3 q=uint3(saturate(own_colour)*255+.5);
  r.lamps=uint2(q.x|(q.y<<8)|(q.z<<16)|(uint(saturate(v.fog)*255+.5)<<24),fog_marked(oct16(rn)));
- // (where it is a target: a ground layer blends it by its alpha, and leaves the alpha under it. With our own water
- // (water.w) a solid piece's alpha says how deep under the water it lies, 0 for dry, as the root of its 64th: path
- // tracing's water mirror goes by it, look_bounce.hlsl.)
+ // (where it is a target: a ground layer blends it by its alpha, and leaves the alpha under it. A solid piece's alpha
+ // (water.w) says how deep under the zone's water it lies, 0 for dry, as the root of its 64th: path tracing's water
+ // mirror goes by it, look_bounce.hlsl.)
  r.paint=float4(saturate(own_colour),water.w>.5 ? sqrt(saturate(deep/64)) : r.color.a);
  return r;
 }
@@ -566,6 +567,7 @@ const SceneryRenderer::AssetBuffers *SceneryRenderer::upload(const std::shared_p
     AssetBuffers cache; cache.owner=asset;
     for(const auto &s:asset->surfaces)
         if(s.water) log("native: scenery: the water's surface: model '%s', %u corners",asset->name,unsigned(s.vertices.size()));
+        else if(s.sea) log("native: scenery: the water's surface with a picture of its own (the game's light where it is not under water): model '%s', %u corners",asset->name,unsigned(s.vertices.size()));
         else if(s.water_sheet) log("native: scenery: the water's surface as a picture (out of the rays): model '%s', %u corners",asset->name,unsigned(s.vertices.size()));
     uint8_t *data=nullptr;
     if(total) {
@@ -836,9 +838,9 @@ bool SceneryRenderer::render(const SceneRegistry &scene,const SceneryTarget &tar
         materials_.census(unsigned(opaque.size()),bump,cut,plain);
         if(materials_.spent()) r_->reserve_upload(32ull<<20);
     }
-    // Our own water (with our own light, where the zone has a water map): its map as a texture, made anew when the zone's
-    // changes (before the pass's state is set: a large upload may end the command list).
-    const bool wet=sun_own_ && water_strength_>0.f && water_upload(scene);
+    // The zone's water (with our own light, where the zone has a water map): its map as a texture, made anew when the
+    // zone's changes (before the pass's state is set: a large upload may end the command list).
+    const bool wet=sun_own_ && water_upload(scene);
     r_->ensure_open();
     if(sun_) { const D3D12_CPU_DESCRIPTOR_HANDLE targets[6]{target.rtv,sun_rtv_[0],sun_rtv_[1],sun_rtv_[2],sun_rtv_[3],sun_paint_rtv_}; r_->list->OMSetRenderTargets(sun_paint_?6:sun_lamps_?5:sun_own_?4:3,targets,FALSE,&target.dsv); }
     else r_->list->OMSetRenderTargets(1,&target.rtv,FALSE,&target.dsv);
@@ -1064,14 +1066,15 @@ bool SceneryRenderer::render(const SceneRegistry &scene,const SceneryTarget &tar
             c.closed.w=bounce_.closed_view;
         }
         c.closed.z=float(fog_index+((scene.lamp_glass(o,*draw.asset)>>draw.surface)&1?4u:0u));
-        // Our own water: on our scenery that is not a cut-out (a tree's or a fence's foot keeps the game's painted water).
-        // While the setting is on, a solid piece's own colour carries its depth under the water, map or none (0: dry).
-        if(sun_own_ && water_strength_>0.f && o.alpha_mode!=1) {
+        // The zone's water: on our scenery that is not a cut-out (a tree's or a fence's foot under water follows the painted
+        // colours' dial, as before). A solid piece's own colour carries its depth under the water, map or none (0: dry).
+        if(sun_own_ && o.alpha_mode!=1) {
             c.water={0,0,0,s.blend ? 0.f : 1.f};
             if(wet) {
-                c.water.x=scene.water_map.origin_x; c.water.y=scene.water_map.origin_z; c.water.z=water_strength_;
+                c.water.x=scene.water_map.origin_x; c.water.y=scene.water_map.origin_z; c.water.z=1;
                 c.water_size={float(scene.water_map.width),float(scene.water_map.height),0,0}; c.view_to_world=view_to_world;
             }
+            c.water_size.z=s.sea ? 1.f : 0.f;
         }
         const auto constants=r_->upload(sizeof c,256); if(!constants.cpu) {complete=false;continue;} memcpy(constants.cpu,&c,sizeof c);
         const int clamp=o.alpha_mode==2?1:0;

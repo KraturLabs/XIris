@@ -311,9 +311,7 @@ How blurred reflections are: 5% a mirror, 100% matte.=反射のにじみ具合�
 Reflections by Surface=表面ごとの反射調整
 Floors take the full strength, walls a quarter, grass and moss none, and dark surfaces more than pale ones. Off: every surface alike.=床は全強度、壁は 1/4、草や苔は反射なしなど表面ごとに自然な反射率を割り当てます。
 Water Reflections=水面反射
-Water reflects the sky, the shore and buildings, more the flatter you look across it. On all water with Water on; without it only in zones built with water planes (Bastok Markets).=水面に空や岸、建物が映り込みます。「水」がオンならすべての水面に、オフなら水面プレーンを持つエリア（バストゥーク商業区など）のみ対応します。
-Water=水
-XIris draws the water wherever the game has water: the ground under it loses the darkness the game painted there and shows through the water, darker and bluer the deeper. 0%: the game's painted water.=ゲームが水域としている場所すべてに XIris が水を描きます。水面下の地面からゲームが塗った暗さを取り除き、深いほど暗く青く見えます。0% でゲーム本来の塗られた水。
+Water reflects the sky, the shore and buildings, more the flatter you look across it.=水面に空や岸、建物が映り込みます。水面を浅い角度で見るほど強く映ります。
 Detailed Characters in Reflections=反射内の詳細キャラクター
 Reflections show characters with their own textures and gear, and lantern flares and spell glows. Off: a character as a figure in one color.=反射像にもキャラクターのテクスチャ・装備・炎や魔法光を精密に描画します。
 

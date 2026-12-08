@@ -124,7 +124,6 @@ void eyes_scenery_eye(SceneryRenderer &color,unsigned i,bool before) {
         look_used_.game_light!=0,1.f-look_used_.paint_shade,sun_all_on_,sun_fixed_kept_,sun_fixed_kept_ ? look_used_.cave_light : 1.f,sun_areas_);
     color.sun_shape(sun_fade_,sun_ray_shaped_ ? sun_ray_ : nullptr);
     color.sun_lamp_points(&frame_lamp_lookup_,lamps_marked_);
-    color.water_strength(look_used_.water);
     color.sun_paint(eye_sun_.paint(r_.frame) ? eye_sun_.paint_view(i) : D3D12_CPU_DESCRIPTOR_HANDLE{});   // (this eye's slice)
     if (eye_bounce_on_) color.bounce(&eye_bounce_);
 }

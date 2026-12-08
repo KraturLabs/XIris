@@ -2,12 +2,15 @@
 
 ## Unreleased
 
-- **Water** (Surfaces tab; off at start): XIris draws the water wherever the game has water. The game marks its water in
-  every zone (where characters wade and splash); under that level the ground loses the darkness the game painted on it
-  and shows through the water, clear in the shallows, darker and bluer the deeper. In Windurst that painted darkness was
-  the only water there was, so Baked Shading below 100% thinned it and at 0% left dry sand; with Water on it stays at
-  any Baked Shading. Water Reflections (path tracing) now mirrors on all such water, not only in zones built with
-  water planes. With ray tracing or path tracing.
+- Water under XIris's light. The game marks where its water is (where characters wade and splash). Under that
+  level the scenery now keeps the colours the game painted there, whatever Baked Shading is set to: in Windurst and 79
+  other zones that painted darkness is the only water there is, so Baked Shading below 100% thinned it and 0% left dry
+  sand. With ray tracing or path tracing.
+- Water Reflections (path tracing) mirrors on all the water the game marks, not only in zones built with water planes.
+  On those planes the whole surface mirrors (Bastok Markets' canals and Mhaura's sea showed a mirror on a few pieces
+  only), and the mirror lies over the game's moving water instead of under it, so the open sea mirrors as a lagoon does.
+- The sea round a ship keeps the game's own light under path tracing. Lit by XIris it was a paler rectangle, 200 by 160
+  units, in the sea the game draws beyond it.
 - Spells that paint a glow onto the ground (Stone, Stonega, Raise, Blizzard IV and V, Gravity, Meteor, Comet and others)
   no longer light rubble, steps and walls away from the spell. The painted ground counted as glowing pieces of the spell,
   so floor pieces near the target became pale lights of their own, some at the top strength: Stone on an enemy in

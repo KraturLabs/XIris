@@ -944,9 +944,10 @@ bool truth_water(float3 eye, float3 p, out float3 at) {
 //   mirror ray leaves along the view's reflection, spread by the roughness; the surface shows what it sees by `mirror`
 //   (a quarter of the dial looking straight at it, all of it at a grazing look) and its own colour by the rest.
 //   `rough`, `specular`, `far`: what the grain remover is told of it (matte: 1, a plain non-metal's, 65504).
+//   `mirrored`: the share of `colour` that is the water's mirror (0 off water): the game's water effects lie under it.
 bool truth_pixel(uint2 px, inout uint rng, uint bounces, bool cached, out float3 colour, out float3 albedo, out float3 normal,
-                 out float rough, out float3 specular, out float far) {
-    colour = albedo = normal = 0;
+                 out float rough, out float3 specular, out float far, out float3 mirrored) {
+    colour = albedo = normal = mirrored = 0;
     rough = 1;
     specular = 0;
     far = 65504.0;
@@ -1004,11 +1005,12 @@ bool truth_pixel(uint2 px, inout uint rng, uint bounces, bool cached, out float3
     // the water's level or under it: the game's own water plane is such a surface, and takes the water's mirror.
     float3 water_at;
     bool wet = truth_water(inverse_view[3].xyz, p, water_at);
-    // XIris's own water (traced_job.x's bit 9): our scenery's own colour carries in its alpha how deep under the zone's
+    // The zone's water (traced_job.x's bit 9): our scenery's own colour carries in its alpha how deep under the zone's
     // water this pixel lies (the root of its 64th; 0: dry), so the water's level stands that far over the point, and the
-    // mirror lies wherever the game marks water. It comes in over the first unit of depth: the game marks the wet sand
+    // mirror lies wherever the game marks water. It comes in over the first 0.4 of depth: the game marks the wet sand
     // of a beach as water too (Valkurm's, a tenth of a unit under the level), where a full mirror was a grey sheet on dry
-    // sand with the marking's straight edge.
+    // sand with the marking's straight edge. Not on a surface with no colour of its own: that is the game's own water
+    // plane, a few tenths under the level it gives (Bastok Markets' canals, Mhaura's sea: whole).
     float shallow = 1;
     bool own_water = false;   // (wet by our own water's depth: its mirror lies over the fog, below)
     if (!wet && !marked && (traced_job.x & 768) == 768 && water_set.y > 0 && !traced_job.y) {
@@ -1016,7 +1018,7 @@ bool truth_pixel(uint2 px, inout uint rng, uint bounces, bool cached, out float3
         const float3 eye_at = inverse_view[3].xyz;
         if (code > 0 && eye_at.y < p.y - deep - 0.05) {
             water_at = lerp(eye_at, p, saturate((p.y - deep - eye_at.y) / max(p.y - eye_at.y, 1e-4)));
-            shallow = smoothstep(0, 1, deep);
+            shallow = (l.x & 0xFFFFFF) ? smoothstep(0, 0.4, deep) : 1;
             wet = own_water = true;
         }
     }
@@ -1203,6 +1205,7 @@ bool truth_pixel(uint2 px, inout uint rng, uint bounces, bool cached, out float3
     albedo = lerp(0.5, 0.5 * own * (1 - mirror), keep);
     specular = mirror > 0 ? mirror * keep : truth_specular(0.04, 1, dot(n, toward));
     if (own_water) { albedo = lerp(0.5, 0.5 * own, keep) * (1 - mirror); specular = mirror; }
+    if (wet) mirrored = (own_water ? mirror : mirror * keep) * (traced_job.y ? 1 : (1 - inside) * (1 - glowing)) * seen;
     normal = n;
     return true;
 }
@@ -1211,9 +1214,9 @@ void truth(uint3 id : SV_DispatchThreadID) {
     if (id.x >= (uint)size.x || id.y >= (uint)size.y) return;
     const uint2 px = id.xy;
     uint rng = truth_hash(px.x | (px.y << 16)) ^ truth_hash(show.z * 0x9e3779b9u + 0x632be5abu);
-    float3 colour, albedo, normal, specular;
+    float3 colour, albedo, normal, specular, mirrored;   // (the water's mirror stays under the effects in this view)
     float rough, far;
-    const bool ours = truth_pixel(px, rng, kTruthBounces, false, colour, albedo, normal, rough, specular, far);
+    const bool ours = truth_pixel(px, rng, kTruthBounces, false, colour, albedo, normal, rough, specular, far, mirrored);
     if (!ours) colour = view_colour[px].rgb;   // the game's picture, its effects in it
     const uint i = px.y * uint(size.x) + px.x;
     const float4 total = (show.y ? truth_sum[i] : float4(0, 0, 0, 0)) + float4(colour, 1);
@@ -1239,11 +1242,11 @@ void traced(uint3 id : SV_DispatchThreadID) {
     if (id.x >= (uint)size.x || id.y >= (uint)size.y) return;
     const uint2 px = id.xy;
     uint rng = truth_hash(px.x | (px.y << 16)) ^ truth_hash(show.z * 0x9e3779b9u + 0x632be5abu);
-    float3 colour, albedo, normal, specular;
+    float3 colour, albedo, normal, specular, mirrored = 0;
     float rough, far;
     float3 ball = 0;
     const bool balled = lamp_more.x && lamp_ball(px, ball);   // the check: the ball in this pixel's place, a pixel not ours
-    if (!balled && truth_pixel(px, rng, clamp(traced_job.x & 255, 1, kTruthBounces), true, colour, albedo, normal, rough, specular, far)) {
+    if (!balled && truth_pixel(px, rng, clamp(traced_job.x & 255, 1, kTruthBounces), true, colour, albedo, normal, rough, specular, far, mirrored)) {
         if (traced_job.y == 5) colour = albedo;
         if (traced_job.y == 6) colour = normal * 0.5 + 0.5;
         trace_albedo[px] = float4(saturate(albedo), 1);
@@ -1258,6 +1261,8 @@ void traced(uint3 id : SV_DispatchThreadID) {
         trace_far[px] = 65504.0;
     }
     trace_under[px] = float4(colour, 1);
-    if ((true_job.w & 1) && !balled) colour = truth_effects(colour, px);
+    // (The water's mirror lies on the water the game draws as an effect, not under it: darkened by the sea's sheet, the
+    // open sea mirrored nothing beside a lagoon that did.)
+    if ((true_job.w & 1) && !balled) colour = truth_effects(colour - mirrored, px) + mirrored;
     trace_colour[px] = float4(colour, 1);
 }
