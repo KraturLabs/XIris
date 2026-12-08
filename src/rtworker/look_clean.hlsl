@@ -21,7 +21,9 @@
 // `spread`: that grain's measure for each pixel, from its own history once it has four frames, else from its neighbours.
 // `smooth`: one step of the smoothing (an a-trous wavelet: the same five taps each way, `step.z` pixels apart, 1, 2, 4,
 //   8): neighbours on the same surface (normal, and view distance as the surface's slope predicts it), by how close their
-//   light is to the pixel's, against its grain. The first step's result also becomes the history (as the paper does).
+//   light is to the pixel's, against its grain. No step's result goes back into the history: fed back (as the paper
+//   does, with its first step's), each frame laid that smoothing on the history again, and the light's detail of a few
+//   pixels went: tree shadows kept three fifths of it, and the picture a little way off looked out of focus.
 // `finish`: the matte light multiplied back by the pixel's colour, the mirror's light added by its share, the game's
 //   effects laid over it, into the picture the upscaler reads.
 // `prepare`: in their place, AMD's Ray Regeneration (look_fsr.hpp's FsrRegen) where it is chosen and runs: its pictures
@@ -51,7 +53,7 @@ struct Job {
     float4 size;        // width, height, 1/width, 1/height
     float4 depth_map;   // P._43, P._34*P._33 (the view distance from the stored depth)
     uint4 step;         // x: this frame's history (0, 1); y: 1 no history (start afresh); z: the smoothing's spacing;
-                        // w: bit 0 the step's result is the history too, bit 1 the game's effects laid over, bits 2 and 3
+                        // w: bit 1 the game's effects laid over, bits 2 and 3
                         // which `smoothed` is read and written, bit 4 the mirror light (`finish`: the two lights apart),
                         // bit 5 the step's result goes to `mirror`
 };
@@ -171,7 +173,10 @@ void spread(uint3 id : SV_DispatchThreadID) {
     const float4 s = surface[frame][px];
     if (s.w <= 0 || h.a <= 0) { smoothed[0][px] = float4(0, 0, 0, -1); return; }
     const float2 m = moments[now][px];
-    float grain = max(m.y - m.x * m.x, 0);
+    // The grain of the light as added up, not of one frame's: a history of N frames holds a mean N times steadier (its
+    // least share of a new frame makes it as steady as (2 - share) / share frames at most). Measured against one
+    // frame's grain, light that had long settled was still smoothed as if it were fresh.
+    float grain = max(m.y - m.x * m.x, 0) / clamp(h.a, 1, (2 - LEAST_SHARE) / LEAST_SHARE);
     if (h.a < 4) {   // too few frames yet: the moments of its neighbours on the same surface (7 x 7)
         float2 sm = 0;
         float total = 0;
@@ -197,7 +202,7 @@ void spread(uint3 id : SV_DispatchThreadID) {
 void smooth(uint3 id : SV_DispatchThreadID) {
     if (id.x >= (uint)job.size.x || id.y >= (uint)job.size.y) return;
     const int2 px = int2(id.xy);
-    const uint frame = job.step.x & 1, now = 2 * ((job.step.w >> 4) & 1) + frame, from = (job.step.w >> 2) & 1, into = (job.step.w >> 3) & 1;
+    const uint frame = job.step.x & 1, from = (job.step.w >> 2) & 1, into = (job.step.w >> 3) & 1;
     const float4 c = smoothed[from][px];
     const float4 s = surface[frame][px];
     if (s.w <= 0 || c.a < 0) {   // (no such light here: `mirror` holds none either)
@@ -242,8 +247,6 @@ void smooth(uint3 id : SV_DispatchThreadID) {
     const float4 result = total > 1e-6 ? float4(sum / total, sum_grain / (total * total)) : c;
     if (job.step.w & 32) mirror[px] = float4(result.rgb, mirror[px].a);
     else smoothed[into][px] = result;
-    if (job.step.w & 1)
-        history[now][px] = float4(result.rgb, history[now][px].a);
 }
 
 [numthreads(8, 8, 1)]

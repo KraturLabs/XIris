@@ -2,6 +2,10 @@
 
 ## Unreleased
 
+- Path tracing with FSR keeps its tree shadows. XIris's own grain remover wrote its first smoothing step back into each
+  pixel's history, so the smoothing was laid on again every frame: thin sun streaks through leaves were averaged away
+  and the picture a little way off looked out of focus (tree shadows kept three fifths of their detail). The history now
+  holds only the light as traced, and settled light is smoothed less. A little more grain remains in return.
 - Path tracing with FSR keeps its texture detail with Reflection Strength on. XIris's own grain remover (path tracing's
   with FSR; DLSS has Ray Reconstruction) smoothed a surface's own light and its mirror's light as one, which blurred the
   texture of whatever mirrored: at 75% a far stone floor kept under three fifths of the detail it has with reflections

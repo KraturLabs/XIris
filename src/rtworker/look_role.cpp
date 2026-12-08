@@ -2780,7 +2780,7 @@ bool Helper::clean_pass(ID3D12GraphicsCommandList2 *list, Opened &g, const Slot 
             run(1);   // spread (into the first smoothing picture)
             for (unsigned k = 0; k < 4; ++k) {   // smooth: 1, 2, 4 and 8 pixels apart, back and forth (the last into the first; the mirror light's into its own picture)
                 j.step[2] = 1u << k;
-                j.step[3] = (k ? 0u : 1u) | effects | (k & 1) << 2 | ((k & 1) ^ 1) << 3 | lane << 4 | (lane && k == 3 ? 32u : 0u);
+                j.step[3] = effects | (k & 1) << 2 | ((k & 1) ^ 1) << 3 | lane << 4 | (lane && k == 3 ? 32u : 0u);
                 run(2);
             }
         }
