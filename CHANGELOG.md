@@ -22,6 +22,12 @@
   only in zones built with water planes, and on the sea the game draws as a moving sheet (Valkurm Dunes' open sea
   mirrored nothing beyond its lagoon: a straight line across the water). The mirror lies over the game's moving water
   instead of under it, and shows the sky as the game draws it, clouds and all, where that part of the sky is on screen.
+- **Flame-First Lamps (Trial)**, on the Experimental tab, off at first (ray tracing or path tracing, with Ray-Traced
+  Lamps on). Every fire, torch, candle and lamp of a whole-game list (553 kinds) gives light at its flame, where the game
+  draws it: a hanging lamp's light sits in its glass, a pillar's in its fire. A lamp the game lights keeps that light,
+  moved to the flame. A lamp the game leaves dark takes the light of its nearest neighbour of its kind, or one of its
+  own in its kind's colour, and comes on and goes off with the game's own lamps. A very strong lamp is held to the size
+  of its painted glow. Not finished: the strengths are a first version. Off: lamp light as before.
 - The sea round a ship keeps the game's own light under path tracing. Lit by XIris it showed a hard-edged patch beside
   the hull, clearest at night.
 - Path tracing's surface reflections no longer turn the ground into a patchwork. Scenery with a built-in finish took
@@ -61,8 +67,8 @@
   Sunlight in Covered Areas, Light at the Visible Flame, Add Missing Lamp Lights, One Light per Lamp, Light Dark Lantern
   Copies, GI Response Speed (50 %), and path tracing's Directional Skylight (100 %) and Use the Game's Sky Colors.
 - The game's daylight patches at doorways, cave mouths and tunnels are drawn again under Shadow Maps, which has no GI to
-  light those places in their place, and stay left out under Ray Tracing and Path Tracing. The Experimental tab, which
-  held only that switch, is gone.
+  light those places in their place, and stay left out under Ray Tracing and Path Tracing. Their switch (Game's Daylight
+  Layers) is gone; the Experimental tab now holds the two trials above.
 - Local Lights is now **Lamps**, with Ray-Traced Lamps, Lamp Intensity, Lamp Range, Lamp Size, Lamp Draw Distance and
   (path tracing) Lamp Sampling. Display is the panel's first tab, so Panel Size is easy to find; the
   lighting's tab comes after it.
@@ -82,6 +88,14 @@
   walls around them, as they already did everywhere else. Before, characters there kept only the game's light.
 - Under Ray Tracing and Path Tracing, the game's own bump maps show again in the light XIris adds: rock and walls lit
   mostly by it, caves above all, no longer go smooth (Fei'Yin's rock pillars keep their mottling).
+- Path tracing's Ambient Occlusion shades creases as ray tracing's does. Before, it took its shading off a small part of
+  path tracing's light only, and tested round the smoothed shape of the rock, so a cave's creases got about a third of
+  ray tracing's shading (Fei'Yin's corners: 0 % darker with it on, now 35 %; ray tracing 33 %). It now casts a short ray
+  of its own and shades all the bounced light; light straight from the sun, moon and lamps is never shaded. Ambient
+  Occlusion (AO), AO Intensity and AO Radius now show under Path Tracing. With it off nothing changes.
+- No dark diamond in the sky behind a brazier's or torch's flame with Volumetric Lighting on. The game's heat haze over
+  a flame counted as a surface a few units from the camera, so the air behind it got no glow; sun shadows, lamp light,
+  Ground Mist and Ambient Occlusion took it for a surface too. The shimmer itself is drawn as before.
 - Path tracing's Character Brightness now changes the whole character, the sun and moon on them included, and starts at
   100 %, which looks the same as the old 130 %. Before, sunlit arms and faces hardly changed with it. A value you set
   yourself before is converted to the new scale, so your characters look as they did.
@@ -101,6 +115,11 @@
   can flag a new release and how to check a download's SHA-256 (#104).
 - `xiris-helper.log` gets a `start:` line before each of the helper's start-up steps, so a helper that ends at start
   says where it stopped (#8).
+- `xiris.log` says when the game window comes to the front, goes behind another window or is minimised, with the frame
+  number and whether frame generation is on, so a crash can be placed against an alt-tab (#56).
+- `xiris.log` gets `your character's Invisible` lines for your own character: when Invisible begins and ends, when the
+  game changes the body's colour under it, and when the body goes undrawn for a second and comes back, for the body
+  that vanishes under Invisible (#98). Nothing on screen changes.
 - Cleaner failures when memory runs out, a resize fails, the game sends an odd value or a crash happens inside a
   damaged heap. None is reached in ordinary play.
 - The old sun shadow map `d3d8.dll` drew itself before the helper existed is removed, with code the played build could
