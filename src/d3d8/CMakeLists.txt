@@ -219,6 +219,9 @@ if(XI12_SCENE_DEBUG)
   #: the logs' size limit (past 10 MB, the newest 8 MB kept in the same file), offline.
   add_executable(log-trim-tests ../../tests/log-trim-test.cpp)
   target_include_directories(log-trim-tests PRIVATE ../front)
+  #: reading upload memory with streaming loads (spell light's effect corners): the same bytes, no read past the buffer, offline.
+  add_executable(upload-read-tests ../../tests/upload-read-test.cpp)
+  target_include_directories(upload-read-tests PRIVATE ../native)
   #: the models left to the game's own drawing and the lines written when the card is lost (issue 46), offline.
   add_executable(left-models-tests ../../tests/left-models-test.cpp)
   target_include_directories(left-models-tests PRIVATE ../native)
