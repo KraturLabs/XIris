@@ -396,9 +396,15 @@ std::vector<uint32_t> crystal_lamps_;   // glowing crystals of a kind the game l
 // same for the light the rules above give a dark copy of a lit lamp, its twin's. A lamp with neither in the frame's
 // list gets a light of its own: the game's for its kind where the game lights that kind anywhere, else by its picture.
 // `kind_reach`, `kind_power`, `kind_colour`: the light the game gives its first flame's kind where it lights it
-// (flame_kind_of; 0: nowhere, and its own light is sized by its picture and in its picture's colour, `tint`: its first
+// (flame_kind_of; 0: nowhere, and its own light is sized by its picture, or in its picture's colour, `tint`: its first
 // picture's as the game draws it, eased; another of its pictures' only until that one is drawn. A lamp's own light in
 // the game's colour for its kind matches its lit neighbours: Whitegate's wall lamps, half of them lit by the game).
+// A lamp with no light of the game's first takes its nearest neighbour's of its own kind that has one, within 40 units:
+// that light as it is in this frame, colour, reach and strength, so the two come on together and look alike (the game
+// shows a lamp's picture before it lights the lamp, and brings its lamps of one kind on at different moments: of two
+// lamps at one door the one with a light of its own came on first). Without such a neighbour its share of full
+// strength is the game's schedule for its kind's lights in this zone where there is a reading (kind_gain_), else its
+// picture's.
 struct FlameLamp { uint32_t first=0; std::vector<uint32_t> flames; float tint[3]{}; DirectX::XMFLOAT3 at{},from{};
                    float width=0,kind_reach=0,kind_power=0,kind_colour[3]{}; bool placed=false; };
 std::vector<FlameLamp> flame_lamps_;
@@ -1200,7 +1206,7 @@ void look_lamps_frame(bool own) {
                 }
             }
             // Flame-first lamps (lamps_flames): this frame's, each with its light, and which lamps they are.
-            struct FlameLit { uint32_t lamp; float size,share,reach,power,took_reach,took_power; bool on,took; };
+            struct FlameLit { uint32_t lamp; float size,share,reach,power,took_reach,took_power; bool on,took,twin; };
             static thread_local std::vector<FlameLit> flame_lit;
             flame_lit.clear();
             uint32_t flame_off=0;   // (pictures in view the game runs and does not draw)
@@ -1330,11 +1336,13 @@ void look_lamps_frame(bool own) {
                     }
                     if (const bool had=l.tint[0]+l.tint[1]+l.tint[2]>0; brightest>0 && (first_now || !had))   // (eased: a fire's frames differ)
                         for (int c=0;c<3;++c) l.tint[c]=had ? l.tint[c]+(now[c]-l.tint[c])*0.05f : now[c];
+                    if (const auto g=kind_gain_.find(kind_of(first)); g!=kind_gain_.end()) share=g->second;   // (see FlameLamp)
                     // Not drawn yet: as its kind's drawn copies, where the game has run it.
                     if (!drawn_once && first.ran && !first.switched && !(fabsf(first.at.x)<0.5f && fabsf(first.at.z)<0.5f))
                         if (const auto kind=flame_kinds_.find(flame_kind(first)); kind!=flame_kinds_.end() && kind->second.drawn) {
                             const FlameKind &k=kind->second;
-                            drawn_once=true; size=k.size; share=k.share; own.y=first.at.y-k.rise;
+                            drawn_once=true; size=k.size; own.y=first.at.y-k.rise;
+                            if (!kind_gain_.count(kind_of(first))) share=k.share;
                             if (!(l.tint[0]+l.tint[1]+l.tint[2]>0)) memcpy(l.tint,k.tint,sizeof l.tint);
                         }
                     // (One the server switches: only while the game has drawn it within the last 90 frames.)
@@ -1450,13 +1458,30 @@ void look_lamps_frame(bool own) {
                         Near &e=nearest[best];
                         l.took=true; l.took_reach=e.lamp.reach; l.took_power=(std::max)(e.lamp.colour[0],(std::max)(e.lamp.colour[1],e.lamp.colour[2]));
                         e.lamp.at[0]=at.x; e.lamp.at[1]=at.y; e.lamp.at[2]=at.z; e.lamp.size=lamp.width; e.kind=1; ++flame_took;
+                        continue;
+                    }
+                    // Its nearest neighbour of its kind with a light of the game's (see FlameLamp).
+                    size_t twin=SIZE_MAX; float least=40.f*40.f;
+                    const LampFlame &f=flames[lamp.first];
+                    for (size_t k=0;k<flame_lit.size();++k) {
+                        if (light_of[k]==SIZE_MAX) continue;
+                        const FlameLamp &other=flame_lamps_[flame_lit[k].lamp];
+                        const LampFlame &g=flames[other.first];
+                        if (g.shown!=f.shown || g.sheet!=f.sheet || g.folder!=f.folder) continue;
+                        if (const float d=d2(other.at,at); d<least) { twin=k; least=d; }
+                    }
+                    if (twin!=SIZE_MAX) {
+                        look::Lamp as=nearest[light_of[twin]].lamp;   // (a copy: the list grows)
+                        l.twin=true; l.took_reach=as.reach; l.took_power=(std::max)(as.colour[0],(std::max)(as.colour[1],as.colour[2]));
+                        as.at[0]=at.x; as.at[1]=at.y; as.at[2]=at.z; as.size=lamp.width;
+                        if (l.took_power>1e-4f) nearest.push_back({0.f,as,at,2});
                     } else if (l.on) {
-                        const float *colour=lamp.kind_reach>0 && lamp.kind_power>0 ? lamp.kind_colour : lamp.tint;
+                        const float *colour=lamp.kind_colour[0]+lamp.kind_colour[1]+lamp.kind_colour[2]>0 ? lamp.kind_colour : lamp.tint;
                         nearest.push_back({0.f,{{at.x,at.y,at.z},l.reach,{colour[0]*l.power,colour[1]*l.power,colour[2]*l.power},lamp.width},at,2});
                     }
                 }
                 // (one that is off and has no light of the game's: not lit)
-                flame_lit.erase(std::remove_if(flame_lit.begin(),flame_lit.end(),[](const FlameLit &l) { return !l.took && !l.on; }),flame_lit.end());
+                flame_lit.erase(std::remove_if(flame_lit.begin(),flame_lit.end(),[](const FlameLit &l) { return !l.took && !l.twin && !l.on; }),flame_lit.end());
             }
             if (look_used_.lamps_flames) {
                 flame_lamps_least_=(std::min)(flame_lamps_least_,uint32_t(flame_lit.size())); flame_lamps_most_=(std::max)(flame_lamps_most_,uint32_t(flame_lit.size()));
@@ -1514,10 +1539,12 @@ void look_lamps_frame(bool own) {
                     if (away>150.f) continue;
                     name(f.folder,a); name(f.tag,b); name(f.shown,c);
                     char took[160];
-                    const bool by_kind=lamp.kind_reach>0 && lamp.kind_power>0;
-                    const float *own_colour=by_kind ? lamp.kind_colour : lamp.tint;
-                    snprintf(took,sizeof took,"a light of its own, %s",by_kind ? "as the game lights its kind elsewhere" : "sized and coloured by its picture");
+                    const bool by_kind=lamp.kind_reach>0 && lamp.kind_power>0,kind_colour=lamp.kind_colour[0]+lamp.kind_colour[1]+lamp.kind_colour[2]>0;
+                    const float *own_colour=kind_colour ? lamp.kind_colour : lamp.tint;
+                    snprintf(took,sizeof took,"a light of its own, %s, %s",by_kind ? "as strong as the game lights its kind elsewhere" : "sized by its picture",
+                        kind_colour ? "in the game's colour for its kind" : "in its picture's colour");
                     if (l.took) snprintf(took,sizeof took,"NOT USED: the game's light for it or its twin's (reach %.1f, strength %.2f) stands at its flame",l.took_reach,l.took_power);
+                    if (l.twin) snprintf(took,sizeof took,"NOT USED: a light of its own, its nearest lit neighbour's of its kind as it is now (reach %.1f, strength %.2f)",l.took_reach,l.took_power);
                     // (its first picture as the game last drew it: how long ago, and how bright against its kind's brightest)
                     char last[64]="";
                     if (const auto d=flame_drawn_.find(f.id); d!=flame_drawn_.end()) {

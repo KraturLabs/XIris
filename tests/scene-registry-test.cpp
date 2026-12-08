@@ -167,17 +167,18 @@ int main(int argc,char **argv) {
             CHECK(flame_is_lamp(cc("hi12"),true,cc("tai\0")) && !flame_is_lamp(cc("hi12"),true,cc("lrnd")));
             // (a pool of lamplight the game paints round a lamp's foot is no lamp: Port Bastok's; the lamp over it is)
             CHECK(!flame_is_lamp(cc("twlt"),false,cc("twli")) && flame_is_lamp(cc("ligh"),true,cc("twli")));
-            // (the light the game gives a kind where it lights it: a hanging lamp's glow, a small flame by its texture's
-            // other kinds; none for a pillar's fire, which the game lights nowhere; no kind for a picture off the list)
+            // (the light the game gives a kind where it lights it: a hanging lamp's glow; none for a pillar's fire, which
+            // the game lights nowhere; no kind for a picture off the list)
             const FlameKindName *glow=flame_kind_of(cc("2ram"),false,cc("pame")),*flame=flame_kind_of(cc("hi12"),true,cc("fir0")),
                 *pillar=flame_kind_of(cc("twwl"),false,cc("twwl"));
-            CHECK(glow && glow->reach==4.5f && glow->power==5.f && flame && flame->reach==10.f && flame->power==6.f);
+            // (a hearth's flame: no strength from the torches painted with the same flame, their colour only)
+            CHECK(glow && glow->reach==4.5f && glow->power==5.f && flame && flame->reach==0.f && flame->power==0.f && flame->colour[0]==1.f);
             CHECK(pillar && pillar->reach==0.f && pillar->power==0.f && !flame_kind_of(cc("twlt"),false,cc("twli")));
             // (and its colour, the strongest part as 1: a lamp's warm light)
             CHECK(glow->colour[0]==1.f && glow->colour[1]>0.4f && glow->colour[1]<0.8f && glow->colour[2]<glow->colour[1] && pillar->colour[0]==0.f);
             for(const auto &k:kFlameKinds) {
                 const float most=(std::max)(k.colour[0],(std::max)(k.colour[1],k.colour[2]));
-                CHECK(most==(k.reach>0.f ? 1.f : 0.f) && k.colour[0]>=0.f && k.colour[1]>=0.f && k.colour[2]>=0.f);
+                CHECK((most==1.f || (most==0.f && k.reach==0.f)) && k.colour[0]>=0.f && k.colour[1]>=0.f && k.colour[2]>=0.f);
             }
             for(const auto &k:kFlameKinds) CHECK(k.reach>=0.f && k.reach<=60.f && k.power>=0.f && k.power<=60.f && (k.reach>0.f)==(k.power>0.f));
             // A lamp's light by its drawn size: the game's middle light at a middle lamp; a small flame about a third as
