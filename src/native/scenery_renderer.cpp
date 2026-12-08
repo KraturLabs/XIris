@@ -402,13 +402,14 @@ OwnOut ps_sun_own(OwnVertex o) {
  // The game's own picture of the water's surface, where it is not under the water (a ship's sea, at the level): no
  // colour of its own, so path tracing leaves it to the game's light, as it leaves the sea the game draws beyond it as
  // an effect (lit by ours, the piece was a paler rectangle in that sea, round the ship).
- if(water_size.z>.5 && deep<.05) { own_colour=0; deep=0; }
+ if(water_size.z>.5 && deep<.05) { own_colour=0; deep=-1; }
  const uint3 q=uint3(saturate(own_colour)*255+.5);
  r.lamps=uint2(q.x|(q.y<<8)|(q.z<<16)|(uint(saturate(v.fog)*255+.5)<<24),fog_marked(oct16(rn)));
  // (where it is a target: a ground layer blends it by its alpha, and leaves the alpha under it. A solid piece's alpha
- // (water.w) says how deep under the zone's water it lies, 0 for dry, as the root of its 64th: path tracing's water
- // mirror goes by it, look_bounce.hlsl.)
- r.paint=float4(saturate(own_colour),water.w>.5 ? sqrt(saturate(deep/64)) : r.color.a);
+ // (water.w) says how deep under the zone's water it lies, 0 for dry, as the root of its 64th, 254 255ths at most:
+ // path tracing's water mirror goes by it, look_bounce.hlsl. 1: the game's own picture of the sea, above: no mirror
+ // on it, nor on the wake the game lays over it.)
+ r.paint=float4(saturate(own_colour),water.w>.5 ? (deep<0 ? 1 : min(sqrt(saturate(deep/64)),254./255)) : r.color.a);
  return r;
 }
 // A cut-out (a tree, a fence) under our own light: ps_sun, and beside it its own card as our scenery writes its surface

@@ -10,8 +10,8 @@
   and on the sea the game draws as a moving sheet: Valkurm Dunes' open sea mirrored nothing beyond its lagoon, a
   straight line across the water. The mirror lies over the game's moving water instead of under it, and shows the sky
   as the game draws it, clouds and all, where that part of the sky is on screen.
-- The sea round a ship keeps the game's own light under path tracing. Lit by XIris it was a paler rectangle, 200 by 160
-  units, in the sea the game draws beyond it.
+- The sea round a ship keeps the game's own light under path tracing. Lit by XIris it showed a hard-edged patch beside
+  the hull, clearest at night.
 - Path tracing's surface reflections no longer turn the ground into a patchwork. Scenery with a built-in finish took
   under half the shine of scenery without one, so neighbouring ground pieces went from mirror to matte; stone with a
   finish now shines as unfinished scenery does, sand, soil and snow about two fifths of that, plants none. Mixed

@@ -863,6 +863,9 @@ bool truth_cover(int2 px, out float3 at) {
 bool truth_sheet(int2 px, out float3 at) {
     const float3 from = inverse_view[3].xyz;
     if (!(water_set.y > 0) || traced_job.y || !truth_cover(px, at) || !(from.y < at.y - 0.05)) return false;   // (+y is down)
+    // (not what the game lays over its own picture of the sea, a ship's wake over the sea round the ship: that sea is
+    // left to the game's light, its own colour's alpha 1, and a mirror on the wake alone was a pale strip beside the hull)
+    if ((traced_job.x & 768) == 768 && view_sun_depth[uint3(px, 0)] < 1 && view_paint[uint3(px, 0)].a > 0.998) return false;
     const float near = 0.02 + 0.0005 * length(at - from);
     float3 by;
     return (truth_cover(px + int2(0, 12), by) && abs(by.y - at.y) < near) || (truth_cover(px - int2(0, 12), by) && abs(by.y - at.y) < near);
@@ -1070,7 +1073,7 @@ bool truth_pixel(uint2 px, inout uint rng, uint bounces, bool cached, out float3
     if (!wet && !marked && (traced_job.x & 768) == 768 && water_set.y > 0 && !traced_job.y) {
         const float code = view_paint[uint3(px, 0)].a, deep = 64 * code * code;
         const float3 eye_at = inverse_view[3].xyz;
-        if (code > 0 && eye_at.y < p.y - deep - 0.05) {
+        if (code > 0 && code < 0.998 && eye_at.y < p.y - deep - 0.05) {   // (1: the game's own picture of the sea, no mirror)
             water_at = lerp(eye_at, p, saturate((p.y - deep - eye_at.y) / max(p.y - eye_at.y, 1e-4)));
             shallow = (l.x & 0xFFFFFF) ? smoothstep(0, 0.4, deep) : 1;
             wet = own_water = true;
