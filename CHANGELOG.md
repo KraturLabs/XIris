@@ -27,13 +27,18 @@
 - **Corners and creases are shaded.** Ambient Occlusion did very little under path tracing, so cave walls and rounded
   rock looked flat beside ray tracing. It now shades them about as much as ray tracing does. Ambient Occlusion (AO),
   AO Intensity and AO Radius now show under Path Tracing. With AO off nothing changes.
-- **The ground reflects evenly.** With Reflection Strength on, neighbouring pieces of ground went from mirror to matte
-  like a patchwork, and some textures showed squares of shine. Stone now shines the same everywhere, sand, soil and
-  snow less, plants not at all.
+- **No more patchwork in ground reflections.** With Reflection Strength on, neighbouring pieces of ground went from
+  mirror to matte, and some textures showed squares of shine. Each material still has its own shine: metal and ice the
+  most, stone in the middle, sand, soil and snow less, plants, fabric and paper none. What changed: stone that XIris
+  knows as stone now shines like the scenery around it, and a texture that mixes two materials blends softly from one
+  to the other. **Still being worked on:** ground XIris has no material for yet shines like stone, so a sand path can
+  still shine more than the sand beside it.
 - **Character Brightness changes the whole character.** Before, sunlit arms and faces hardly changed with it. It now
   starts at 100 %, which looks like the old 130 %; a value you set yourself is converted, so your characters look as
   they did.
 - No hard-edged patch of light on the sea beside a ship, which showed most at night.
+- **Still being worked on:** path tracing looks a little softer than Ray Tracing and Shadow Maps. Fine texture detail
+  is smoothed away along with the grain.
 
 ### FSR
 
@@ -45,6 +50,8 @@
 - **Far trees no longer flicker.** With Reduce Particle Ghosting on, leaves and the outlines of towers shimmered against
   the sky. The setting now leaves the sky alone, so a spell or particle seen straight against the sky no longer gets
   its help there.
+- **Still being worked on:** with path tracing, FSR is still softer than DLSS, more so at Balanced than at Native AA,
+  and Material Maps can make it softer still.
 
 ### Spells, flames and targets
 
@@ -101,13 +108,13 @@ off, nothing changes.
 
 - **Water (Trial).** In Windurst and 79 other zones the water is only painted onto the ground, so turning Baked Shading
   down thinned it, and 0 % left dry sand. With the trial on, that water stays whatever Baked Shading is set to. Path
-  tracing's Water Reflections then work on far more of the game's water, the open sea included (Valkurm Dunes' sea
-  reflected nothing past its lagoon, with a straight line across the water), and show the sky with its clouds. Not
-  finished: some water still reflects nothing (Bastok Markets' canal).
+  tracing's Water Reflections then reach more of the game's water, the open sea included (Valkurm Dunes' sea reflected
+  nothing past its lagoon, with a straight line across the water), and show the sky with its clouds. **Still being
+  worked on:** much of the game's water still reflects nothing (Bastok Markets' canal, for one).
 - **Flame-First Lamps (Trial).** Every fire, torch, candle and lamp gives light right at its flame: a hanging lamp's
   light sits in its glass, a tall pillar's in its fire. Lamps the game leaves dark are lit to match their lit
   neighbours, and come on and go off with the game's own lamps. A very strong lamp is toned down to the size of its
-  glow. Needs Ray-Traced Lamps on. Not finished: the strengths are a first version.
+  glow. Needs Ray-Traced Lamps on. **Still being worked on:** how strong each lamp is.
 
 ### Fixes
 
