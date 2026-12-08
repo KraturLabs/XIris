@@ -97,6 +97,7 @@ const std::unordered_map<std::string, Form> &commands() {
         { "lamps_own", cmd_switch("lamps") },
         { "lamps_body", cmd_switch("lamps body") }, { "lamps_crystals", cmd_switch("lamps crystals") },
         { "lamps_windows", cmd_switch("lamps windows") }, { "lamps_plants", cmd_switch("lamps plants") }, { "lamps_all", cmd_switch("lamps all") },
+        { "lamps_flames", cmd_switch("lamps flames") },
         { "lamp_strength", cmd_number("lamps strength") }, { "lamp_reach", cmd_number("lamps reach") }, { "lamp_size", cmd_number("lamps size") },
         { "lamps_far", cmd_number("lamps far") },
         { "spell_light", cmd_number("lamps spells") }, { "spell_reach", cmd_number("lamps spellreach") }, { "halos", cmd_number("lamps halos") },
@@ -529,6 +530,16 @@ std::vector<Row> traced(const C &c) {
 
 // The air (shafts, mist, streaks) is the helper's sun pass: it needs the sun's switch, not our own light. Lamp glow cards
 // are hidden only beside our own lamps (lamp_halo_card), which need our own light. The rest is any card's.
+// The Experimental tab: trials, off at first, beside what they would replace.
+std::vector<Row> experimental(const C &c) {
+    return {
+        toggle("lamps_flames", "Flame-First Lamps (Trial)", "Not finished. Every fire, torch, candle and lamp gives light at "
+            "its flame, where the game draws it, in the colour the game gives its kind, coming on and going off with the "
+            "game's own lamps. A lamp the game lights keeps that light; a very strong one is held to the size of its "
+            "painted glow. Needs Ray-Traced Lamps (Light tab). Off: lamp light as before.").off(!c.on("lamps_own")).rays(),
+    };
+}
+
 std::vector<Row> effects(const C &c) {
     const bool sun = c.on("sun");
     return {
@@ -754,6 +765,8 @@ const std::unordered_map<std::string, std::vector<Section>> &layouts() {
             { "Light in the Air", { "@effects", "shafts", ">shaft_strength" }, { "mist", "air_fog", "streaks" }, nullptr },
             { "Glows", { "glows", ">glows_still", "lamp_halos" }, {}, nullptr },
             { "Cel Shading", { "cel" }, { "cel_outline", "cel_width", "cel_detail", "cel_fade", "cel_shade", "cel_tones" }, nullptr } } },
+        { "experimental", {
+            { "Lamps", { "lamps_flames" }, {}, "Trials of new features, off at first. They may change or go away." } } },
         { "checks", {
             { "Views", { "@checks", "view", "traced_view", "ao_view", "lamps_balls", "material_check" }, {}, nullptr },
             { "Time of Day", { "sun_stage", ">sun_hour", "sun_run", ">sun_day_minutes" }, {}, nullptr },
@@ -782,7 +795,7 @@ double num(const Values &v, const std::string &key) {
 // The tabs: the word that opens each (/xiris <word>) and its title. Old words open where their settings are now (tab_of).
 const std::vector<Tab> &tabs() {
     static const std::vector<Tab> base = { { "display", "Display" }, { "lighting", "Lighting" }, { "dlss", "Upscaling" },
-        { "effects", "Effects" }, { "checks", "Diagnostics" }, { "vr", "VR", true } };
+        { "effects", "Effects" }, { "checks", "Diagnostics" }, { "experimental", "Experimental" }, { "vr", "VR", true } };
     static std::vector<Tab> cache;
     static unsigned gen = 0;
     return localized(base, cache, gen);
@@ -838,7 +851,7 @@ std::vector<Row> rows(const std::string &tab, const Values &v) {
     using Make = std::vector<Row> (*)(const C &);
     static const std::unordered_map<std::string, Make> build = { { "top", top }, { "display", display }, { "dlss", dlss },
         { "sun", sun }, { "bounce", bounce }, { "shade", shade }, { "lamps", lamps }, { "traced", traced }, { "effects", effects },
-        { "checks", checks }, { "vr", vr } };
+        { "checks", checks }, { "experimental", experimental }, { "vr", vr } };
     const auto lay = layouts().find(tab);
     if (lay == layouts().end() && !build.count(tab)) return {};
     // (the one this card runs: shadow maps in place of rays without them, rays in place of shadow maps without those)
@@ -934,7 +947,7 @@ std::vector<Row> rows(const std::string &tab, const Values &v) {
         if (r.kind == Kind::State && r.label.empty()) continue;
         // (in the headset: what it turns off greyed, with why on its line; the headset's own settings need the renderer's)
         // Rows marked any_card work on any card, with or without our own light: greyed by none of the makers' rules.
-        const bool needs_own = from == "bounce" || from == "shade" || from == "lamps" || from == "traced";
+        const bool needs_own = from == "bounce" || from == "shade" || from == "lamps" || from == "traced" || from == "experimental";
         const bool air = r.key == "shafts" || r.key == "shaft_strength" || r.key == "mist" || r.key == "air_fog" || r.key == "streaks";
         const bool soft = r.key == "sun_soft" || r.key == "sun_size";
         const bool missing = features && ((soft && !(features & look::SunSoft))
@@ -975,7 +988,7 @@ const std::vector<std::string> &order() {
         "sun_rock", "rock_soft", "sun_size", "sun_soft", "sun_maps", "sun_horizon_height", "sun_horizon", "sun_tilt", "night",
         "bounce_strength", "bounce_sky", "bounce_back", "bounce_colour", "bounce_lamp_strength",
         "cave_light", "min_light", "glow_light", "sun_bounce", "lamp_strength", "lamp_reach", "lamp_size", "lamps_far",
-        "lamps_body", "lamps_plants", "lamps_crystals", "lamps_windows", "lamps_all",
+        "lamps_body", "lamps_plants", "lamps_crystals", "lamps_windows", "lamps_all", "lamps_flames",
         "lamps_own", "ao_strength", "ao_radius", "dlss_effects",
         "traced_bounces", "traced_bodies", "traced_lamps", "traced_preset", "traced_shine", "traced_rough",
         "traced_dlss", "traced", "spell_light", "spell_reach", "paint_shade", "air_fog", "streaks", "halos", "mist",

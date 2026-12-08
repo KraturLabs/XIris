@@ -152,6 +152,53 @@ int main(int argc,char **argv) {
             CHECK(lamp_copy_place(pieces[3].world,pieces[5].world,at(pieces[3],spark),to) && close(to,at(pieces[5],spark)));
             XMFLOAT4X4 flat{}; CHECK(!lamp_copy_place(flat,pieces[4].world,spark,to));   // (a lit copy with no size: none)
         }
+        // Flame-first lamps (flame_table.hpp). The list: sorted, so its search finds every line; a street lamp's glow and
+        // the common flame are lamps, by what they show, their folder and sheet or flat; a chimney's smoke is not; a name
+        // the game ends with a zero byte is found as the list writes it.
+        {
+            const auto cc=[](const char *s) { return uint32_t(uint8_t(s[0]))|uint32_t(uint8_t(s[1]))<<8|uint32_t(uint8_t(s[2]))<<16|uint32_t(uint8_t(s[3]))<<24; };
+            for(size_t i=1;i<std::size(kFlameKinds);++i) {
+                const int c=memcmp(kFlameKinds[i-1].name,kFlameKinds[i].name,8);
+                CHECK(c<0 || (!c && kFlameKinds[i-1].sheet<kFlameKinds[i].sheet));
+            }
+            for(const auto &k:kFlameKinds) CHECK(k.name[8]==0 && k.sheet<=1);
+            CHECK(flame_is_lamp(cc("ltcu"),false,cc("ligh")) && !flame_is_lamp(cc("ltcu"),true,cc("ligh")));
+            CHECK(flame_is_lamp(cc("hi12"),true,cc("hi  ")) && !flame_is_lamp(cc("hi11"),true,cc("smk2")) && !flame_is_lamp(0,false,0));
+            CHECK(flame_is_lamp(cc("hi12"),true,cc("tai\0")) && !flame_is_lamp(cc("hi12"),true,cc("lrnd")));
+            // (a pool of lamplight the game paints round a lamp's foot is no lamp: Port Bastok's; the lamp over it is)
+            CHECK(!flame_is_lamp(cc("twlt"),false,cc("twli")) && flame_is_lamp(cc("ligh"),true,cc("twli")));
+            // (the light the game gives a kind where it lights it: a hanging lamp's glow; none for a pillar's fire, which
+            // the game lights nowhere; no kind for a picture off the list)
+            const FlameKindName *glow=flame_kind_of(cc("2ram"),false,cc("pame")),*flame=flame_kind_of(cc("hi12"),true,cc("fir0")),
+                *pillar=flame_kind_of(cc("twwl"),false,cc("twwl"));
+            // (a hearth's flame: no strength from the torches painted with the same flame, their colour only)
+            CHECK(glow && glow->reach==4.5f && glow->power==5.f && flame && flame->reach==0.f && flame->power==0.f && flame->colour[0]==1.f);
+            CHECK(pillar && pillar->reach==0.f && pillar->power==0.f && !flame_kind_of(cc("twlt"),false,cc("twli")));
+            // (a painted glow against a flame: a desk lamp's halo and a wall lamp's, a hearth's fire)
+            CHECK(flame_kind_of(cc("ltcu"),false,cc("lmp0"))->glow==1 && glow->glow==1 && flame->glow==0);
+            // (held to its glow, lamp_cap: a desk lamp's halo 5 units across holds the game's power 15 to 9 and leaves
+            // its reach; one 2 units across holds both; a torch's flame holds nothing; a street lamp is within)
+            { float r=9.f,p=15.f; lamp_cap(5.f,r,p); CHECK(r==9.f && fabsf(p-9.f)<1e-4f); }
+            { float r=9.f,p=15.f; lamp_cap(2.f,r,p); CHECK(fabsf(r-10.f*std::cbrt(0.4f))<1e-3f && fabsf(p-9.f*std::sqrt(0.4f))<1e-3f); }
+            { float r=9.f,p=11.25f; lamp_cap(1.23f,r,p); CHECK(r==9.f && p==11.25f); }
+            { float r=6.f,p=7.5f; lamp_cap(5.08f,r,p); CHECK(r==6.f && p==7.5f); }
+            // (and its colour, the strongest part as 1: a lamp's warm light)
+            CHECK(glow->colour[0]==1.f && glow->colour[1]>0.4f && glow->colour[1]<0.8f && glow->colour[2]<glow->colour[1] && pillar->colour[0]==0.f);
+            for(const auto &k:kFlameKinds) {
+                const float most=(std::max)(k.colour[0],(std::max)(k.colour[1],k.colour[2]));
+                CHECK((most==1.f || (most==0.f && k.reach==0.f)) && k.colour[0]>=0.f && k.colour[1]>=0.f && k.colour[2]>=0.f);
+            }
+            for(const auto &k:kFlameKinds) CHECK(k.reach>=0.f && k.reach<=60.f && k.power>=0.f && k.power<=60.f && (k.reach>0.f)==(k.power>0.f));
+            // A lamp's light by its drawn size: the game's middle light at a middle lamp; a small flame about a third as
+            // bright as a street lamp and reaching less than half as far; no size below 0.3 or above 16 units counts.
+            float reach=0,power=0,r2=0,p2=0;
+            lamp_of_size(kMiddleLamp,reach,power); CHECK(fabsf(reach-8.f)<1e-4f && fabsf(power-6.f)<1e-4f);
+            lamp_of_size(0.6f,reach,power); lamp_of_size(7.2f,r2,p2);
+            CHECK(power<p2 && reach<r2 && p2/power>3.f && p2/power<4.f && r2/reach>2.f && r2/reach<2.5f && p2>7.f && p2<7.5f && r2>8.5f && r2<9.5f);
+            lamp_of_size(0.f,reach,power); lamp_of_size(0.3f,r2,p2); CHECK(reach==r2 && power==p2 && power>1.f);
+            lamp_of_size(440.f,reach,power); lamp_of_size(16.f,r2,p2); CHECK(reach==r2 && power==p2 && power<11.f && reach<12.f);
+            lamp_of_size(NAN,reach,power); CHECK(fabsf(reach-8.f)<1e-4f && fabsf(power-6.f)<1e-4f);
+        }
         // A draw moved by a world offset: in the effect pass (identity view, the world matrix placing it in the camera's
         // space) the offset turns with the camera; in a pass whose view is the camera, it is the offset itself.
         {

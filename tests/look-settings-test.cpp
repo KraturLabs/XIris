@@ -834,6 +834,21 @@ int main() {
         // said where lamps are placed or added and it differs from the start.
         CHECK(LookOptions{}.lamps_plants == 0 && LookOptions{}.lamps_crystals == 1 && LookOptions{}.lamps_windows == 1);
         CHECK(look_values(LookOptions{}).find("\nlamps_plants=0\nlamps_crystals=1\nlamps_windows=1\n") != npos);
+        // Flame-first lamps, a trial: off at first and from XIris's start; with lamps as our own lights only.
+        CHECK(LookOptions{}.lamps_flames == 0 && look_start().lamps_flames == 0 && look_values(LookOptions{}).find("\nlamps_flames=0\n") != npos);
+        {
+            LookOptions lf = s;
+            CHECK(look_apply_command(lf, "sun on") && look_apply_command(lf, "sun own on") && look_apply_command(lf, "lamps off") &&
+                  look_apply_command(lf, "lamps flames on") && lf.lamps_flames == 1 && look_effective(lf).lamps_flames == 0);
+            CHECK(look_apply_command(lf, "lamps on") && look_effective(lf).lamps_flames == 1 &&
+                  look_describe(lf).find("every flame and lamp lit from its own picture (a trial)") != npos &&
+                  look_values(lf).find("\nlamps_flames=1\n") != npos);
+            LookOptions other = lf;
+            CHECK(look_apply_command(other, "lamps flames off") && other.lamps_flames == 0 && !(other == lf));
+            for (auto bad : {"lamps flames", "lamps flames maybe"}) {
+                LookOptions before = lf; CHECK(!look_apply_command(lf, bad) && lf == before);
+            }
+        }
         {
             LookOptions lg = s;
             CHECK(look_apply_command(lg, "sun on") && look_apply_command(lg, "sun own on") && look_apply_command(lg, "lamps on") &&
