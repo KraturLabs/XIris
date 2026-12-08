@@ -86,12 +86,19 @@ int main(int argc,char **argv) {
         map=water_map_build(faces);
         CHECK(map.levels==2 && map.at(5,5)==5.f);
         CHECK(water_map_build(square(0.f),8).empty());                            // wider than the limit: no map
-        {   // A level of 0 beside water with a level: that level's where its bed (here at 3) lies under it, else water at 0.
-            const auto beside=[&](float level) { auto f=square(0.f); for(auto g:square(level)) { g.a.x+=10; g.b.x+=10; g.c.x+=10; f.push_back(g); } return f; };
-            const WaterMap under=water_map_build(beside(2.f)), over=water_map_build(beside(7.8f));
-            CHECK(under.at(2,5)==2.f && under.at(15,5)==2.f && under.taken>0);    // its bed at 3 is under 2: the sea beside the sea
-            CHECK(over.at(2,5)==0.f && over.at(15,5)==7.8f && over.taken==0);     // its bed at 3 stands above 7.8: an upper pond
-            CHECK(water_map_build(square(0.f)).taken==0);                         // alone: water at 0
+        {   // A level of 0 beside water with a level. Its bed at 3 lies under 2: the sea beside the sea, and it takes 2.
+            // Its bed at 3 stands above 7.8: an upper pond, water at 0. A shore of its own at 0 (its bed from 0.5): its
+            // own water, whatever lies beside it. Taken whole once entered: its far end, bed at 1, with the rest.
+            const auto bed=[&](float level,float y,float x) { auto f=square(level); for(auto &g:f) { g.a.y=g.b.y=g.c.y=y; g.a.x+=x; g.b.x+=x; g.c.x+=x; } return f; };
+            const auto with=[&](std::vector<SceneViewWater> a,const std::vector<SceneViewWater> &b) { a.insert(a.end(),b.begin(),b.end()); return a; };
+            const WaterMap under=water_map_build(with(bed(0.f,3.f,0),bed(2.f,3.f,10))), over=water_map_build(with(bed(0.f,3.f,0),bed(7.8f,9.f,10)));
+            CHECK(under.at(2,5)==2.f && under.at(15,5)==2.f && under.taken>0);
+            CHECK(over.at(2,5)==0.f && over.at(15,5)==7.8f && over.taken==0);
+            const WaterMap shore=water_map_build(with(bed(0.f,0.5f,0),bed(-0.7f,0.5f,10)));
+            CHECK(shore.at(2,5)==0.f && shore.at(15,5)==-0.7f && shore.taken==0);
+            const WaterMap whole=water_map_build(with(with(bed(0.f,5.f,0),bed(0.f,3.f,-10)),bed(4.f,5.f,10)));
+            CHECK(whole.at(2,5)==4.f && whole.at(-8,5)==4.f && whole.at(15,5)==4.f);   // (the far end stands a unit over the water: dry)
+            CHECK(water_map_build(square(0.f)).taken==0);                              // alone: water at 0
         }
     }
     // A model the game freed while it waited for its textures (Escha - Zi'Tah): a slot that cannot be read or holds

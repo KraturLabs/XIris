@@ -29,8 +29,12 @@ struct WaterMap {
 // round it, tried against the face from above). Two levels over one square: the lower water's, so the higher one's bank
 // is not taken for its bed. Nothing where the faces span more than `limit` units either way (not a zone's water).
 // A level of 0 is also what an object says when it gives none (Valkurm's outer sea, 3.9 under its level-0 pieces: its
-// tint a hard line along the coast). So such a square takes the level of the water it touches, the nearest first,
-// where its own bed lies under that level; touching none, it is water at 0 (Windurst's ponds).
+// tint a hard line along the coast; Buburimu's, 20 under them; in Bastok Markets the lower canal's). So each body of
+// such squares (joined edge to edge) takes the level of the water it touches, the nearest first: entered where its bed
+// lies under that level, and then whole (a square of it that stands over the level is simply not under water). Not a
+// body with a shore of its own at 0 (its shallowest bed within a unit or so of 0: Bastok's upper canal beside the
+// lower); and a body that touches no water with a level is water at 0 (Windurst's ponds, Port Windurst's sea: the
+// paint on their beds darkens at 0).
 inline WaterMap water_map_build(const std::vector<SceneViewWater> &faces, int limit = 4096) {
     WaterMap map;
     float low_x = 1e30f, low_z = 1e30f, high_x = -1e30f, high_z = -1e30f;
@@ -79,26 +83,54 @@ inline WaterMap water_map_build(const std::vector<SceneViewWater> &faces, int li
         if (std::find(seen.begin(), seen.end(), f.level) == seen.end() && seen.size() < 4096) seen.push_back(f.level);
     }
     map.levels = unsigned(seen.size());
-    // The squares without a level of their own: outward from the water that has one, a square at a time.
-    std::vector<uint32_t> front;
+    // The bodies of squares without a level of their own, and each one's shallowest bed.
+    std::vector<uint32_t> body(map.level.size(), UINT32_MAX), front;
+    std::vector<uint8_t> own, entered;   // a body: has a shore of its own at 0; has taken a level
+    static constexpr int step[4][2]{{1, 0}, {-1, 0}, {0, 1}, {0, -1}};
+    const auto level_less = [&](size_t i) { return map.level[i] == WaterMap::kNone && unset[i] != WaterMap::kNone; };
+    for (size_t first = 0; first < map.level.size(); ++first) {
+        if (!level_less(first) || body[first] != UINT32_MAX) continue;
+        const uint32_t id = uint32_t(own.size());
+        float shallow = WaterMap::kNone;
+        front.assign(1, uint32_t(first));
+        body[first] = id;
+        for (size_t at = 0; at < front.size(); ++at) {
+            const uint32_t i = front[at];
+            shallow = (std::min)(shallow, unset[i]);
+            const int x = int(i % uint32_t(map.width)), z = int(i / uint32_t(map.width));
+            for (const auto &s : step) {
+                const int nx = x + s[0], nz = z + s[1];
+                if (nx < 0 || nz < 0 || nx >= map.width || nz >= map.height) continue;
+                const size_t n = size_t(nz) * map.width + nx;
+                if (!level_less(n) || body[n] != UINT32_MAX) continue;
+                body[n] = id;
+                front.push_back(uint32_t(n));
+            }
+        }
+        own.push_back(shallow >= -1.f && shallow <= 1.5f);
+        entered.push_back(0);
+    }
+    // Outward from the water that has a level, a square at a time.
+    front.clear();
     for (size_t i = 0; i < map.level.size(); ++i)
         if (map.level[i] != WaterMap::kNone) front.push_back(uint32_t(i));
     for (size_t at = 0; at < front.size(); ++at) {
         const uint32_t i = front[at];
         const int x = int(i % uint32_t(map.width)), z = int(i / uint32_t(map.width));
-        static constexpr int step[4][2]{{1, 0}, {-1, 0}, {0, 1}, {0, -1}};
         for (const auto &s : step) {
             const int nx = x + s[0], nz = z + s[1];
             if (nx < 0 || nz < 0 || nx >= map.width || nz >= map.height) continue;
             const size_t n = size_t(nz) * map.width + nx;
-            if (map.level[n] != WaterMap::kNone || unset[n] == WaterMap::kNone || unset[n] < map.level[i] - 0.5f) continue;
+            if (!level_less(n) || own[body[n]]) continue;
+            if (!entered[body[n]] && unset[n] < map.level[i] - 0.5f) continue;
+            entered[body[n]] = 1;
             map.level[n] = map.level[i];
             ++map.taken;
             front.push_back(uint32_t(n));
         }
     }
     for (size_t i = 0; i < map.level.size(); ++i)
-        if (map.level[i] == WaterMap::kNone && unset[i] != WaterMap::kNone) map.level[i] = 0.f;
+        if (level_less(i)) map.level[i] = 0.f;
     return map;
 }
 }
