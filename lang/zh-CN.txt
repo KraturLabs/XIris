@@ -311,7 +311,9 @@ How blurred reflections are: 5% a mirror, 100% matte.=控制反射清晰度：5%
 Reflections by Surface=按材质区分反射
 Floors take the full strength, walls a quarter, grass and moss none, and dark surfaces more than pale ones. Off: every surface alike.=地面全强度、墙面 1/4、草地苔藓无反射、深色表面反射更强。关闭则所有表面一视同仁。
 Water Reflections=水面实时反射
-Water reflects the sky, the shore and buildings, more the flatter you look across it. So far only in zones built with water planes (Bastok Markets).=水面反射天空、岸边与建筑，掠射角度下更明显（目前仅支持含水平面的区域，如巴斯托克商业区）。
+Water reflects the sky, the shore and buildings, more the flatter you look across it. On all water with Water on; without it only in zones built with water planes (Bastok Markets).=水面反射天空、岸边与建筑，掠射角度下更明显。开启“水体”后适用于所有水面；关闭时仅支持含水平面的区域（如巴斯托克商业区）。
+Water=水体
+XIris draws the water wherever the game has water: the ground under it loses the darkness the game painted there and shows through the water, darker and bluer the deeper. 0%: the game's painted water.=在游戏标记为水域的所有地方由 XIris 绘制水体：去除游戏在水下地面上绘制的暗色，并让水下地面随深度变得更暗、更蓝。0% 为游戏原本绘制的水。
 Detailed Characters in Reflections=反射中显示精细角色
 Reflections show characters with their own textures and gear, and lantern flares and spell glows. Off: a character as a figure in one color.=在反射中完整显示角色贴图、装备、灯焰与魔法光效。关闭则仅显示纯色剪影。
 

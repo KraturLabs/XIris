@@ -2,6 +2,12 @@
 
 ## Unreleased
 
+- **Water** (Surfaces tab; off at start): XIris draws the water wherever the game has water. The game marks its water in
+  every zone (where characters wade and splash); under that level the ground loses the darkness the game painted on it
+  and shows through the water, clear in the shallows, darker and bluer the deeper. In Windurst that painted darkness was
+  the only water there was, so Baked Shading below 100% thinned it and at 0% left dry sand; with Water on it stays at
+  any Baked Shading. Water Reflections (path tracing) now mirrors on all such water, not only in zones built with
+  water planes. With ray tracing or path tracing.
 - Spells that paint a glow onto the ground (Stone, Stonega, Raise, Blizzard IV and V, Gravity, Meteor, Comet and others)
   no longer light rubble, steps and walls away from the spell. The painted ground counted as glowing pieces of the spell,
   so floor pieces near the target became pale lights of their own, some at the top strength: Stone on an enemy in

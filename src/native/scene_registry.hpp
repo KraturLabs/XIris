@@ -3,6 +3,7 @@
 #include "scenery_assets.hpp"
 #include "zone_environment.hpp"
 #include "scene_view_query.hpp"
+#include "water_map.hpp"
 #include "actor_view_fade.hpp"
 #include <atomic>
 #include <cmath>
@@ -282,6 +283,9 @@ struct SceneRegistry {
     SceneryInputLayout input_layout{};
     SceneViewLayout view_layout{};
     SceneViewGrid view_grid{};
+    // The zone's water from above (water_map.hpp), made with each collision snapshot; its generation tells a new one.
+    WaterMap water_map{}; uint64_t water_generation=0;
+    std::vector<WaterBox> water_boxes;   // ... and as boxes (path tracing's water mirror)
     bool view_requested=false, view_ready=false;
 #ifdef XI12_SCENE_DEBUG
     // outside-keep.flag beside the DLL (inspection build): a piece wholly outside a view is not counted as decided, so

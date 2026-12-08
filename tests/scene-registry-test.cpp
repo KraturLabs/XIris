@@ -71,6 +71,29 @@ void *map_image(const char *path) {
     return memory;
 }
 int main(int argc,char **argv) {
+    {   // The zone's water: an object's level from its flags word, the map from above, its boxes.
+        CHECK(scene_view_water_level(0)==0.f && scene_view_water_level(0xFC00003Fu)==0.f);   // (the bits beside the level)
+        CHECK(scene_view_water_level((uint32_t(1997)&0xFFFFFu)<<6)==1997.f/256 && scene_view_water_level((uint32_t(-512)&0xFFFFFu)<<6)==-2.f);
+        CHECK(water_map_build({}).empty() && water_map_boxes(WaterMap{}).empty());
+        const auto square=[](float level) { return std::vector<SceneViewWater>{{{0,3,0},{10,3,0},{0,3,10},level},{{10,3,0},{10,3,10},{0,3,10},level}}; };
+        auto faces=square(0.f);
+        WaterMap map=water_map_build(faces);
+        CHECK(!map.empty() && map.faces==2 && map.levels==1 && map.origin_x==-2.f && map.origin_z==-2.f);
+        CHECK(map.at(5,5)==0.f && map.at(0.5f,9.5f)==0.f);                       // over the water
+        CHECK(map.at(-0.5f,5)==0.f && map.at(11.5f,5)==0.f && map.at(5,-1.5f)==0.f);   // the squares within a unit of its edge
+        CHECK(map.at(12.5f,5)==WaterMap::kNone && map.at(5,12.5f)==WaterMap::kNone && map.at(-2.5f,5)==WaterMap::kNone && map.at(500,5)==WaterMap::kNone);   // farther: none
+        for(const auto &f:square(5.f)) faces.push_back(f);                        // two levels over one place: the lower water's (+y is down)
+        map=water_map_build(faces);
+        CHECK(map.levels==2 && map.at(5,5)==5.f);
+        CHECK(water_map_build(square(0.f),8).empty());                            // wider than the limit: no map
+        auto far_faces=square(0.f); for(auto f:square(1.f)) { f.a.x+=300; f.b.x+=300; f.c.x+=300; far_faces.push_back(f); }
+        const auto boxes=water_map_boxes(water_map_build(far_faces));
+        CHECK(boxes.size()==2);                                                   // a box a tile and level, close round its water
+        for(const auto &b:boxes) {
+            const float x=b.level==0.f ? 0.f : 300.f;
+            CHECK((b.level==0.f || b.level==1.f) && b.box[0]<=x && b.box[0]>=x-2 && b.box[2]>=x+10 && b.box[2]<=x+12 && b.box[1]<=0 && b.box[3]>=10 && b.box[3]<=12);
+        }
+    }
     // A model the game freed while it waited for its textures (Escha - Zi'Tah): a slot that cannot be read or holds
     // no pointer counts as ready (the model is read again), the reread gives 0 (changed), and a scene read that faults in the
     // game's memory drops our scene, never the game.

@@ -106,7 +106,7 @@ const std::unordered_map<std::string, Form> &commands() {
         { "traced_lamps", cmd_number("traced lamps") }, { "traced_preset", cmd("traced preset", word(0, { "default", "d", "e", "f" }, "default")) },
         { "traced_regen", cmd_switch("traced regen") },
         { "traced_shine", cmd_number("traced shine") },
-        { "traced_rough", cmd_number("traced rough") }, { "traced_surfaces", cmd_switch("traced surfaces") }, { "traced_water", cmd_number("traced water") },
+        { "traced_rough", cmd_number("traced rough") }, { "traced_surfaces", cmd_switch("traced surfaces") }, { "traced_water", cmd_number("traced water") }, { "water", cmd_number("water") },
         { "traced_screen", cmd_switch("traced screen") }, { "material_maps", cmd_number("traced maps") },
         { "shafts", cmd_switch("shafts") }, { "glows", cmd_switch("glows") }, { "glows_still", cmd_switch("glows still") },
         { "lamp_halos", cmd_switch("glows lamps") }, { "shaft_strength", cmd_number("shafts strength") }, { "air_fog", cmd_number("shafts fog") },
@@ -519,8 +519,12 @@ std::vector<Row> traced(const C &c) {
             .indent(2).off(off || !shine),
         toggle("traced_surfaces", "Reflections by Surface", "Floors take the full strength, walls a quarter, grass and moss "
             "none, and dark surfaces more than pale ones. Off: every surface alike.").indent(2).off(off || !shine),
+        slider("water", "Water", 0, 100, PCT, 100, "XIris draws the water wherever the game has water: the ground under it "
+            "loses the darkness the game painted there and shows through the water, darker and bluer the deeper. 0%: the "
+            "game's painted water."),
         slider("traced_water", "Water Reflections", 0, 100, PCT, 100, "Water reflects the sky, the shore and buildings, more "
-            "the flatter you look across it. So far only in zones built with water planes (Bastok Markets).").indent(1).off(off),
+            "the flatter you look across it. On all water with Water on; without it only in zones built with water planes "
+            "(Bastok Markets).").indent(1).off(off),
         toggle("traced_screen", "Detailed Characters in Reflections", "Reflections show characters with their own textures "
             "and gear, and lantern flares and spell glows. Off: a character as a figure in one color.")
             .indent(2).off(off || (!shine && c.num("traced_water") == 0)),
@@ -741,6 +745,7 @@ const std::unordered_map<std::string, std::vector<Section>> &layouts() {
             { "Characters", { "traced_bodies", "glow_light" }, {}, nullptr } } },
         { "surfaces", {
             { "Materials", { "material_maps" }, {}, nullptr },
+            { "Water", { "water" }, {}, nullptr },
             { "Reflections", { "traced_shine", ">traced_rough", ">traced_surfaces", "traced_water", ">traced_screen" }, {}, nullptr } } },
         { "quality", {
             { "Path Tracing", { "traced_dlss", "traced_bounces" }, { "traced_lamps", "traced_preset", "traced_regen" }, nullptr } } },
@@ -979,7 +984,7 @@ const std::vector<std::string> &order() {
         "lamps_own", "ao_strength", "ao_radius", "dlss_effects",
         "traced_bounces", "traced_bodies", "traced_lamps", "traced_preset", "traced_shine", "traced_rough",
         "traced_dlss", "traced", "spell_light", "spell_reach", "paint_shade", "air_fog", "streaks", "halos", "mist",
-        "traced_surfaces", "traced_screen", "traced_water", "traced_regen", "material_maps", "ao", "shaft_strength", "shafts",
+        "traced_surfaces", "traced_screen", "traced_water", "water", "traced_regen", "material_maps", "ao", "shaft_strength", "shafts",
         "glows_still", "glows", "lamp_halos", "sun_own",
         "sun_strength", "sun_darkness", "sun_characters_shade", "sun", "upscaler", "dlss", "vr_dlss", "vr_edge", "vr_spacewarp", "framegen_by",
         "framegen", "show_fps", "panel_size" };

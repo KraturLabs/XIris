@@ -1402,6 +1402,9 @@ int main() {
               look_values(w).find("\nhalos=0.500\n") != std::string::npos && look_apply_command(w, "lamps halos 0"));
         CHECK(start.traced_water == 0.f && look_apply_command(w, "traced water 0.7") && w.traced_water == 0.7f && !look_apply_command(w, "traced water 2") &&
               look_values(w).find("\ntraced_water=0.700\n") != std::string::npos && look_apply_command(w, "traced water 0"));
+        // XIris's own water: none at start.
+        CHECK(start.water == 0.f && look_apply_command(w, "water 0.6") && w.water == 0.6f && !look_apply_command(w, "water 2") &&
+              look_values(w).find("\nwater=0.600\n") != std::string::npos && look_apply_command(w, "water 0"));
         CHECK(start.material_maps == 0.f && look_apply_command(w, "traced maps 1.5") && w.material_maps == 1.5f && !look_apply_command(w, "traced maps 4") &&
               look_values(w).find("\nmaterial_maps=1.500\n") != std::string::npos && look_apply_command(w, "traced maps 0"));
         CHECK(start.material_check == 0 && look_apply_command(w, "traced mapscheck on") && w.material_check == 1 &&

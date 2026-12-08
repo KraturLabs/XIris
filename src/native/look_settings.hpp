@@ -305,6 +305,12 @@ struct LookOptions {
     // "water...": Bastok Markets); where the water is the game's effect alone (Windurst Waters) there is no mirror yet.
     // 0 none (the start), to 1.
     float traced_water = 0.f;
+    // XIris's own water, with our own light: where the game marks water (the zone's water map, water_map.hpp: what it
+    // wades and splashes by), the ground under the water's level loses the darkness the game painted on it (its only
+    // water in Windurst) and shows through the water above it, darker and bluer the deeper; path tracing's water mirror
+    // (traced_water) then lies on every such water, not only on the zones' water planes. 0 none (the start: the game's
+    // painted water, which Baked Shading takes out with the rest), to 1.
+    float water = 0.f;
     // Material maps (material_maps.hpp, Vana Client-compatible material pack read from `native.material_pack`): with our own light,
     // our scenery's textures take the pack's relief in the sun and moon, and its bent normal goes to path tracing's lamps,
     // bounces, mirrors and grain remover; with surface shine, each texel's roughness makes its mirror sharper or blurrier,
@@ -402,7 +408,7 @@ inline bool LookOptions::operator==(const LookOptions &o) const {
         && vsync == o.vsync && fps_limit == o.fps_limit && fps_background == o.fps_background && cutscene_speed == o.cutscene_speed && framegen == o.framegen && framegen_by == o.framegen_by && game_shadows == o.game_shadows && detail == o.detail && aniso == o.aniso && sun_tilt == o.sun_tilt && sharpen == o.sharpen && cel == o.cel && cel_outline == o.cel_outline && cel_width == o.cel_width && cel_detail == o.cel_detail && cel_fade == o.cel_fade && cel_shade == o.cel_shade && cel_tones == o.cel_tones && night == o.night && bodies_pixel == o.bodies_pixel && dlss_effects == o.dlss_effects && mist == o.mist
         && traced == o.traced && traced_bounces == o.traced_bounces && traced_characters == o.traced_characters && traced_view == o.traced_view
         && traced_lamps == o.traced_lamps && traced_preset == o.traced_preset && spell_light == o.spell_light && spell_reach == o.spell_reach
-        && traced_shine == o.traced_shine && traced_rough == o.traced_rough && traced_dlss == o.traced_dlss && traced_surfaces == o.traced_surfaces && traced_screen == o.traced_screen && traced_water == o.traced_water
+        && traced_shine == o.traced_shine && traced_rough == o.traced_rough && traced_dlss == o.traced_dlss && traced_surfaces == o.traced_surfaces && traced_screen == o.traced_screen && traced_water == o.traced_water && water == o.water
         && material_maps == o.material_maps && material_check == o.material_check
         && traced_sky == o.traced_sky;
 }
