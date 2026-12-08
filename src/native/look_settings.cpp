@@ -193,6 +193,7 @@ void look_read_ini(LookOptions &o, const std::function<std::string(const char *k
         {"native.rt_lamps_balls", "off", "on", &LookOptions::lamps_balls}, {"native.rt_lamps_all", "off", "on", &LookOptions::lamps_all},
         {"native.rt_lamps_single", "off", "on", &LookOptions::lamps_single},
         {"native.rt_lamps_models", "off", "on", &LookOptions::lamps_models},
+        {"native.rt_lamps_flames", "off", "on", &LookOptions::lamps_flames},
         {"native.rt_lamps_plants", "off", "on", &LookOptions::lamps_plants},
         {"native.rt_lamps_crystals", "off", "on", &LookOptions::lamps_crystals},
         {"native.rt_lamps_windows", "off", "on", &LookOptions::lamps_windows},
@@ -486,6 +487,8 @@ bool look_apply_command(LookOptions &o, const char *line) {
         ok = flag(count, "off", "on", next.lamps_single);
     } else if (n == 3 && is(verb, "lamps") && is(word, "models")) {   // ... lanterns the game leaves dark lit as their lit copies
         ok = flag(count, "off", "on", next.lamps_models);
+    } else if (n == 3 && is(verb, "lamps") && is(word, "flames")) {   // ... every flame and lamp lit from its own picture (a trial)
+        ok = flag(count, "off", "on", next.lamps_flames);
     } else if (n == 3 && is(verb, "lamps") && is(word, "plants")) {   // ... glowing plants and mushrooms are lamps too
         ok = flag(count, "off", "on", next.lamps_plants);
     } else if (n == 3 && is(verb, "lamps") && is(word, "crystals")) {   // ... crystals are lamps
@@ -814,6 +817,7 @@ std::string look_describe(const LookOptions &o) {
         if (o.lamps_place) s += ", each lamp's light at the lamp you see";
         if (o.lamps_add) s += o.lamps_single ? ", lamps without a light given one (one light a lamp)" : ", lamps without a light given one";
         if (o.lamps_models) s += ", lanterns the game leaves dark lit as their lit copies";
+        if (o.lamps_flames) s += ", every flame and lamp lit from its own picture (a trial)";
         if (o.lamps_balls) s += ", lamp lights shown as balls (a check)";
         if (o.lamps_body) s += ", lamps lighting their own lantern";
         if (o.lamps_place || o.lamps_add) {   // which glowing things count as lamps
@@ -1032,10 +1036,10 @@ std::string look_values(const LookOptions &o) {
              o.traced_surfaces, o.streaks, o.traced_screen, o.halos, o.traced_water, o.lamps_far, o.cel, o.cel_outline, o.cel_width, o.cel_detail, o.cel_fade, o.cel_shade, o.cel_tones);
     char maps[640];   // (the held time of day added: room to spare)
     snprintf(maps, sizeof maps, "material_maps=%.3f\nmaterial_check=%u\nfps_limit=%u\nfps_background=%u\ncutscene_speed=%u\nframegen=%u\nvr_spacewarp=%u\n"
-             "preset=%u\npreset_keys=%s\nupscaler=%u\nframegen_by=%u\ntraced_regen=%u\nsun_stage=%u\nsun_hour=%.3f\nsun_run=%u\nsun_day_minutes=%.3f\nsun_maps=%u\n",
+             "preset=%u\npreset_keys=%s\nupscaler=%u\nframegen_by=%u\ntraced_regen=%u\nsun_stage=%u\nsun_hour=%.3f\nsun_run=%u\nsun_day_minutes=%.3f\nsun_maps=%u\nlamps_flames=%u\n",
              o.material_maps, o.material_check, o.fps_limit, o.fps_background, o.cutscene_speed, o.framegen, o.vr_spacewarp,
              look_preset_of(o), look_preset_keys(), o.upscaler, o.framegen_by, o.traced_regen, o.sun_stage, o.sun_hour, o.sun_run, o.sun_day_minutes,
-             o.sun_maps);
+             o.sun_maps, o.lamps_flames);
     std::string on, off;   // what the chosen diagnostics check holds (the panel's Diagnostics tab says so)
     look_check_holds(o, on, off);
     return std::string(s) + more + maps + "check_on=" + on + "\ncheck_off=" + off + "\n";

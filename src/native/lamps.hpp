@@ -1,5 +1,6 @@
 #pragma once
 #include "scenery_assets.hpp"
+#include "flame_table.hpp"
 #include <cstdio>
 #include <memory_resource>
 #include <unordered_map>
@@ -45,6 +46,7 @@ struct LampFlame {
     bool ran=false;                    // the game has run it (or a copy of it) since the zone was entered
     bool learned=false;                // a town part's, and in the file of what earlier sessions learned (or from it)
     uint8_t glow=GlowLamp;             // what it is painted as (LampGlow; a lamp where its file was not read whole)
+    bool lamp=false;                   // a flame or a lamp by the whole game's list (flame_is_lamp; look's lamps_flames)
     // The light the game gives this flame's lamp when its part of the town is loaded, at full strength (power 0: none
     // known): its reach, its power, its colour, and whether it has no schedule (lit by day as at night). Our lamp for
     // it carries this light while the part is not loaded.
