@@ -862,7 +862,8 @@ bool truth_cover(int2 px, out float3 at) {
 }
 bool truth_sheet(int2 px, out float3 at) {
     const float3 from = inverse_view[3].xyz;
-    if (!(water_set.y > 0) || traced_job.y || !truth_cover(px, at) || !(from.y < at.y - 0.05)) return false;   // (+y is down)
+    if ((traced_job.x & 768) != 768 || !(water_set.y > 0) || traced_job.y || !truth_cover(px, at) || !(from.y < at.y - 0.05))
+        return false;   // (the game's water, a trial; +y is down)
     // (not what the game lays over its own picture of the sea, a ship's wake over the sea round the ship: that sea is
     // left to the game's light, its own colour's alpha 1, and a mirror on the wake alone was a pale strip beside the hull)
     if ((traced_job.x & 768) == 768 && view_sun_depth[uint3(px, 0)] < 1 && view_paint[uint3(px, 0)].a > 0.998) return false;
@@ -933,7 +934,7 @@ float3 truth_seen(float3 from, float3 way, inout uint rng, out float far, float 
         return tint * max(least.w * bounce_read(at, -way, -way).rgb, least.rgb);
     }
     if (unlit) return 0;
-    if (!s.met) return truth_sky_shown(way);
+    if (!s.met) return (traced_job.x & 512) ? truth_sky_shown(way) : truth_sky(way);   // (the game's water, a trial)
     if (s.back) return 0;
     const float3 at = from + way * s.t;
     const float off = 0.02 + 0.002 * s.t;
@@ -1262,7 +1263,7 @@ bool truth_pixel(uint2 px, inout uint rng, uint bounces, bool cached, out float3
     albedo = lerp(0.5, 0.5 * own * (1 - mirror), keep);
     specular = mirror > 0 ? mirror * keep : truth_specular(0.04, 1, dot(n, toward));
     if (own_water) { albedo = lerp(0.5, 0.5 * own, keep) * (1 - mirror); specular = mirror; }
-    if (wet) mirrored = (own_water ? mirror : mirror * keep) * (traced_job.y ? 1 : (1 - inside) * (1 - glowing)) * seen;
+    if (wet && (traced_job.x & 512)) mirrored = (own_water ? mirror : mirror * keep) * (traced_job.y ? 1 : (1 - inside) * (1 - glowing)) * seen;
     normal = n;
     return true;
 }

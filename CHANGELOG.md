@@ -2,14 +2,13 @@
 
 ## Unreleased
 
-- Water under XIris's light. The game marks where its water is (where characters wade and splash). Under that
-  level the scenery now keeps the colours the game painted there, whatever Baked Shading is set to: in Windurst and 79
-  other zones that painted darkness is the only water there is, so Baked Shading below 100% thinned it and 0% left dry
-  sand. With ray tracing or path tracing.
-- Water Reflections (path tracing) mirrors on all the water the game marks, not only in zones built with water planes,
-  and on the sea the game draws as a moving sheet: Valkurm Dunes' open sea mirrored nothing beyond its lagoon, a
-  straight line across the water. The mirror lies over the game's moving water instead of under it, and shows the sky
-  as the game draws it, clouds and all, where that part of the sky is on screen.
+- **Water (Trial)**, on the Experimental tab, off at first (ray tracing or path tracing). The game marks where its water
+  is (where characters wade and splash). With it on, the colours the game paints under that level stay whatever Baked
+  Shading is set to: in Windurst and 79 other zones that paint is the only water there is, so Baked Shading below 100%
+  thinned it and 0% left dry sand. Water Reflections (path tracing) then mirror on all the water the game marks, not
+  only in zones built with water planes, and on the sea the game draws as a moving sheet (Valkurm Dunes' open sea
+  mirrored nothing beyond its lagoon: a straight line across the water). The mirror lies over the game's moving water
+  instead of under it, and shows the sky as the game draws it, clouds and all, where that part of the sky is on screen.
 - The sea round a ship keeps the game's own light under path tracing. Lit by XIris it showed a hard-edged patch beside
   the hull, clearest at night.
 - Path tracing's surface reflections no longer turn the ground into a patchwork. Scenery with a built-in finish took

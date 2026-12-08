@@ -203,6 +203,12 @@ struct LookOptions {
     // flame's place, its colour and its share of full strength as the game draws it, its reach and power by its drawn
     // size (lamp_of_size). A light the game hangs within 4 units of it gives way to it. One not drawn yet stays as above.
     uint32_t lamps_flames = 0;
+    // The game's water, a trial (with our own light): where the game marks water (the zone's water map, water_map.hpp:
+    // what characters wade and splash by), the colours the game paints under the water's level stay whatever Baked
+    // Shading says (they are the game's water in Windurst and 79 other zones), and path tracing's water mirror lies on
+    // all such water, the sea the game draws as a moving sheet included. Off: the water mirror on the game's water
+    // planes only, as before.
+    uint32_t water = 0;
     // With lamps as our own lights: a lantern's glass (its own surface, SceneRegistry::lamp_glass) takes its lamp's light
     // evenly whichever way it faces, as lit by the flame inside it (the game lit it from outside, its light hung below).
     // The hood or housing beside it keeps ordinary light.
@@ -398,7 +404,7 @@ inline bool LookOptions::operator==(const LookOptions &o) const {
         && sun_stage == o.sun_stage && sun_hour == o.sun_hour && sun_run == o.sun_run && sun_day_minutes == o.sun_day_minutes && eyes == o.eyes && eyes_strength == o.eyes_strength && eyes_speed == o.eyes_speed
         && ao == o.ao && ao_strength == o.ao_strength && ao_radius == o.ao_radius && ao_view == o.ao_view && ao_bodies == o.ao_bodies
         && shafts == o.shafts && shaft_strength == o.shaft_strength && glows == o.glows && glows_still == o.glows_still && lamp_halos == o.lamp_halos
-        && sun_turned == o.sun_turned && sun_turned_gate == o.sun_turned_gate && sun_own == o.sun_own && sun_rock == o.sun_rock && rock_soft == o.rock_soft && plant_self == o.plant_self && lamps_place == o.lamps_place && lamps_add == o.lamps_add && lamps_balls == o.lamps_balls && lamps_all == o.lamps_all && lamps_single == o.lamps_single && lamps_models == o.lamps_models && lamps_flames == o.lamps_flames && lamps_plants == o.lamps_plants && lamps_crystals == o.lamps_crystals && lamps_windows == o.lamps_windows && lamps_body == o.lamps_body && lamps_far == o.lamps_far && lamps_enclosed == o.lamps_enclosed
+        && water == o.water && sun_turned == o.sun_turned && sun_turned_gate == o.sun_turned_gate && sun_own == o.sun_own && sun_rock == o.sun_rock && rock_soft == o.rock_soft && plant_self == o.plant_self && lamps_place == o.lamps_place && lamps_add == o.lamps_add && lamps_balls == o.lamps_balls && lamps_all == o.lamps_all && lamps_single == o.lamps_single && lamps_models == o.lamps_models && lamps_flames == o.lamps_flames && lamps_plants == o.lamps_plants && lamps_crystals == o.lamps_crystals && lamps_windows == o.lamps_windows && lamps_body == o.lamps_body && lamps_far == o.lamps_far && lamps_enclosed == o.lamps_enclosed
         && sun_layers == o.sun_layers && sun_layers_drawn == o.sun_layers_drawn && sun_all == o.sun_all && sun_soft == o.sun_soft && sun_size == o.sun_size && sun_maps == o.sun_maps && sun_horizon == o.sun_horizon && sun_horizon_height == o.sun_horizon_height && sun_path == o.sun_path && sun_lowest == o.sun_lowest && sun_hold == o.sun_hold && sun_bounce == o.sun_bounce && bounce_strength == o.bounce_strength
         && bounce_sky == o.bounce_sky && bounce_back == o.bounce_back && bounce_colour == o.bounce_colour
         && bounce_floor == o.bounce_floor && bounce_speed == o.bounce_speed && bounce_lamps == o.bounce_lamps && bounce_lamp_strength == o.bounce_lamp_strength && bounce_caves == o.bounce_caves && bounce_ours == o.bounce_ours && cave_light == o.cave_light && min_light == o.min_light && glow_light == o.glow_light && lamps_own == o.lamps_own && lamp_strength == o.lamp_strength && lamp_reach == o.lamp_reach && lamps_marked == o.lamps_marked && lamp_size == o.lamp_size && sun_darkness == o.sun_darkness && sun_characters_shade == o.sun_characters_shade && sun_tuning == o.sun_tuning

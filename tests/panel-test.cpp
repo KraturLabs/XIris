@@ -227,6 +227,8 @@ int main() {
             no_lamps["lamps_own"] = "0";
             CHECK(find(rows("experimental", no_lamps), "lamps_flames").off && command("lamps_flames", "1") == "lamps flames on");
         }
+        CHECK(has("experimental", v, "water") && !has("surfaces", v, "water") && command("water", "1") == "water on" &&
+              command("water", "0") == "water off" && remembered("water"));
         CHECK(has("light", v, "bounce_lamp_strength") && find(rows("light", v), "bounce_lamp_strength").indent == 0);
         // Enhanced Sun & Moon Lighting: a switch under shadow maps alone, on under ray tracing whatever was saved (nothing
         // greyed for it there); Shadow Strength only under shadow maps with it off.

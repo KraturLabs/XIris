@@ -849,6 +849,19 @@ int main() {
                 LookOptions before = lf; CHECK(!look_apply_command(lf, bad) && lf == before);
             }
         }
+        // The game's water, a trial: off at first and from XIris's start; its command, saved value and description.
+        CHECK(LookOptions{}.water == 0 && look_start().water == 0 && look_values(LookOptions{}).find("\nwater=0\n") != npos);
+        {
+            LookOptions w = s;
+            CHECK(look_apply_command(w, "sun on") && look_apply_command(w, "sun own on") && look_apply_command(w, "water on") &&
+                  w.water == 1 && look_values(w).find("\nwater=1\n") != npos &&
+                  look_describe(w).find("the game's water kept under its level and mirrored wherever it lies (a trial)") != npos);
+            LookOptions other = w;
+            CHECK(look_apply_command(other, "water off") && other.water == 0 && !(other == w));
+            for (auto bad : {"water", "water maybe", "water 50"}) {
+                LookOptions before = w; CHECK(!look_apply_command(w, bad) && w == before);
+            }
+        }
         {
             LookOptions lg = s;
             CHECK(look_apply_command(lg, "sun on") && look_apply_command(lg, "sun own on") && look_apply_command(lg, "lamps on") &&

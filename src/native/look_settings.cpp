@@ -194,6 +194,7 @@ void look_read_ini(LookOptions &o, const std::function<std::string(const char *k
         {"native.rt_lamps_single", "off", "on", &LookOptions::lamps_single},
         {"native.rt_lamps_models", "off", "on", &LookOptions::lamps_models},
         {"native.rt_lamps_flames", "off", "on", &LookOptions::lamps_flames},
+        {"native.rt_water", "off", "on", &LookOptions::water},
         {"native.rt_lamps_plants", "off", "on", &LookOptions::lamps_plants},
         {"native.rt_lamps_crystals", "off", "on", &LookOptions::lamps_crystals},
         {"native.rt_lamps_windows", "off", "on", &LookOptions::lamps_windows},
@@ -343,6 +344,7 @@ bool look_apply_command(LookOptions &o, const char *line) {
         else if (is(verb, "night")) ok = number(word, 0, 1, next.night);   // darker nights, 0 to 1
         else if (is(verb, "mist")) ok = number(word, 0, 1, next.mist);   // ground mist, 0 to 1
         else if (is(verb, "traced")) ok = flag(word, "off", "on", next.traced);   // path tracing
+        else if (is(verb, "water")) ok = flag(word, "off", "on", next.water);   // the game's water kept and mirrored (a trial)
         else if (is(verb, "preset")) {   // a quality preset: off, low, medium, high or ultra (look_preset)
             if (is(word, "off")) ok = look_preset(next, LookPresetOff);
             for (unsigned i = 0; i < LookPresets && !ok; ++i)
@@ -704,6 +706,7 @@ std::string look_describe(const LookOptions &o) {
         if (!o.sun_layers) s += ", the game's painted daylight under roofs left as the game lit it";
         if (o.sun_layers_drawn) s += ", the game's daylight layers drawn";
         if (!o.sun_all) s += ", covered and indoor-lit places and the characters in them without our sun and moon";
+        if (o.water) s += ", the game's water kept under its level and mirrored wherever it lies (a trial)";
         char text[200];
         if (o.sun_soft) {
             snprintf(text, sizeof text, ", soft shadow edges (the light %.2f degrees wide)", o.sun_size);
@@ -1036,10 +1039,10 @@ std::string look_values(const LookOptions &o) {
              o.traced_surfaces, o.streaks, o.traced_screen, o.halos, o.traced_water, o.lamps_far, o.cel, o.cel_outline, o.cel_width, o.cel_detail, o.cel_fade, o.cel_shade, o.cel_tones);
     char maps[640];   // (the held time of day added: room to spare)
     snprintf(maps, sizeof maps, "material_maps=%.3f\nmaterial_check=%u\nfps_limit=%u\nfps_background=%u\ncutscene_speed=%u\nframegen=%u\nvr_spacewarp=%u\n"
-             "preset=%u\npreset_keys=%s\nupscaler=%u\nframegen_by=%u\ntraced_regen=%u\nsun_stage=%u\nsun_hour=%.3f\nsun_run=%u\nsun_day_minutes=%.3f\nsun_maps=%u\nlamps_flames=%u\n",
+             "preset=%u\npreset_keys=%s\nupscaler=%u\nframegen_by=%u\ntraced_regen=%u\nsun_stage=%u\nsun_hour=%.3f\nsun_run=%u\nsun_day_minutes=%.3f\nsun_maps=%u\nlamps_flames=%u\nwater=%u\n",
              o.material_maps, o.material_check, o.fps_limit, o.fps_background, o.cutscene_speed, o.framegen, o.vr_spacewarp,
              look_preset_of(o), look_preset_keys(), o.upscaler, o.framegen_by, o.traced_regen, o.sun_stage, o.sun_hour, o.sun_run, o.sun_day_minutes,
-             o.sun_maps, o.lamps_flames);
+             o.sun_maps, o.lamps_flames, o.water);
     std::string on, off;   // what the chosen diagnostics check holds (the panel's Diagnostics tab says so)
     look_check_holds(o, on, off);
     return std::string(s) + more + maps + "check_on=" + on + "\ncheck_off=" + off + "\n";

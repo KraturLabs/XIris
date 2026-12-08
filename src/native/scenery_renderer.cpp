@@ -852,7 +852,7 @@ bool SceneryRenderer::render(const SceneRegistry &scene,const SceneryTarget &tar
     }
     // The zone's water (with our own light, where the zone has a water map): its map as a texture, made anew when the
     // zone's changes (before the pass's state is set: a large upload may end the command list).
-    const bool wet=sun_own_ && water_upload(scene);
+    const bool wet=sun_own_ && water_on_ && water_upload(scene);
     r_->ensure_open();
     if(sun_) { const D3D12_CPU_DESCRIPTOR_HANDLE targets[6]{target.rtv,sun_rtv_[0],sun_rtv_[1],sun_rtv_[2],sun_rtv_[3],sun_paint_rtv_}; r_->list->OMSetRenderTargets(sun_paint_?6:sun_lamps_?5:sun_own_?4:3,targets,FALSE,&target.dsv); }
     else r_->list->OMSetRenderTargets(1,&target.rtv,FALSE,&target.dsv);
@@ -1078,10 +1078,11 @@ bool SceneryRenderer::render(const SceneRegistry &scene,const SceneryTarget &tar
             c.closed.w=bounce_.closed_view;
         }
         c.closed.z=float(fog_index+((scene.lamp_glass(o,*draw.asset)>>draw.surface)&1?4u:0u));
-        // The zone's water: on our scenery that is not a cut-out (a tree's or a fence's foot under water follows the painted
-        // colours' dial, as before). A solid piece's own colour carries its depth under the water, map or none (0: dry).
+        // The zone's water (water_on): on our scenery that is not a cut-out (a tree's or a fence's foot under water follows
+        // the painted colours' dial, as before). A solid piece's own colour carries its depth under the water, map or none
+        // (0: dry). A ship's sea is left to the game's light either way.
         if(sun_own_ && o.alpha_mode!=1) {
-            c.water={0,0,0,s.blend ? 0.f : 1.f};
+            c.water={0,0,0,water_on_ && !s.blend ? 1.f : 0.f};
             if(wet) {
                 c.water.x=scene.water_map.origin_x; c.water.y=scene.water_map.origin_z; c.water.z=1;
                 c.water_size={float(scene.water_map.width),float(scene.water_map.height),0,0}; c.view_to_world=view_to_world;

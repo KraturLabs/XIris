@@ -75,6 +75,9 @@ public:
     // one.
     struct Water { float height, box[4]; };
     const std::vector<Water> &water() const { return water_; }
+    // The game's water, a trial (look_settings.hpp's `water`), with our own light: the zone's water map on our scenery
+    // (the game's paint kept under the water's level, each pixel's depth under it for path tracing's mirror).
+    void water_on(bool on) { water_on_=on; }
     // Where the game's fog ends for the piece our scenery last drew (its area's; units from the eye), for the air's
     // thickness; false before any piece, or when the game's fog was off for it.
     bool fog_range(float &end) const { end=fog_end_; return fog_seen_ok_; }
@@ -203,8 +206,8 @@ private:
     float night_ambient_=1,night_moon_=1;                   // darker nights (night)
     float fog_end_=0.f; bool fog_seen_ok_=false;             // where the last piece's fog ends (fog_range)
     std::vector<Water> water_;
-    // The zone's water map as a texture (SceneRegistry::water_map, by its generation), with our own light.
-    Microsoft::WRL::ComPtr<ID3D12Resource> water_res_; UINT water_srv_=UINT_MAX; uint64_t water_generation_=UINT64_MAX;
+    // The zone's water map as a texture (SceneRegistry::water_map, by its generation), with our own light and water_on.
+    bool water_on_=false; Microsoft::WRL::ComPtr<ID3D12Resource> water_res_; UINT water_srv_=UINT_MAX; uint64_t water_generation_=UINT64_MAX;
     bool water_upload(const SceneRegistry &scene);
     void note_water(const DirectX::XMFLOAT4X4 &world,const ScenerySurface &surface);
     DWORD fog_colour_=0;                                    // the last piece's fog colour (fog_colour)

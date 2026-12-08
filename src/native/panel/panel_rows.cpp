@@ -97,7 +97,7 @@ const std::unordered_map<std::string, Form> &commands() {
         { "lamps_own", cmd_switch("lamps") },
         { "lamps_body", cmd_switch("lamps body") }, { "lamps_crystals", cmd_switch("lamps crystals") },
         { "lamps_windows", cmd_switch("lamps windows") }, { "lamps_plants", cmd_switch("lamps plants") }, { "lamps_all", cmd_switch("lamps all") },
-        { "lamps_flames", cmd_switch("lamps flames") },
+        { "lamps_flames", cmd_switch("lamps flames") }, { "water", cmd_switch("water") },
         { "lamp_strength", cmd_number("lamps strength") }, { "lamp_reach", cmd_number("lamps reach") }, { "lamp_size", cmd_number("lamps size") },
         { "lamps_far", cmd_number("lamps far") },
         { "spell_light", cmd_number("lamps spells") }, { "spell_reach", cmd_number("lamps spellreach") }, { "halos", cmd_number("lamps halos") },
@@ -521,7 +521,7 @@ std::vector<Row> traced(const C &c) {
         toggle("traced_surfaces", "Reflections by Surface", "Floors take the full strength, walls a quarter, grass and moss "
             "none, and dark surfaces more than pale ones. Off: every surface alike.").indent(2).off(off || !shine),
         slider("traced_water", "Water Reflections", 0, 100, PCT, 100, "Water reflects the sky, the shore and buildings, more "
-            "the flatter you look across it.").indent(1).off(off),
+            "the flatter you look across it. So far only in zones built with water planes (Bastok Markets).").indent(1).off(off),
         toggle("traced_screen", "Detailed Characters in Reflections", "Reflections show characters with their own textures "
             "and gear, and lantern flares and spell glows. Off: a character as a figure in one color.")
             .indent(2).off(off || (!shine && c.num("traced_water") == 0)),
@@ -537,6 +537,9 @@ std::vector<Row> experimental(const C &c) {
             "its flame, where the game draws it, in the colour the game gives its kind, coming on and going off with the "
             "game's own lamps. A lamp the game lights keeps that light; a very strong one is held to the size of its "
             "painted glow. Needs Ray-Traced Lamps (Light tab). Off: lamp light as before.").off(!c.on("lamps_own")).rays(),
+        toggle("water", "Water (Trial)", "Not finished. Wherever the game marks water (where characters wade and splash), the "
+            "water the game paints on the ground under it stays at any Baked Shading, and Water Reflections lie on all of "
+            "it, the open sea included, with the sky as the game draws it. Off: water as before.").rays(),
     };
 }
 
@@ -766,7 +769,8 @@ const std::unordered_map<std::string, std::vector<Section>> &layouts() {
             { "Glows", { "glows", ">glows_still", "lamp_halos" }, {}, nullptr },
             { "Cel Shading", { "cel" }, { "cel_outline", "cel_width", "cel_detail", "cel_fade", "cel_shade", "cel_tones" }, nullptr } } },
         { "experimental", {
-            { "Lamps", { "lamps_flames" }, {}, "Trials of new features, off at first. They may change or go away." } } },
+            { "Lamps", { "lamps_flames" }, {}, "Trials of new features, off at first. They may change or go away." },
+            { "Water", { "water" }, {}, nullptr } } },
         { "checks", {
             { "Views", { "@checks", "view", "traced_view", "ao_view", "lamps_balls", "material_check" }, {}, nullptr },
             { "Time of Day", { "sun_stage", ">sun_hour", "sun_run", ">sun_day_minutes" }, {}, nullptr },
@@ -988,7 +992,7 @@ const std::vector<std::string> &order() {
         "sun_rock", "rock_soft", "sun_size", "sun_soft", "sun_maps", "sun_horizon_height", "sun_horizon", "sun_tilt", "night",
         "bounce_strength", "bounce_sky", "bounce_back", "bounce_colour", "bounce_lamp_strength",
         "cave_light", "min_light", "glow_light", "sun_bounce", "lamp_strength", "lamp_reach", "lamp_size", "lamps_far",
-        "lamps_body", "lamps_plants", "lamps_crystals", "lamps_windows", "lamps_all", "lamps_flames",
+        "lamps_body", "lamps_plants", "lamps_crystals", "lamps_windows", "lamps_all", "lamps_flames", "water",
         "lamps_own", "ao_strength", "ao_radius", "dlss_effects",
         "traced_bounces", "traced_bodies", "traced_lamps", "traced_preset", "traced_shine", "traced_rough",
         "traced_dlss", "traced", "spell_light", "spell_reach", "paint_shade", "air_fog", "streaks", "halos", "mist",
