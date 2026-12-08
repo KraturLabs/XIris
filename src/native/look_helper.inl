@@ -2162,6 +2162,7 @@ void helper_slot_light(look::Slot &slot) {
     slot.traced_flags=(helper_tex_.before!=nullptr && effects_before_frame_==r_.frame ? uint32_t(look::TracedBefore) : 0u) |
                       (look_used_.traced_surfaces ? uint32_t(look::TracedSurfaces) : 0u) |
                       (look_used_.traced_screen ? uint32_t(look::TracedScreen) : 0u) |
+                      (look_used_.water && slot.sun_own ? uint32_t(look::TracedWaterDepth) : 0u) |   // (our scenery writes it: scenery_renderer.cpp)
                       uint32_t((look_used_.traced_sky>0 ? look_used_.traced_sky<1 ? look_used_.traced_sky : 1.f : 0.f)*255.f+.5f)<<look::TracedSkyShift |
                       (bounce_ff_frame_==r_.frame && bounce_ff_.closed[0]>0 && bounce_ff_.closed[0]<=0.5f ?   // (closed-in places, where drawn so)
                            uint32_t(bounce_ff_.closed[0]*100000.f+.5f)<<look::TracedClosedShift : 0u);

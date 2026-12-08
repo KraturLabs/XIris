@@ -200,6 +200,13 @@ bool scene_view_snapshot(uintptr_t owner,const SceneViewLayout &l,uintptr_t pool
     const size_t cells=size_t(next.width)*next.height;
     next.cell_start.resize(cells+1);
     IndexMap lists,pairs,objects,geometries;
+    // The zone's water. The object record in memory is the zone file's (its flags word at +0xa4, the camera list in
+    // the word at +0xa8, the heights at +0xb4 and +0xb8, the sub-area at +0xbc): taken only where the fields the probe
+    // names stand that way round the flags word.
+    next.water_known=l.object_min_y>=0x10 && l.object_list+0xc==l.object_min_y && l.object_max_y==l.object_min_y+4 &&
+        l.object_subarea==l.object_min_y+8;
+    std::vector<float> levels;                 // each object's water level
+    std::vector<std::vector<uint16_t>> wet;    // each shape's faces of surface type 9
     for(size_t cell=0;cell<cells;++cell) {
         next.cell_start[cell]=uint32_t(next.entries.size());
         auto node=rd<uintptr_t>(next.source+cell*4);
@@ -232,6 +239,7 @@ bool scene_view_snapshot(uintptr_t owner,const SceneViewLayout &l,uintptr_t pool
                             }
                             c.list=list_index.first;
                         }
+                        levels.push_back(next.water_known ? scene_view_water_level(rd<uint32_t>(object+l.object_min_y-0x10)) : 0.f);
                         next.objects.push_back(std::move(c));
                     }
                     const auto geometry_index=geometries.insert(geom,uint32_t(next.geometries.size()));
@@ -247,15 +255,27 @@ bool scene_view_snapshot(uintptr_t owner,const SceneViewLayout &l,uintptr_t pool
                             max_normal=(std::max)(max_normal,uint32_t(rd<uint16_t>(t+6)&0x7fff));
                         }
                         if(triangle_count && (!memory.contains(vertices,size_t(max_vertex+1)*12) || !memory.contains(normals,size_t(max_normal+1)*12))) return fail("a collision shape unreadable");
-                        std::vector<SceneViewTriangle> owned;owned.reserve(triangle_count);
+                        std::vector<SceneViewTriangle> owned;owned.reserve(triangle_count); std::vector<uint16_t> faces;
                         for(int k=0;k<triangle_count;++k) {
                             const auto t=triangles+size_t(k)*8;
                             const auto a=rd<uint16_t>(t)&0x7fff,b=rd<uint16_t>(t+2)&0x3fff,d=rd<uint16_t>(t+4)&0x3fff,norm=rd<uint16_t>(t+6)&0x7fff;
                             owned.push_back({rd<XMFLOAT3>(vertices+size_t(a)*12),rd<XMFLOAT3>(vertices+size_t(b)*12),rd<XMFLOAT3>(vertices+size_t(d)*12),rd<XMFLOAT3>(normals+size_t(norm)*12)});
+                            const unsigned kind=(rd<uint16_t>(t)>>15)|(rd<uint16_t>(t+2)>>15)<<1|(rd<uint16_t>(t+4)>>15)<<2|(rd<uint16_t>(t+6)>>15)<<3;
+                            if(kind==9) faces.push_back(uint16_t(k));
                         }
-                        next.geometries.push_back(std::move(owned));
+                        next.geometries.push_back(std::move(owned)); wet.push_back(std::move(faces));
                     }
                     next.collisions.push_back({object_index.first,geometry_index.first});
+                    if(next.water_known && next.water.size()<(1u<<20)) {
+                        const auto world=XMLoadFloat4x4(&next.objects[object_index.first].world);
+                        for(const uint16_t k:wet[geometry_index.first]) {
+                            const auto &face=next.geometries[geometry_index.first][k];
+                            SceneViewWater w; w.level=levels[object_index.first];
+                            XMStoreFloat3(&w.a,XMVector3Transform(load(face.a),world)); XMStoreFloat3(&w.b,XMVector3Transform(load(face.b),world));
+                            XMStoreFloat3(&w.c,XMVector3Transform(load(face.c),world));
+                            next.water.push_back(w);
+                        }
+                    }
                 }
                 next.entries.push_back({pair.first,(head&0x800)!=0});
             }
