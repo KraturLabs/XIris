@@ -10,6 +10,10 @@
 // classes are found by their names in the client, each step unique; without them no effect gives light.)
 // Kinds that give light: weapon skills, magic, job abilities, monsters' moves and pets' abilities; melee swings, ranged
 // shots and items do not (an earlier RTX Remix setup's defaults).
+// An element the game paints onto the zone's ground gives none (Stone's glow, Raise's circle, 61 animations of the census
+// of December 5, 2026): one class of element also draws the floor's collision triangles round it again, with
+// its picture, each floor piece from that piece's own place. Counted as pieces of the spell they lit rubble, steps and
+// walls well outside it, in pale light at the top strength (Stone in Fei'Yin). The glow stays as the game paints it.
 //
 // Where and how bright: each glowing draw of such an element (added to the picture: destination blend ONE, with a
 // texture) counts at the middle of what it draws in the world (its origin where its corners are not in memory), in its texture's mean colour times the game's colour factor
@@ -21,7 +25,7 @@
 // more than one card) or how much it covers (effect_light_cover), whichever is more, so an effect of a few large pieces
 // (Aero, Water: a twentieth of Fire's light by triangles alone) lights too, and one of many small sparks (Fire, Bio)
 // keeps its light.
-struct EffectLightTables { uintptr_t clone=0, task=0; };
+struct EffectLightTables { uintptr_t clone=0, task=0, ground=0; };
 static inline EffectLightTables effect_light_tables{};
 // A class's table in the client, by its name: the name, the one descriptor that points to it, that descriptor's accessor
 // (mov eax, descriptor; ret), and the one table whose first entry is that accessor. 0: a step is missing or not unique.
@@ -58,11 +62,19 @@ static uintptr_t effect_class_table(const ClientText &t,const char *name) {
     return tables.size()==1 ? tables[0] : 0;
 }
 static void discover_effect_lights(const ClientText &t) {
-    effect_light_tables={effect_class_table(t,"CMoGeneratorClone"),effect_class_table(t,"CMoSchedularTask")};
-    if(effect_light_tables.clone && effect_light_tables.task)
-        log("native: effect light: the game's generator copies and action scripts found (tables +0x%x, +0x%x)",
-            unsigned(effect_light_tables.clone-t.start),unsigned(effect_light_tables.task-t.start));
-    else { effect_light_tables={}; log("native: effect light unavailable: the game's effect classes were not found by name"); }
+    // The ground painter: the element class's own draw (its table's +0x48), by its call into the walk over the floor's
+    // pieces (two vectors and the element, to a helper that passes them on with a reach of 10 units), 0xf9 bytes in.
+    const auto walk=t.find("8D 44 24 14 8D 4C 24 20 50 51 8D 4C 24 18 E8 ?? ?? ?? ?? 8B 13 8B CB FF 52 3C 50 8B CB E8");
+    const auto walker=walk ? t.branch(walk+14) : 0;
+    const bool painter=walker && t.matches(walk-0xf9,"83 EC 28 53 8B D9 8B 83 04 01 00 00 85 C0 0F 84") && t.matches(walker+0x1c,"68 00 00 20 41");
+    effect_light_tables={effect_class_table(t,"CMoGeneratorClone"),effect_class_table(t,"CMoSchedularTask"),painter ? walk-0xf9 : 0};
+    if(effect_light_tables.clone && effect_light_tables.task && effect_light_tables.ground)
+        log("native: effect light: the game's generator copies, action scripts and ground painter found (tables +0x%x, +0x%x, draw +0x%x)",
+            unsigned(effect_light_tables.clone-t.start),unsigned(effect_light_tables.task-t.start),unsigned(effect_light_tables.ground-t.start));
+    else {
+        log("native: effect light unavailable: %s",effect_light_tables.clone && effect_light_tables.task ? "the game's ground painter was not found" : "the game's effect classes were not found by name");
+        effect_light_tables={};
+    }
 }
 // The action kind behind an element (above), 0: none, or anything unreadable (effect objects can end while their pieces
 // fade: every read is guarded).
@@ -95,6 +107,11 @@ static uintptr_t effect_card_generator(uintptr_t element) {
         if(!(flags&1) || (flags&0x1c0)) return 0;
     } __except(EXCEPTION_EXECUTE_HANDLER) { return 0; }
     return effect_generator(element);
+}
+// Whether an element is one the game paints onto the zone's ground (above): its class's own draw is the ground painter.
+static bool effect_ground_painted(uintptr_t element) {
+    __try { return *reinterpret_cast<const uintptr_t *>(*reinterpret_cast<const uintptr_t *>(element)+0x48)==effect_light_tables.ground; }
+    __except(EXCEPTION_EXECUTE_HANDLER) { return false; }
 }
 static bool effect_kind_lights(uint32_t kind) { return kind==3 || kind==4 || kind==6 || kind==11 || kind==13; }
 
@@ -129,7 +146,7 @@ bool effect_lights_wanted() const { return look_used_.spell_light>0.f && look_us
 uint32_t effect_light_enter(uintptr_t element) {
     const uint32_t prior=effect_light_kind_;
     const uint32_t kind=effect_lights_wanted() ? effect_action_kind(element) : 0;
-    effect_light_kind_=effect_kind_lights(kind) ? kind : 0;
+    effect_light_kind_=effect_kind_lights(kind) && !effect_ground_painted(element) ? kind : 0;
     return prior;
 }
 // ... and whether it is a glowing crystal's picture (its generator a placed picture of the zone painted as a crystal),
@@ -196,10 +213,6 @@ void effect_light_note(UINT primitives) {
     amount*=(std::min)(float(primitives),64.f)/8;   // (a burst of many sprites counts for more than one card)
     float mid[3]{at.x,at.y,at.z};
     amount=(std::max)(amount,effect_light_cover(world*view*back,corner_alpha,mid));   // (whichever is more)
-    // A piece drawn more than 10 units from where the game placed it gives no light: 51 spells (Raise, Stone, Blizzard IV
-    // ...) carry two near-invisible pieces placed 25 units off and drawn 3 units beside the caster, which by size alone
-    // outweigh the spell ten to one and lit the walls (the spell census of December 5, 2026).
-    if((mid[0]-at.x)*(mid[0]-at.x)+(mid[1]-at.y)*(mid[1]-at.y)+(mid[2]-at.z)*(mid[2]-at.z)>10.f*10.f) return;
     at={mid[0],mid[1],mid[2]};   // (the draw counts where it draws, not at its origin)
     if(!(colour[0]+colour[1]+colour[2]>0.02f) || !(amount>0)) return;
     ++effect_light_draws_;
