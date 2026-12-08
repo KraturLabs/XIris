@@ -153,11 +153,15 @@ int32_t effect_crystal_enter(uintptr_t element) {
 // Whitegate's hanging lamps are drawn a unit below their place, its pillars' fires 10.9 units above theirs, on the
 // ground), and how far the corners have reached from that middle (`size`: the farthest times the square root of two,
 // which is the side of a square card whichever way the card or the camera is turned; 0 while no draw had its corners
-// in memory). `missed`: how long
+// in memory). `elsewhere`: its draws that were not at that place (the game draws some pictures at several places:
+// two of Aht Urhgan Whitegate's wall lamps, whose draws' middle lay 8 units from their place and spread 20 units; the
+// lamp is lit at the first place drawn, and a draw more than its size from there, or 2 units, counts neither for its
+// place nor for its size).
+// `missed`: how long
 // the game has run it in view without drawing it, in seconds (a fire's pictures come in bursts); `seen_from`: the farthest from the camera it has been drawn
 // (look_lamps_frame).
 int32_t effect_flame_=-1;
-struct FlameDrawn { uint64_t frame=0; float colour[3]{},now=0,size=0,seen_from=0,missed=0,off[3]{}; bool placed=false; };
+struct FlameDrawn { uint64_t frame=0; float colour[3]{},now=0,size=0,seen_from=0,missed=0,off[3]{}; bool placed=false; uint32_t elsewhere=0; };
 std::unordered_map<uint32_t,FlameDrawn> flame_drawn_;
 int32_t effect_flame_enter(uintptr_t element) {
     const int32_t prior=effect_flame_;
@@ -195,7 +199,12 @@ void effect_flame_note() {
         from[n++]=o; sum[0]+=o.x; sum[1]+=o.y; sum[2]+=o.z;
     }
     if(!n) return;
-    for(int i=0;i<3;++i) d.off[i]=d.placed ? d.off[i]+(sum[i]/float(n)-d.off[i])*0.05f : sum[i]/float(n);
+    const float middle[3]{sum[0]/float(n),sum[1]/float(n),sum[2]/float(n)};
+    if(d.placed) {
+        const float x=middle[0]-d.off[0],y=middle[1]-d.off[1],z=middle[2]-d.off[2],within=(std::max)(2.f,d.size);   // (`near` is a macro of windows.h)
+        if(x*x+y*y+z*z>within*within) { ++d.elsewhere; return; }
+    }
+    for(int i=0;i<3;++i) d.off[i]=d.placed ? d.off[i]+(middle[i]-d.off[i])*0.05f : middle[i];
     d.placed=true;
     float farthest=0;
     for(UINT i=0;i<n;++i) {

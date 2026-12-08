@@ -167,6 +167,13 @@ int main(int argc,char **argv) {
             CHECK(flame_is_lamp(cc("hi12"),true,cc("tai\0")) && !flame_is_lamp(cc("hi12"),true,cc("lrnd")));
             // (a pool of lamplight the game paints round a lamp's foot is no lamp: Port Bastok's; the lamp over it is)
             CHECK(!flame_is_lamp(cc("twlt"),false,cc("twli")) && flame_is_lamp(cc("ligh"),true,cc("twli")));
+            // (the light the game gives a kind where it lights it: a hanging lamp's glow, a small flame by its texture's
+            // other kinds; none for a pillar's fire, which the game lights nowhere; no kind for a picture off the list)
+            const FlameKindName *glow=flame_kind_of(cc("2ram"),false,cc("pame")),*flame=flame_kind_of(cc("hi12"),true,cc("fir0")),
+                *pillar=flame_kind_of(cc("twwl"),false,cc("twwl"));
+            CHECK(glow && glow->reach==4.5f && glow->power==5.f && flame && flame->reach==10.f && flame->power==6.f);
+            CHECK(pillar && pillar->reach==0.f && pillar->power==0.f && !flame_kind_of(cc("twlt"),false,cc("twli")));
+            for(const auto &k:kFlameKinds) CHECK(k.reach>=0.f && k.reach<=60.f && k.power>=0.f && k.power<=60.f && (k.reach>0.f)==(k.power>0.f));
             // A lamp's light by its drawn size: the game's middle light at a middle lamp; a small flame about a third as
             // bright as a street lamp and reaching less than half as far; no size below 0.3 or above 16 units counts.
             float reach=0,power=0,r2=0,p2=0;
