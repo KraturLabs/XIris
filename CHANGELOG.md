@@ -13,7 +13,7 @@
   - Outdoor zones look as before, their covered streets and tunnels too. So does Al'Taieu.
   - Where the weather turns a zone between sunlight and cave light (Sealion's Den), the change is smooth: shadows fade
     out, and fade back in over about 2 seconds when the sun returns.
-  - Minimum Brightness still works everywhere.
+  - Minimum Brightness works in caves as it does outdoors (it needs GI, as before).
   - Under Shadow Maps the slider needs Enhanced Sun & Moon Lighting on. It then sets how much of the game's own light
     a cave keeps, on characters too.
 - In caves under Ray Tracing with Global Illumination (GI) off (Gusgen Mines, for one), Ray-Traced Lamps now light
@@ -28,11 +28,12 @@
   rock looked flat beside ray tracing. It now shades them about as much as ray tracing does. Ambient Occlusion (AO),
   AO Intensity and AO Radius now show under Path Tracing. With AO off nothing changes.
 - **No more patchwork in ground reflections.** With Reflection Strength on, neighbouring pieces of ground went from
-  mirror to matte, and some textures showed squares of shine. Each material still has its own shine: metal and ice the
-  most, stone in the middle, sand, soil and snow less, plants, fabric and paper none. What changed: stone that XIris
-  knows as stone now shines like the scenery around it, and a texture that mixes two materials blends softly from one
-  to the other. **Still being worked on:** ground XIris has no material for yet shines like stone, so a sand path can
-  still shine more than the sand beside it.
+  mirror to matte, and some textures showed squares of shine. Each material still has its own shine: stone, metal, ice
+  and ceramic the full strength (metal and ice as the sharpest mirrors), wood about three quarters, sand, soil and snow
+  about two fifths, plants, fabric and paper none. What changed: stone that XIris knows as stone now shines like the
+  scenery around it, and a texture that mixes two materials blends softly from one to the other. **Still being worked
+  on:** ground XIris has no material for yet shines like stone, so a sand path can still shine more than the sand
+  beside it.
 - **Character Brightness changes the whole character.** Before, sunlit arms and faces hardly changed with it. It now
   starts at 100 %, which looks like the old 130 %; a value you set yourself is converted, so your characters look as
   they did.
@@ -89,8 +90,8 @@ The panel was reworked to be easier to use.
 Two unfinished features to try, on the Experimental tab, off at first. Both need Ray Tracing or Path Tracing. With them
 off, nothing changes.
 
-- **Water (Trial).** In Windurst and 79 other zones the water is only painted onto the ground, so turning Baked Shading
-  down thinned it, and 0 % left dry sand. With the trial on, that water stays whatever Baked Shading is set to. Path
+- **Water (Trial).** In 80 zones, Windurst's among them, the water is only painted onto the ground, so turning Baked
+  Shading down thinned it, and 0 % left dry sand. With the trial on, that water stays whatever Baked Shading is set to. Path
   tracing's Water Reflections then reach more of the game's water, the open sea included (Valkurm Dunes' sea reflected
   nothing past its lagoon, with a straight line across the water), and show the sky with its clouds. **Still being
   worked on:** much of the game's water still reflects nothing (Bastok Markets' canal, for one).
@@ -101,7 +102,7 @@ off, nothing changes.
 
 ### Fixes
 
-- **Settings come back as you left them.** Quality Preset Off remembers the level picked under it, after a restart too.
+- **Settings come back as you left them.** Switching the lighting off keeps your Quality Preset, after a restart too.
   A change made before login no longer stays in use without being saved. When the game restarts its graphics during a
   session, your character's settings are applied again.
 - **Lighting and upscaling recover from a stall.** If XIris's helper program stalled hours into a session, lighting and
