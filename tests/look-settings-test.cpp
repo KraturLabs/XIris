@@ -110,13 +110,13 @@ int main() {
         CHECK(look_apply_command(o, "helper off") && o.helper == HelperOff && look_describe(o).find("no helper") != std::string::npos);
         CHECK(look_apply_command(o, "helper mark") && look_effective(o).helper == HelperMark);
     }
-    // The start values: the world at the screen's size, the lamp balls off, and the game's own lighting (preset Off: the
-    // sun's switch off, so none of XIris's light is in effect). The other lighting values are Medium's: with a preset
-    // picked, the whole lighting chain is in effect.
+    // The start values: the world at the screen's size, the lamp balls off, and the game's own lighting (the sun's switch
+    // off, so none of XIris's light is in effect). The other lighting values are Medium's, and said so (the preset the
+    // lighting comes back with): with the lighting on, the whole lighting chain is in effect.
     {
         const LookOptions start = look_start(), off = look_effective(start);
-        CHECK(start.sun == 0 && look_preset_of(start) == LookPresetOff &&
-              look_values(start).find("\npreset=5\npreset_keys=sun,detail,") != std::string::npos);
+        CHECK(start.sun == 0 && look_preset_of(start) == 2 && start.sharpen == 0.1f &&
+              look_values(start).find("\npreset=2\npreset_keys=sun,detail,") != std::string::npos);
         CHECK(off.sun == 0 && off.sun_own == 0 && off.sun_bounce == 0 && off.lamps_own == 0 && off.ao == 0 && off.sun_soft == 0);
         LookOptions lit = start;
         CHECK(look_apply_command(lit, "preset medium") && lit.sun == 1 && look_preset_of(lit) == 2);
@@ -126,10 +126,10 @@ int main() {
         CHECK(s.sun_soft == 1 && s.sun_size == 0.65f && s.sun_horizon == 1 && s.sun_horizon_height == 20.f && s.sun_path == 0.9f &&
               s.sun_lowest == 20.f && s.sun_hold == 0 && s.sun_darkness == 0.3f && s.sun_characters_shade == 0.2f);
         CHECK(s.sun_bounce == 1 && s.bounce_strength == 0.75f && s.bounce_sky == 1.f && s.bounce_colour == 0.75f && s.bounce_floor == 0.35f &&
-              s.bounce_lamps == 1 && s.bounce_lamp_strength == 1.5f && s.bounce_caves == 1 && s.bounce_ours == 1 && s.bounce_fill == 0.f && s.min_light == 0.75f && s.glow_light == 0.5f);
+              s.bounce_lamps == 1 && s.bounce_lamp_strength == 1.5f && s.bounce_caves == 1 && s.bounce_ours == 1 && s.cave_light == 1.f && s.min_light == 0.75f && s.glow_light == 0.5f);
         CHECK(s.lamps_own == 1 && s.lamp_strength == 1.75f && s.lamp_reach == 3.f && s.lamp_size == 0.f && s.lamps_place == 1 &&
-              s.lamps_add == 1 && s.lamps_body == 1 && s.lamps_single == 1 && s.lamps_models == 1 && s.lamps_all == 0 && s.lamps_indoors == 1 &&
-              s.lamps_indoor_light == 0.5f && s.lamps_marked == 1 && s.lamps_balls == 0 && s.lamps_plants == 0);
+              s.lamps_add == 1 && s.lamps_body == 1 && s.lamps_single == 1 && s.lamps_models == 1 && s.lamps_all == 0 &&
+              s.lamps_marked == 1 && s.lamps_balls == 0 && s.lamps_plants == 0);
         CHECK(s.ao == 1 && s.ao_strength == 1.f && s.ao_radius == 2.5f && s.shafts == 0 && s.glows == 0 && s.glows_still == 1 && s.eyes == 0);
         // The quality presets: each sets only its own keys (never DLSS, path tracing's switch, the frame limit or a look
         // dial); a change to one of them is "custom" (0); Off switches the sun off and back on with the next; an unknown
@@ -144,7 +144,7 @@ int main() {
         CHECK(look_preset_of(p) == 4 && p.traced_bounces == 3 && p.traced_lamps == 2 && p.lamps_far == 5.f && p.vr_edge == 0.f && p.shafts == 1);
         CHECK(look_apply_command(p, "preset low") && look_preset_of(p) == 1 && p.sun_cutouts && !p.sun_soft && p.lamps_own == 0 && p.ao == 0 && p.detail == 0 && p.sun == 1);
         CHECK(look_apply_command(p, "preset high") && look_preset_of(p) == 3 && look_apply_command(p, "lamps far 4") && look_preset_of(p) == 0);
-        CHECK(look_apply_command(p, "preset off") && p.sun == 0 && look_preset_of(p) == LookPresetOff && p.lamps_far == 4.f &&
+        CHECK(look_apply_command(p, "preset off") && p.sun == 0 && look_preset_of(p) == 0 && p.lamps_far == 4.f &&
               look_effective(p).lamps_own == 0);
         CHECK(look_apply_command(p, "preset ultra") && p.sun == 1 && look_preset_of(p) == 4);
         const LookOptions before_bad = p;
@@ -153,7 +153,7 @@ int main() {
               e.sun_soft == 1 && e.sun_horizon == 1 && e.lamps_place == 1 && e.bounce_ours == 1 && e.game_light == 0);
         // What xi12look's window no longer offers does nothing in the start look: one that is live again
         // belongs back in the window. (Four more do nothing by how the renderer draws: glows_still while the far glows
-        // are hidden, lamps_indoor_light and the turned faces' rule; the names after our sharp copy matter while DLSS is off, as at start.)
+        // are hidden and the turned faces' rule; the names after our sharp copy matter while DLSS is off, as at start.)
         const auto still = [&](auto flip) { LookOptions f = s; flip(f); return look_effective(f) == e; };
         CHECK(s.names_after == 1 && !still([](LookOptions &f) { f.names_after = 0; }));   // (with DLSS off at start the names after our sharp copy matter: kept on)
         CHECK(still([](LookOptions &f) { f.sun_strength = 0.3f; }));
@@ -191,8 +191,7 @@ int main() {
             CHECK(pe.traced == 1 && pe.traced_view == 1 && pe.dlss == DlssDlaa && pe.sun_bounce == 1 && pe.bounce_ours == 1);
             look_check_holds(p, on, gone);
             CHECK(on == "Sun & Moon Shadows, Upscaling (DLAA / Native AA), Path Tracing" && gone.empty());
-            p.traced_dlss = DlssQuality;
-            CHECK(look_traced_dlss(p) == DlssQuality);   // (its own mode with it)
+            CHECK(look_traced_dlss(p) == DlssDlaa);   // (the check's DLAA, without a mode)
             CHECK(look_apply_command(p, "view sunonly") && p.traced_view == 0 && p.view == ViewSunOnly);
             CHECK(look_apply_command(p, "ao view on") && p.view == ViewPicture && p.ao_view == 1);
             CHECK(look_apply_command(p, "traced view albedo") && p.ao_view == 0 && p.traced_view == 5);
@@ -239,6 +238,15 @@ int main() {
               r.vr_dlss == DlssDlaa && r.world == 0 && r.vsync == 1 && r.game_shadows == 1 && r.helper == HelperMark &&
               r.sun_rock == RockFlat && r.sun_darkness == -0.5f && r.upscaler == UpscalerFsr && r.traced_regen == 1 && told.empty());
         CHECK(r.sun_own == 1 && r.ao == 1 && r.lamp_reach == 3.f);   // what the file leaves out stays the start's
+        // Path tracing's Character Brightness by its older name: that 1.3 is today's 1 (the newer name wins over it).
+        ini = {{"native.rt_traced_characters", "1.3"}};
+        r = look_start();
+        look_read_ini(r, get, complain);
+        CHECK(r.traced_characters > 0.999f && r.traced_characters < 1.001f && told.empty());
+        ini = {{"native.rt_traced_characters", "1.3"}, {"native.rt_traced_bodies", "2"}};
+        r = look_start();
+        look_read_ini(r, get, complain);
+        CHECK(r.traced_characters == 2.f && told.empty());
         // Minimum brightness: 0 with the look off (the picture as it was), a live control, in the values and the ini; only with
         // the game's light made ours (the old path keeps bounce_floor).
         CHECK(LookOptions{}.min_light == 0.f);
@@ -625,7 +633,7 @@ int main() {
                 LookOptions before = ly; CHECK(!look_apply_command(ly, bad) && ly == before);
             }
         }
-        // The game's daylight layers themselves: not drawn at start (Experimental), a switch of their own.
+        // The game's daylight layers themselves: not drawn at start, a command of their own (shadow maps draw them: look_always_on).
         CHECK(LookOptions{}.sun_layers_drawn == 0);
         {
             LookOptions gl = s; gl.sun_own = 1;
@@ -763,22 +771,28 @@ int main() {
             CHECK(look_apply_command(without, "lamps balls off") && look_effective(without).lamps_place == 0 &&
                   look_effective(without).lamps_add == 0 && look_effective(without).lamps_balls == 0 && look_describe(without).find("lamp you see") == npos);
         }
-        // Caves and indoor zones, the game's light with our lamps: off at the start; nothing without our own light.
-        CHECK(LookOptions{}.lamps_indoors == 0 && look_values(LookOptions{}).find("\nlamps_indoors=0\n") != npos);
+        // Cave Brightness: 100 % at the start, 0 to 2. With GI the meters carry it; without GI, with our own light, a cave's
+        // fixed light is kept as the game draws it at that share. The old indoor switch and sliders are gone.
+        CHECK(LookOptions{}.cave_light == 1.f && look_values(LookOptions{}).find("\ncave_light=1.000\n") != npos);
         {
-            LookOptions li = s;
-            CHECK(look_apply_command(li, "lamps indoors on") && li.lamps_indoors == 1 && look_values(li).find("\nlamps_indoors=1\n") != npos);
-            CHECK(look_apply_command(li, "sun on") && look_apply_command(li, "sun own on") && look_effective(li).lamps_indoors == 1 &&
-                  look_describe(li).find("in caves and indoor zones the game's own light") != npos);
-            LookOptions no_own = li;
-            CHECK(look_apply_command(no_own, "sun own off") && look_effective(no_own).lamps_indoors == 0 && no_own.lamps_indoors == 1);
-            CHECK(LookOptions{}.lamps_indoor_light == 1.f && look_apply_command(li, "lamps indoorlight 0.5") && li.lamps_indoor_light == 0.5f &&
-                  look_describe(li).find("the game's own light (our lamps) at 50 %") != npos && !look_apply_command(li, "lamps indoorlight 1.5") &&
-                  !look_apply_command(li, "lamps indoorlight") && li.lamps_indoor_light == 0.5f && look_apply_command(li, "lamps indoorlight 1"));
-            CHECK(look_apply_command(li, "lamps indoors toggle") && li.lamps_indoors == 0 && look_describe(li).find("caves and indoor") == npos);
-            for (auto bad : {"lamps indoors", "lamps indoors maybe", "lamps indoors on now"}) {
-                LookOptions before = li; CHECK(!look_apply_command(li, bad) && li == before);
+            LookOptions cl = s;
+            CHECK(look_apply_command(cl, "cave light 1.5") && cl.cave_light == 1.5f && look_values(cl).find("\ncave_light=1.500\n") != npos &&
+                  look_effective(cl).cave_light == 1.5f);
+            CHECK(look_apply_command(cl, "cave light 0") && cl.cave_light == 0.f && look_apply_command(cl, "cave light 2") && cl.cave_light == 2.f);
+            for (auto bad : {"cave light", "cave light 2.5", "cave light -1", "cave light bright", "lamps indoors on", "lamps indoorlight 0.5",
+                             "lamps indoorchars 0.5", "bounce fill 1"}) {
+                LookOptions before = cl; CHECK(!look_apply_command(cl, bad) && cl == before);
             }
+            CHECK(look_apply_command(cl, "sun on") && look_apply_command(cl, "sun own on") && look_apply_command(cl, "sun bounce on") &&
+                  look_effective(cl).bounce_ours == 1 &&
+                  look_describe(cl).find("in caves the game's own light") == npos);   // (with GI)
+            LookOptions no_gi = cl;
+            CHECK(look_apply_command(no_gi, "sun bounce off") && look_effective(no_gi).bounce_ours == 0 &&
+                  look_describe(no_gi).find("in caves the game's own light (our lamps) at 200 %") != npos);
+            CHECK(look_apply_command(no_gi, "cave light 1") && look_describe(no_gi).find("in caves the game's own light (our lamps)") != npos &&
+                  look_describe(no_gi).find("(our lamps) at") == npos);
+            LookOptions no_own = no_gi;
+            CHECK(look_apply_command(no_own, "sun own off") && look_describe(no_own).find("in caves the game's own light") == npos);
         }
         // A lamp's own body lit: off at the start; with our own lamps only.
         CHECK(LookOptions{}.lamps_body == 0 && look_values(LookOptions{}).find("\nlamps_body=0\n") != npos);
@@ -819,6 +833,34 @@ int main() {
         // said where lamps are placed or added and it differs from the start.
         CHECK(LookOptions{}.lamps_plants == 0 && LookOptions{}.lamps_crystals == 1 && LookOptions{}.lamps_windows == 1);
         CHECK(look_values(LookOptions{}).find("\nlamps_plants=0\nlamps_crystals=1\nlamps_windows=1\n") != npos);
+        // Flame-first lamps, a trial: off at first and from XIris's start; with lamps as our own lights only.
+        CHECK(LookOptions{}.lamps_flames == 0 && look_start().lamps_flames == 0 && look_values(LookOptions{}).find("\nlamps_flames=0\n") != npos);
+        {
+            LookOptions lf = s;
+            CHECK(look_apply_command(lf, "sun on") && look_apply_command(lf, "sun own on") && look_apply_command(lf, "lamps off") &&
+                  look_apply_command(lf, "lamps flames on") && lf.lamps_flames == 1 && look_effective(lf).lamps_flames == 0);
+            CHECK(look_apply_command(lf, "lamps on") && look_effective(lf).lamps_flames == 1 &&
+                  look_describe(lf).find("every flame and lamp lit from its own picture (a trial)") != npos &&
+                  look_values(lf).find("\nlamps_flames=1\n") != npos);
+            LookOptions other = lf;
+            CHECK(look_apply_command(other, "lamps flames off") && other.lamps_flames == 0 && !(other == lf));
+            for (auto bad : {"lamps flames", "lamps flames maybe"}) {
+                LookOptions before = lf; CHECK(!look_apply_command(lf, bad) && lf == before);
+            }
+        }
+        // The game's water, a trial: off at first and from XIris's start; its command, saved value and description.
+        CHECK(LookOptions{}.water == 0 && look_start().water == 0 && look_values(LookOptions{}).find("\nwater=0\n") != npos);
+        {
+            LookOptions w = s;
+            CHECK(look_apply_command(w, "sun on") && look_apply_command(w, "sun own on") && look_apply_command(w, "water on") &&
+                  w.water == 1 && look_values(w).find("\nwater=1\n") != npos &&
+                  look_describe(w).find("the game's water kept under its level and mirrored wherever it lies (a trial)") != npos);
+            LookOptions other = w;
+            CHECK(look_apply_command(other, "water off") && other.water == 0 && !(other == w));
+            for (auto bad : {"water", "water maybe", "water 50"}) {
+                LookOptions before = w; CHECK(!look_apply_command(w, bad) && w == before);
+            }
+        }
         {
             LookOptions lg = s;
             CHECK(look_apply_command(lg, "sun on") && look_apply_command(lg, "sun own on") && look_apply_command(lg, "lamps on") &&
@@ -991,7 +1033,7 @@ int main() {
             CHECK(look_apply_command(bo, "bounce lamps off") && bo.bounce_lamps == 0 && look_describe(bo).find("lamps and torches") == npos &&
                   look_apply_command(bo, "bounce lampstrength 2.5") && bo.bounce_lamp_strength == 2.5f &&
                   look_values(bo).find("\nbounce_lamps=0\nbounce_lamp_strength=2.500\n") != npos && look_apply_command(bo, "bounce lamps toggle") && bo.bounce_lamps == 1);
-            CHECK(LookOptions{}.bounce_caves == 0 && look_values(bo).find("\nbounce_caves=0\n") != npos && look_describe(bo).find("caves") == npos &&
+            CHECK(LookOptions{}.bounce_caves == 0 && look_values(bo).find("\nbounce_caves=0\n") != npos && look_describe(bo).find("bounce light in caves") == npos &&
                   look_apply_command(bo, "bounce caves on") && bo.bounce_caves == 1 && look_values(bo).find("\nbounce_caves=1\n") != npos &&
                   look_describe(bo).find("bounce light in caves and indoor zones too (a try-out)") != npos && look_apply_command(bo, "bounce caves toggle") && bo.bounce_caves == 0);
             for (auto bad : {"bounce lamps", "bounce lamps maybe", "bounce lampstrength", "bounce lampstrength 3.5", "bounce lampstrength -1", "bounce caves", "bounce caves maybe"}) {
@@ -1011,15 +1053,15 @@ int main() {
             { LookOptions flat = bo; flat.sun_bounce = 0; CHECK(look_effective(flat).view == ViewTruth && look_effective(flat).sun_bounce == 1); }   // GI off: held on for it
             CHECK(look_apply_command(bo, "view rays") && bo.view == ViewBounceRays);   // (the checks below start from the rays view)
             // The game's own light made ours: on at the start, with bounce light; what it turns off of the game's light.
-            CHECK(LookOptions{}.bounce_ours == 1 && LookOptions{}.bounce_fill == 1.f && look_values(LookOptions{}).find("\nbounce_ours=1\nbounce_fill=1.000\n") != npos);
+            CHECK(LookOptions{}.bounce_ours == 1 && LookOptions{}.cave_light == 1.f && look_values(LookOptions{}).find("\nbounce_ours=1\ncave_light=1.000\n") != npos);
             {
                 const LookOptions ours = look_effective(bo);
                 CHECK(ours.bounce_ours == 1 && ours.game_light == 0 && ours.characters_ambient == bo.characters_ambient && ours.bounce_floor == 0.f &&
-                      ours.lamps_enclosed == 0 && ours.bounce_caves == 1 && look_describe(bo).find("the game's own light made ours (100 %)") != npos);
+                      ours.lamps_enclosed == 0 && ours.bounce_caves == 1 && look_describe(bo).find("the game's own light made ours (caves and covered places 100 %)") != npos);
                 LookOptions back = bo;
                 CHECK(look_apply_command(back, "bounce ours off") && look_effective(back).game_light == back.game_light &&
-                      look_effective(back).bounce_caves == back.bounce_caves && look_apply_command(back, "bounce fill 2.5") && back.bounce_fill == 2.5f &&
-                      !look_apply_command(back, "bounce fill 3.5") && back.bounce_fill == 2.5f && look_apply_command(back, "bounce ours toggle") && back.bounce_ours == 1);
+                      look_effective(back).bounce_caves == back.bounce_caves && look_apply_command(back, "cave light 1.75") && back.cave_light == 1.75f &&
+                      !look_apply_command(back, "cave light 3") && back.cave_light == 1.75f && look_apply_command(back, "bounce ours toggle") && back.bounce_ours == 1);
                 LookOptions dark = bo; dark.sun_bounce = 0; dark.view = ViewPicture;   // without the meters (no check holding them): nothing of it
                 CHECK(look_effective(dark).bounce_ours == 0 && look_effective(dark).game_light == dark.game_light);
             }
@@ -1313,7 +1355,7 @@ int main() {
     DeleteFileW((cmd + L".done").c_str()); DeleteFileW((cmd + L".result").c_str()); DeleteFileW((cmd + L".values").c_str());
     {   // aniso, sharpen, sun_tilt and ao_bodies: their start values, their commands, the values list, and the master off.
         const LookOptions start = look_start();
-        CHECK(start.aniso == 1 && start.sharpen == 0.3f && start.sun_tilt == 15.f && start.ao_bodies == 0);   // (Medium)
+        CHECK(start.aniso == 1 && start.sharpen == 0.1f && start.sun_tilt == 15.f && start.ao_bodies == 0);   // (Medium)
         CHECK(LookOptions{}.aniso == 0 && LookOptions{}.sharpen == 0.f && LookOptions{}.sun_tilt == 0.f && LookOptions{}.ao_bodies == 0);
         LookOptions w = start; look_preset(w, 2);   // (the lighting on, Medium: the sun's own settings are described)
         CHECK(look_apply_command(w, "aniso off") && w.aniso == 0 && look_apply_command(w, "aniso on") && w.aniso == 1);
@@ -1394,7 +1436,8 @@ int main() {
         // The air by the game's fog range: off at start.
         CHECK(start.air_fog == 0.f && look_apply_command(w, "shafts fog 0.5") && w.air_fog == 0.5f && !look_apply_command(w, "shafts fog 2") &&
               look_values(w).find("\nair_fog=0.500\n") != std::string::npos && look_apply_command(w, "shafts fog 0"));
-        // Path tracing: off at start; it needs DLSS, our own light, bounce light and lamps as our own lights.
+        // Path tracing: off at start. Chosen, it turns on what it starts from (our own light, bounce light, lamps as our own
+        // lights) and has an upscaling mode of its own, also with the Upscaling tab off; shadow maps still keep it off.
         CHECK(start.traced == 0 && start.traced_bounces == 1 && look_apply_command(w, "traced on") && w.traced == 1 &&
               look_apply_command(w, "traced bounces 2") && w.traced_bounces == 2 && !look_apply_command(w, "traced bounces 9") &&
               look_values(w).find("\ntraced=1\ntraced_bounces=2\n") != std::string::npos);
@@ -1402,38 +1445,52 @@ int main() {
             LookOptions t = w;
             t.dlss = DlssDlaa;
             const bool with = look_effective(t).traced == 1;
-            t.lamps_own = 0;
-            const bool without_lamps = look_effective(t).traced == 0;
-            t.lamps_own = 1, t.upscaler = UpscalerFsr;   // (FSR too: our own grain remover in Ray Reconstruction's place)
+            t.lamps_own = 0, t.sun_bounce = 0, t.bounce_ours = 0, t.sun_own = 0;
+            const LookOptions te = look_effective(t);
+            const bool turned_on = te.traced == 1 && te.sun == 1 && te.sun_own == 1 && te.lamps_own == 1 && te.sun_bounce == 1 && te.bounce_ours == 1;
+            t.upscaler = UpscalerFsr;   // (FSR too: our own grain remover in Ray Reconstruction's place)
             const bool with_fsr = look_effective(t).traced == 1 && look_traced_needs(t, false).empty();
             t.upscaler = UpscalerAuto, t.dlss = DlssOff;
-            CHECK(with && without_lamps && with_fsr && look_effective(t).traced == 0);
-            // No upscaling mode: path tracing's own mode lets it run, and the panel's reason names only what is missing.
-            CHECK(look_traced_dlss(t) == 0 && look_traced_needs(t, false) == "needs an upscaling mode (the Upscaling tab, or Path Tracing Upscaling Mode)");
-            t.traced_dlss = DlssQuality;
+            CHECK(with && turned_on && with_fsr);
+            // Its mode: the Upscaling tab's, Quality with that off (an ini: commands never leave it off with path tracing).
             CHECK(look_traced_dlss(t) == DlssQuality && look_traced_needs(t, false).empty());
-            t.lamps_own = 0;
-            CHECK(look_traced_dlss(t) == 0 && look_traced_needs(t, false) == "needs Ray-Traced Local Lights");
-            t.lamps_own = 1, t.sun_bounce = 0, t.vr_dlss = DlssOff;
-            CHECK(look_traced_needs(t, true) == "needs Global Illumination, a VR upscaling mode (the VR tab)");
-            t.sun_bounce = 1, t.traced = 0;
+            t.dlss = DlssBalanced;
+            CHECK(look_traced_dlss(t) == DlssBalanced);
+            t.sun_maps = 1;
+            CHECK(look_traced_dlss(t) == 0 && look_effective(t).traced == 0 && look_traced_needs(t, false) == "needs ray tracing (Shadow Maps is on)");
+            t.sun_maps = 0, t.vr_dlss = DlssOff;
+            CHECK(look_traced_needs(t, true) == "needs a VR upscaling mode (the VR tab)");
+            t.sun = 0;
+            CHECK(look_traced_dlss(t) == 0 && look_effective(t).sun_own == 0);   // (Lighting Off still wins)
+            t.sun = 1, t.look = 0;
+            CHECK(look_traced_dlss(t) == 0 && look_effective(t).sun == 0);   // (and the master switch)
+            t.look = 1, t.traced = 0;
             CHECK(look_traced_dlss(t) == 0);
         }
-        // Local Light Intensity at 0 %: our lamps stay on, dark (0 itself would hand characters back the game's lamp light).
+        // Lamp Intensity at 0 %: our lamps stay on, dark (0 itself would hand characters back the game's lamp light).
         CHECK(look_lamp_direct(0.f) > 0.f && look_lamp_direct(0.f) < 0.001f && look_lamp_direct(1.5f) == 1.5f);
         CHECK(look_apply_command(w, "traced off") && w.traced == 0 && look_apply_command(w, "traced bounces 1"));
-        CHECK(start.traced_dlss == 0 && look_apply_command(w, "dlss traced quality") && w.traced_dlss == DlssQuality &&
-              !look_apply_command(w, "dlss traced off") && look_values(w).find("\ntraced_dlss=2\n") != std::string::npos &&
-              look_apply_command(w, "dlss traced same") && w.traced_dlss == 0);
+        // One upscaling mode: path tracing chosen with it off sets Quality, off asked for with path tracing keeps the mode,
+        // and path tracing's own mode is gone.
+        {
+            LookOptions u = start;
+            CHECK(u.dlss == DlssOff && look_apply_command(u, "traced on") && u.dlss == DlssQuality);
+            CHECK(look_apply_command(u, "dlss balanced") && u.dlss == DlssBalanced && look_apply_command(u, "dlss off") && u.dlss == DlssBalanced);
+            CHECK(look_apply_command(u, "dlss toggle") && u.dlss == DlssBalanced && look_apply_command(u, "traced off") && u.dlss == DlssBalanced);
+            CHECK(look_apply_command(u, "dlss off") && u.dlss == DlssOff);   // (without path tracing: off)
+            u.dlss = DlssDlaa;
+            CHECK(look_apply_command(u, "traced on") && u.dlss == DlssDlaa);   // (a mode already chosen stays)
+            CHECK(!look_apply_command(u, "dlss traced balanced") && look_values(u).find("traced_dlss") == std::string::npos);
+        }
         CHECK(start.traced_shine == 0.f && look_apply_command(w, "traced shine 0.5") && w.traced_shine == 0.5f && !look_apply_command(w, "traced shine 2") &&
               look_apply_command(w, "traced rough 0.2") && look_apply_command(w, "traced lamps 2") && w.traced_lamps == 2 &&
               start.traced_sky == 1.f && look_apply_command(w, "traced sky 0.25") && w.traced_sky == 0.25f && !look_apply_command(w, "traced sky 2") &&
               look_values(w).find("\ntraced_sky=0.250\n") != std::string::npos &&
               look_apply_command(w, "traced preset e") && w.traced_preset == 2 && look_apply_command(w, "traced view bounced") && w.traced_view == 2 &&
-              look_apply_command(w, "traced characters 1.5") && look_apply_command(w, "lamps spells 0.5") && w.spell_light == 0.5f &&
+              LookOptions{}.traced_characters == 1.f && look_apply_command(w, "traced characters 1.5") && look_apply_command(w, "lamps spells 0.5") && w.spell_light == 0.5f &&
               look_apply_command(w, "lamps spellreach 12") && w.spell_reach == 12.f);
         CHECK(look_apply_command(w, "traced shine 0") && look_apply_command(w, "traced rough 0.35") && look_apply_command(w, "traced lamps 1") &&
-              look_apply_command(w, "traced preset default") && look_apply_command(w, "traced view off") && look_apply_command(w, "traced characters 1.3") &&
+              look_apply_command(w, "traced preset default") && look_apply_command(w, "traced view off") && look_apply_command(w, "traced characters 1") &&
               look_apply_command(w, "lamps spells 1") && look_apply_command(w, "lamps spellreach 7"));
         CHECK(start.bodies_pixel == 1 && LookOptions{}.bodies_pixel == 0 && look_apply_command(w, "sun pixel off") && w.bodies_pixel == 0 &&
               look_values(w).find("\nbodies_pixel=0\n") != std::string::npos && look_apply_command(w, "sun pixel on"));
@@ -1506,27 +1563,45 @@ int main() {
         const Send bare = [&](const std::string &text) { lines.push_back({"", "", text}); };
         const Set set = [&](const std::string &key, const std::string &value) {   // (as panel.cpp's set())
             keys.insert(key);
+            if (key == "lighting") {   // (the Lighting choice: the switches it sets)
+                for (const auto &[k, x] : lighting_keys(std::atoi(value.c_str()))) set(k, x);
+                return;
+            }
             if (local(key) || key == "panel_lang") return;   // (the panel's language: its own, PC-wide)
             if (const auto *actions = headset_actions(key)) { for (const auto &a : *actions) bare("headset " + a); return; }
             lines.push_back({key, value, headset(key) ? "headset " + headset_line(key, value) : command(key, value)});
         };
         const auto number = [](double n) { char s[32]; snprintf(s, sizeof s, "%.6g", n); return std::string(s); };   // (panel.cpp's text())
+        std::vector<std::string> pages = {"top"};   // (over the tabs, each tab, and the lighting tab's own)
+        for (const Tab &t : tabs()) if (t.word != "lighting") pages.push_back(t.word);
+        for (const Tab &t : subtabs()) pages.push_back(t.word);
         for (const char *vr : {"0", "1"})
-            for (const Tab &t : tabs()) {
-                // (a failed upscaler and every diagnostic on: the buttons only there then, each doing all it can)
-                const Values v = {{"ready", "1"}, {"state_vr", vr}, {"headset_ready", "1"}, {"state_dlss", "failed"}, {"lamps_balls", "1"},
-                                  {"material_check", "1"}, {"sun_stage", "1"}, {"sun_run", "1"}};
-                for (const Row &r : rows(t.word, v)) {
+            for (const std::string lit : {"rays", "traced", "maps"})
+            for (const std::string &page : pages) {
+                // (a failed upscaler and every diagnostic on: the buttons only there then, each doing all it can; the
+                // lighting on, with rays, with path tracing and with shadow maps (Enhanced Sun & Moon Lighting off, for
+                // Shadow Strength): each lighting's own rows)
+                // (a mode chosen: Retry sends it again, and path tracing never has Off)
+                const Values v = {{"ready", "1"}, {"state_vr", vr}, {"headset_ready", "1"}, {"state_dlss", "failed"}, {"dlss", "2"}, {"lamps_balls", "1"},
+                                  {"material_check", "1"}, {"sun_stage", "1"}, {"sun_run", "1"}, {"sun", "1"},
+                                  {"traced", lit == "traced" ? "1" : "0"}, {"sun_maps", lit == "maps" ? "1" : "0"},
+                                  {"sun_own", lit == "maps" ? "0" : "1"}};
+                for (const Row &r : rows(page, v)) {
                     // Every row's setting is saved, or it would be lost at the next start: all but the diagnostics (they
-                    // reset at every start), the headset's own and the language (each kept in its own file).
-                    const bool kept = r.key.empty() || r.check || r.headset || r.key == "panel_lang" || remembered(r.key);
+                    // reset at every start), the headset's own and the language (each kept in its own file). The Lighting
+                    // choice is the switches it sets.
+                    const bool kept = r.key.empty() || r.key == "lighting" || r.check || r.headset ||
+                                      r.key == "panel_lang" || remembered(r.key);
                     if (!kept) std::printf("panel row %s is not saved: its key is not in order()\n", r.key.c_str());
                     CHECK(kept);
                     switch (r.kind) {
                     case Kind::Toggle: set(r.key, "0"); set(r.key, "1"); break;
                     case Kind::Slider: for (double at : {r.lo, (r.lo + r.hi) / 2, r.hi}) set(r.key, number(at / r.scale)); break;
                     case Kind::Choice: for (const Item &i : r.items) set(r.key, number(i.value)); break;
-                    case Kind::Modes: for (int mode = 0; mode < 5; ++mode) set(r.key, number(mode)); break;
+                    case Kind::Modes:   // (upscaling Off only without path tracing, which an earlier line may have left on)
+                        if (r.key == "dlss" && !r.first) set("traced", "0");
+                        for (int mode = r.first; mode < 5; ++mode) set(r.key, number(mode));
+                        break;
                     case Kind::View: for (const Item &i : r.items) lines.push_back({r.key, number(i.value), "view " + i.word}); break;
                     case Kind::Button: r.act(set, bare); break;
                     default: break;
@@ -1548,6 +1623,31 @@ int main() {
             CHECK(taken && shown);
         }
         DeleteFileW(file.c_str());
+    }
+    {   // What the lighting always has (look_always_on): the switches the panel dropped, on whatever the choices say; our
+        // own sun and moon light with rays, the choice kept for shadow maps; lamps in GI by their strength; AO on
+        // characters with AO.
+        LookOptions o = look_start();
+        o.sun_characters = o.bodies_pixel = o.lamps_marked = o.sun_layers = o.sun_own = o.ao_bodies = 0;
+        o.bounce_lamps = 1, o.bounce_lamp_strength = 0.f, o.ao = 1, o.sun = 1, o.sun_maps = 0;
+        // (and the ones kept at their starting values; the game's daylight layers drawn under shadow maps alone)
+        o.sun_cutouts = o.sun_all = o.lamps_place = o.lamps_add = o.lamps_single = o.lamps_models = o.traced_dome = 0;
+        o.plant_self = 0.f, o.bounce_speed = 1.f, o.traced_sky = 0.f, o.sun_layers_drawn = 1;
+        LookOptions a = o;
+        look_always_on(a);
+        CHECK(a.sun_characters == 1 && a.bodies_pixel == 1 && a.lamps_marked == 1 && a.sun_layers == 1 && a.sun_own == 1);
+        CHECK(a.bounce_lamps == 0 && a.ao_bodies == 1);
+        CHECK(a.sun_cutouts == 1 && a.sun_all == 1 && a.plant_self == 1.f && a.lamps_place == 1 && a.lamps_add == 1 &&
+              a.lamps_single == 1 && a.lamps_models == 1 && a.bounce_speed == 0.5f && a.traced_sky == 1.f && a.traced_dome == 1);
+        CHECK(a.sun_layers_drawn == 0 && look_start().bounce_speed == 0.5f && look_start().traced_sky == 1.f);
+        LookOptions m = o;
+        m.sun_maps = 1, m.ao = 0, m.bounce_lamp_strength = 0.5f, m.sun_layers_drawn = 0;
+        look_always_on(m);
+        CHECK(m.sun_own == 0 && m.ao_bodies == 0 && m.bounce_lamps == 1 && m.sun_characters == 1 && m.sun_layers_drawn == 1);
+        LookOptions game = o;
+        game.sun = 0;
+        look_always_on(game);
+        CHECK(game.sun_own == 0 && look_effective(game).sun_characters == 0);   // (Lighting Off: nothing of ours)
     }
     std::printf("look settings: %u checks passed\n", checks);
     return 0;

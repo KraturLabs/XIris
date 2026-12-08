@@ -77,6 +77,10 @@ struct ScenerySurface {
     // the ground (min x, min z, max x, max z); both in the model's own space.
     bool water = false;
     float height = 0, box[4]{};
+    // The sea round a ship (the models "sea1_h", "sea1_m", "sea1_l" of the nine ship zones, the only ones so named in
+    // the game's files): the same surface with a picture of its own, the game's picture of the sea. Where it does not
+    // lie under the zone's water, path tracing leaves it to the game's light (scenery_renderer.cpp).
+    bool sea = false;
     // The water's surface as a picture (Al'Taieu's sea, a cut-out whose texture the game names "suimen", water surface):
     // kept out of the rays, as the game's own water is, so its solid texels cast no lattice on the sea floor below.
     bool water_sheet = false;

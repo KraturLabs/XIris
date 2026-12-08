@@ -142,6 +142,29 @@ namespace xi12::native
 	}
 	static float f32(DWORD v) { float f; memcpy(&f, &v, 4); return f; }
 
+	// Your character's Invisible as the game holds it, for the log (issue 98): the entity's status word (+0x128 in the
+	// local client, bit 0x40 Invisible), and on its body (the actor) what the game's Invisible step (0x10097400) sets and
+	// what decides whether and how the body is drawn: the colour whose alpha is the see-through (+0x660: 0x27 for your
+	// character, 0 for others, 0x80 none), the refraction bit (+0x734 bit 1), the word that step waits on (+0x84), the
+	// arrival and near-camera fades (+0x59C, +0x664), the game's hide word (+0xB2) and its last on-screen test (+0x9F4).
+	struct InvisibleState { uint32_t status, colour, bits, waits, hide, tested; float arrival, near_camera; uintptr_t actor; };
+	static bool read_invisible_state(uintptr_t entity, uint32_t status_offset, uint8_t actor_offset, InvisibleState &s)
+	{
+		__try {
+			s.status = *reinterpret_cast<const uint32_t *>(entity + status_offset);
+			s.actor = *reinterpret_cast<const uintptr_t *>(entity + actor_offset);
+			if (!s.actor) return true;
+			s.colour = *reinterpret_cast<const uint32_t *>(s.actor + 0x660);
+			s.bits = *reinterpret_cast<const uint32_t *>(s.actor + 0x734);
+			s.waits = *reinterpret_cast<const uint32_t *>(s.actor + 0x84);
+			s.hide = *reinterpret_cast<const uint16_t *>(s.actor + 0xb2);
+			s.tested = *reinterpret_cast<const uint32_t *>(s.actor + 0x9f4);
+			s.arrival = *reinterpret_cast<const float *>(s.actor + 0x59c);
+			s.near_camera = *reinterpret_cast<const float *>(s.actor + 0x664);
+			return true;
+		} __except (EXCEPTION_EXECUTE_HANDLER) { return false; }
+	}
+
 	static UINT index_count(D3DPRIMITIVETYPE t, UINT prims)
 	{
 		switch (t)
@@ -736,6 +759,14 @@ namespace xi12::native
 				r_.frame_times->clock({arc.in, arc.used, environment_.continuous_state(), arc.calls, arc.smoothed, arc.passed});
 			}
 			framegen_control();   // (frame generation's presenter on or off with its setting)
+			// Alt-tab in the log (issue 56: lost devices on AMD cards around it, with frame generation on).
+			// (minimised kept apart: with no other window to take its place, a minimised game can stay the foreground one)
+			if (const int place = IsIconic(r_.hwnd) ? 2 : GetForegroundWindow() == r_.hwnd ? 0 : 1; place != window_place_) {
+				window_place_ = place;
+				static const char *const words[] = {"the game in front", "another window in front", "the game minimised"};
+				log("native: window: %s (frame %llu, frame generation %s)", words[place], static_cast<unsigned long long>(r_.frame),
+					presenter_.running() ? "on" : "off");
+			}
 			{
 				HitchScope hitch(g_hitch.present);
 				if (presenter_.running()) framegen_present(bb, producer);
@@ -778,6 +809,7 @@ namespace xi12::native
 					frame_entity = entries[player_index_];
 				}
 			}
+			invisible_step(frame_entity);
 			look_frame_end();
 			hitch_frame_end(r_.frame - 1, r_.frame_times.get());   // (present counted the frame on)
 			if (environment_installed_)
@@ -1019,6 +1051,7 @@ namespace xi12::native
             if(!covered)return false;
             const auto result=ActorHandoff::scene_body_pose(self,actor,body,look,s.actor_color.body_model(),s.actor_color.body_triangles());
             s.actor_color.body_result(result);
+            if(actor==invisible_watch_.actor && result) invisible_watch_.ours_frame=r_.frame;
             if(result==1)s.registry.actor_native_pose(actor,self);
             // The game's body draw is skipped: turn the body's aura outline as that draw would have.
             if(result)ActorHandoff::scene_aura_step(actor);
@@ -1067,6 +1100,7 @@ namespace xi12::native
 #endif
         void scene_actor_body_scope(uintptr_t actor,const float *position,const float *direction,uint32_t body,uint32_t look,uint32_t color) {
             body_scope_actor_=actor;   // the game's draws of this body, until the scope ends (actor 0), take their sun share
+            if(actor && actor==invisible_watch_.actor) { invisible_watch_.drawn_frame=r_.frame; invisible_watch_.draw_colour=color; }
             if(!scenery_) return;
             auto &s=*scenery_;
 #ifdef XI12_SCENE_DEBUG
@@ -1238,9 +1272,10 @@ namespace xi12::native
 						}
 						dirty_ |= DIRTY_FFVS;
 					}
-					if (body_gain_ != pass.ambient_gain)
+					if (body_gain_ != pass.ambient_gain || body_flash_ != pass.flash)
 					{
 						body_gain_ = pass.ambient_gain;
+						body_flash_ = pass.flash;
 						dirty_ |= DIRTY_FFVS;
 					}
 					if (environment != pass.environment || (environment && environment_coords != pass.environment_coords))
@@ -1310,7 +1345,7 @@ namespace xi12::native
 				if (!success)
 					break;
 			}
-			body_gain_ = 1;
+			body_gain_ = 1; body_flash_ = 0;
 			memcpy(rs_, render, sizeof render);
 			memcpy(tss_, stages, sizeof stages);
 			material_ = old_material;
@@ -2659,9 +2694,10 @@ namespace xi12::native
 				    look_traced_wanted() && look_used_.traced_surfaces && look_used_.traced_shine>0);
 				s.color.sun_targets(sun_targets,look_used_.sun_cutouts!=0,look_used_.view==ViewSunOnly,look_used_.sun_rock==RockFlat,look_used_.sun_darkness,
 					look_used_.game_light!=0,1.f-look_used_.paint_shade,sun_all_on_,sun_fixed_kept_,
-					sun_fixed_kept_ ? look_used_.lamps_indoor_light : 1.f,sun_areas_);
+					sun_fixed_kept_ ? look_used_.cave_light : 1.f,sun_areas_);
 				s.color.sun_shape(sun_fade_,sun_ray_shaped_ ? sun_ray_ : nullptr);
 				s.color.sun_lamp_points(&frame_lamp_lookup_,lamps_marked_);
+				s.color.water_on(look_used_.water!=0);
 				s.color.sun_paint(sun_targets_.paint(r_.frame) ? sun_targets_.paint_view() : D3D12_CPU_DESCRIPTOR_HANDLE{});
 			}
 			const bool rendered=!draw_flat || s.color.render(s.registry,color,depth,vp,eye,&light,view,look_main_shift());
@@ -4814,6 +4850,8 @@ namespace xi12::native
 				effect_light_note(primitive_count);
 			if (effect_crystal_ >= 0 && !independent_view_target_ && !ui_count_ && rt_->img == world_picture_)
 				effect_crystal_note(primitive_count);   // (a glowing crystal's colour, for its light: look_helper.inl)
+			if (effect_flame_ >= 0 && !independent_view_target_ && !ui_count_ && rt_->img == world_picture_)
+				effect_flame_note();   // (a flame or lamp as the game draws it, for its light: lamps_flames)
 
 			// vertex input and shaders
 			const VertexDecl *decl = nullptr;
@@ -4904,7 +4942,7 @@ namespace xi12::native
 			bool layer_kind = false;   // (this draw's own answer: a character's draw is never of the layers' kind)
 			if (!sun_draw_mask_ && !sun_draw_kind_)   // or one of the game's sun-lit scenery layers, with our own light
 				sun_draw_mask_ = sun_layer_draw(*decl, vso != nullptr, layer_kind);
-			// "sun gamelayers off" (the default; the Experimental tab): a draw of the layers' kind is not drawn at all.
+			// "sun gamelayers off" (ray and path tracing: look_always_on): a draw of the layers' kind is not drawn at all.
 			if (!look_used_.sun_layers_drawn && layer_kind) { sun_layer_ = false; sun_draw_mask_ = 0; sun_draw_kind_ = SunDrawNone; ++layers_hidden_; return false; }
 			// Lamps and torches as our own lights on characters: such a draw (never a layer) writes the lamp surface too.
 			sun_draw_lamps_ = sun_draw_mask_ && !sun_layer_ && lamps_marked_ && frame_lamps_frame_ == r_.frame &&
@@ -5141,6 +5179,14 @@ namespace xi12::native
 				if (k.zenable)   // with depth off, write, function and bias don't change anything
 				{
 					k.zwrite = rs_[D3DRS_ZWRITEENABLE] ? 1 : 0;
+					// The game's heat haze and distortions: its copy of the world (a picture it rendered into) drawn back
+					// over the scene as a blended fan, with the alpha test off and depth writing on. The fan is air, not
+					// a surface: left in the depth, everything that reads it took the fan for a wall a few units away
+					// (light shafts stopped there: a dark diamond in the sky behind a brazier's flame). It writes none.
+					if (k.zwrite && rs_[D3DRS_ALPHABLENDENABLE] && !rs_[D3DRS_ALPHATESTENABLE] &&
+						(rt_->img == world_picture_ || (stereo_.mode && rt_ == stereo_scene_.Get())))
+						if (const Image *shown = image_of(tex_[0]); shown && shown->rt)
+							k.zwrite = 0;
 					k.zfunc = static_cast<uint8_t>(rs_[D3DRS_ZFUNC]);
 					k.zbias = static_cast<int8_t>(rs_[D3DRS_ZBIAS] & 0x1F);
 				}
@@ -5170,12 +5216,13 @@ namespace xi12::native
 				// the ray-traced sun's share and depth beside the colour. A fading body's offscreen pass, below full
 				// opacity, blends its share by its fade (aref.y).
 				// One of the game's sun-lit scenery layers (sun_layer_draw) blends its share by its own alpha alone.
+				// (A character in a zone whose fixed light the game keeps takes only our lamps: sun_lamps_only_.)
 				if (!eye_layer_)   // (VR's layer: the light split for the eyes' copy alone, below)
 					k.ff_vs |= FFVS_SUN_TERM | (!sun_layer_ && sun_body_fade_ < 1.f ? FFVS_SUN_TERM_FADED : 0u) |
-						(!sun_layer_ && look_used_.bodies_pixel ? FFVS_SUN_PIXEL : 0u);   // (a character: its sun and moon per pixel)
+						(!sun_layer_ && !sun_lamps_only_ && look_used_.bodies_pixel ? FFVS_SUN_PIXEL : 0u);   // (a character: its sun and moon per pixel)
 				// Bounce light: such a draw (a character, one of the game's sun-lit layers) reads the light meters too, in
 				// a frame our scenery does.
-				if (bounce_ff_frame_ == r_.frame && !vso && (k.ff_vs & FFVS_LIGHTING) && !(k.ff_vs & FFVS_RHW))
+				if (bounce_ff_frame_ == r_.frame && !sun_lamps_only_ && !vso && (k.ff_vs & FFVS_LIGHTING) && !(k.ff_vs & FFVS_RHW))
 					k.stage_misc[0] |= 64;
 				// Lamps and torches as our own lights: a character's draw writes the lamp surface as a fourth target.
 				if (sun_draw_lamps_)
@@ -5291,6 +5338,8 @@ namespace xi12::native
 				const uint32_t shade_sources = body_shade != 0 ? (k.ff_vs >> FFVS_SRC_DIFFUSE_SHIFT) & 0xF : 0u;
 				// The check "characters' ambient light off": a body's own draws get none.
 				const bool body_ambient_off = sun_char_ambient_off_ && sun_light_frame_ == r_.frame && body_scope_actor_ != 0;   // (only in a frame of our own light)
+				// A character in a cave or indoor zone that keeps the game's fixed light: that light at its share.
+				const float body_fixed = body_fixed_light();
 				// The check "FFXI's own light off": such a layer keeps only its copies of the zone's light, as our scenery does.
 				const bool layer_light_off = layer && sun_game_light_off_;
 				// Lamps and torches as our own lights: this draw's game lamps that the helper lights by are left out.
@@ -5301,7 +5350,7 @@ namespace xi12::native
 				const uint32_t body_rule = !(sun_draw_mask_ && !sun_layer_ && sun_all_on_) ? 0u :
 					(look_used_.sun_layers ? 1u : 0u) | (sun_draw_lamps_ || sun_swinging_ ? 2u : 0u);
 				if (dirty_ & DIRTY_FFVS || !ffvs_addr_ || !ff_bound_ || ff_sun_bound_ != sun_draw_mask_ || ff_lamps_bound_ != own_lamps || ff_body_rule_bound_ != body_rule ||
-					ff_shade_bound_ != body_shade || ff_shade_sources_ != shade_sources || ff_ambient_off_bound_ != body_ambient_off ||
+					ff_shade_bound_ != body_shade || ff_shade_sources_ != shade_sources || ff_ambient_off_bound_ != body_ambient_off || ff_fixed_bound_ != body_fixed ||
 					ff_layer_off_bound_ != layer_light_off || (sun_draw_mask_ && ff_shape_bound_ != sun_shape_serial_))
 				{
 					FFVSConstants c;
@@ -5318,6 +5367,18 @@ namespace xi12::native
 						for (auto &light : c.lights)
 							if (light.att2_cost_cosp[3] == 0)
 								light.diffuse[0] = light.diffuse[1] = light.diffuse[2] = light.specular[0] = light.specular[1] = light.specular[2] = 0;
+					if (body_fixed != 1.f)   // (as darker nights: the ambient and directional lights, not lamps)
+					{
+						for (int ch = 0; ch < 3; ++ch) c.global_ambient[ch] *= body_fixed;
+						for (int k = 0; k < int(c.misc[1]); ++k)
+						{
+							FFLight &o = c.lights[k];
+							for (int ch = 0; ch < 3; ++ch) o.ambient[ch] *= body_fixed;
+							if (o.direction[3] == float(D3DLIGHT_DIRECTIONAL))
+								for (int ch = 0; ch < 3; ++ch) { o.diffuse[ch] *= body_fixed; o.specular[ch] *= body_fixed; }
+						}
+					}
+					ff_fixed_bound_ = body_fixed;
 					ff_ambient_off_bound_ = body_ambient_off;
 					ff_layer_off_bound_ = layer_light_off;
 					ff_sun_bound_ = sun_draw_mask_;
@@ -5574,7 +5635,7 @@ namespace xi12::native
 			memcpy(c.mat_emissive, &material_.Emissive, 16);
 			color4(rs_[D3DRS_AMBIENT], c.global_ambient);
 			c.misc[0] = material_.Power;
-			c.body[0] = body_gain_; c.body[1] = body_own_light_; c.body[2] = 1.f;
+			c.body[0] = body_gain_; c.body[1] = body_own_light_; c.body[2] = 1.f; c.body[3] = body_flash_;
 			int count = 0;
 			const D3DMATRIX &view = xf_[0];
 			for (size_t i = 0; i < lights_.size() && count < 8; ++i)
@@ -6187,6 +6248,62 @@ namespace xi12::native
 		PadSearch pad_search_;
 		GameTime game_time_;
 		uint32_t player_id_ = 0, player_index_ = 0;   // your character as last named outside an event (Present)
+		// Your character's Invisible (invisible_step): its body, the frame the game last drew it (and that draw's colour)
+		// and the frame XIris drew it in the game's place; while Invisible, the frame and time its body was first missed.
+		struct {
+			uintptr_t actor = 0; bool on = false; uint32_t colour = 0, draw_colour = 0;
+			uint64_t drawn_frame = UINT64_MAX, ours_frame = UINT64_MAX, missed_frame = UINT64_MAX;
+			ULONGLONG missed_ms = 0; bool missed_logged = false;
+		} invisible_watch_;
+		// Once a frame at Present, for your character's entity (0: not known): a line when Invisible begins or ends, when the
+		// game changes its see-through colour meanwhile, and when its body goes undrawn for a second or more while Invisible
+		// and when it is drawn again. Lines only on those changes: nothing while Invisible is off.
+		void invisible_step(uintptr_t entity) {
+			auto &w = invisible_watch_;
+			const auto *registry = scene_registry;
+			InvisibleState s{};
+			if (!entity || !registry || !registry->entity_layout.invisible || !environment_.players().actor ||
+				!read_invisible_state(entity, registry->entity_layout.invisible, environment_.players().actor, s) || !s.actor)
+				return;   // (between zones: no body; the state is taken up again with the next one)
+			const bool on = (s.status & 64) != 0;
+			if (s.actor != w.actor) {   // a new body (a zone change, a model reload): Invisible's state carries on
+				if (w.actor && w.on && on)
+					log("native: your character's Invisible: its body was replaced (frame %llu)", static_cast<unsigned long long>(r_.frame - 1));
+				w.actor = s.actor; w.drawn_frame = w.ours_frame = UINT64_MAX; w.missed_frame = UINT64_MAX; w.missed_logged = false;
+			}
+			const uint64_t shown = r_.frame - 1;   // (Present has counted the frame on)
+			const bool drawn = w.drawn_frame == shown, ours = w.ours_frame == shown;
+			char state[256];
+			snprintf(state, sizeof state, "status=%08X colour=%08X refraction=%u waits=%08X arrival=%.3f near=%.3f hide=%04X "
+				"tested=%u drawn=%s draw_colour=%08X", s.status, s.colour, (s.bits >> 1) & 1, s.waits, s.arrival, s.near_camera,
+				s.hide, s.tested, ours ? "by XIris" : drawn ? "by the game" : "no", w.draw_colour);
+			if (on != w.on) {
+				log("native: your character's Invisible %s (frame %llu): %s", on ? "began" : "ended",
+					static_cast<unsigned long long>(shown), state);
+				w.on = on; w.colour = s.colour; w.missed_frame = UINT64_MAX; w.missed_logged = false;
+				return;
+			}
+			if (!on) return;
+			if (s.colour != w.colour) {
+				log("native: your character's Invisible: the game changed its colour from %08X (frame %llu): %s", w.colour,
+					static_cast<unsigned long long>(shown), state);
+				w.colour = s.colour;
+			}
+			const auto now = GetTickCount64();
+			if (!drawn && !ours) {
+				if (w.missed_frame == UINT64_MAX) { w.missed_frame = shown; w.missed_ms = now; }
+				else if (!w.missed_logged && now - w.missed_ms >= 1000) {
+					log("native: your character's Invisible: its body has not been drawn for 1 s (since frame %llu): %s",
+						static_cast<unsigned long long>(w.missed_frame), state);
+					w.missed_logged = true;
+				}
+			} else if (w.missed_frame != UINT64_MAX) {
+				if (w.missed_logged)
+					log("native: your character's Invisible: its body is drawn again after %.1f s (frame %llu): %s",
+						double(now - w.missed_ms) / 1000, static_cast<unsigned long long>(shown), state);
+				w.missed_frame = UINT64_MAX; w.missed_logged = false;
+			}
+		}
         VrNames vr_names_;
         VrCursor vr_cursor_;
         bool vr_cursor_installed_=false,vr_cursor_draw_=false;
@@ -6345,7 +6462,7 @@ namespace xi12::native
         std::unordered_map<uint64_t,Microsoft::WRL::ComPtr<IDirect3DTexture8>> fade_targets_; // one offscreen per view size (fading bodies)
         std::unordered_map<uint64_t,Microsoft::WRL::ComPtr<IDirect3DTexture8>> glow_targets_; // by size: the picture a body's glow is taken from
         GlowPass glow_pass_;
-        float body_gain_=1,body_own_light_=0;   // the body's pass being drawn (FFVSConstants::body)
+        float body_gain_=1,body_own_light_=0,body_flash_=0;   // the body's pass being drawn (FFVSConstants::body)
         const SceneryTarget *independent_view_target_=nullptr;
 		D3DVIEWPORT8 vp_ = {};
 		float clip_[6][4] = {};

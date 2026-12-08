@@ -47,7 +47,7 @@ extern "C" int __cdecl xi12_look_command(const char *line) {
 }
 extern "C" unsigned __cdecl xi12_look_values(char *out, unsigned size) {
     const auto level = std::find(preset_far.begin(), preset_far.end(), renderer["lamps_far"]) - preset_far.begin() + 1;
-    std::string s = "format=1\nready=1\npreset=" + std::to_string(renderer["sun"] == "0" ? 5 : int(level)) + "\n";
+    std::string s = "format=1\nready=1\npreset=" + std::to_string(int(level)) + "\n";
     for (const auto &[k, v] : renderer) s += k + "=" + v + "\n";
     const size_t n = (std::min)(s.size(), size_t(size) - 1);
     std::memcpy(out, s.data(), n);
@@ -69,6 +69,13 @@ static void write(const std::filesystem::path &p, const char *s) {
     std::filesystem::create_directories(p.parent_path());
     if (FILE *f = _wfopen(p.c_str(), L"wb")) { fputs(s, f); fclose(f); }
 }
+// Every page of rows: over the tabs, each tab but the lighting one, and the lighting tab's own.
+static std::vector<std::string> pages() {
+    std::vector<std::string> list = { "top" };
+    for (const xi12::panel::Tab &t : xi12::panel::tabs()) if (t.word != "lighting") list.push_back(t.word);
+    for (const xi12::panel::Tab &t : xi12::panel::subtabs()) list.push_back(t.word);
+    return list;
+}
 static ImDrawData *frame() {
     ImDrawData *d = xi12::panel::frame(1920, 1080);
     if (d && d->Textures)   // (the device's part: made, or let go)
@@ -84,49 +91,168 @@ int main() {
     unsigned checks = 0;
 #define CHECK(x) do { ++checks; if (!(x)) { std::printf("FAIL %d: %s\n", __LINE__, #x); return 1; } } while (0)
     // The tabs and rows: every tab's labels are each drawn once (ImGui tells rows apart by them), in flat and in VR.
-    CHECK(tabs().size() == 11 && tabs().back().vr);
-    CHECK(tab_of("pt") == tab_of("traced") && tab_of("pt") >= 0 && tab_of("nothing") == -1);
+    CHECK(tabs().size() == 7 && tabs().back().vr && tabs()[0].word == "display" && tabs()[1].word == "lighting" && subtabs().size() == 5);
+    int sub = -1, sub2 = -1;
+    CHECK(tab_of("pt", &sub) == 1 && sub == 4 && tab_of("traced", &sub2) == 1 && sub2 == 4 && tab_of("nothing") == -1);
+    CHECK(tab_of("sun", &sub) == 1 && sub == 0 && tab_of("ao", &sub) == 1 && sub == 1 && tab_of("display", &sub) == 0 && sub == -1);
     CHECK(local("show_fps") && remembered("show_fps") && !remembered("headset_level") && command("nothing", "1").empty());
     CHECK(headset("headset_level") && headset_line("headset_level", "1") == "level 1" && headset_actions("headset_recenter"));
     for (const char *vr : { "0", "1" })
-        for (const Tab &t : tabs()) {
-            Values v = { { "ready", "1" }, { "state_vr", vr }, { "headset_ready", "1" }, { "sun", "1" }, { "traced", "1" } };
-            std::set<std::string> labels;
-            for (const Row &r : rows(t.word, v))
-                if (r.kind != Kind::State && r.kind != Kind::Heading && r.kind != Kind::Modes && r.kind != Kind::View)
-                    CHECK(labels.insert(r.label).second);
-        }
+        for (const char *traced : { "0", "1" })
+            for (const std::string &page : pages()) {
+                Values v = { { "ready", "1" }, { "state_vr", vr }, { "headset_ready", "1" }, { "sun", "1" }, { "traced", traced } };
+                std::set<std::string> labels;
+                for (const Row &r : rows(page, v))
+                    if (r.kind != Kind::State && r.kind != Kind::Heading && r.kind != Kind::Modes && r.kind != Kind::View)
+                        CHECK(labels.insert(r.label).second);
+            }
+    // The lighting chosen: from the switches, and the switches it sets.
+    CHECK(lighting({}) == 0 && lighting({ { "sun", "1" } }) == 2 && lighting({ { "sun", "1" }, { "sun_maps", "1" } }) == 1);
+    CHECK(lighting({ { "sun", "1" }, { "traced", "1" } }) == 3 && lighting({ { "traced", "1" } }) == 0 &&
+          lighting({ { "sun", "1" }, { "sun_maps", "1" }, { "traced", "1" } }) == 1);
+    for (int m = 0; m < 4; ++m) {
+        Values v = { { "sun_maps", "1" }, { "traced", "1" }, { "sun", "1" } };
+        for (const auto &[k, x] : lighting_keys(m)) v[k] = x;
+        CHECK(lighting(v) == m);
+    }
 
-    // Shadow maps (a card without ray tracing, or chosen on one with it): what needs rays greyed, the renderer's own rows in
-    // those tabs not; GI's views and the path-traced reference gone from the list.
+    // Shadow maps (a card without ray tracing, or chosen on one with it): what needs rays is not on the lighting tab, or
+    // greyed on the others; GI's views and the path-traced reference gone from the list. Path tracing's own only with it.
     {
         const auto find = [](const std::vector<Row> &rs, const char *key) -> Row { for (const Row &r : rs) if (r.key == key) return r; return Row{}; };
+        const auto has = [&](const char *page, const Values &v, const char *key) { return !find(rows(page, v), key).key.empty(); };
         for (const std::string rt : { "maps", "yes" }) {
             const Values v = { { "ready", "1" }, { "sun", "1" }, { "sun_own", "1" }, { "sun_cutouts", "1" }, { "state_rt", rt },
                                { "sun_maps", rt == "yes" ? "1" : "0" }, { "sun_bounce", "1" }, { "lamps_own", "1" }, { "ao", "1" }, { "traced", "1" } };
-            CHECK(find(rows("bounce", v), "sun_bounce").off && find(rows("bounce", v), "glow_light").off);   // (Self-Glow: only through GI and our lamps)
-            CHECK(find(rows("lamps", v), "lamps_own").off && !find(rows("lamps", v), "lamps_far").off);
-            CHECK(find(rows("traced", v), "traced").off && find(rows("shade", v), "ao").off && !find(rows("shade", v), "sun_darkness").off);
+            CHECK(!has("light", v, "sun_bounce") && !has("brightness", v, "glow_light") && !has("light", v, "lamps_own"));
+            CHECK(has("light", v, "lamps_far") && !find(rows("light", v), "lamps_far").off && has("light", v, "sun_own"));
+            CHECK(!has("brightness", v, "traced_bodies") && !has("shadows", v, "ao") && !has("shadows", v, "plant_self"));
+            CHECK(has("shadows", v, "sun_darkness") && !find(rows("shadows", v), "sun_darkness").off);
             CHECK(find(rows("checks", v), "ao_view").off && find(rows("checks", v), "view").items.size() == 9 && find(rows("effects", v), "lamp_halos").off);
-            CHECK((find(rows("sun", v), "sun_maps").key.empty() == (rt == "maps")) && find(rows("sun", v), "plant_self").off);
-            CHECK(!find(rows("lamps", v), "lamps_indoors").off && !find(rows("effects", v), "shafts").off);
+            CHECK(has("brightness", v, "cave_light") && !find(rows("brightness", v), "cave_light").off && !find(rows("effects", v), "shafts").off);
+            // (the choice says so when it is not what the card runs)
+            bool told = false;
+            for (const Row &r : rows("top", v)) told |= r.kind == Kind::State && r.label.find("can't ray trace") != std::string::npos;
+            CHECK(told == (rt == "maps"));
         }
         for (const char *rt : {"yes", "maps", "no"}) {
             const Values off = { {"state_rt", rt}, {"sun", "0"}, {"glows", "1"}, {"cel", "1"}, {"lamps_own", "1"} };
             CHECK(!find(rows("effects", off), "cel").off && !find(rows("effects", off), "cel_outline").off);
-            CHECK(!find(rows("effects", off), "glows_still").off && !find(rows("effects", off), "gear_shine").off);
-            CHECK(!find(rows("lamps", off), "lamps_far").off && find(rows("effects", off), "lamp_halos").off);
-            CHECK(find(rows("effects", off), "shafts").off && find(rows("lamps", off), "lamps_indoors").off);
+            CHECK(!find(rows("effects", off), "glows_still").off && !has("effects", off, "gear_shine"));
+            CHECK(!find(rows("light", off), "lamps_far").off && find(rows("effects", off), "lamp_halos").off);
+            CHECK(find(rows("effects", off), "shafts").off && find(rows("brightness", off), "cave_light").off);
+            CHECK(find(rows("top", off), "preset").off && !find(rows("top", off), "lighting").off);
         }
         const Values v = { { "ready", "1" }, { "sun", "1" }, { "sun_own", "1" }, { "sun_cutouts", "1" }, { "state_rt", "yes" },
                            { "sun_bounce", "1" }, { "lamps_own", "1" } };
-        CHECK(!find(rows("bounce", v), "sun_bounce").off && !find(rows("sun", v), "plant_self").off && !find(rows("effects", v), "lamp_halos").off);
+        CHECK(!find(rows("light", v), "sun_bounce").off && !find(rows("shadows", v), "sun_soft").off && !find(rows("effects", v), "lamp_halos").off);
+        CHECK(has("shadows", v, "ao") && !has("quality", v, "traced_dlss") && !has("surfaces", v, "traced_shine") && has("surfaces", v, "material_maps"));
+        // Path tracing: what it turns on itself and what it does itself are not there; its own are, and its GI rows are not
+        // greyed for a GI switch left off.
+        Values pt = v;
+        pt["traced"] = "1", pt["sun_bounce"] = "0", pt["lamps_own"] = "0";
+        CHECK(!has("light", pt, "sun_own") && !has("light", pt, "sun_bounce") && !has("light", pt, "lamps_own"));
+        // (contact shading darkens path tracing's shortcut light: its switch and dials are there and not greyed)
+        pt["ao"] = "1";
+        for (const char *key : { "ao", "ao_strength", "ao_radius" })
+            CHECK(has("shadows", pt, key) && !find(rows("shadows", pt), key).off);
+        CHECK(has("light", pt, "bounce_strength") && !find(rows("light", pt), "bounce_strength").off && !find(rows("light", pt), "lamp_strength").off);
+        CHECK(!has("quality", pt, "traced_dlss") && has("surfaces", pt, "traced_shine"));
+        // One upscaling mode: with path tracing the Upscaling tab's modes have no Off (path tracing needs one).
+        CHECK(find(rows("dlss", pt), "dlss").first == 1 && find(rows("dlss", v), "dlss").first == 0);
+        const auto noted = [](const std::vector<Row> &list, const std::string &text) {
+            return std::any_of(list.begin(), list.end(), [&](const Row &r) { return r.kind == Kind::State && r.label == text; });
+        };
+        CHECK(noted(rows("dlss", pt), "Upscaling is required for Path Tracing.") && !noted(rows("dlss", v), "Upscaling is required for Path Tracing."));
+        // Soft Shadows and its size side by side in the list; switches that follow each other two to a line.
+        const std::vector<Row> shadows = rows("shadows", v);
+        for (size_t i = 0; i + 1 < shadows.size(); ++i)
+            if (shadows[i].key == "sun_soft") CHECK(shadows[i + 1].key == "sun_size" && shadows[i + 1].indent == 1);
+        CHECK(find(rows("display", v), "show_fps").pair && !find(rows("display", v), "vsync").pair);
+        // Every setting in view: those once in Fine-tune folds are on their tabs.
+        CHECK(has("light", v, "sun_tilt") && has("light", v, "lamps_plants") && has("display", v, "cutscene_speed"));
+        // Shadow maps chosen where the card has none: ray tracing runs, and its rows are there.
         Values ray_only = v;
         ray_only["sun_maps"] = "1";
         ray_only["state_sun_features"] = "1";
-        CHECK(find(rows("sun", ray_only), "sun_maps").key.empty() && !find(rows("bounce", ray_only), "sun_bounce").off);
-        CHECK(find(rows("sun", ray_only), "sun_soft").off && find(rows("effects", ray_only), "shafts").off);
+        CHECK(has("light", ray_only, "sun_bounce") && !find(rows("light", ray_only), "sun_bounce").off);
+        CHECK(find(rows("shadows", ray_only), "sun_soft").off && find(rows("effects", ray_only), "shafts").off);
+        CHECK(find(rows("top", ray_only), "lighting").items[1].off && !find(rows("top", ray_only), "lighting").items[2].off);
         CHECK(find(rows("checks", v), "view").items.size() == 14 && command("sun_maps", "1") == "sun maps on" && remembered("sun_maps"));
+        // The reset mark: a setting away from its default; never on the preset or a check.
+        Values moved = v;
+        moved["default_sun_darkness"] = "0.300", moved["default_preset"] = "2", moved["preset"] = "3", moved["default_view"] = "0", moved["view"] = "5";
+        CHECK(find(rows("shadows", moved), "sun_darkness").reset && !find(rows("shadows", v), "sun_darkness").reset);
+        CHECK(!find(rows("top", moved), "preset").reset && !find(rows("checks", moved), "view").reset);
+        CHECK(changed({ { "panel_size", "150" } }, "panel_size") && !changed({ { "panel_size", "100" } }, "panel_size"));
+        // Cave Brightness on the brightness tab, with a line saying what XIris takes the zone to be; path tracing runs in
+        // caves too, so its Character Brightness is never greyed for one. The old indoor switch and sliders are gone.
+        Values cave = v;
+        cave["traced"] = "1", cave["state_zone_kind"] = "cave", cave["state_zone_by"] = "game", cave["state_zone_change"] = "100";
+        const auto zone_said = [&](const Values &z, const char *text) {
+            for (const Row &r : rows("brightness", z)) if (r.kind == Kind::State && r.label.find(text) != std::string::npos) return true;
+            return false;
+        };
+        CHECK(!find(rows("brightness", cave), "traced_bodies").off && !find(rows("brightness", cave), "cave_light").off &&
+              zone_said(cave, "a cave (the game's own marker)"));
+        Values turning = cave;
+        turning["state_zone_kind"] = "to_outdoors", turning["state_zone_change"] = "40";
+        CHECK(zone_said(turning, "turning cave light into sunlight, 40% done") && !zone_said(turning, "a cave ("));
+        Values judged = cave;
+        judged["state_zone_kind"] = "outdoors", judged["state_zone_by"] = "light";
+        CHECK(zone_said(judged, "outdoors (judged by its light"));
+        Values open_fixed = cave;   // (Al'Taieu: marked fixed, lit as a held sun)
+        open_fixed["state_zone_kind"] = "open_fixed";
+        CHECK(zone_said(open_fixed, "Al'Taieu") && !zone_said(open_fixed, "a cave ("));
+        Values dark = cave;
+        dark["sun_own"] = "0", dark["state_rt"] = "maps";   // (shadow maps without our own light: nothing for it to keep)
+        CHECK(find(rows("brightness", dark), "cave_light").off && !zone_said(dark, "This zone"));
+        CHECK(command("cave_light", "1.5") == "cave light 1.500" && remembered("cave_light") && !remembered("bounce_fill"));
+        for (const char *gone : { "lamps_indoors", "lamps_indoor_light", "lamps_indoor_characters" })
+            CHECK(!remembered(gone) && command(gone, "1").empty() && !has("light", v, gone));
+        CHECK(!remembered("gear_shine") && !remembered("bounce_ours") && !remembered("bounce_floor") && !remembered("bounce_caves"));
+        // Always on now (look_always_on): no row, command or saved value for them; Character AO goes with AO, Lamps &
+        // Torches in GI with Lamp GI Intensity at 0 %, Show Baked Shading with Baked Shading at 0 %.
+        // So are the ones kept at their starting values (foliage shadows, covered areas, the lamp fixes, GI's speed, path
+        // tracing's sky) and the game's daylight layers (by the lighting). The Experimental tab, which held only those, now
+        // holds the trials: Flame-First Lamps, there and not on the Light tab, greyed without Ray-Traced Lamps.
+        for (const char *k : { "sun_characters", "bodies_pixel", "lamps_marked", "sun_layers", "bounce_lamps", "ao_bodies", "scenery_paint",
+                               "sun_cutouts", "plant_self", "sun_all", "bounce_speed", "lamps_place", "lamps_add", "lamps_single",
+                               "lamps_models", "traced_sky", "traced_dome", "sun_layers_drawn" }) {
+            CHECK(!remembered(k) && command(k, "1").empty());
+            for (const char *page : { "light", "shadows", "brightness", "surfaces", "quality", "checks", "effects" })
+                CHECK(!has(page, v, k) && !has(page, pt, k));
+        }
+        CHECK(has("experimental", v, "lamps_flames") && !has("light", v, "lamps_flames") && tab_of("experimental") == int(tabs().size()) - 2);
+        {
+            Values no_lamps = v;
+            no_lamps["lamps_own"] = "0";
+            CHECK(find(rows("experimental", no_lamps), "lamps_flames").off && command("lamps_flames", "1") == "lamps flames on");
+        }
+        CHECK(has("experimental", v, "water") && !has("surfaces", v, "water") && command("water", "1") == "water on" &&
+              command("water", "0") == "water off" && remembered("water"));
+        CHECK(has("light", v, "bounce_lamp_strength") && find(rows("light", v), "bounce_lamp_strength").indent == 0);
+        // Enhanced Sun & Moon Lighting: a switch under shadow maps alone, on under ray tracing whatever was saved (nothing
+        // greyed for it there); Shadow Strength only under shadow maps with it off.
+        CHECK(!has("light", v, "sun_own") && !has("light", v, "sun_strength"));
+        Values own_off = v;
+        own_off["sun_own"] = "0";
+        CHECK(!has("light", own_off, "sun_own") && !find(rows("light", own_off), "lamps_far").off && !find(rows("shadows", own_off), "sun_darkness").off);
+        Values maps = v;
+        maps["sun_maps"] = "1";
+        CHECK(has("light", maps, "sun_own") && !has("light", maps, "sun_strength"));
+        maps["sun_own"] = "0";
+        CHECK(has("light", maps, "sun_own") && has("light", maps, "sun_strength") && !find(rows("light", maps), "sun_strength").off);
+        // The legends: Surface Normals' colors and the material classes' under Material Map Coverage.
+        const auto said = [&](const char *page, const Values &with, const char *text) {
+            bool there = false;
+            for (const Row &r : rows(page, with)) there |= r.kind == Kind::State && r.label.find(text) != std::string::npos;
+            return there;
+        };
+        Values normals = pt, classes = v;
+        normals["traced_view"] = "6", classes["material_check"] = "1";
+        CHECK(said("checks", normals, "Floors purple") && !said("checks", pt, "Floors purple"));
+        CHECK(said("checks", classes, "terracotta ceramic") && !said("checks", v, "terracotta ceramic"));
     }
 
     wchar_t temp[MAX_PATH];
@@ -149,6 +275,43 @@ int main() {
     CHECK(sent == (std::vector<std::string>{ "cel on", "defaults", command("dlss", "2") }));
     // A name that cannot be a file's is refused.
     CHECK(command("character ../Zulu") == 0 && command("character ") == 0);
+    // Path tracing's Character Brightness saved under its older name, before it took in the sun's share: that 1.3 is
+    // today's 1, so a saved 1.5 comes over as 1.5 / 1.3 and the character looks as it did.
+    sent.clear();
+    write(characters / L"Tora.txt", "traced_characters=1.5\n");
+    CHECK(command("character Tora") == 1);
+    frame();
+    CHECK(sent == (std::vector<std::string>{ "defaults", "traced characters 1.154" }));
+    // Older files: Sharpening's old start (30 %) moves to the new one (before format 2). Path tracing's own upscaling mode
+    // (before format 3) becomes the Upscaling tab's where path tracing is chosen, and is read no more elsewhere.
+    sent.clear();
+    write(characters / L"Iris.txt", "sharpen=0.3\ntraced_dlss=0\n");
+    CHECK(command("character Iris") == 1);
+    frame();
+    CHECK(sent == (std::vector<std::string>{ "defaults", command("sharpen", "0.1") }));
+    sent.clear();
+    write(characters / L"Iris.txt", "format=2\nsharpen=0.3\ntraced_dlss=1\n");
+    command("character Zulu"), frame(), sent.clear();
+    CHECK(command("character Iris") == 1);
+    frame();
+    CHECK(sent == (std::vector<std::string>{ "defaults", command("sharpen", "0.3") }));
+    write(characters / L"Iris.txt", "format=2\ntraced=1\ndlss=1\ntraced_dlss=3\n");
+    command("character Zulu"), frame(), sent.clear();
+    CHECK(command("character Iris") == 1);
+    frame();
+    CHECK(sent == (std::vector<std::string>{ "defaults", command("traced", "1"), command("dlss", "3") }));
+    write(characters / L"Iris.txt", "format=2\ntraced=1\nsun_maps=1\ndlss=1\ntraced_dlss=3\n");   // (Shadow Maps chosen: kept)
+    command("character Zulu"), frame(), sent.clear();
+    CHECK(command("character Iris") == 1);
+    frame();
+    CHECK(sent == (std::vector<std::string>{ "defaults", command("sun_maps", "1"), command("traced", "1"), command("dlss", "1") }));
+    // Lamps & Torches in GI saved off comes over as Lamp GI Intensity at 0 %; the switches that are always on now are
+    // read no more.
+    write(characters / L"Juno.txt", "format=2\nbounce_lamps=0\nbounce_lamp_strength=1.5\nsun_characters=0\nao_bodies=0\n");
+    sent.clear();
+    CHECK(command("character Juno") == 1);
+    frame();
+    CHECK(sent == (std::vector<std::string>{ "defaults", command("bounce_lamp_strength", "0") }));
     // Another character: the start values first, then theirs.
     sent.clear();
     write(characters / L"Yuki.txt", "aniso=4\n");
@@ -162,20 +325,41 @@ int main() {
     init(nullptr, root.wstring());
     frame();
     CHECK(sent == std::vector<std::string>{ command("aniso", "4") });
+    // The panel's first opening: the first frame shown is already the panel's size, not a taller one that shrinks the
+    // frame after (the lines that wrap at its edge measured at the panel's own width).
+    {
+        const auto bottom = [] {   // (the lowest point drawn; -1: nothing drawn, the frame hidden)
+            float y = -1;
+            if (ImDrawData *d = frame()) for (ImDrawList *l : d->CmdLists) for (const ImDrawVert &v : l->VtxBuffer) y = (std::max)(y, v.pos.y);
+            return y;
+        };
+        // (as after an earlier game: its saved size there, so ImGui measures it new; Display's notes, as in the game)
+        write(settings / L"panel-layout.ini", "[Window][XIris]\nPos=100,8\nSize=962,1539\nCollapsed=0\n");
+        renderer["state_timing"] = "on", renderer["state_smooth"] = "51 of 51";
+        renderer["state_world"] = renderer["state_window"] = "2560x1040";
+        CHECK(command("") == 1);
+        float first = -1;
+        for (int i = 0; i < 4 && first < 0; ++i) first = bottom();
+        CHECK(first > 0 && bottom() == first && bottom() == first);
+        command("hide");
+        CHECK(frame() == nullptr);
+        for (const char *k : { "state_timing", "state_smooth", "state_world", "state_window" }) renderer.erase(k);
+    }
     // The FPS counter: the panel's own (never sent), saved with the character's settings.
     sent.clear();
     CHECK(command("fps") == 1);
     CHECK(frame() != nullptr);
-    CHECK(read(characters / L"Yuki.txt") == "aniso=4\nshow_fps=1\n" && sent.empty());
+    CHECK(read(characters / L"Yuki.txt") == "format=3\naniso=4\nshow_fps=1\n" && sent.empty());
     command("fps");
-    CHECK(frame() == nullptr && read(characters / L"Yuki.txt") == "aniso=4\nshow_fps=0\n");
+    CHECK(frame() == nullptr && read(characters / L"Yuki.txt") == "format=3\naniso=4\nshow_fps=0\n");
     // Settings from the chat (issue 80): sent as their rows send them and kept for the character, the panel left shut. A
     // tab's word alone still opens the panel on it; anything else after a setting's word is no setting.
     sent.clear();
     for (const char *w : { "off", "graphics on", "cel on", "pt off", "preset low", "preset off", "hdr on" }) CHECK(command(w) == 1);
     CHECK(frame() == nullptr);
-    // Off is sent and kept as the sun's switch: the preset before it stays saved, for when the sun is switched on again.
-    CHECK(sent == (std::vector<std::string>{ "off", "on", "cel on", "traced off", "preset low", "sun off", "hdr on" }));
+    // Off is the Lighting choice's, sent and kept as its switches: the preset before it stays saved, for when the lighting is
+    // switched on again.
+    CHECK(sent == (std::vector<std::string>{ "off", "on", "cel on", "traced off", "preset low", "traced off", "sun off", "hdr on" }));
     for (const char *kept : { "look=1\n", "cel=1\n", "traced=0\n", "preset=1\n", "sun=0\n", "hdr=1\n" }) CHECK(read(characters / L"Yuki.txt").find(kept) != std::string::npos);
     // What the presets leave is the same after a restart (here another character and back: the file is read again, and
     // sent over the start values). Under Off the last preset's values stay: Sun & Moon Shadows switched on brings it back.
@@ -192,7 +376,13 @@ int main() {
     CHECK(restarted("Yuki", { "preset high", "preset off" }) && renderer["sun"] == "0" && renderer["lamps_far"] == "3");
     CHECK(restarted("Yuki", { "preset low", "preset off", "preset ultra" }) && renderer["sun"] == "1" && renderer["lamps_far"] == "5");
     CHECK(command("character Vega") == 1);   // (no settings yet: Off alone leaves the start values under it)
-    CHECK(restarted("Vega", { "preset off" }) && read(characters / L"Vega.txt") == "sun=0\n" && renderer["lamps_far"] == "2");
+    CHECK(restarted("Vega", { "preset off" }) && read(characters / L"Vega.txt") == "format=3\ntraced=0\nsun=0\n" && renderer["lamps_far"] == "2");
+    // Path tracing from the chat is the Lighting choice's: the sun on, shadow maps off, path tracing on.
+    sent.clear();
+    CHECK(command("pt on") == 1);
+    frame();
+    CHECK(sent == (std::vector<std::string>{ "sun maps off", "sun on", "traced on" }));
+    command("pt off"), frame();
     write(characters / L"Uma.txt", "preset=3\nsun=1\n");   // (the file as High, Off, then Sun & Moon Shadows ticked leave it)
     CHECK(command("character Uma") == 1);
     frame();
@@ -213,14 +403,18 @@ int main() {
     frame();
     CHECK(read(settings / L"settings.txt") == "dlss=3\n" && read(characters / L"Xan.txt") == "dlss=1\n");
     CHECK(read(characters / L"Zulu.txt") == "dlss=2\nsharpen=0.5\nbogus=1\nworld=abc\n" && !std::filesystem::exists(characters / L"not a name.txt"));
-    // Every tab drawn (in flat; the VR tab greyed), then closed again. (A window that sizes itself to what it holds is
-    // hidden on its first frame, while ImGui measures it.)
-    for (const Tab &t : tabs()) {
+    // Every tab drawn (in flat; the VR tab greyed), then closed again, and the lighting tab's own with path tracing on.
+    // (A window that sizes itself to what it holds is hidden on its first frame, while ImGui measures it.)
+    command("pt on");
+    std::vector<Tab> every = tabs();
+    every.insert(every.end(), subtabs().begin(), subtabs().end());
+    for (const Tab &t : every) {
         CHECK(command(t.word.c_str()) == 1);
         frame();
         ImDrawData *d = frame();
         CHECK(d && d->TotalVtxCount > 0);
     }
+    command("pt off");
     command("hide");
     CHECK(frame() == nullptr);
     // What the renderer has to say, in its own words (its values): each line is drawn, a quad for every letter. A zone the
@@ -335,7 +529,7 @@ int main() {
     // Explicit English: NO CJK font loaded (Fonts.Size == 1).
     CHECK(command("lang en") == 1);
     CHECK(command("display") == 1);
-    frame();
+    frame(), frame(), frame();   // (a panel made new is measured on three hidden frames)
     {
         ImDrawData *d = frame();
         CHECK(d && d->TotalVtxCount > 0);
@@ -366,9 +560,9 @@ int main() {
     CHECK(command("lang bogus") == 1);
     frame();
     CHECK(panel_lang_setting() == 2 && active_lang() == Lang::ZhCN);
-    // Switch to Japanese: loads native Japanese font separately and renders all 11 tabs cleanly.
+    // Switch to Japanese: loads native Japanese font separately and renders every tab cleanly.
     CHECK(command("lang ja") == 1);
-    for (const Tab &t : tabs()) {
+    for (const Tab &t : every) {
         CHECK(command(t.word.c_str()) == 1);
         frame();
         ImDrawData *d = frame();
@@ -401,7 +595,7 @@ int main() {
     // cannot silently pass with a stale copied list.
     const std::string panel_src = read(XI12_PANEL_CPP);
     CHECK(!panel_src.empty());
-    std::vector<std::string> panel_chrome = { "Off", "Quality", "Balanced", "Performance" };
+    std::vector<std::string> panel_chrome = { "Off", "On", "Quality", "Balanced", "Performance" };
     for (size_t pos = 0; (pos = panel_src.find("tr(\"", pos)) != std::string::npos;) {
         pos += 4;
         std::string s;
@@ -430,11 +624,11 @@ int main() {
         const Values sun_off = { { "ready", "1" }, { "state_rt", "yes" }, { "sun", "0" }, { "lamps_own", "1" }, { "cel", "1" },
             { "cel_outline", "0.8" }, { "glows", "1" }, { "shafts", "1" } };
         for (const Values *v : { &no_rt, &sun_off }) {
-            for (const char *key : { "cel", "cel_outline", "cel_width", "cel_shade", "glows", "glows_still", "gear_shine" })
+            for (const char *key : { "cel", "cel_outline", "cel_width", "cel_shade", "glows", "glows_still" })
                 CHECK(greyed("effects", *v, key) == 0);
             for (const char *key : { "shafts", "mist", "streaks", "lamp_halos" }) CHECK(greyed("effects", *v, key) == 1);
-            CHECK(greyed("lamps", *v, "lamps_far") == 0);
-            CHECK(greyed("lamps", *v, "lamps_own") == 1);
+            CHECK(greyed("light", *v, "lamps_far") == 0);
+            CHECK(greyed("light", *v, "lamps_own") == 1);
             CHECK(greyed("checks", *v, "view") == 0 && greyed("checks", *v, "sun_stage") == 0);
             CHECK(greyed("checks", *v, "lamps_balls") == (v == &no_rt ? 1 : 0));
         }
@@ -454,7 +648,14 @@ int main() {
           { "sun", "1" }, { "sun_own", "1" }, { "sun_cutouts", "1" }, { "state_sun", "on" }, { "state_sun_casters", "12" }, { "state_sun_shapes", "8" },
           { "state_sun_cutouts", "4" }, { "state_sun_overflow", "2" }, { "material_maps", "1" }, { "state_materials", "10 of 20" },
           { "sun_bounce", "1" }, { "bounce_lamps", "1" }, { "state_bounce", "on" }, { "state_bounce_lamps", "5" },
-          { "lamps_own", "1" }, { "lamps_indoors", "1" }, { "state_zone_sky", "1" }, { "traced", "1" }, { "state_traced", "on" }, { "view", "5" } },
+          { "lamps_own", "1" }, { "state_zone_kind", "to_cave" }, { "state_zone_by", "game" }, { "state_zone_change", "25" }, { "traced", "1" }, { "state_traced", "on" }, { "view", "5" } },
+        { { "ready", "1" }, { "state_vr", "0" }, { "state_rt", "yes" }, { "sun", "1" }, { "sun_own", "1" }, { "sun_bounce", "1" }, { "lamps_own", "1" },
+          { "state_zone_kind", "cave" }, { "state_zone_by", "light" }, { "traced", "1" }, { "state_traced", "not in caves and indoor zones that keep the game's light" } },
+        { { "ready", "1" }, { "state_vr", "0" }, { "state_rt", "yes" }, { "sun", "1" }, { "sun_own", "1" }, { "state_zone_kind", "to_outdoors" },
+          { "state_zone_by", "game" }, { "state_zone_change", "60" } },
+        { { "ready", "1" }, { "state_vr", "0" }, { "state_rt", "maps" }, { "sun", "1" }, { "sun_own", "1" }, { "state_zone_kind", "cave" }, { "state_zone_by", "game" } },
+        { { "ready", "1" }, { "state_vr", "0" }, { "state_rt", "yes" }, { "sun", "1" }, { "sun_own", "1" }, { "state_zone_kind", "outdoors" }, { "state_zone_by", "game" } },
+        { { "ready", "1" }, { "state_vr", "0" }, { "state_rt", "yes" }, { "sun", "1" }, { "sun_own", "1" }, { "state_zone_kind", "outdoors" }, { "state_zone_by", "light" } },
         { { "ready", "1" }, { "state_vr", "1" }, { "headset_ready", "1" }, { "state_upscaler", "fsr" },
           { "sun", "1" }, { "sun_own", "1" }, { "sun_bounce", "1" }, { "lamps_own", "1" }, { "traced", "1" }, { "traced_regen", "1" },
           { "state_regen", "unavailable" }, { "state_traced", "on" }, { "view", "11" } },
@@ -492,22 +693,32 @@ int main() {
             CHECK(r1 == r2 && loc_msg != en_msg);
         }
         // Snapshot English first so we can assert every row/item/help/state/note changed in zh-CN and ja.
+        // The tabs' titles, the lighting tab's own and the lighting modes' names.
+        set_panel_lang(1, false);
+        std::vector<std::string> en_titles;
+        for (const Tab &t : tabs()) en_titles.push_back(t.title);
+        for (const Tab &t : subtabs()) en_titles.push_back(t.title);
+        for (int m = 0; m < 4; ++m) en_titles.push_back(lighting_name(m));
+        set_panel_lang(lang, false);
+        std::vector<std::string> loc_titles;
+        for (const Tab &t : tabs()) loc_titles.push_back(t.title);
+        for (const Tab &t : subtabs()) loc_titles.push_back(t.title);
+        for (int m = 0; m < 4; ++m) loc_titles.push_back(lighting_name(m));
+        for (size_t i = 0; i < en_titles.size(); ++i)
+            if (!allow_same(en_titles[i], lang) && loc_titles[i] == en_titles[i]) {
+                std::printf("UNTRANSLATED tab (lang=%d): %s\n", lang, en_titles[i].c_str());
+                return 1;
+            }
         for (const Values &v : scenarios) {
             set_panel_lang(1, false);
-            std::vector<Tab> en_tabs = tabs();
+            const std::vector<std::string> words = pages();
             std::map<std::string, std::vector<Row>> en_rows;
-            for (const Tab &t : en_tabs) en_rows[t.word] = rows(t.word, v);
+            for (const std::string &w : words) en_rows[w] = rows(w, v);
 
             set_panel_lang(lang, false);
-            const std::vector<Tab> &loc_tabs = tabs();
-            CHECK(loc_tabs.size() == en_tabs.size());
-            for (size_t ti = 0; ti < loc_tabs.size(); ++ti) {
-                if (!allow_same(en_tabs[ti].title, lang) && loc_tabs[ti].title == en_tabs[ti].title) {
-                    std::printf("UNTRANSLATED tab (lang=%d): %s\n", lang, en_tabs[ti].title.c_str());
-                    return 1;
-                }
-                const std::vector<Row> lr = rows(loc_tabs[ti].word, v);
-                const std::vector<Row> &er = en_rows[en_tabs[ti].word];
+            for (size_t ti = 0; ti < words.size(); ++ti) {
+                const std::vector<Row> lr = rows(words[ti], v);
+                const std::vector<Row> &er = en_rows[words[ti]];
                 CHECK(lr.size() == er.size());
                 std::set<std::string> unique_labels;
                 for (size_t ri = 0; ri < lr.size(); ++ri) {
@@ -518,7 +729,7 @@ int main() {
                         ++checks;
                         if (loc_s == en_s) {
                             std::printf("UNTRANSLATED %s (lang=%d, tab=%s): %s\n",
-                                kind_name, lang, en_tabs[ti].word.c_str(), en_s.c_str());
+                                kind_name, lang, words[ti].c_str(), en_s.c_str());
                             std::exit(1);
                         }
                     };

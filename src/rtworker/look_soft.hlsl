@@ -273,9 +273,9 @@ void compose(uint3 id : SV_DispatchThreadID) {
     lit[id.xy] = p;
 }
 
-// Path tracing: the air laid over the finished picture (`lit` here: Ray Reconstruction's, at the result's size,
-// mask.yz; the game's effects go on after it), since the sun pass and its `compose` do not run there. The walks and
-// the depth are at the size the world was drawn at (shaft_step.size).
+// Path tracing: the air laid over the picture before the upscaler (`lit` here: the traced picture, its effects in it,
+// before Ray Reconstruction, or our grain remover's before FSR; mask.yz its size, the render size), since the sun pass
+// and its `compose` do not run there. The walks and the depth are at that size too (shaft_step.size).
 [numthreads(8, 8, 1)]
 void air(uint3 id : SV_DispatchThreadID) {
     if (id.x >= mask.y || id.y >= mask.z) return;

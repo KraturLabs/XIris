@@ -13,7 +13,7 @@
 #include <windows.h>
 
 namespace xi12::look {
-constexpr uint32_t magic = 0x4B4F4F4C, version = 48;   // 48: an HDR world's made frames (NVIDIA's in HDR10's form); 47: an HDR world's sunlight and sky; 46: an HDR world; 32: the effects mask; 33: the true picture; 34: path tracing; 35: each area's fog; 36: the air, the painted colours' dial; 37: the sky's rings; 38: which surfaces mirror, lamp halos, still water; 39: path tracing and streaks in the eyes; 40: frame generation; 41: its answer on a fence of its own ("<mapping>-between"); 42: FSR; 43: FSR frame generation; 44: AMD's Ray Regeneration; 45: sun capabilities   // 'LOOK'; the parked ray role's block has its own magic
+constexpr uint32_t magic = 0x4B4F4F4C, version = 50;   // 50: an HDR world (its sunlight and sky dials; NVIDIA's made frames in HDR10's form); 32: the effects mask; 33: the true picture; 34: path tracing; 35: each area's fog; 36: the air, the painted colours' dial; 37: the sky's rings; 38: which surfaces mirror, lamp halos, still water; 39: path tracing and streaks in the eyes; 40: frame generation; 41: its answer on a fence of its own ("<mapping>-between"); 42: FSR; 43: FSR frame generation; 44: AMD's Ray Regeneration; 45: sun capabilities; 46: a cave's light   // 'LOOK'; the parked ray role's block has its own magic
 enum : LONG { Starting = 0, Ready = 1, Failed = 2, Stopped = 3 };
 constexpr DWORD exit_other_version = 4;   // the helper's exit code when this block is another XIris version's
 enum : uint32_t { ModeOff = 0, ModeCopy = 1, ModeMark = 2 };
@@ -173,13 +173,15 @@ enum : uint32_t { TracedBefore = 1,      // the generation's "before" picture is
                   // Bits 8 to 15 (35): the sky by direction for path tracing's rays, its dial in 255ths (0: one colour).
                   // Bits 16 to 31 (35): closed-in places as the renderer draws them this frame: the open sky's edge for
                   // bounce_closed in 100 000ths (0: none). There the game's own light stands; only lamps are traced.
+                  TracedWaterDepth = 32,  // (47) XIris's own water: the alpha of each pixel's own colour (the generation's paint)
+                                          // says how deep under the zone's water our scenery lies there, 0 for dry, as
+                                          // the root of its 64th; the water's mirror (Slot::water) lies on it
                   TracedSkyShift = 8, TracedClosedShift = 16 };
 enum : uint32_t { TracedBounce = 0,      // the dial on light that reaches a pixel by a bounce (bounce light's strength)
                   TracedBounces,         // 1: the first bounce ends in the light meters; 2, 3: that many bounces traced through
                   TracedView,            // a check view of the traced light (TracedViewOff ...), through the grain remover too
                   TracedCharacters,      // the dial on the light characters take (the game lights them brighter than the world)
                   TracedLamps,           // how many lamps a pixel picks at random (0: a ray to every lamp in reach)
-                  TracedPreset,          // Ray Reconstruction's model: 0 NVIDIA's default, 1 D, 2 E, 3 F
                   TracedShine,           // surface shine on our scenery (0: matte; to 1): a mirror ray, by this share
                   TracedRough,           // ... and its roughness (0.05 a mirror, 1 as matte)
                   TracedDials = 8 };
@@ -352,7 +354,11 @@ struct alignas(8) Slot {
     uint32_t water_count;
     float water_height[16];
     float water_box[16][4];
-    // An HDR world's dials (47; read only with GenerationHdr, 1 to 3, 1: as the game draws it): `hdr_sun` the sun's or
+    // A cave's light (46): how much of the zone's light is a fixed one (a cave's or an indoor zone's, by the game's own
+    // marker), 0 the sun and moon to 1, between while the weather blends one into the other. Every spot counts that much
+    // closed in for the game's own light made ours (ounce_fill, Cave Brightness), whether the meters see sky or not.
+    float cave;
+    // An HDR world's dials (50; read only with GenerationHdr, 1 to 3, 1: as the game draws it): `hdr_sun` the sun's or
     // moon's share on each lit surface (its shadow as before), `hdr_sky` the open sky (where nothing was drawn).
     float hdr_sun, hdr_sky;
     Lamp lamp[max_lamps];
@@ -428,8 +434,8 @@ static_assert(offsetof(Slot, sr) == 312 && offsetof(Slot, sun_strength) == 344 &
               offsetof(Slot, sun_turned) == 380 && offsetof(Slot, sun_own) == 384 && offsetof(Slot, bounce) == 388 &&
               offsetof(Slot, bounce_first) == 396 && offsetof(Slot, bounce_fill) == 468 && offsetof(Slot, bounce_view) == 476 && offsetof(Slot, eye) == 480 &&
               offsetof(Slot, lamp_count) == 496 && offsetof(Slot, lamp_direct) == 504 && offsetof(Slot, ao_strength) == 512 && offsetof(Slot, shaft_strength) == 528 && offsetof(Slot, bounce_middle) == 544 && offsetof(Slot, right) == 560 && sizeof(Slot::Eye) == 296 &&
-              offsetof(Slot, lamp_kinds) == 856 && offsetof(Slot, edge) == 992 && offsetof(Slot, traced) == 1000 && offsetof(Slot, mist) == 1064 && offsetof(Slot, sky_rings) == 1080 && offsetof(Slot, halos) == 1216 && offsetof(Slot, water) == 1224 && offsetof(Slot, hdr_sun) == 1552 && offsetof(Slot, lamp) == 1560 &&
-              sizeof(Lamp) == 32 && offsetof(Slot, body) == 17944 && sizeof(Slot) == 21016,
+              offsetof(Slot, lamp_kinds) == 856 && offsetof(Slot, edge) == 992 && offsetof(Slot, traced) == 1000 && offsetof(Slot, mist) == 1064 && offsetof(Slot, sky_rings) == 1080 && offsetof(Slot, halos) == 1216 && offsetof(Slot, water) == 1224 && offsetof(Slot, lamp) == 1564 &&
+              sizeof(Lamp) == 32 && offsetof(Slot, body) == 17948 && sizeof(Slot) == 21024,
               "the slot's layout is part of the ABI");
 static_assert(offsetof(Control, sr_state) == 64 && offsetof(Control, link_serial) == 88 && offsetof(Control, generation) == 96 &&
               offsetof(Control, published) == 144, "the control block's layout is part of the ABI");

@@ -75,6 +75,9 @@ public:
     // one.
     struct Water { float height, box[4]; };
     const std::vector<Water> &water() const { return water_; }
+    // The game's water, a trial (look_settings.hpp's `water`), with our own light: the zone's water map on our scenery
+    // (the game's paint kept under the water's level, each pixel's depth under it for path tracing's mirror).
+    void water_on(bool on) { water_on_=on; }
     // Where the game's fog ends for the piece our scenery last drew (its area's; units from the eye), for the air's
     // thickness; false before any piece, or when the game's fog was off for it.
     bool fog_range(float &end) const { end=fog_end_; return fog_seen_ok_; }
@@ -86,7 +89,7 @@ public:
     // 16x anisotropic filtering of the pieces' textures in the colour passes (look_settings.hpp's aniso; set with
     // material_state each frame).
     void aniso(bool on) { aniso_=on; }
-    // `fixed`: the zone's light is not the sun or moon and is kept as the game draws it (lamps_indoors): no piece takes it
+    // `fixed`: the zone's light is not the sun or moon and is kept as the game draws it (sun_fixed_kept_): no piece takes it
     // as our sun (none receives it: nothing to trace), while the pieces still write the lamp surface.
     // `areas`: the zone's light is a fixed one under the game's own sky (Al'Taieu): every piece's own directional light is
     // that sun's share, so an area's own light (the sea floor's) keeps its colour and takes the zone's shadows.
@@ -132,6 +135,9 @@ public:
         // kept there (the indoor dial), the check view.
         float closed_edge=0,closed_light=1;
         float closed_view=0;
+        // Path tracing reads the relief's share of the meters' light from the lamp surface (scenery_renderer.cpp's
+        // relief_marked).
+        bool relief=false;
     };
     void bounce(const Bounce *b) { bounce_on_=b!=nullptr; if(b) bounce_=*b; }
     // What bounce() last set (VR: the frame's meters, kept for both eyes' draws).
@@ -203,6 +209,9 @@ private:
     float night_ambient_=1,night_moon_=1;                   // darker nights (night)
     float fog_end_=0.f; bool fog_seen_ok_=false;             // where the last piece's fog ends (fog_range)
     std::vector<Water> water_;
+    // The zone's water map as a texture (SceneRegistry::water_map, by its generation), with our own light and water_on.
+    bool water_on_=false; Microsoft::WRL::ComPtr<ID3D12Resource> water_res_; UINT water_srv_=UINT_MAX; uint64_t water_generation_=UINT64_MAX;
+    bool water_upload(const SceneRegistry &scene);
     void note_water(const DirectX::XMFLOAT4X4 &world,const ScenerySurface &surface);
     DWORD fog_colour_=0;                                    // the last piece's fog colour (fog_colour)
     DWORD fog_table_[3]{}; unsigned fog_count_=0; uint64_t fog_frame_=UINT64_MAX;   // the frame's fog colours (fog_table)
@@ -219,7 +228,7 @@ private:
     bool sun_paint_=false; D3D12_CPU_DESCRIPTOR_HANDLE sun_paint_rtv_{};   // ... and the layered own colour as a sixth (sun_paint)
     const LampPoints *lamp_points_=nullptr; bool sun_lamps_marked_=false;   // (sun_lamp_points)
     bool sun_fixed_=false;                                  // (sun_targets' `fixed`)
-    float sun_fixed_light_=1.f;                             // ... and how much of that fixed light is kept (lamps_indoor_light)
+    float sun_fixed_light_=1.f;                             // ... and how much of that fixed light is kept (Cave Brightness)
     bool sun_areas_=false;                                  // (sun_targets' `areas`)
     unsigned cut_lamp_draws_=0; float cut_lamp_nearest_=FLT_MAX; DirectX::XMFLOAT3 cut_lamp_at_{};             // (take_cut_lamps)
     std::unordered_map<uint64_t, Microsoft::WRL::ComPtr<ID3D12PipelineState>> pipelines_;
