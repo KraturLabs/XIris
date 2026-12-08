@@ -65,41 +65,24 @@
 
 ### Settings panel
 
-- **A new layout.** Lighting, at the top, picks Off (the game's own lighting), Shadow Maps, Ray Tracing or Path
-  Tracing. Quality Preset, under it, sets how demanding that lighting is.
-  - The lighting's settings sit on one tab named after it, in sections: Light, Shadows, Brightness, Surfaces and (with
-    path tracing) Quality. Each lighting shows only the settings it uses, and switching lighting changes no values.
-  - Every setting is in view; nothing is folded away. A long tab scrolls inside the panel, which never grows past
-    85 % of the screen's height.
-  - A setting you changed shows a reset mark (↺) that puts it back to its preset's value. Help is a small `?` after a
-    setting's name.
-  - Display is the first tab, so Panel Size is easy to find.
-- **One upscaling mode.** Path tracing uses the Upscaling tab's mode; its own separate mode is gone. Path tracing needs
-  an upscaler, so while it is on there is no Off, and choosing Path Tracing with upscaling off sets Quality. A
-  character saved with path tracing keeps the mode path tracing had.
+The panel was reworked to be easier to use.
+
+- **Pick your lighting first.** Lighting, at the top, chooses Off (the game's own lighting), Shadow Maps, Ray Tracing
+  or Path Tracing. Quality Preset, under it, sets how demanding that lighting is. Switching lighting changes none of
+  your values.
+- **Only the settings that matter.** The lighting's settings sit on one tab named after it, and each lighting shows
+  only the settings it uses. Every setting is in view under section headings, with nothing folded away; a long tab
+  scrolls.
+- **Fewer switches.** Options that were there for testing, and made little sense to turn off, are gone from the panel:
+  they now stay on, or at the value they started with. Among them are Character Shadows, Per-Pixel Character Lighting,
+  Foliage & Fence Shadows and the lamp fine-tuning switches.
+- **Easy to undo.** A setting you changed shows a reset mark (↺) that puts it back to its preset's value. Help is a
+  small `?` after each setting's name.
+- **One upscaling mode.** Path tracing uses the Upscaling tab's mode; it no longer has one of its own. Path tracing
+  needs an upscaler, so choosing it with upscaling off sets Quality.
 - **Sharpening starts at 10 %** (was 30 %). A saved 30 % becomes 10 %; any other value stays.
-- **New names.** Local Lights is now Lamps: Ray-Traced Lamps, Lamp Intensity, Lamp Range, Lamp Size, Lamp Draw Distance
-  and (path tracing) Lamp Sampling. Character Self-Glow is now Avatar & Monster Glow: the glow some avatars, trusts and
-  monsters have in the game; players are not affected. Frame Generator's choices are Automatic, NVIDIA DLSS and AMD
-  FSR.
-- **Fewer settings.** Settings that were right as they started are now fixed there and gone from the panel.
-  - Always on: Character Shadows, Per-Pixel Character Lighting, Local Lighting on Characters & Foliage, No Fake
-    Sunlight Under Roofs, Ambient Light Through GI, Sunlight in Covered Areas, Light at the Visible Flame, Add Missing
-    Lamp Lights, One Light per Lamp, Light Dark Lantern Copies and path tracing's Use the Game's Sky Colors.
-  - Fixed at their starting values: Foliage & Fence Shadows and Foliage Self-Shadowing (100 %), GI Response Speed
-    (50 %), path tracing's Directional Skylight (100 %) and PS2-Style Gear Shine (off).
-  - Folded into another setting: Character AO is part of Ambient Occlusion, so the Medium preset shades characters
-    too. Lamps & Torches in GI is Lamp GI Intensity at 0 %; a saved "off" becomes 0 %. Show Baked Shading is Baked
-    Shading at 0 %.
-  - Enhanced Sun & Moon Lighting is always on with Ray Tracing and Path Tracing. Under Shadow Maps it stays a switch,
-    and Shadow Strength shows only with it off.
-  - Gone: Minimum Light (Older Mode) and GI in Caves & Indoor Zones, which only worked with Ambient Light Through GI
-    off. Game's Daylight Layers: the game's patches of daylight at doorways, cave mouths and tunnels are drawn under
-    Shadow Maps and left out under Ray Tracing and Path Tracing, which light those places themselves.
-- Frame Generation's help says why the frame rate can stop at a fixed number: without G-Sync, frame generation holds the
-  game at the screen's refresh rate divided by 2, 3 or 4 (82.5 FPS at 2x on a 165 Hz screen), whatever Max FPS says.
-- Long notes in the panel wrap instead of stretching it. Diagnostics says what the colors in Surface Normals and
-  Material Map Coverage mean.
+- **New names.** Local Lights is now Lamps, and Character Self-Glow is Avatar & Monster Glow (the glow some avatars,
+  trusts and monsters have in the game; players are not affected).
 
 ### Trials
 
