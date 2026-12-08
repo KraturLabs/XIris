@@ -380,10 +380,16 @@ std::vector<uint32_t> crystal_lamps_;   // glowing crystals of a kind the game l
 // is no reading); full, where it drew one farther off at a twentieth of the kind's brightest or more; none, where such
 // an undrawn one stands farther off, no farther than it has been drawn from (and half a unit). A frame with none of those leaves the
 // share as it was.
-struct FlameLamp { uint32_t first=0; std::vector<uint32_t> flames; float tint[3]{}; };
+// A lamp's light stands at its first flame's place (`at`), or, where that place is in or at a small piece of scenery (at
+// most 3.2 units any way, its middle within a unit: a wall lantern, whose pictures the game places on the wall it
+// hangs from), at that piece's middle and as wide as the piece (`width`), so that its own body never blocks it, as a
+// crystal's: left on the wall, the light skimmed along it (North Gustaberg's gate lanterns). A brazier's flame stands
+// more than a unit above its stand's middle and keeps its own place.
+struct FlameLamp { uint32_t first=0; std::vector<uint32_t> flames; float tint[3]{}; DirectX::XMFLOAT3 at{}; float width=0; };
 std::vector<FlameLamp> flame_lamps_;
 std::vector<int32_t> flame_lamp_of_;
 uint32_t flame_lamps_version_=UINT32_MAX;
+uint64_t flame_lamps_passes_=UINT64_MAX;   // (the scene's pieces they were placed by: its full pass)
 struct FlameKind { float most=0,share=1,reading=-1; bool off_near=false,far_on=false,off_far=false; uint64_t read_frame=UINT64_MAX; };
 std::unordered_map<uint64_t,FlameKind> flame_kinds_;
 std::unordered_map<uint32_t,float> flame_lamp_power_;   // each such lamp's power (by its first flame's number), eased
@@ -1180,8 +1186,9 @@ void look_lamps_frame(bool own) {
             uint32_t flame_off=0;   // (pictures in view the game runs and does not draw)
             if (look_used_.lamps_flames) {
                 const auto flame_kind=[&](const LampFlame &f) { return kind_of(f)^(uint64_t(f.folder)*0x9e3779b97f4a7c15ull); };
-                if (flame_lamps_version_!=registry->flames_version() || flame_lamp_of_.size()!=flames.size()) {
-                    flame_lamps_version_=registry->flames_version();
+                if (flame_lamps_version_!=registry->flames_version() || flame_lamp_of_.size()!=flames.size() ||
+                    flame_lamps_passes_!=scenery_->registry.full_passes) {
+                    flame_lamps_version_=registry->flames_version(); flame_lamps_passes_=scenery_->registry.full_passes;
                     const size_t n=flames.size();
                     std::vector<FlameLamp> was; was.swap(flame_lamps_);
                     flame_lamp_of_.assign(n,-1);
@@ -1197,6 +1204,39 @@ void look_lamps_frame(bool own) {
                     // (a lamp keeps the colour it was last drawn in: by its first flame's number, which stays its own)
                     for (FlameLamp &l:flame_lamps_) for (const FlameLamp &w:was)
                         if (size_t(w.first)<n && w.tint[0]+w.tint[1]+w.tint[2]>0 && flames[l.first].id==flames[w.first].id) { memcpy(l.tint,w.tint,sizeof l.tint); break; }
+                    // Where each one's light stands (see FlameLamp): the small still pieces of the scene, each as its box in the world.
+                    struct SmallPiece { DirectX::XMFLOAT3 lo,hi; };
+                    static thread_local std::vector<SmallPiece> boxes;   // (`small` is a macro of windows.h)
+                    boxes.clear();
+                    constexpr float kSmall=3.2f,kAtFace=0.3f,kMiddleNear=1.f;
+                    for (const SceneObject *o:scenery_->registry.slots) {
+                        if (!o || o->moving || (o->family!=SceneFamily::Scenery && o->family!=SceneFamily::Wind)) continue;
+                        const SceneryAsset *a=o->lods[0].get();
+                        if (!a || !a->covered || a->empty || !(a->bounds.min.x<=a->bounds.max.x)) continue;
+                        const DirectX::XMMATRIX world=DirectX::XMLoadFloat4x4(&o->world);
+                        SmallPiece p{{FLT_MAX,FLT_MAX,FLT_MAX},{-FLT_MAX,-FLT_MAX,-FLT_MAX}};
+                        for (unsigned c=0;c<8;++c) {
+                            DirectX::XMFLOAT3 w;
+                            DirectX::XMStoreFloat3(&w,DirectX::XMVector3TransformCoord(DirectX::XMVectorSet(c&1 ? a->bounds.max.x : a->bounds.min.x,
+                                c&2 ? a->bounds.max.y : a->bounds.min.y,c&4 ? a->bounds.max.z : a->bounds.min.z,1.f),world));
+                            p.lo={(std::min)(p.lo.x,w.x),(std::min)(p.lo.y,w.y),(std::min)(p.lo.z,w.z)};
+                            p.hi={(std::max)(p.hi.x,w.x),(std::max)(p.hi.y,w.y),(std::max)(p.hi.z,w.z)};
+                        }
+                        if ((std::max)(p.hi.x-p.lo.x,(std::max)(p.hi.y-p.lo.y,p.hi.z-p.lo.z))<=kSmall) boxes.push_back(p);   // (also not one that is no number)
+                    }
+                    for (FlameLamp &l:flame_lamps_) {
+                        const DirectX::XMFLOAT3 own=flames[l.first].at;
+                        l.at=own; l.width=0;
+                        float least=FLT_MAX;
+                        for (const SmallPiece &p:boxes) {
+                            if (own.x<p.lo.x-kAtFace || own.x>p.hi.x+kAtFace || own.y<p.lo.y-kAtFace || own.y>p.hi.y+kAtFace ||
+                                own.z<p.lo.z-kAtFace || own.z>p.hi.z+kAtFace) continue;
+                            const DirectX::XMFLOAT3 middle{(p.lo.x+p.hi.x)/2,(p.lo.y+p.hi.y)/2,(p.lo.z+p.hi.z)/2};
+                            const float x=p.hi.x-p.lo.x,y=p.hi.y-p.lo.y,z=p.hi.z-p.lo.z,across=x*x+y*y+z*z;
+                            if (d2(middle,own)>kMiddleNear*kMiddleNear || across>=least) continue;   // (the smallest such piece)
+                            least=across; l.at=middle; l.width=(std::max)(x,(std::max)(y,z));
+                        }
+                    }
                 }
                 constexpr float kNear=20.f,kInside=0.85f,kSeenFrom=0.5f,kMissed=1.f; constexpr uint32_t kSwitchedKept=90;
                 flame_lamp_lit.assign(flame_lamps_.size(),0);
@@ -1348,14 +1388,14 @@ void look_lamps_frame(bool own) {
                 constexpr float kTakes=4.f*4.f;
                 for (FlameLit &l:flame_lit) {
                     const FlameLamp &lamp=flame_lamps_[l.lamp];
-                    const DirectX::XMFLOAT3 &at=flames[lamp.first].at;
+                    const DirectX::XMFLOAT3 &at=lamp.at;
                     size_t best=SIZE_MAX; float best_d=kTakes;
                     for (size_t e=0;e<game_lights;++e) {
                         if (claimed[e]) continue;
                         const float d=d2(nearest[e].point,at);
                         if (d<=best_d) { best=e; best_d=d; }
                     }
-                    Near own_light{0.f,{{at.x,at.y,at.z},l.reach,{lamp.tint[0]*l.power,lamp.tint[1]*l.power,lamp.tint[2]*l.power},0.f},at,2};
+                    Near own_light{0.f,{{at.x,at.y,at.z},l.reach,{lamp.tint[0]*l.power,lamp.tint[1]*l.power,lamp.tint[2]*l.power},lamp.width},at,2};
                     if (best!=SIZE_MAX) {
                         const look::Lamp &was=nearest[best].lamp;
                         l.took_reach=was.reach; l.took_power=(std::max)(was.colour[0],(std::max)(was.colour[1],was.colour[2]));
@@ -1418,7 +1458,7 @@ void look_lamps_frame(bool own) {
                     const float away=sqrtf(d2(f.at,light_centre_));
                     if (away>150.f) continue;
                     name(f.folder,a); name(f.tag,b); name(f.shown,c);
-                    char took[96]="a light of its own";
+                    char took[160]="a light of its own";
                     if (l.took_reach>0) snprintf(took,sizeof took,"in place of the game's light (reach %.1f, strength %.2f)",l.took_reach,l.took_power);
                     // (its first picture as the game last drew it: how long ago, and how bright against its kind's brightest)
                     char last[64]="";
@@ -1431,6 +1471,9 @@ void look_lamps_frame(bool own) {
                     log("native: lamps you see: list: flame-first: %s/%s shows %s at %.2f %.2f %.2f, %.1f units from you, %zu pictures, drawn %.2f units "
                         "across, at %.1f %% of full: reach %.1f, power %.2f, colour %.2f %.2f %.2f, %s%s",a,b,c,f.at.x,f.at.y,f.at.z,away,lamp.flames.size(),
                         l.size,100.f*l.share,l.reach,l.power,lamp.tint[0],lamp.tint[1],lamp.tint[2],took,last);
+                    if (lamp.width>0)
+                        log("native: lamps you see: list: flame-first: ... its light from the middle of its lantern, %.2f %.2f %.2f, %.2f units wide",
+                            lamp.at.x,lamp.at.y,lamp.at.z,lamp.width);
                 }
                 for (const PieceLamp &l:piece_lamps_) {
                     const float away=sqrtf(d2(l.at,light_centre_));

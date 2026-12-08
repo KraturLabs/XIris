@@ -147,13 +147,14 @@ int32_t effect_crystal_enter(uintptr_t element) {
 // Flame-first lamps (lamps_flames, a trial): a flame or lamp of the whole game's list (LampFlame::lamp) whose picture is
 // being drawn (its flame; -1: none), and each such flame as the game last drew it, by its number, for this zone
 // (sun_epoch_): the frame, the colour its draws added (its texture's mean times the game's colour factors and its
-// opacity; summed over the frame's draws), the brightest of them (`now`: its strongest channel), and the box round its
-// draws' corners in the world (`size`: the largest that box has been, its diagonal over the square root of two, which
-// is a square card's side whichever way it is turned; 0 while no draw had its corners in memory). `missed`: how long
+// opacity; summed over the frame's draws), the brightest of them (`now`: its strongest channel), and how far its
+// draws' corners have reached from its own place in the world (`size`: the farthest times the square root of two,
+// which is the side of a square card round its place whichever way the card or the camera is turned; 0 while no draw
+// had its corners in memory). `missed`: how long
 // the game has run it in view without drawing it, in seconds (a fire's pictures come in bursts); `seen_from`: the farthest from the camera it has been drawn
 // (look_lamps_frame).
 int32_t effect_flame_=-1;
-struct FlameDrawn { uint64_t frame=0; float colour[3]{},now=0,size=0,lo[3]{},hi[3]{},seen_from=0,missed=0; };
+struct FlameDrawn { uint64_t frame=0; float colour[3]{},now=0,size=0,seen_from=0,missed=0; };
 std::unordered_map<uint32_t,FlameDrawn> flame_drawn_;
 int32_t effect_flame_enter(uintptr_t element) {
     const int32_t prior=effect_flame_;
@@ -173,10 +174,7 @@ void effect_flame_note() {
     float colour[3],amount,corner_alpha;
     if(!effect_draw_colour(colour,amount,corner_alpha)) return;
     FlameDrawn &d=flame_drawn_[f.id];
-    if(d.frame!=r_.frame) {
-        d.frame=r_.frame; d.now=0; d.colour[0]=d.colour[1]=d.colour[2]=0;
-        for(int i=0;i<3;++i) { d.lo[i]=FLT_MAX; d.hi[i]=-FLT_MAX; }
-    }
+    if(d.frame!=r_.frame) { d.frame=r_.frame; d.now=0; d.colour[0]=d.colour[1]=d.colour[2]=0; }
     for(int i=0;i<3;++i) { d.colour[i]+=colour[i]*amount; d.now=(std::max)(d.now,colour[i]*amount); }
     // Its corners in the world (as effect_light_note takes a spell's), those within 10 units of the flame's own place.
     if(!effect_light_vertices_ || effect_light_vertex_count_<3 || (vs_&0x80000000) || (vs_&D3DFVF_POSITION_MASK)==D3DFVF_XYZRHW || effect_light_stride_<12) return;
@@ -184,17 +182,14 @@ void effect_flame_note() {
     XMVECTOR det;
     const XMMATRIX to=XMLoadFloat4x4(reinterpret_cast<const XMFLOAT4X4 *>(&xf_[10]))*XMLoadFloat4x4(reinterpret_cast<const XMFLOAT4X4 *>(&xf_[0]))*
         XMMatrixInverse(&det,XMLoadFloat4x4(reinterpret_cast<const XMFLOAT4X4 *>(&glow_view_)));
+    float farthest=0;
     for(UINT v=0,step=(std::max)(1u,effect_light_vertex_count_/64);v<effect_light_vertex_count_;v+=step) {
         XMFLOAT3 p; memcpy(&p,effect_light_vertices_+size_t(v)*effect_light_stride_,12);
         XMFLOAT3 w; XMStoreFloat3(&w,XMVector3TransformCoord(XMLoadFloat3(&p),to));
-        const float c[3]{w.x,w.y,w.z},from[3]{w.x-f.at.x,w.y-f.at.y,w.z-f.at.z};
-        if(!(from[0]*from[0]+from[1]*from[1]+from[2]*from[2]<=10.f*10.f)) continue;   // (also one that is no number)
-        for(int i=0;i<3;++i) { d.lo[i]=(std::min)(d.lo[i],c[i]); d.hi[i]=(std::max)(d.hi[i],c[i]); }
+        const float x=w.x-f.at.x,y=w.y-f.at.y,z=w.z-f.at.z,away=x*x+y*y+z*z;
+        if(away<=10.f*10.f) farthest=(std::max)(farthest,away);   // (not one that is no number)
     }
-    if(d.lo[0]<=d.hi[0]) {
-        const float x=d.hi[0]-d.lo[0],y=d.hi[1]-d.lo[1],z=d.hi[2]-d.lo[2];
-        d.size=(std::max)(d.size,sqrtf((x*x+y*y+z*z)/2));
-    }
+    d.size=(std::max)(d.size,sqrtf(2*farthest));
 }
 // How much one draw covers, the opacity its alpha stages give it (the colour factor's alpha and its corners'
 // alpha, where a stage reads them) times its size in the world (the two longest sides of the box round its corners, at
