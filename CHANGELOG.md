@@ -2,6 +2,10 @@
 
 ## Unreleased
 
+- Path tracing's surface reflections no longer turn the ground into a patchwork. Scenery with a built-in finish took
+  under half the shine of scenery without one, so neighbouring ground pieces went from mirror to matte; stone with a
+  finish now shines as unfinished scenery does, sand, soil and snow about two fifths of that, plants none. Mixed
+  textures' finishes blend softly from part to part instead of showing as squares of shine.
 - Spells that paint a glow onto the ground (Stone, Stonega, Raise, Blizzard IV and V, Gravity, Meteor, Comet and others)
   no longer light rubble, steps and walls away from the spell. The painted ground counted as glowing pieces of the spell,
   so floor pieces near the target became pale lights of their own, some at the top strength: Stone on an enemy in

@@ -16,7 +16,11 @@ struct Grid {
 constexpr Grid grids[] = {
 #include "material_grids.inc"
 };
-static constexpr uint8_t roughness[] = {0, 190, 204, 61, 230, 230, 230, 255, 255, 255, 85, 145, 32};
+// Each kind's roughness on the pack's scale, which path tracing's shine reads (look_bounce.hlsl: 0.42, the pack's typical
+// texel, takes the dial whole): stone, the commonest kind, at 0.42, so labelled stone shines as unlabelled scenery does
+// (at 0.75 it took under half of it, and the ground went patchy where labelled and unlabelled pieces met). Sand, soil
+// and snow keep about two fifths of the shine; vegetation, fabric and paper none.
+static constexpr uint8_t roughness[] = {0, 107, 139, 34, 198, 198, 198, 255, 255, 255, 48, 82, 18};
 static_assert(std::size(grids) * 32 <= D3D12_REQ_TEXTURE2D_U_OR_V_DIMENSION);
 constexpr uint64_t kBudget = 24ull << 20;   // map bytes read and sent in one frame (a zone's first frames spread over a few)
 constexpr uint64_t kUnused = 3600;          // frames: a map no draw needed for that long is let go

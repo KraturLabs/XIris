@@ -239,6 +239,7 @@ float3 bend(float3 base,float2 tilt,float3 dp1,float3 dp2,float2 du1,float2 du2)
 // Path tracing's fog: which of the frame's fog colours this piece is fogged toward (closed.z: 0 none of them, 1 to 3),
 // in the lowest bit of each half of the lamp surface's normal (a 65 535th of its range: every reader may ignore it).
 uint fog_marked(uint n) { const uint i=uint(closed.z+.5); return (n&0xFFFEFFFCu)|(i&1)|((i&4)>>1)|((i&2)<<15); }
+)" R"(
 struct OwnOut { float4 color:SV_Target0; float4 term:SV_Target1; float depth:SV_Target2; uint2 surface:SV_Target3; uint2 lamps:SV_Target4; float4 paint:SV_Target5; };
 OwnOut ps_sun_own(OwnVertex o) {
  // The material maps' slopes and texels before any branch (they take derivatives): the map's tilt at the draw's
@@ -251,10 +252,21 @@ OwnOut ps_sun_own(OwnVertex o) {
  [branch] if(maps.x>0) map_rough=mat_rm.SampleGrad(sampler0,o.v.uv,du1,du2).r;
  uint2 cell=0;
  [branch] if(maps.w!=0) {
-  // The base texture wraps, except for clamped scenery. Point-load the matching cell and preserve hard material edges.
+  // The base texture wraps, except for clamped scenery. The matching cell's kind stays hard (the check view); its
+  // roughness blends between the four nearest cells' centres (hard, each cell showed as a square of shine on the ground).
   const float2 uv=maps.w<0 ? saturate(o.v.uv) : frac(o.v.uv);
-  int2 at=min(int2(uv*32),31); at.y+=(int(abs(maps.w))-1)*32;
-  cell=uint2(mat_rm.Load(int3(at,0)).ra*255+.5);
+  const int top=(int(abs(maps.w))-1)*32;
+  const int2 at=min(int2(uv*32),31);
+  cell.y=uint(mat_rm.Load(int3(at.x,at.y+top,0)).a*255+.5);
+  const float2 f=uv*32-.5,w=f-floor(f);
+  int2 lo=int2(floor(f)),hi=lo+1;
+  if(maps.w<0) { lo=clamp(lo,0,31); hi=clamp(hi,0,31); } else { lo&=31; hi&=31; }
+  // (an unassigned cell takes the texture's label, or the pack's typical 0.42 without one: what the shine reads for it)
+  const float4 rs=float4(mat_rm.Load(int3(lo.x,lo.y+top,0)).r,mat_rm.Load(int3(hi.x,lo.y+top,0)).r,
+                         mat_rm.Load(int3(lo.x,hi.y+top,0)).r,mat_rm.Load(int3(hi.x,hi.y+top,0)).r);
+  const float4 q=rs>0 ? rs : (maps.z>0 ? maps.z/255 : .42);
+  const float r=lerp(lerp(q.x,q.y,w.x),lerp(q.z,q.w,w.x),w.y);
+  cell.x=max(uint(r*255+.5),1u);
  }
  // The triangle's own plane (every lane of the quad lies on it), turned to the side the camera sees.
  float3 n=cross(dp2,dp1);
