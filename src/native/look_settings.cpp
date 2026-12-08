@@ -137,7 +137,6 @@ LookOptions look_start() {
     LookOptions o;
     o.look = 1;
     o.dlss = DlssOff, o.dlss_last = DlssDlaa;   // (DLSS off until the player picks a mode; "dlss toggle" switches DLAA on)
-    o.traced_dlss = DlssQuality;   // (path tracing's own: about twice as fast as DLAA)
     o.vr_dlss = DlssBalanced;
     o.detail = 1;
     o.aniso = 1;
@@ -302,12 +301,6 @@ void look_read_ini(LookOptions &o, const std::function<std::string(const char *k
         else bad("native.look_helper", text, "off, on or mark");
     }
     static const char *modes[DlssModes] = {"off", "dlaa", "quality", "balanced", "performance"};
-    if (const std::string text = get("native.rt_traced_dlss"); !text.empty()) {   // DLSS's mode while path tracing is on
-        static const char *own[DlssModes] = {"same", "dlaa", "quality", "balanced", "performance"};
-        const auto m = std::find_if(std::begin(own), std::end(own), [&](const char *w) { return text == w; });
-        if (m == std::end(own)) bad("native.rt_traced_dlss", text, "same, dlaa, quality, balanced or performance");
-        else o.traced_dlss = uint32_t(m - std::begin(own));
-    }
     for (const auto &[key, field] : {std::pair{"native.dlss", &LookOptions::dlss}, std::pair{"native.vr_dlss", &LookOptions::vr_dlss}}) {
         const std::string text = get(key);
         if (text.empty()) continue;
@@ -622,10 +615,6 @@ bool look_apply_command(LookOptions &o, const char *line) {
         static const char *names[Upscalers] = {"auto", "dlss", "fsr"};
         for (uint32_t u = 0; u < Upscalers; ++u)
             if (is(count, names[u])) { next.framegen_by = u; ++next.helper_serial; ok = true; }
-    } else if (n == 3 && is(verb, "dlss") && is(word, "traced")) {   // DLSS's mode while path tracing is on (same: as `dlss`)
-        static const char *modes[DlssModes] = {"same", "dlaa", "quality", "balanced", "performance"};
-        for (uint32_t m = 0; m < DlssModes; ++m)
-            if (is(count, modes[m])) { next.traced_dlss = m; ok = true; }
     } else if (n == 3 && is(verb, "dlss") && is(word, "vr")) {   // VR: DLSS's mode in the headset's eyes (its own choice)
         static const char *modes[DlssModes] = {"off", "dlaa", "quality", "balanced", "performance"};
         for (uint32_t m = 0; m < DlssModes; ++m)
@@ -642,6 +631,8 @@ bool look_apply_command(LookOptions &o, const char *line) {
         const long frames = std::strtol(count, &end, 10);
         if (*end == 0 && frames >= 1 && frames <= 600) { next.jitter = JitterBig; next.jitter_frames = uint32_t(frames); ok = true; }
     }
+    // Path tracing never runs without the upscaler: chosen with it off, Quality; off asked for with path tracing, the mode kept.
+    if (ok && next.traced && !next.dlss) next.dlss = o.dlss && o.traced ? o.dlss : uint32_t(DlssQuality);
     if (ok) o = next;
     return ok;
 }
@@ -1029,10 +1020,10 @@ std::string look_values(const LookOptions &o) {
              o.sun_horizon, o.sun_horizon_height, o.sun_path, o.sun_lowest, o.sun_hold, o.sun_tilt, o.night, o.mist, o.bounce_lamps, o.bounce_lamp_strength, o.lamps_own, o.lamp_strength, o.lamp_reach, o.bounce_caves, o.lamps_marked, o.lamp_size, o.ao, o.ao_strength, o.ao_radius, o.ao_view, o.ao_bodies, o.bodies_pixel, o.dlss_effects, o.shafts, o.shaft_strength, o.glows, o.glows_still, o.lamp_halos, o.rock_soft, o.plant_self, o.lamps_place, o.lamps_add, o.lamps_balls, o.lamps_all, o.lamps_single, o.lamps_plants, o.lamps_crystals, o.lamps_windows, o.lamps_body, o.lamps_enclosed, o.bounce_ours, o.cave_light, o.vr_dlss, o.vr_edge, o.min_light, o.glow_light, o.sun_layers_drawn, o.lamps_models);
     char more[768];
     snprintf(more, sizeof more, "traced=%u\ntraced_bounces=%u\ntraced_bodies=%.3f\ntraced_view=%u\ntraced_lamps=%u\ntraced_preset=%u\n"
-             "spell_light=%.3f\nspell_reach=%.3f\ntraced_shine=%.3f\ntraced_rough=%.3f\ntraced_dlss=%u\ntraced_sky=%.3f\n"
+             "spell_light=%.3f\nspell_reach=%.3f\ntraced_shine=%.3f\ntraced_rough=%.3f\ntraced_sky=%.3f\n"
              "paint_shade=%.3f\nair_fog=%.3f\ngear_shine=%u\ntraced_dome=%u\ntraced_surfaces=%u\nstreaks=%.3f\ntraced_screen=%u\nhalos=%.3f\ntraced_water=%.3f\nlamps_far=%.3f\ncel=%u\ncel_outline=%.3f\ncel_width=%.3f\ncel_detail=%.3f\ncel_fade=%.3f\ncel_shade=%.3f\ncel_tones=%.3f\n",
              o.traced, o.traced_bounces, o.traced_characters, o.traced_view, o.traced_lamps, o.traced_preset, o.spell_light, o.spell_reach,
-             o.traced_shine, o.traced_rough, o.traced_dlss, o.traced_sky, o.paint_shade, o.air_fog, o.gear_shine, o.traced_dome,
+             o.traced_shine, o.traced_rough, o.traced_sky, o.paint_shade, o.air_fog, o.gear_shine, o.traced_dome,
              o.traced_surfaces, o.streaks, o.traced_screen, o.halos, o.traced_water, o.lamps_far, o.cel, o.cel_outline, o.cel_width, o.cel_detail, o.cel_fade, o.cel_shade, o.cel_tones);
     char maps[640];   // (the held time of day added: room to spare)
     snprintf(maps, sizeof maps, "material_maps=%.3f\nmaterial_check=%u\nfps_limit=%u\nfps_background=%u\ncutscene_speed=%u\nframegen=%u\nvr_spacewarp=%u\n"

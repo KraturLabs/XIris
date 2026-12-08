@@ -61,7 +61,6 @@ Form cmd(const char *prefix, Form form) { return [=](const std::string &v) { ret
 Form cmd_switch(const char *prefix) { return cmd(prefix, onoff); }
 Form cmd_number(const char *prefix) { return cmd(prefix, decimal); }
 const std::vector<const char *> DLSS = { "off", "dlaa", "quality", "balanced", "performance" };   // from 0
-const char *const DLSS_NAME[] = { "Off", "DLAA", "Quality", "Balanced", "Performance" };          // (the panel's names)
 
 const std::unordered_map<std::string, Form> &commands() {
     static const std::unordered_map<std::string, Form> list = {
@@ -102,7 +101,6 @@ const std::unordered_map<std::string, Form> &commands() {
         { "lamps_far", cmd_number("lamps far") },
         { "spell_light", cmd_number("lamps spells") }, { "spell_reach", cmd_number("lamps spellreach") }, { "halos", cmd_number("lamps halos") },
         { "traced", cmd_switch("traced") },
-        { "traced_dlss", cmd("dlss traced", word(0, { "same", "dlaa", "quality", "balanced", "performance" }, "quality")) },
         { "traced_bounces", cmd_number("traced bounces") }, { "traced_bodies", cmd_number("traced characters") },
         { "traced_lamps", cmd_number("traced lamps") }, { "traced_preset", cmd("traced preset", word(0, { "default", "d", "e", "f" }, "default")) },
         { "traced_regen", cmd_switch("traced regen") },
@@ -151,6 +149,7 @@ struct R : Row {
     R &step(double s) { Row::step = s; return *this; }
     R &none(const std::string &s) { Row::none = trs(s); return *this; }
     R &dlaa(const std::string &s) { Row::dlaa = trs(s); return *this; }
+    R &first(int n) { Row::first = n; return *this; }
     R &headset() { Row::headset = true; return *this; }
     R &check() { Row::check = true; return *this; }
     R &rays() { Row::rays = true; return *this; }
@@ -214,7 +213,7 @@ std::vector<Row> top(const C &c) {
 }
 
 std::vector<Row> display(const C &c) {
-    const bool upscaled = c.num("dlss") >= 2 || (c.pt && c.num("traced_dlss") >= 2);
+    const bool upscaled = c.num("dlss") >= 2;
     const bool timing_off = c.is("state_timing", "off");
     return {
         toggle("vsync", "V-Sync", "Waits for the screen's refresh, so the picture never tears. Usually on with G-Sync; "
@@ -278,20 +277,19 @@ std::vector<Row> dlss(const C &c) {
     if (c.is("state_dlss_available", "no") && chosen != 2) rows.push_back(state(f(tr("DLSS is unavailable: %s."), c.str("state_dlss_why", "?").c_str())));
     if (c.is("state_fsr_available", "no") && chosen != 1) rows.push_back(state(f(tr("FSR is unavailable: %s."), c.str("state_fsr_why", "?").c_str())));
     rows.push_back(row(Kind::Modes, "dlss", u.fsr ? "AMD FSR / Native AA" : "NVIDIA DLSS / DLAA",
-        f(tr("%s smooths edges at full resolution. Quality, Balanced and Performance draw the world smaller and upscale it for more FPS. Menus and names stay sharp."), tr(u.dlaa)))
-        .off(u.blocked).dlaa(u.dlaa).vr_why("In VR: VR DLSS, on the VR tab"));
+        f(tr("%s smooths edges at full resolution. Quality, Balanced and Performance draw the world smaller and upscale it for more FPS. Menus and names stay sharp."), tr(u.dlaa))
+        + (c.vr ? "" : std::string(" ") + tr("Path Tracing needs upscaling: while it is on there is no Off, and choosing it with upscaling off sets Quality.")))
+        .off(u.blocked).dlaa(u.dlaa).first(c.pt && !c.vr ? 1 : 0).vr_why("In VR: VR DLSS, on the VR tab"));
+    if (c.pt && !c.vr) rows.push_back(state("Upscaling is required for Path Tracing."));
     double mode;
     const std::string *drawn = c.get("state_dlss_mode");
     if (!c.vr && c.str("state_fallback", "") != "" && c.num("dlss") >= 2 && !(drawn && tonumber(*drawn, mode) && mode == c.num("dlss")))
         rows.push_back(state(f(tr("Using %s instead: the world could not be drawn at this mode's size (%s)."),
             tr(u.dlaa), c.get("state_fallback")->c_str())));
-    rows.push_back(state(s == "on" ? (c.num("dlss") == 0 ? "Active for Path Tracing (its own DLSS mode)." : "Active.")
+    rows.push_back(state(s == "on" ? "Active."
         : s == "making" ? "Starting (a few seconds the first time)." : s == "stalled"
         ? "Paused: its last frame was refused; the plain picture until it recovers." : s == "failed"
         ? f(tr("Failed (code %s)."), c.str("state_dlss_code", "?").c_str()) : ""));
-    double own = c.num("traced_dlss");
-    if (c.pt && !c.vr) rows.push_back(state(f(tr("Path Tracing uses its own upscaling mode while it runs: %s (Path Tracing, Quality)."),
-        own == 1 ? tr(u.dlaa) : tr(DLSS_NAME[own >= 2 && own <= 4 ? int(own) : 2]))));
     if (s == "failed") {
         const char *key = c.vr ? "vr_dlss" : "dlss";
         const std::string value = tostring(c.num(key));
@@ -304,7 +302,8 @@ std::vector<Row> dlss(const C &c) {
     rows.push_back(choice("framegen", "Frame Generation", { { 0, "Off" }, { 1, "2x" }, { 2, "3x" }, { 3, "4x" } }, "2, 3 or 4 times as "
         "many frames reach the screen, made between the game's own (Max FPS counts the frames shown). Menus and names stay "
         "sharp. NVIDIA's needs an RTX 40 card or newer (3x and 4x: RTX 50), with NVIDIA Reflex on while it runs; AMD's "
-        "FSR runs on any card, at 2x.").off(c.is("state_framegen_available", "no")).vr_why("Not in VR: use Spacewarp (the VR tab)"));
+        "FSR runs on any card, at 2x. Without G-Sync the frames shown follow the screen's refresh, so the game is held "
+        "at the refresh divided by 2, 3 or 4 (82.5 FPS at 2x on a 165 Hz screen), even with Max FPS at Unlimited.").off(c.is("state_framegen_available", "no")).vr_why("Not in VR: use Spacewarp (the VR tab)"));
     rows.push_back(choice("framegen_by", "Frame Generator", { { 0, "Automatic (NVIDIA where it runs, else AMD)" }, { 1, "NVIDIA DLSS Frame Generation" },
         { 2, "AMD FSR Frame Generation" } }, "Who makes the frames. Automatic: NVIDIA's where it runs, else AMD's.")
         .indent(1).vr_why("Not in VR: use Spacewarp (the VR tab)"));
@@ -494,10 +493,6 @@ std::vector<Row> traced(const C &c) {
     const bool off = !c.on("traced"), shine = c.num("traced_shine") > 0;
     const Upscaler u = upscaler_of(c);
     return {
-        choice("traced_dlss", "Path Tracing Upscaling Mode", { { 1, u.dlaa }, { 2, "Quality" }, { 3, "Balanced" }, { 4, "Performance" } },
-            f(tr("Path tracing's own upscaling mode, apart from the Upscaling tab's, so it always has one: path tracing never runs "
-            "without it. Removing the grain costs far more at full size: Quality is about twice as fast as %s."), tr(u.dlaa)))
-            .indent(1).off(off).vr_why("In VR: the VR tab's upscaling mode"),
         choice("traced_bounces", "Light Bounces", { { 1, "1 (Least Grain)" }, { 2, "2 Bounces" }, { 3, "3 Bounces" } },
             "How many bounces are traced ray by ray before the light probes take over. More: finer bounced light, more "
             "grain and cost. Leaves, grass and fences use the probes alone, so they stay steady as you move.")
@@ -754,7 +749,7 @@ const std::unordered_map<std::string, std::vector<Section>> &layouts() {
             { "Materials", { "material_maps" }, {}, nullptr },
             { "Reflections", { "traced_shine", ">traced_rough", ">traced_surfaces", "traced_water", ">traced_screen" }, {}, nullptr } } },
         { "quality", {
-            { "Path Tracing", { "traced_dlss", "traced_bounces" }, { "traced_lamps", "traced_preset", "traced_regen" }, nullptr } } },
+            { "Path Tracing", { "traced_bounces" }, { "traced_lamps", "traced_preset", "traced_regen" }, nullptr } } },
         { "display", {
             { "Screen", { "vsync", "show_fps", "fps_limit", ">fps_background", "world", "sharpen" }, { "detail", "aniso", "cutscene_speed" }, nullptr },
             { "Panel", { "panel_size", "panel_lang" }, {}, nullptr } } },
@@ -991,7 +986,7 @@ const std::vector<std::string> &order() {
         "lamps_body", "lamps_plants", "lamps_crystals", "lamps_windows", "lamps_all", "lamps_flames",
         "lamps_own", "ao_strength", "ao_radius", "dlss_effects",
         "traced_bounces", "traced_bodies", "traced_lamps", "traced_preset", "traced_shine", "traced_rough",
-        "traced_dlss", "traced", "spell_light", "spell_reach", "paint_shade", "air_fog", "streaks", "halos", "mist",
+        "traced", "spell_light", "spell_reach", "paint_shade", "air_fog", "streaks", "halos", "mist",
         "traced_surfaces", "traced_screen", "traced_water", "traced_regen", "material_maps", "ao", "shaft_strength", "shafts",
         "glows_still", "glows", "lamp_halos", "sun_own",
         "sun_strength", "sun_darkness", "sun_characters_shade", "sun", "upscaler", "dlss", "vr_dlss", "vr_edge", "vr_spacewarp", "framegen_by",

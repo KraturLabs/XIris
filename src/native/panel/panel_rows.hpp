@@ -29,6 +29,7 @@ struct Row {
     std::vector<Item> items;   // Choice, View
     std::string none;          // Choice: shown when no item has the value (the preset's "Custom")
     std::string dlaa;          // Modes: mode 1's name when not DLAA (FSR's Native AA)
+    int first = 0;             // Modes: the first mode offered (1: no Off, while path tracing needs the upscaler)
     int indent = 0;            // under the row it needs
     bool off = false;          // greyed: what it needs is off (worked out in full by rows())
     std::string why;           // greyed while path tracing runs, and why

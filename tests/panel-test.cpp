@@ -157,7 +157,13 @@ int main() {
         for (const char *key : { "ao", "ao_strength", "ao_radius" })
             CHECK(has("shadows", pt, key) && !find(rows("shadows", pt), key).off);
         CHECK(has("light", pt, "bounce_strength") && !find(rows("light", pt), "bounce_strength").off && !find(rows("light", pt), "lamp_strength").off);
-        CHECK(has("quality", pt, "traced_dlss") && find(rows("quality", pt), "traced_dlss").items.size() == 4 && has("surfaces", pt, "traced_shine"));
+        CHECK(!has("quality", pt, "traced_dlss") && has("surfaces", pt, "traced_shine"));
+        // One upscaling mode: with path tracing the Upscaling tab's modes have no Off (path tracing needs one).
+        CHECK(find(rows("dlss", pt), "dlss").first == 1 && find(rows("dlss", v), "dlss").first == 0);
+        const auto noted = [](const std::vector<Row> &list, const std::string &text) {
+            return std::any_of(list.begin(), list.end(), [&](const Row &r) { return r.kind == Kind::State && r.label == text; });
+        };
+        CHECK(noted(rows("dlss", pt), "Upscaling is required for Path Tracing.") && !noted(rows("dlss", v), "Upscaling is required for Path Tracing."));
         // Soft Shadows and its size side by side in the list; switches that follow each other two to a line.
         const std::vector<Row> shadows = rows("shadows", v);
         for (size_t i = 0; i + 1 < shadows.size(); ++i)
@@ -268,8 +274,7 @@ int main() {
     write(characters / L"Zulu.txt", "dlss=2\nsharpen=0.5\nbogus=1\nworld=abc\n");
     CHECK(command("character Zulu") == 1);
     CHECK(frame() == nullptr);
-    // (a file from before the lighting choice: path tracing's upscaling mode was the Upscaling tab's, and is now its own)
-    CHECK(sent == (std::vector<std::string>{ "cel on", "defaults", command("traced_dlss", "2"), command("dlss", "2") }));
+    CHECK(sent == (std::vector<std::string>{ "cel on", "defaults", command("dlss", "2") }));
     // A name that cannot be a file's is refused.
     CHECK(command("character ../Zulu") == 0 && command("character ") == 0);
     // Path tracing's Character Brightness saved under its older name, before it took in the sun's share: that 1.3 is
@@ -279,19 +284,29 @@ int main() {
     CHECK(command("character Tora") == 1);
     frame();
     CHECK(sent == (std::vector<std::string>{ "defaults", "traced characters 1.154" }));
-    // Older files: Sharpening's old start (30 %) moves to the new one, and "same as the Upscaling tab" becomes that tab's
-    // mode, or Quality with it off. A file of today's keeps both as they are.
+    // Older files: Sharpening's old start (30 %) moves to the new one (before format 2). Path tracing's own upscaling mode
+    // (before format 3) becomes the Upscaling tab's where path tracing is chosen, and is read no more elsewhere.
     sent.clear();
     write(characters / L"Iris.txt", "sharpen=0.3\ntraced_dlss=0\n");
     CHECK(command("character Iris") == 1);
     frame();
-    CHECK(sent == (std::vector<std::string>{ "defaults", command("sharpen", "0.1"), command("traced_dlss", "2") }));
+    CHECK(sent == (std::vector<std::string>{ "defaults", command("sharpen", "0.1") }));
     sent.clear();
     write(characters / L"Iris.txt", "format=2\nsharpen=0.3\ntraced_dlss=1\n");
     command("character Zulu"), frame(), sent.clear();
     CHECK(command("character Iris") == 1);
     frame();
-    CHECK(sent == (std::vector<std::string>{ "defaults", command("sharpen", "0.3"), command("traced_dlss", "1") }));
+    CHECK(sent == (std::vector<std::string>{ "defaults", command("sharpen", "0.3") }));
+    write(characters / L"Iris.txt", "format=2\ntraced=1\ndlss=1\ntraced_dlss=3\n");
+    command("character Zulu"), frame(), sent.clear();
+    CHECK(command("character Iris") == 1);
+    frame();
+    CHECK(sent == (std::vector<std::string>{ "defaults", command("traced", "1"), command("dlss", "3") }));
+    write(characters / L"Iris.txt", "format=2\ntraced=1\nsun_maps=1\ndlss=1\ntraced_dlss=3\n");   // (Shadow Maps chosen: kept)
+    command("character Zulu"), frame(), sent.clear();
+    CHECK(command("character Iris") == 1);
+    frame();
+    CHECK(sent == (std::vector<std::string>{ "defaults", command("sun_maps", "1"), command("traced", "1"), command("dlss", "1") }));
     // Lamps & Torches in GI saved off comes over as Lamp GI Intensity at 0 %; the switches that are always on now are
     // read no more.
     write(characters / L"Juno.txt", "format=2\nbounce_lamps=0\nbounce_lamp_strength=1.5\nsun_characters=0\nao_bodies=0\n");
@@ -336,9 +351,9 @@ int main() {
     sent.clear();
     CHECK(command("fps") == 1);
     CHECK(frame() != nullptr);
-    CHECK(read(characters / L"Yuki.txt") == "format=2\naniso=4\nshow_fps=1\n" && sent.empty());
+    CHECK(read(characters / L"Yuki.txt") == "format=3\naniso=4\nshow_fps=1\n" && sent.empty());
     command("fps");
-    CHECK(frame() == nullptr && read(characters / L"Yuki.txt") == "format=2\naniso=4\nshow_fps=0\n");
+    CHECK(frame() == nullptr && read(characters / L"Yuki.txt") == "format=3\naniso=4\nshow_fps=0\n");
     // Settings from the chat (issue 80): sent as their rows send them and kept for the character, the panel left shut. A
     // tab's word alone still opens the panel on it; anything else after a setting's word is no setting.
     sent.clear();
@@ -363,7 +378,7 @@ int main() {
     CHECK(restarted("Yuki", { "preset high", "preset off" }) && renderer["sun"] == "0" && renderer["lamps_far"] == "3");
     CHECK(restarted("Yuki", { "preset low", "preset off", "preset ultra" }) && renderer["sun"] == "1" && renderer["lamps_far"] == "5");
     CHECK(command("character Vega") == 1);   // (no settings yet: Off alone leaves the start values under it)
-    CHECK(restarted("Vega", { "preset off" }) && read(characters / L"Vega.txt") == "format=2\ntraced=0\nsun=0\n" && renderer["lamps_far"] == "2");
+    CHECK(restarted("Vega", { "preset off" }) && read(characters / L"Vega.txt") == "format=3\ntraced=0\nsun=0\n" && renderer["lamps_far"] == "2");
     // Path tracing from the chat is the Lighting choice's: the sun on, shadow maps off, path tracing on.
     sent.clear();
     CHECK(command("pt on") == 1);

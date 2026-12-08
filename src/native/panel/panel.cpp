@@ -127,11 +127,13 @@ std::wstring character_file(const std::string &name) { return folder + L"charact
 void from_older(Saved &s) {
     // Sharpening started at 30 %, now 10 %: the old start moves with it, any other value stays.
     if (const auto it = s.find("sharpen"); it != s.end() && same(it->second, "0.3")) it->second = "0.1";
-    // Path tracing's upscaling mode "same as the Upscaling tab" (0, the old start) is now always a mode of its own: that
-    // tab's mode, or Quality with it off.
-    const auto t = s.find("traced_dlss");
-    const double dlss = num(s, "dlss");
-    if ((t == s.end() && dlss >= 1) || (t != s.end() && num(s, "traced_dlss") == 0)) s["traced_dlss"] = text(dlss >= 1 && dlss <= 4 ? dlss : 2);
+}
+// A file from before one upscaling mode (format 2 or older): path tracing had a mode of its own (traced_dlss, 1 to 4; 0
+// "the Upscaling tab's"). With path tracing chosen that mode becomes the Upscaling tab's, so the picture and speed stay.
+void one_upscaling_mode(Saved &s, double traced_dlss) {
+    const auto has = [&](const char *k) { return s.find(k) != s.end(); };
+    const bool pt = num(s, "traced") != 0 && (!has("sun") || num(s, "sun") != 0) && num(s, "sun_maps") == 0;
+    if (pt && traced_dlss >= 1 && traced_dlss <= 4) s["dlss"] = text(traced_dlss);
 }
 bool read_into(const std::wstring &path, Saved &into) {
     FILE *f = _wfopen(path.c_str(), L"r");
@@ -139,6 +141,7 @@ bool read_into(const std::wstring &path, Saved &into) {
     char line[512];
     int format = 1;
     bool lamps_gi_off = false;   // the switch Lamps & Torches in GI, now Lamp GI Intensity's 0 %
+    double traced_dlss = 0;      // path tracing's own upscaling mode, before format 3
     while (fgets(line, sizeof line, f)) {
         const char *eq = std::strchr(line, '=');
         if (!eq) continue;
@@ -150,11 +153,13 @@ bool read_into(const std::wstring &path, Saved &into) {
         // today's 1, so it comes over divided by 1.3 and the character looks as it did.
         if (key == "traced_characters" && number(v, n)) key = "traced_bodies", v = text(std::clamp(n / 1.3, 0.5, 3.0));
         if (key == "bounce_lamps" && number(v, n) && n == 0) lamps_gi_off = true;
+        if (key == "traced_dlss" && number(v, n)) traced_dlss = n;
         if (remembered(key) && number(v, n)) into[key] = v;
     }
     fclose(f);
     if (lamps_gi_off) into["bounce_lamp_strength"] = "0";
     if (format < 2) from_older(into);
+    if (format < 3) one_upscaling_mode(into, traced_dlss);
     return true;
 }
 void write_saved() {
@@ -163,7 +168,7 @@ void write_saved() {
     FILE *f = _wfopen(aside.c_str(), L"w");
     save_failed = !f;   // said in the panel
     if (!f) return;
-    fprintf(f, "format=2\n");   // (read_into: what a file without it meant)
+    fprintf(f, "format=3\n");   // (read_into: what an older file meant)
     for (const auto &k : order())
         if (auto it = saved.find(k); it != saved.end()) fprintf(f, "%s=%s\n", k.c_str(), it->second.c_str());
     // written aside, then put in place: a game stopped halfway never leaves half a file
@@ -634,7 +639,7 @@ void row(const Row &r) {
     }
     case Kind::Modes: {
         ImGui::TextUnformatted(r.label.c_str());
-        for (int i = 0; i < 5; ++i) {
+        for (int i = r.first; i < 5; ++i) {
             const std::string name = (i == 1 && !r.dlaa.empty() ? r.dlaa : std::string(tr(DLSS_NAMES[i]))) + "##" + r.key;   // (FSR's Native AA in DLAA's place)
             if (ImGui::RadioButton(name.c_str(), current == i)) pick(r.key, i);
             if (right_clicked(r)) to_default(r.key);
