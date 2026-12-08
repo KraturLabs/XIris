@@ -1803,6 +1803,7 @@ void helper_slot_light(look::Slot &slot) {
     slot.traced_flags=(helper_tex_.before!=nullptr && effects_before_frame_==r_.frame ? uint32_t(look::TracedBefore) : 0u) |
                       (look_used_.traced_surfaces ? uint32_t(look::TracedSurfaces) : 0u) |
                       (look_used_.traced_screen ? uint32_t(look::TracedScreen) : 0u) |
+                      (look_used_.water>0.f && slot.sun_own ? uint32_t(look::TracedWaterDepth) : 0u) |   // (our scenery writes it: scenery_renderer.cpp)
                       uint32_t((look_used_.traced_sky>0 ? look_used_.traced_sky<1 ? look_used_.traced_sky : 1.f : 0.f)*255.f+.5f)<<look::TracedSkyShift |
                       (bounce_ff_frame_==r_.frame && bounce_ff_.closed[0]>0 && bounce_ff_.closed[0]<=0.5f ?   // (closed-in places, where drawn so)
                            uint32_t(bounce_ff_.closed[0]*100000.f+.5f)<<look::TracedClosedShift : 0u);
@@ -1848,8 +1849,6 @@ void helper_slot_light(look::Slot &slot) {
     slot.water=0.f; slot.water_count=0;
     if (look_used_.traced && look_used_.traced_water>0.f && scenery_) {
         auto water=scenery_->color.water();
-        // XIris's own water: the zone's water map as boxes too (every water the game marks, not only its water planes).
-        if (look_used_.water>0.f) for (const WaterBox &b:scenery_->registry.water_boxes) water.push_back({b.level,{b.box[0],b.box[1],b.box[2],b.box[3]}});
         const float ex=light_centre_.x,ez=light_centre_.z;   // (the light meters' middle: where the player is)
         const auto away=[&](const SceneryRenderer::Water &w) {
             const float dx=(std::max)((std::max)(w.box[0]-ex,ex-w.box[2]),0.f),dz=(std::max)((std::max)(w.box[1]-ez,ez-w.box[3]),0.f);

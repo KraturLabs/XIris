@@ -1003,7 +1003,22 @@ bool truth_pixel(uint2 px, inout uint rng, uint bounces, bool cached, out float3
     // A surface with no colour of its own (no picture: the game draws it black) is the game's to show, unless it lies at
     // the water's level or under it: the game's own water plane is such a surface, and takes the water's mirror.
     float3 water_at;
-    const bool wet = truth_water(inverse_view[3].xyz, p, water_at);
+    bool wet = truth_water(inverse_view[3].xyz, p, water_at);
+    // XIris's own water (traced_job.x's bit 9): our scenery's own colour carries in its alpha how deep under the zone's
+    // water this pixel lies (the root of its 64th; 0: dry), so the water's level stands that far over the point, and the
+    // mirror lies wherever the game marks water. It comes in over the first unit of depth: the game marks the wet sand
+    // of a beach as water too (Valkurm's, a tenth of a unit under the level), where a full mirror was a grey sheet on dry
+    // sand with the marking's straight edge.
+    float shallow = 1;
+    if (!wet && !marked && (traced_job.x & 768) == 768 && water_set.y > 0 && !traced_job.y) {
+        const float code = view_paint[uint3(px, 0)].a, deep = 64 * code * code;
+        const float3 eye_at = inverse_view[3].xyz;
+        if (code > 0 && eye_at.y < p.y - deep - 0.05) {
+            water_at = lerp(eye_at, p, saturate((p.y - deep - eye_at.y) / max(p.y - eye_at.y, 1e-4)));
+            shallow = smoothstep(0, 1, deep);
+            wet = true;
+        }
+    }
     if (!(l.x & 0xFFFFFF) && !wet) return false;
     // (a character's own limbs within a quarter unit of its pixel pass, as the sun pass's)
     float3 by_lamps;
@@ -1157,7 +1172,7 @@ bool truth_pixel(uint2 px, inout uint rng, uint bounces, bool cached, out float3
         r = normalize(lerp(r, truth_cosine(r, rng), rough * rough));
         if (dot(r, up) <= 0) r = reflect(r, up);
         seen = truth_seen(water_at + up * 0.03, r, rng, far, 2 * size.w / projection.y, length(eye - water_at), closed);
-        mirror = water_set.y * lerp(0.2, 0.8, pow(1 - saturate(dot(up, toward)), 5));
+        mirror = water_set.y * shallow * lerp(0.2, 0.8, pow(1 - saturate(dot(up, toward)), 5));
     }
     if (shiny) {
         rough = shine_rough;

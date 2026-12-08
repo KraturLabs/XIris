@@ -74,7 +74,7 @@ int main(int argc,char **argv) {
     {   // The zone's water: an object's level from its flags word, the map from above, its boxes.
         CHECK(scene_view_water_level(0)==0.f && scene_view_water_level(0xFC00003Fu)==0.f);   // (the bits beside the level)
         CHECK(scene_view_water_level((uint32_t(1997)&0xFFFFFu)<<6)==1997.f/256 && scene_view_water_level((uint32_t(-512)&0xFFFFFu)<<6)==-2.f);
-        CHECK(water_map_build({}).empty() && water_map_boxes(WaterMap{}).empty());
+        CHECK(water_map_build({}).empty());
         const auto square=[](float level) { return std::vector<SceneViewWater>{{{0,3,0},{10,3,0},{0,3,10},level},{{10,3,0},{10,3,10},{0,3,10},level}}; };
         auto faces=square(0.f);
         WaterMap map=water_map_build(faces);
@@ -86,12 +86,12 @@ int main(int argc,char **argv) {
         map=water_map_build(faces);
         CHECK(map.levels==2 && map.at(5,5)==5.f);
         CHECK(water_map_build(square(0.f),8).empty());                            // wider than the limit: no map
-        auto far_faces=square(0.f); for(auto f:square(1.f)) { f.a.x+=300; f.b.x+=300; f.c.x+=300; far_faces.push_back(f); }
-        const auto boxes=water_map_boxes(water_map_build(far_faces));
-        CHECK(boxes.size()==2);                                                   // a box a tile and level, close round its water
-        for(const auto &b:boxes) {
-            const float x=b.level==0.f ? 0.f : 300.f;
-            CHECK((b.level==0.f || b.level==1.f) && b.box[0]<=x && b.box[0]>=x-2 && b.box[2]>=x+10 && b.box[2]<=x+12 && b.box[1]<=0 && b.box[3]>=10 && b.box[3]<=12);
+        {   // A level of 0 beside water with a level: that level's where its bed (here at 3) lies under it, else water at 0.
+            const auto beside=[&](float level) { auto f=square(0.f); for(auto g:square(level)) { g.a.x+=10; g.b.x+=10; g.c.x+=10; f.push_back(g); } return f; };
+            const WaterMap under=water_map_build(beside(2.f)), over=water_map_build(beside(7.8f));
+            CHECK(under.at(2,5)==2.f && under.at(15,5)==2.f && under.taken>0);    // its bed at 3 is under 2: the sea beside the sea
+            CHECK(over.at(2,5)==0.f && over.at(15,5)==7.8f && over.taken==0);     // its bed at 3 stands above 7.8: an upper pond
+            CHECK(water_map_build(square(0.f)).taken==0);                         // alone: water at 0
         }
     }
     // A model the game freed while it waited for its textures (Escha - Zi'Tah): a slot that cannot be read or holds
