@@ -829,6 +829,44 @@ float3 truth_sky(float3 way) {
     const float3 over = max(1.5 * sky.rgb - 0.5 * level, 0);
     return lerp(flat, lerp(level, over, saturate(-way.y)) * saturate(0.5 - 8 * way.y), dial);   // (+y is down)
 }
+// The sky a mirror ray meets: where that part of the sky is in the picture, the sky as the game drew it this frame (its
+// own colours, its clouds); behind the eye, or with something standing before it there, the rays' own sky. A way that
+// leaves the picture takes the picture's nearest edge, fading to the rays' sky over half a picture beyond it. (By the
+// rays' sky alone an open sea, four fifths mirror at a flat look, was the meters' one sky colour: khaki under a blue sky.)
+float3 truth_sky_shown(float3 way) {
+    const float3 sky = truth_sky(way);
+    const float3 v = mul((float3x3)inverse_view, way);
+    const float w = v.z / depth_map.z;
+    if (!(w > 1e-4)) return sky;
+    const float2 ndc = float2(v.x * projection.x + v.z * projection.z, v.y * projection.y + v.z * projection.w) / w;
+    const float2 f = float2(0.5 + 0.5 * ndc.x, 0.5 - 0.5 * ndc.y) * size.xy + jitter.xy;
+    const float2 in_picture = clamp(f, 0, size.xy - 1);
+    const int2 px = int2(in_picture + 0.5);
+    if (depth[px] < 1) return sky;
+    const float2 beyond = abs(f - in_picture) / size.xy;
+    return lerp(view_colour[px].rgb, sky, saturate(2 * max(beyond.x, beyond.y)));
+}
+// The game's own water where it is not our scenery: a sheet the game draws with depth over our scenery or over nothing
+// of ours (Valkurm's open sea over its sea floor; the moving water on Bastok Markets' canals, over their water plane).
+// Told by what the picture's depth holds: nearer than our scenery there, under the eye, and level (the same height
+// twelve pixels up or down the picture, to a fiftieth of a unit and a two-thousandth of its distance: a fish or a
+// rider's leg is not). `at`: its point. Taken for the game's own draw, as everything else the game draws is, such
+// water mirrored nothing: a straight line across Valkurm's sea, teal outlines along its cliffs.
+bool truth_cover(int2 px, out float3 at) {
+    at = 0;
+    if (any(px < 0) || px.x >= int(size.x) || px.y >= int(size.y)) return false;
+    const float d = depth[px], sd = view_sun_depth[uint3(px, 0)];
+    if (!(d < 1 && sd > 0 && d < sd - 2 * depth_map.w)) return false;
+    at = point_at(px, view_w(d));
+    return true;
+}
+bool truth_sheet(int2 px, out float3 at) {
+    const float3 from = inverse_view[3].xyz;
+    if (!(water_set.y > 0) || traced_job.y || !truth_cover(px, at) || !(from.y < at.y - 0.05)) return false;   // (+y is down)
+    const float near = 0.02 + 0.0005 * length(at - from);
+    float3 by;
+    return (truth_cover(px + int2(0, 12), by) && abs(by.y - at.y) < near) || (truth_cover(px - int2(0, 12), by) && abs(by.y - at.y) < near);
+}
 // A character nearer than `reach` along a ray, from `near` on (characters are in the rays where they cast, show.w):
 // how far, and its colour (its textures' average, look_bodies.cpp: after the job's 128 fades, look::max_bodies). A body
 // that fades out (under half there) is passed.
@@ -892,7 +930,7 @@ float3 truth_seen(float3 from, float3 way, inout uint rng, out float far, float 
         return tint * max(least.w * bounce_read(at, -way, -way).rgb, least.rgb);
     }
     if (unlit) return 0;
-    if (!s.met) return truth_sky(way);
+    if (!s.met) return truth_sky_shown(way);
     if (s.back) return 0;
     const float3 at = from + way * s.t;
     const float off = 0.02 + 0.002 * s.t;
@@ -954,6 +992,22 @@ bool truth_pixel(uint2 px, inout uint rng, uint bounces, bool cached, out float3
     const float d = depth[px], sd = view_sun_depth[uint3(px, 0)];
     const bool marked = (asuint(sd) >> 31) != 0;
     const uint2 l = view_lamps[uint3(px, 0)];
+    float3 sheet;
+    if (truth_sheet(int2(px), sheet)) {   // the game's own water: its picture, and the water's mirror on it
+        const float3 from = inverse_view[3].xyz, back = normalize(from - sheet), up = float3(0, -1, 0);
+        rough = 0.08;
+        float3 r = reflect(-back, up);
+        r = normalize(lerp(r, truth_cosine(r, rng), rough * rough));
+        if (dot(r, up) <= 0) r = reflect(r, up);
+        const float3 seen = truth_seen(sheet + up * 0.03, r, rng, far, 2 * size.w / projection.y, length(from - sheet));
+        const float mirror = water_set.y * lerp(0.2, 0.8, pow(1 - saturate(dot(up, back)), 5));
+        colour = lerp(truth_base(px), seen, mirror);
+        albedo = 0.5 * (1 - mirror);
+        normal = up;
+        specular = mirror;
+        mirrored = mirror * seen;
+        return true;
+    }
     if (!(d < 1 && abs(abs(sd) - d) <= 2 * depth_map.w) || (marked && !true_job.z))
         return false;
     // A fading character (the renderer's mark: 254 in the top byte of its surface, 255 on every other character): what
@@ -1010,7 +1064,7 @@ bool truth_pixel(uint2 px, inout uint rng, uint bounces, bool cached, out float3
     // mirror lies wherever the game marks water. It comes in over the first 0.4 of depth: the game marks the wet sand
     // of a beach as water too (Valkurm's, a tenth of a unit under the level), where a full mirror was a grey sheet on dry
     // sand with the marking's straight edge. Not on a surface with no colour of its own: that is the game's own water
-    // plane, a few tenths under the level it gives (Bastok Markets' canals, Mhaura's sea: whole).
+    // plane, a few tenths under the level it gives.
     float shallow = 1;
     bool own_water = false;   // (wet by our own water's depth: its mirror lies over the fog, below)
     if (!wet && !marked && (traced_job.x & 768) == 768 && water_set.y > 0 && !traced_job.y) {

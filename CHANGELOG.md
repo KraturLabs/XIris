@@ -6,9 +6,10 @@
   level the scenery now keeps the colours the game painted there, whatever Baked Shading is set to: in Windurst and 79
   other zones that painted darkness is the only water there is, so Baked Shading below 100% thinned it and 0% left dry
   sand. With ray tracing or path tracing.
-- Water Reflections (path tracing) mirrors on all the water the game marks, not only in zones built with water planes.
-  On those planes the whole surface mirrors (Bastok Markets' canals and Mhaura's sea showed a mirror on a few pieces
-  only), and the mirror lies over the game's moving water instead of under it, so the open sea mirrors as a lagoon does.
+- Water Reflections (path tracing) mirrors on all the water the game marks, not only in zones built with water planes,
+  and on the sea the game draws as a moving sheet: Valkurm Dunes' open sea mirrored nothing beyond its lagoon, a
+  straight line across the water. The mirror lies over the game's moving water instead of under it, and shows the sky
+  as the game draws it, clouds and all, where that part of the sky is on screen.
 - The sea round a ship keeps the game's own light under path tracing. Lit by XIris it was a paler rectangle, 200 by 160
   units, in the sea the game draws beyond it.
 - Path tracing's surface reflections no longer turn the ground into a patchwork. Scenery with a built-in finish took
