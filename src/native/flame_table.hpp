@@ -9,12 +9,12 @@
 namespace xi12::native {
 // A kind of placed picture: what it shows and its folder (four characters each, as the zone's data names them: a zero
 // byte written '_', any other unprintable byte '?'), whether it is a picture sheet, and the light the game gives it
-// where it lights it: the reach and the power of the scenery light by it in the zones' files, the median of its lit
-// places in the whole game (two or more), else of the lit places of every kind painted with its texture; 0 where the
-// game lights neither.
+// where it lights it: the reach, the power and the colour (its strongest part as 1) of the scenery light by it in the
+// zones' files, the median of its lit places in the whole game (two or more), else of the lit places of every kind
+// painted with its texture; 0 where the game lights neither.
 // shortcut: the file's power as it stands; the game scales a light's power by a ratio of its own while it runs (0.5 to
 // 1.4 seen), read that ratio from the zone's lit lamps if a dark lamp's light looks wrong beside them.
-struct FlameKindName { char name[9]; uint8_t sheet; float reach, power; };
+struct FlameKindName { char name[9]; uint8_t sheet; float reach, power, colour[3]; };
 inline constexpr FlameKindName kFlameKinds[]{
 #include "flame_table.inl"
 };
