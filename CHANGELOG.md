@@ -2,6 +2,11 @@
 
 ## Unreleased
 
+- Spells that paint a glow onto the ground (Stone, Stonega, Raise, Blizzard IV and V, Gravity, Meteor, Comet and others)
+  no longer light rubble, steps and walls away from the spell. The painted ground counted as glowing pieces of the spell,
+  so floor pieces near the target became pale lights of their own, some at the top strength: Stone on an enemy in
+  Fei'Yin lit a rubble pile 6 units away pure white. The glow on the ground itself is unchanged; the spell's own pieces
+  light as before.
 - A new settings panel layout. **Lighting**, at the top, picks Off (the game's own lighting), Shadow Maps, Ray Tracing or
   Path Tracing; Quality Preset, under it, sets what that lighting costs. The lighting's settings sit on one tab named after
   it, in Light, Shadows, Brightness, Surfaces and (with path tracing) Quality, and each mode shows only what it can use.
