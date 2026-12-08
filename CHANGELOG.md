@@ -1,89 +1,135 @@
 # Changes
 
-## Unreleased
+## 1.0.14
 
-- Path tracing with FSR keeps its tree shadows. XIris's own grain remover wrote its first smoothing step back into each
-  pixel's history, so the smoothing was laid on again every frame: thin sun streaks through leaves were averaged away
-  and the picture a little way off looked out of focus (tree shadows kept three fifths of their detail). The history now
-  holds only the light as traced, and settled light is smoothed less. A little more grain remains in return.
-- Path tracing with FSR keeps its texture detail with Reflection Strength on. XIris's own grain remover (path tracing's
-  with FSR; DLSS has Ray Reconstruction) smoothed a surface's own light and its mirror's light as one, which blurred the
-  texture of whatever mirrored: at 75% a far stone floor kept under three fifths of the detail it has with reflections
-  off, a near one three quarters. The two lights are now smoothed apart: four fifths and over nine tenths, the rest
-  being the reflection itself lying over the stone. With Reflection Strength at 0 nothing changes.
-- Far trees no longer flicker with FSR. Reduce Particle Ghosting marks where the game's effects changed the picture, so
-  the upscaler follows this frame there; the game draws the sky after its first effect, so the whole sky was marked, and
-  FSR flickered at every edge against it: leaves, a tower's outline. The sky is now left out. A spell or particle seen
-  directly against the sky is no longer marked there.
-- **Water (Trial)**, on the Experimental tab, off at first (ray tracing or path tracing). The game marks where its water
-  is (where characters wade and splash). With it on, the colours the game paints under that level stay whatever Baked
-  Shading is set to: in Windurst and 79 other zones that paint is the only water there is, so Baked Shading below 100%
-  thinned it and 0% left dry sand. Water Reflections (path tracing) then mirror on all the water the game marks, not
-  only in zones built with water planes, and on the sea the game draws as a moving sheet (Valkurm Dunes' open sea
-  mirrored nothing beyond its lagoon: a straight line across the water). The mirror lies over the game's moving water
-  instead of under it, and shows the sky as the game draws it, clouds and all, where that part of the sky is on screen.
-- The sea round a ship keeps the game's own light under path tracing. Lit by XIris it showed a hard-edged patch beside
-  the hull, clearest at night.
-- Path tracing's surface reflections no longer turn the ground into a patchwork. Scenery with a built-in finish took
-  under half the shine of scenery without one, so neighbouring ground pieces went from mirror to matte; stone with a
-  finish now shines as unfinished scenery does, sand, soil and snow about two fifths of that, plants none. Mixed
-  textures' finishes blend softly from part to part instead of showing as squares of shine.
-- Spells that paint a glow onto the ground (Stone, Stonega, Raise, Blizzard IV and V, Gravity, Meteor, Comet and others)
-  no longer light rubble, steps and walls away from the spell. The painted ground counted as glowing pieces of the spell,
-  so floor pieces near the target became pale lights of their own, some at the top strength: Stone on an enemy in
-  Fei'Yin lit a rubble pile 6 units away pure white. The glow on the ground itself is unchanged; the spell's own pieces
-  light as before.
-- A new settings panel layout. **Lighting**, at the top, picks Off (the game's own lighting), Shadow Maps, Ray Tracing or
-  Path Tracing; Quality Preset, under it, sets what that lighting costs. The lighting's settings sit on one tab named after
-  it, in Light, Shadows, Brightness, Surfaces and (with path tracing) Quality, and each mode shows only what it can use.
-  Each setting keeps one value in every mode: switching changes no value. Every setting is in view, under section headings;
-  a tab with more settings than fit scrolls inside the panel, which stays under 85 % of the screen's height with
-  Lighting, Quality Preset and the tabs always in view; every dropdown is one width, just wider than the longest choice in any of them
-  (Frame Generator's choices are now Automatic, NVIDIA DLSS and AMD FSR); a changed
-  setting shows a reset mark (↺) that puts it back to its preset's value; on-off switches sit two to a line; help is a
-  small `?` after a setting's name.
-- One upscaling mode for every lighting: the Upscaling tab's mode is path tracing's too, and the Path Tracing tab's own
-  mode row is gone. Path tracing needs an upscaler, so while it is on the Upscaling tab offers no Off, and choosing Path
-  Tracing with upscaling off sets Quality. A character saved with path tracing keeps the mode path tracing had.
-- Frame Generation's help says why the frame rate can stop at a fixed number: without G-Sync, frame generation holds the
-  game at the screen's refresh divided by 2, 3 or 4 (82.5 FPS at 2x on a 165 Hz screen), whatever Max FPS says.
-- Sharpening starts at 10 % (was 30 %). A saved 30 % becomes 10 %; any other value stays.
-- Character Self-Glow is now Avatar & Monster Glow, with help that says what it is: the glow some avatars, trusts and
-  monsters have in the game, kept under XIris's light. Players are not affected.
-- PS2-Style Gear Shine, Ambient Light Through GI, Minimum Light (Older Mode) and GI in Caves & Indoor Zones are gone from
-  the panel: Gear Shine stays off and Ambient Light Through GI on, as they started; the other two only worked with it off.
-- Fewer switches. Character Shadows, Per-Pixel Character Lighting, Local Lighting on Characters & Foliage and No Fake
-  Sunlight Under Roofs are always on. Character AO now comes with Ambient Occlusion, so Medium shades characters too.
-  Lamps & Torches in GI is Lamp GI Intensity at 0 %; a saved "off" becomes 0 %. Enhanced Sun & Moon Lighting is always on
-  with Ray Tracing and Path Tracing and stays a switch under Shadow Maps, where Shadow Strength shows only with it off.
-  Show Baked Shading leaves Diagnostics (Baked Shading at 0 % does the same).
-- More settings stay at their starting values with no switch: Foliage & Fence Shadows and Foliage Self-Shadowing (100 %),
-  Sunlight in Covered Areas, Light at the Visible Flame, Add Missing Lamp Lights, One Light per Lamp, Light Dark Lantern
-  Copies, GI Response Speed (50 %), and path tracing's Directional Skylight (100 %) and Use the Game's Sky Colors.
-- The game's daylight patches at doorways, cave mouths and tunnels are drawn again under Shadow Maps, which has no GI to
-  light those places in their place, and stay left out under Ray Tracing and Path Tracing. The Experimental tab, which
-  held only that switch, is gone.
-- Local Lights is now **Lamps**, with Ray-Traced Lamps, Lamp Intensity, Lamp Range, Lamp Size, Lamp Draw Distance and
-  (path tracing) Lamp Sampling. Display is the panel's first tab, so Panel Size is easy to find; the
-  lighting's tab comes after it.
-- Long notes and status lines in the panel wrap instead of stretching it. Diagnostics says what Surface Normals' colors
-  and Material Map Coverage's material colors mean.
+### Caves
 
-- **Cave Brightness** replaces Indoor Ambient Fill, Original Lighting in Indoor Zones and Original Indoor Brightness.
-  XIris now reads the game's own marker for a cave's light, so caves the old guess missed (Fei'Yin) are lit as caves.
-  With Ray Tracing and Path Tracing every spot in such a zone counts as covered, and Cave Brightness (0 to 200 %,
-  starting at 100 %: the game's own light) sets how bright it is; path tracing now runs in caves too. Outdoor zones are
-  lit as before, covered places in them too. Al'Taieu, which the game marks as a cave though it lies under an open sky,
-  keeps its light as a sun held in place, as before. When the weather turns a zone's light between sunlight and cave
-  light (Sealion's Den), XIris follows the game's own blend, so the change glides: the shadows stay where the sun put
-  them and fade, and come back over about 2 seconds once the sun returns. Under Shadow Maps a cave keeps the game's light at
-  Cave Brightness, characters too. Minimum Brightness stays the floor everywhere. Saved values of the old settings are
-  not carried over: everyone starts at 100 %. A line under it says what XIris takes the zone to be.
-- In caves under Shadow Maps (Gusgen Mines, for one), XIris's lamps and torches now light characters as they light the
-  walls around them, as they already did everywhere else. Before, characters there kept only the game's light.
-- Path tracing's Character Brightness now changes the whole character, the sun and moon on them included, and starts at
-  100 %, which looks the same as the old 130 %. Before, sunlit arms and faces hardly changed with it. A value you set
-  yourself before is converted to the new scale, so your characters look as they did.
+- **Cave Brightness**, one slider (0 to 200 %), sets how bright caves are. 100 % is the game's own brightness. It
+  replaces Indoor Ambient Fill, Original Lighting in Indoor Zones and Original Indoor Brightness; values saved for
+  those three are not carried over, so everyone starts at 100 %.
+  - XIris now learns from the game which zones are caves, so caves it used to miss (Fei'Yin) are lit as caves. A line
+    under the slider says what XIris takes the current zone to be.
+  - Path tracing now works in caves.
+  - Outdoor zones look as before, their covered streets and tunnels too. So does Al'Taieu.
+  - Where the weather turns a zone between sunlight and cave light (Sealion's Den), the change is smooth: shadows fade
+    out, and fade back in over about 2 seconds when the sun returns.
+  - Minimum Brightness works in caves as it does outdoors (it needs GI, as before).
+  - Under Shadow Maps the slider needs Enhanced Sun & Moon Lighting on. It then sets how much of the game's own light
+    a cave keeps, on characters too.
+- In caves under Ray Tracing with Global Illumination (GI) off (Gusgen Mines, for one), Ray-Traced Lamps now light
+  characters as they light the walls. Before, characters there had only the game's light. With GI on, and outside
+  caves, they already did.
+- Cave rock keeps its rough surface under ray tracing and path tracing. Rock and walls lit mostly by XIris looked
+  smooth; the game's own surface detail shows again (Fei'Yin's rock pillars keep their mottling).
+
+### Path tracing
+
+- **Corners and creases are shaded.** Ambient Occlusion did very little under path tracing, so cave walls and rounded
+  rock looked flat beside ray tracing. It now shades them about as much as ray tracing does. Ambient Occlusion (AO),
+  AO Intensity and AO Radius now show under Path Tracing. With AO off nothing changes.
+- **No more patchwork in ground reflections.** With Reflection Strength on, neighbouring pieces of ground went from
+  mirror to matte, and some textures showed squares of shine. Each material still has its own shine: stone, metal, ice
+  and ceramic the full strength (metal and ice as the sharpest mirrors), wood about three quarters, sand, soil and snow
+  about two fifths, plants, fabric and paper none. What changed: stone that XIris knows as stone now shines like the
+  scenery around it, and a texture that mixes two materials blends softly from one to the other. **Still being worked
+  on:** ground XIris has no material for yet shines like stone, so a sand path can still shine more than the sand
+  beside it.
+- **Character Brightness changes the whole character.** Before, sunlit arms and faces hardly changed with it. It now
+  starts at 100 %, which looks like the old 130 %; a value you set yourself is converted, so your characters look as
+  they did.
+- No hard-edged patch of light on the sea beside a ship, which showed most at night.
+- **Still being worked on:** path tracing looks a little softer than Ray Tracing and Shadow Maps. Fine texture detail
+  is smoothed away along with the grain.
+
+### FSR
+
+- **Sharper tree shadows with path tracing.** Sunlight through leaves was smeared into a soft blur, and scenery a
+  little way off looked out of focus. The fine streaks of light and shade now stay. In return the picture has slightly
+  more grain. (DLSS was not affected.)
+- **Sharper floors and walls with path tracing and Reflection Strength on.** Anything that reflected lost its texture
+  detail, far stone floors most of all. They now keep nearly all of it. With Reflection Strength at 0 nothing changes.
+- **Far trees no longer flicker.** With Reduce Particle Ghosting on, leaves and the outlines of towers shimmered against
+  the sky. The setting now leaves the sky alone, so a spell or particle seen straight against the sky no longer gets
+  its help there.
+- **Still being worked on:** with path tracing, FSR is still softer than DLSS, more so at Balanced than at Native AA,
+  and Material Maps can make it softer still.
+
+### Spells, flames and targets
+
+- Spells that paint a glow onto the ground (Stone, Stonega, Raise, Blizzard IV and V, Gravity, Meteor, Comet and
+  others) no longer light up rubble, steps and walls around them, sometimes pure white. The spell itself still gives
+  its light, and the glow on the ground looks as before.
+- No dark diamond in the sky behind a brazier's or torch's flame with Volumetric Lighting on. The heat shimmer over
+  the flame looks as before.
+- A newly selected target flashes again with GI on and with path tracing, as the game makes it flash: three swells of
+  light over about two seconds (#98).
+
+### Settings panel
+
+The panel was reworked to be easier to use.
+
+- **Pick your lighting first.** Lighting, at the top, chooses Off (the game's own lighting), Shadow Maps, Ray Tracing
+  or Path Tracing. Quality Preset, under it, sets how demanding that lighting is. Switching lighting changes none of
+  your values.
+- **Only the settings that matter.** The lighting's settings sit on one tab named after it, and each lighting shows
+  only the settings it uses. Every setting is in view under section headings, with nothing folded away; a long tab
+  scrolls.
+- **Fewer switches.** Options that were there for testing, and made little sense to turn off, are gone from the panel:
+  they now stay on, or at the value they started with. Among them are Character Shadows, Per-Pixel Character Lighting,
+  Foliage & Fence Shadows and the lamp fine-tuning switches.
+- **Easy to undo.** A setting you changed shows a reset mark (↺) that puts it back to its preset's value. Help is a
+  small `?` after each setting's name.
+- **One upscaling mode.** Path tracing uses the Upscaling tab's mode; it no longer has one of its own. Path tracing
+  needs an upscaler, so choosing it with upscaling off sets Quality.
+- **Sharpening starts at 10 %** (was 30 %). A saved 30 % becomes 10 %; any other value stays.
+- **New names.** Local Lights is now Lamps, and Character Self-Glow is Avatar & Monster Glow (the glow some avatars,
+  trusts and monsters have in the game; players are not affected).
+
+### Trials
+
+Two unfinished features to try, on the Experimental tab, off at first. Both need Ray Tracing or Path Tracing. With them
+off, nothing changes.
+
+- **Water (Trial).** In 80 zones, Windurst's among them, the water is only painted onto the ground, so turning Baked
+  Shading down thinned it, and 0 % left dry sand. With the trial on, that water stays whatever Baked Shading is set to. Path
+  tracing's Water Reflections then reach more of the game's water, the open sea included (Valkurm Dunes' sea reflected
+  nothing past its lagoon, with a straight line across the water), and show the sky with its clouds. **Still being
+  worked on:** much of the game's water still reflects nothing (Bastok Markets' canal, for one).
+- **Flame-First Lamps (Trial).** Every fire, torch, candle and lamp gives light right at its flame: a hanging lamp's
+  light sits in its glass, a tall pillar's in its fire. Lamps the game leaves dark are lit to match their lit
+  neighbours, and come on and go off with the game's own lamps. A very strong lamp is toned down to the size of its
+  glow. Needs Ray-Traced Lamps on. **Still being worked on:** how strong each lamp is.
+
+### Fixes
+
+- **Settings come back as you left them.** Switching the lighting off keeps your Quality Preset, after a restart too.
+  A change made before login no longer stays in use without being saved. When the game restarts its graphics during a
+  session, your character's settings are applied again.
+- **Lighting and upscaling recover from a stall.** If XIris's helper program stalled hours into a session, lighting and
+  upscaling stayed off. It now starts itself again.
+- A building or tree that missed its shadow while a zone was loading gets it half a second later, not at the next zone.
+- Switching upscaling off frees its memory (about 116 MB for FSR Quality at 2560 x 1040).
+- AMD's upscaler and both frame generators now get the camera's real near and far distances and direction, not
+  stand-in values.
+- Cleaner failures in rare cases: memory running out, a failed resize, an odd value from the game. None happens in
+  ordinary play.
+- `xiris-helper.exe` carries version details (Task Manager shows "XIris helper"), and the README says why an antivirus
+  can flag a new release and how to check a download (#104).
+
+### For bug reports
+
+Nothing here changes what you see. These lines make a fault easier to find from a log.
+
+- `xiris-helper.log` notes each of the helper's start-up steps, so a helper that ends at start says where (#8).
+- `xiris.log` notes when the game window comes to the front, goes behind another window or is minimised, so a crash can
+  be placed against an alt-tab (#56).
+- `xiris.log` notes when your own character's Invisible begins and ends and when the body stops being drawn, for the
+  body that vanishes under Invisible (#98).
+
+### Removed
+
+- An old way of drawing sun shadows that no build in play could use (about 4,000 lines of code). It ran only with
+  `native.sun_moon = 1` in `xiris.ini`; `xiris.log` now says that line is no longer used. Shadows are unchanged.
 
 ## 1.0.13
 
