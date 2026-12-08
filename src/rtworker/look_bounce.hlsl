@@ -228,6 +228,32 @@ bool shaded(float3 from, float3 way, float reach = 4000, uint mask = METER_RAYS,
             q.CommitNonOpaqueTriangleHit();
     return q.CommittedStatus() == COMMITTED_TRIANGLE_HIT;
 }
+// The same for a face turned from the light that still carries a share (rounded rock's softened cut), as the sun pass's
+// beyond(): `from` is on the face's far side, inside its own rock, and the backs of solid faces met are passed (up to
+// four: the rock's own way out), so only what stands in the open between the rock and the light blocks it.
+bool shaded_beyond(float3 from, float3 way, float reach, uint mask, uint own) {
+    RayDesc ray;
+    ray.Origin = from;
+    ray.Direction = way;
+    ray.TMin = 0;
+    ray.TMax = reach;
+    for (uint pass = 0; pass < 5; ++pass) {
+        RayQuery<RAY_FLAG_SKIP_PROCEDURAL_PRIMITIVES> q;
+        q.TraceRayInline(scene, RAY_FLAG_NONE, mask, ray);
+        while (q.Proceed())
+            if (q.CandidateType() == CANDIDATE_NON_OPAQUE_TRIANGLE && q.CandidateInstanceContributionToHitGroupIndex() >= 128 &&
+                q.CandidateInstanceIndex() != own &&
+                cut_out(q.CandidateInstanceID(), q.CandidateGeometryIndex(), q.CandidatePrimitiveIndex(), q.CandidateTriangleBarycentrics(),
+                        0.25 * length(q.CandidateObjectRayDirection())))
+                q.CommitNonOpaqueTriangleHit();
+        if (q.CommittedStatus() != COMMITTED_TRIANGLE_HIT)
+            return false;
+        if (pass == 4 || q.CommittedInstanceContributionToHitGroupIndex() != 0 || q.CommittedTriangleFrontFace())
+            return true;
+        ray.TMin = q.CommittedRayT() + 1e-3;   // a solid face from behind: on from just past it
+    }
+    return true;
+}
 // The sky's light from direction `way`: the sky above the horizon, nothing from below it (up is -y).
 float3 sky_from(float3 way) { return sky.rgb * saturate(0.5 - 8 * way.y); }
 // The light a lit surface sends back: its colour (toward grey by the colour dial) times the sun or moon where it
@@ -580,9 +606,9 @@ float3 surface_unoct(uint q) {
 }
 // Something stands between `from` and `reach` units along `way`: the scenery as the picture shows it (cut-outs by
 // their rule), and with characters casting, the bodies past `body_gap` (a character's own limb near its own pixel), a
-// fading one by its fade against a random number.
-bool truth_blocked(float3 from, float3 way, float reach, float body_gap, inout uint rng, uint own = 0xFFFFFFFF) {
-    if (shaded(from, way, reach, PICTURE_RAYS, own)) return true;
+// fading one by its fade against a random number. `beyond`: from a turned face's far side (shaded_beyond).
+bool truth_blocked(float3 from, float3 way, float reach, float body_gap, inout uint rng, uint own = 0xFFFFFFFF, bool beyond = false) {
+    if (beyond ? shaded_beyond(from, way, reach, PICTURE_RAYS, own) : shaded(from, way, reach, PICTURE_RAYS, own)) return true;
     if (!show.w || reach <= body_gap) return false;
     RayDesc ray;
     ray.Origin = from;
@@ -1095,12 +1121,14 @@ bool truth_pixel(uint2 px, inout uint rng, uint bounces, bool cached, out float3
     truth_glass = truth_character = false;
     // The sun or moon on the pixel itself: the share the renderer wrote for it (today's own: the game's rounded light
     // and bump maps, each piece's rule for taking it, closed-in places' part of it, the horizon's fade), kept where a
-    // ray to a random point of the light is free (the sun pass's own ray; our scenery's turned faces take none).
+    // ray to a random point of the light is free (the sun pass's own ray: our scenery's face turned from it, which keeps
+    // a share by the softened cut of rounded rock, from its far side as the sun pass's beyond()).
     float3 sunlit = 0;
     const float3 term = view_sun_term[uint3(px, 0)].rgb;
     if (sun.w > 0.5 && any(term > 0)) {
         const float3 l = truth_cone(sun.xyz, asfloat(true_job.y), rng);
-        if ((marked || dot(face, l) > 0) && !truth_blocked(p + truth_off(face, l, marked) * lift, l, 4000, marked ? 0.25 : 0, rng, plant))
+        const bool turned = !marked && dot(face, l) <= 0;
+        if (!truth_blocked(p + (turned ? -face : truth_off(face, l, marked)) * lift, l, 4000, marked ? 0.25 : 0, rng, plant, turned))
             sunlit = term;
     }
     truth_card = 0;

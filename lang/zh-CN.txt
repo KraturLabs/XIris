@@ -483,7 +483,6 @@ Ray Tracing=光线追踪
 Which lighting XIris draws. Off: the game's own. Shadow Maps: real sun and moon shadows, on any graphics card. Ray Tracing: traced shadows, global illumination, lamps, and AO. Path Tracing: every light traced at every pixel, the most demanding. Each setting keeps one value in every mode: switching changes no value.=XIris 绘制的光照方式。关闭：游戏原版光照。阴影贴图：真实的太阳与月亮阴影，任何显卡均可。光线追踪：光追阴影、全局光照、灯具与 AO。路径追踪：每个像素追踪所有光线，性能需求最高。每项设置在所有模式下共用同一个值：切换模式不会改变任何数值。
 This graphics card can't ray trace: Shadow Maps run instead. Your choice stays for a card that can.=此显卡不支持光线追踪：改用阴影贴图。你的选择会保留，供支持的显卡使用。
 What the chosen lighting costs, in one step. It sets the expensive switches (soft shadows, GI, every lamp, AO, volumetric light, path tracing bounces and lamp sampling); brightness and colour dials stay as you set them. Custom: one of them changed since.=一键设定所选光照的性能开销。它会设置开销较大的开关（软阴影、GI、全部灯具、AO、体积光、路径追踪反弹次数与灯光采样）；亮度和颜色调节保持你的设定。自定义：之后改动过其中某项。
-With path tracing: only at the edge of light and shade.=路径追踪下：仅在明暗交界处生效。
 With path tracing: changes only the light after the last traced bounce (Light Bounces, Quality tab).=路径追踪下：只影响最后一次追踪反弹之后的光照（质量选项卡中的光线反弹次数）。
 Avatar & Monster Glow=召唤兽与怪物自发光
 Avatars, some trusts and some monsters glow in the game, which keeps them bright at night and in shade. How much of that glow they keep under XIris's light. 0%: lit like everything else. Players and other characters are not affected.=召唤兽、部分 Trust 和部分怪物在游戏中会自发光，使它们在夜间和阴影中保持明亮。设定它们在 XIris 光照下保留多少这种自发光。0% 时与其他一切一样受光照。不影响玩家和其他角色。
