@@ -1090,16 +1090,15 @@ bool truth_pixel(uint2 px, inout uint rng, uint bounces, bool cached, out float3
         lift = 0.02 + 1e-5 * w;
         map_rough = ((s.y & 15) | ((s.y >> 12) & 0xF0)) / 255.0;   // (in the true face's lowest bits: scenery_renderer.cpp)
     }
-    // A surface with no colour of its own (no picture: the game draws it black) is the game's to show, unless it lies at
-    // the water's level or under it: the game's own water plane is such a surface, and takes the water's mirror.
+    // A surface with no colour of its own (not our scenery's) is the game's to show, unless it lies at the water's level
+    // or under it (truth_water: the boxes of the game's untextured water planes), where it takes the water's mirror.
     float3 water_at;
     bool wet = truth_water(inverse_view[3].xyz, p, water_at);
     // The zone's water (traced_job.x's bit 9): our scenery's own colour carries in its alpha how deep under the zone's
     // water this pixel lies (the root of its 64th; 0: dry), so the water's level stands that far over the point, and the
     // mirror lies wherever the game marks water. It comes in over the first 0.4 of depth: the game marks the wet sand
     // of a beach as water too (Valkurm's, a tenth of a unit under the level), where a full mirror was a grey sheet on dry
-    // sand with the marking's straight edge. Not on a surface with no colour of its own: that is the game's own water
-    // plane, a few tenths under the level it gives.
+    // sand with the marking's straight edge. (A surface with no colour of its own, painted black, takes it whole.)
     float shallow = 1;
     bool own_water = false;   // (wet by our own water's depth: its mirror lies over the fog, below)
     if (!wet && !marked && (traced_job.x & 768) == 768 && water_set.y > 0 && !traced_job.y) {
