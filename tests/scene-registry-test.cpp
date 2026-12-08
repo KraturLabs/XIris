@@ -174,6 +174,14 @@ int main(int argc,char **argv) {
             // (a hearth's flame: no strength from the torches painted with the same flame, their colour only)
             CHECK(glow && glow->reach==4.5f && glow->power==5.f && flame && flame->reach==0.f && flame->power==0.f && flame->colour[0]==1.f);
             CHECK(pillar && pillar->reach==0.f && pillar->power==0.f && !flame_kind_of(cc("twlt"),false,cc("twli")));
+            // (a painted glow against a flame: a desk lamp's halo and a wall lamp's, a hearth's fire)
+            CHECK(flame_kind_of(cc("ltcu"),false,cc("lmp0"))->glow==1 && glow->glow==1 && flame->glow==0);
+            // (held to its glow, lamp_cap: a desk lamp's halo 5 units across holds the game's power 15 to 9 and leaves
+            // its reach; one 2 units across holds both; a torch's flame holds nothing; a street lamp is within)
+            { float r=9.f,p=15.f; lamp_cap(5.f,r,p); CHECK(r==9.f && fabsf(p-9.f)<1e-4f); }
+            { float r=9.f,p=15.f; lamp_cap(2.f,r,p); CHECK(fabsf(r-10.f*std::cbrt(0.4f))<1e-3f && fabsf(p-9.f*std::sqrt(0.4f))<1e-3f); }
+            { float r=9.f,p=11.25f; lamp_cap(1.23f,r,p); CHECK(r==9.f && p==11.25f); }
+            { float r=6.f,p=7.5f; lamp_cap(5.08f,r,p); CHECK(r==6.f && p==7.5f); }
             // (and its colour, the strongest part as 1: a lamp's warm light)
             CHECK(glow->colour[0]==1.f && glow->colour[1]>0.4f && glow->colour[1]<0.8f && glow->colour[2]<glow->colour[1] && pillar->colour[0]==0.f);
             for(const auto &k:kFlameKinds) {

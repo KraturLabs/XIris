@@ -8,14 +8,15 @@
 
 namespace xi12::native {
 // A kind of placed picture: what it shows and its folder (four characters each, as the zone's data names them: a zero
-// byte written '_', any other unprintable byte '?'), whether it is a picture sheet, and the light the game gives it
+// byte written '_', any other unprintable byte '?'), whether it is a picture sheet, whether it is a painted glow round
+// the lamp (a halo, a lit glass) and not the flame itself (by the name of what it is painted with), and the light the game gives it
 // where it lights it, from the scenery light by it in the zones' files: the median reach and power of its lit places
 // in the whole game (two or more; else 0), and their median colour (its strongest part as 1), else that of the lit
 // places of every kind painted with its texture (else 0). A texture's other kinds are no guide to reach and power: a
 // house's hearth and a dungeon's torch are painted with one flame.
 // shortcut: the file's power as it stands; the game scales a light's power by a ratio of its own while it runs (0.5 to
 // 1.4 seen), read that ratio from the zone's lit lamps if a dark lamp's light looks wrong beside them.
-struct FlameKindName { char name[9]; uint8_t sheet; float reach, power, colour[3]; };
+struct FlameKindName { char name[9]; uint8_t sheet, glow; float reach, power, colour[3]; };
 inline constexpr FlameKindName kFlameKinds[]{
 #include "flame_table.inl"
 };
@@ -50,5 +51,18 @@ inline void lamp_of_size(float size, float &reach, float &power) {
     const float s = std::clamp(std::isfinite(size) ? size : kMiddleLamp, 0.3f, 16.f) / kMiddleLamp;
     power = 6.f * std::sqrt(s);
     reach = 8.f * std::cbrt(s);
+}
+// A lamp's light held to what its painted glow says: no more than one and a half times the power, nor one and a quarter
+// times the reach, of a lamp with a picture that size (lamp_of_size). For a glow drawn 2 units across or more: a
+// smaller one is the lamp's lit glass, not a halo, and a flame's size says nothing of how far its light was meant to go
+// (a torch's flame is a unit across, a street lamp's halo five). The game's own numbers do not follow a lamp's size: it
+// gives a house's desk lamp power 15 and a street lamp 8, and its light fills the room.
+inline constexpr float kHalo = 2.f;
+inline void lamp_cap(float glow, float &reach, float &power) {
+    if (!(glow >= kHalo)) return;
+    float by_reach, by_power;
+    lamp_of_size(glow, by_reach, by_power);
+    reach = (std::min)(reach, 1.25f * by_reach);
+    power = (std::min)(power, 1.5f * by_power);
 }
 }
