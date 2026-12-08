@@ -219,8 +219,8 @@ std::vector<Row> display(const C &c) {
         toggle("vsync", "V-Sync", "Waits for the screen's refresh, so the picture never tears. Usually on with G-Sync; "
             "Max FPS still sets the rate.").vr_why("In VR: the headset sets the pace"),
         toggle("hdr", "HDR", "Sends the picture as HDR when Windows' HDR is on for this screen (Settings > System > Display). "
-            "Menus, chat and names stay at Paper White, as on an ordinary screen. XIris lighting (sun, lamps, path tracing) can shine "
-            "brighter, up to Peak Brightness."),
+            "Menus, chat and names stay at Paper White, as on an ordinary screen. XIris lighting (sun, lamps, path tracing) and the "
+            "game's spells, fires and glows can shine brighter, up to Peak Brightness."),
         state(c.is("state_hdr", "sdr screen") ? "Windows' HDR is off for this screen: the picture stays as before."
             : c.is("state_hdr", "failed") ? "This screen refused HDR: the picture stays as before." : ""),
         choice("hdr_white", "Paper White", { { 0, "Windows' Setting" }, { 100, "100 nits" }, { 150, "150 nits" }, { 200, "200 nits" },

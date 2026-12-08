@@ -3059,6 +3059,14 @@ namespace xi12::native
 				const LONG right = sr.left + w, bottom = sr.top + h;
 				D3D12_BOX box = { static_cast<UINT>(sr.left), static_cast<UINT>(sr.top), 0, static_cast<UINT>(right), static_cast<UINT>(bottom), 1 };
 				UINT dx = UINT(dp.x), dy = UINT(dp.y);
+				if (si->wide() != di->wide())
+				{
+					// (an HDR world's float world picture: a copy needs one format; HDR's floats go until a choice changes)
+					if (!look_fallback_) log("native: look: a copy between the float world picture and an 8-bit picture (%ux%u -> %ux%u) was skipped",
+						si->width, si->height, di->width, di->height);
+					look_fallback_ = "the game copied between the float world picture and an 8-bit picture";
+					return;
+				}
 				if (si->res_w || di->res_w)
 				{
 					// both pictures at the same scale map their boxes; any other copy is not done, and the
@@ -5171,6 +5179,11 @@ namespace xi12::native
 			k.write_mask = static_cast<uint8_t>(rs_[D3DRS_COLORWRITEENABLE] & 0xF);
 			k.dsv = bound_dsv_format_;
 			k.rtv = bound_rtv_format_;
+			if (k.blend && (k.op == D3DBLENDOP_SUBTRACT || k.op == D3DBLENDOP_REVSUBTRACT) && k.rtv == DXGI_FORMAT_R16G16B16A16_FLOAT && !hdr_below_black_)
+			{   // (an 8-bit picture stops at black; floats go below it, and what is added later starts from there)
+				hdr_below_black_ = true;
+				log("native: HDR: the game takes light away (blend op %u) in the float world picture", unsigned(k.op));
+			}
 			if (independent_view_target_ == &names_target_ || label_layer_)
 				k.panel = 1;   // premultiplied: the names layer is laid over the world later, with the same result as today
 			if (k.dsv != DXGI_FORMAT_UNKNOWN)
@@ -6493,6 +6506,7 @@ namespace xi12::native
 		uint64_t epoch_ = 0;
 		bool up_ = false, ff_bound_ = false;
 		DXGI_FORMAT bound_rtv_format_ = DXGI_FORMAT_UNKNOWN, bound_dsv_format_ = DXGI_FORMAT_UNKNOWN;
+		bool hdr_below_black_ = false;   // logged once: the game subtracted light in the float world picture
 		D3D12_CPU_DESCRIPTOR_HANDLE bound_dsv_{};   // the game's depth bound with its target (bind_targets; 0: none)
 		// Lookup reuse survives command-list resets and compute dispatches.
 		DrawKey last_pso_key_{};

@@ -130,17 +130,19 @@ namespace xi12::native
 		return true;
 	}
 
-	bool Image::reback(Device *d, UINT w, UINT h)
+	bool Image::reback(Device *d, UINT w, UINT h, bool as_float)
 	{
-		if (!res || levels != 1 || faces != 1 || !(rt || ds) || lockable || !shadow.empty() || !w || !h)
+		if (!res || levels != 1 || faces != 1 || !(rt || ds) || lockable || !shadow.empty() || !w || !h || (as_float && !rt))
 			return false;
-		if (w == real_width() && h == real_height())
+		if (w == real_width() && h == real_height() && as_float == wide())
 			return true;
 		Renderer &r = renderer_of(d);
 		D3D12_RESOURCE_DESC rd = res->GetDesc();
 		rd.Width = w;
 		rd.Height = h;
 		const FormatInfo &fi = format_info(format);
+		if (as_float != wide())
+			rd.Format = as_float ? DXGI_FORMAT_R16G16B16A16_FLOAT : fi.dxgi;
 		D3D12_CLEAR_VALUE depth_clear{};
 		if (ds) {
 			depth_clear.Format = dsv_format(fi.srv);
@@ -153,7 +155,7 @@ namespace xi12::native
 			ds ? &depth_clear : nullptr, IID_PPV_ARGS(&fresh));
 		if (FAILED(hr))
 		{
-			log("native: re-back %ux%u -> %ux%u format %u failed 0x%08X", width, height, w, h, format, hr);
+			log("native: re-back %ux%u -> %ux%u format %u (DXGI %u) failed 0x%08X", width, height, w, h, format, rd.Format, hr);
 			return false;
 		}
 		r.release_later(res);   // lists in flight keep the old resource until they finish

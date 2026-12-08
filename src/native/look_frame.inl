@@ -51,10 +51,10 @@ void look_forget(Image *img) {
     if (world_depth_==img) world_depth_=nullptr;
 }
 // Re-back one image (see Image::reback) and drop every binding cache that could still name its old resource.
-bool look_reback(Image *img, UINT w, UINT h) {
-    if (w==img->real_width() && h==img->real_height()) return true;
-    if (img==backbuffer_->img || (auto_ds_ && img==auto_ds_->img) || !img->reback(this,w,h)) {
-        log("native: look: picture %ux%u could not be drawn at %ux%u", img->width, img->height, w, h);
+bool look_reback(Image *img, UINT w, UINT h, bool as_float=false) {
+    if (w==img->real_width() && h==img->real_height() && as_float==img->wide()) return true;
+    if (img==backbuffer_->img || (auto_ds_ && img==auto_ds_->img) || !img->reback(this,w,h,as_float)) {
+        log("native: look: picture %ux%u could not be drawn at %ux%u%s", img->width, img->height, w, h, as_float ? " in floats" : "");
         return false;
     }
     look_track(img);
@@ -485,7 +485,7 @@ void look_frame_end() {
     // The world picture's real size: the game's, the window's, or a share of the window (a minimised window keeps it).
     // A picture that stopped being the world picture or its depth goes back to the game's size.
     for (Image *img:std::vector<Image *>(world_group_))
-        if (img!=world_picture_ && img!=world_depth_) { if (img->res_w) look_reback(img,img->width,img->height); look_forget(img); }
+        if (img!=world_picture_ && img!=world_depth_) { if (img->res_w || img->wide()) look_reback(img,img->width,img->height); look_forget(img); }
     // A size change waits until the depth bound with the world picture is known, so both change together.
     if (world_picture_ && world_depth_ && backbuffer_->width()>=64 && backbuffer_->height()>=64) {
         UINT w=world_picture_->width,h=world_picture_->height;
@@ -498,17 +498,22 @@ void look_frame_end() {
             h=(std::max)(64u,UINT((uint64_t(backbuffer_->height())*want.world+50)/100));
         }
         const UINT dw=look_map(world_depth_->width,w,world_picture_->width,true),dh=look_map(world_depth_->height,h,world_picture_->height,true);
-        if (w!=world_picture_->real_width() || h!=world_picture_->real_height() || dw!=world_depth_->real_width() || dh!=world_depth_->real_height()) {
+        // An HDR world (the helper's, as helper_frame_end makes it): the world picture in floats, so what the game's effects
+        // add together past white is kept. Each draw is still capped at white (pipeline.cpp's stages), as on the game's cards.
+        const bool wide=want.look && !vr && want.helper && r_.hdr && want.view!=ViewBetween && !look_fallback_ &&
+            world_picture_->format==D3DFMT_A8R8G8B8;
+        if (w!=world_picture_->real_width() || h!=world_picture_->real_height() || dw!=world_depth_->real_width() || dh!=world_depth_->real_height() ||
+            wide!=world_picture_->wide()) {
             const UINT old_w=world_picture_->real_width(),old_h=world_picture_->real_height();
-            const bool ok=look_reback(world_picture_,w,h) && look_reback(world_depth_,dw,dh);
+            const bool ok=look_reback(world_picture_,w,h,wide) && look_reback(world_depth_,dw,dh);
             if (!ok) {
                 look_fallback_="the world picture could not be redrawn at that size";
                 look_reback(world_picture_,world_picture_->width,world_picture_->height);
                 look_reback(world_depth_,world_depth_->width,world_depth_->height);
             }
-            log("native: look: world picture %ux%u, depth %ux%u (the game believes %ux%u), was %ux%u",world_picture_->real_width(),
-                world_picture_->real_height(),world_depth_->real_width(),world_depth_->real_height(),world_picture_->width,
-                world_picture_->height,old_w,old_h);
+            log("native: look: world picture %ux%u%s, depth %ux%u (the game believes %ux%u), was %ux%u",world_picture_->real_width(),
+                world_picture_->real_height(),world_picture_->wide() ? " in floats (an HDR world)" : "",world_depth_->real_width(),
+                world_depth_->real_height(),world_picture_->width,world_picture_->height,old_w,old_h);
         }
     }
     helper_frame_end(want);   // the helper's start, checks and shared pictures, for this size

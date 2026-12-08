@@ -34,7 +34,7 @@ static_assert(slot_count >= max_in_flight + 1, "a slot must not be overwritten b
 // One generation of shared textures, published by the renderer (read by the helper when `published` changes).
 struct alignas(8) Generation {
     uint64_t number;
-    uint32_t colour_format;              // DXGI_FORMAT of colour in (the world picture's own: B8G8R8A8 or B8G8R8X8 UNORM)
+    uint32_t colour_format;              // DXGI_FORMAT of colour in (the world picture's own: B8G8R8A8 or B8G8R8X8 UNORM; R16G16B16A16 FLOAT in an HDR world)
     uint32_t render_width, render_height;   // colour, motion and depth in
     uint32_t result_width, result_height;   // the result (render size for the copy; the window's from Stage 5)
     uint32_t result_format;              // R8G8B8A8_UNORM, unordered access

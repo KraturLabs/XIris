@@ -445,8 +445,10 @@ namespace xi12::native
 		UINT real_width() const { return res_w ? res_w : width; }
 		UINT real_height() const { return res_h ? res_h : height; }
 		// Recreate only the D3D12 resource at w x h (the believed size when w,h equal width,height), keeping the image's
-		// identity and every answer the game sees. Single-level, non-lockable render targets and depths only.
-		bool reback(Device *d, UINT w, UINT h);
+		// identity and every answer the game sees. Single-level, non-lockable render targets and depths only. `as_float`:
+		// in 16-bit floats (an HDR world's world picture: what the game's effects add past white is kept), else its own.
+		bool reback(Device *d, UINT w, UINT h, bool as_float = false);
+		bool wide() const { return res && res->GetDesc().Format == DXGI_FORMAT_R16G16B16A16_FLOAT; }
 		void upload_dirty(Device *d);                // CPU copy -> GPU for dirty subresources (on the open list)
 		void readback(Device *d, UINT subresource);  // GPU -> CPU copy (waits for the GPU)
 		D3D12_CPU_DESCRIPTOR_HANDLE rtv_handle(Device *d, UINT subresource);

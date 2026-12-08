@@ -162,7 +162,7 @@ void motion_frame() {
         for (int i=0;i<4;++i) motion_stats_bodies_[i]+=bodies[i];
     }
     if (look_used_.view && !look_helper_view(look_used_.view)) motion_view_srv_=motion_.view(f,world);   // the sun's are the helper's
-    if (look_used_.view==ViewError || motion_stats_left_) motion_.keep(world_picture_->res,world_picture_->state,format_info(world_picture_->format).srv,jitter_now_);
+    if (look_used_.view==ViewError || motion_stats_left_) motion_.keep(world_picture_->res,world_picture_->state,world_picture_->wide() ? DXGI_FORMAT_R16G16B16A16_FLOAT : format_info(world_picture_->format).srv,jitter_now_);
     else motion_.forget_kept();
     if (r_.frame_times) r_.frame_times->gpu_mark(r_.list,FrameTimes::MotionEnd);
     invalidate_owned_state();

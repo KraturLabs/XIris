@@ -1987,7 +1987,7 @@ void look_bodies_frame(look::Slot &slot) {
 
 // The world picture as a copy source the helper takes: one plain 8-bit BGRA level.
 static bool helper_source(const D3D12_RESOURCE_DESC &d) {
-    return (d.Format==DXGI_FORMAT_B8G8R8A8_UNORM || d.Format==DXGI_FORMAT_B8G8R8X8_UNORM) && d.MipLevels==1 &&
+    return (d.Format==DXGI_FORMAT_B8G8R8A8_UNORM || d.Format==DXGI_FORMAT_B8G8R8X8_UNORM || d.Format==DXGI_FORMAT_R16G16B16A16_FLOAT) && d.MipLevels==1 &&
         d.DepthOrArraySize==1 && d.SampleDesc.Count==1;
 }
 void helper_drop() {
