@@ -1,5 +1,5 @@
-// Made by a tool from the game's zone files (every zone and town part): 554 kinds of placed picture, which are a flame or
-// a lamp at 20447 places; 14 more such places are of a kind that is mostly something else, and 17 places of these kinds
+// Made by a tool from the game's zone files (every zone and town part): 553 kinds of placed picture, which are a flame or
+// a lamp at 20431 places; 30 more such places are of a kind that is mostly something else, and 17 places of these kinds
 // are something else. Sorted. Not edited by hand.
 {"0lamlamp",0},{"1fir1red",0},{"1fir2red",0},{"1fir3red",0},{"1fir4red",0},{"1fir5red",0},{"1firfire",0},
 {"1firltfi",0},{"1firno1f",0},{"1firno2f",0},{"1firno3f",0},{"1firredf",0},{"1lamlamp",0},{"1ramlfef",0},
@@ -79,5 +79,4 @@
 {"rumprum0",0},{"rumprum1",0},{"rumprum2",0},{"rumprum3",0},{"rumprum4",0},{"rumprum5",0},{"rumprum6",0},
 {"rumprum7",0},{"rumprump",0},{"rumprur1",0},{"rumprur2",0},{"rumprur3",0},{"ssr_ship",0},{"t_lplump",0},
 {"tliglamp",0},{"tmg0takb",0},{"tmg0timt",0},{"tmg0tmt0",0},{"tmhktakb",0},{"tmhktimt",0},{"tmhktmt0",0},
-{"trellamp",0},{"trelshop",0},{"troltour",0},{"tweftwef",0},{"twlttwli",0},{"twnlship",0},{"twwltowe",0},
-{"twwltwwl",0},
+{"trellamp",0},{"trelshop",0},{"troltour",0},{"tweftwef",0},{"twnlship",0},{"twwltowe",0},{"twwltwwl",0},

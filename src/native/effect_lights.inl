@@ -147,14 +147,17 @@ int32_t effect_crystal_enter(uintptr_t element) {
 // Flame-first lamps (lamps_flames, a trial): a flame or lamp of the whole game's list (LampFlame::lamp) whose picture is
 // being drawn (its flame; -1: none), and each such flame as the game last drew it, by its number, for this zone
 // (sun_epoch_): the frame, the colour its draws added (its texture's mean times the game's colour factors and its
-// opacity; summed over the frame's draws), the brightest of them (`now`: its strongest channel), and how far its
-// draws' corners have reached from its own place in the world (`size`: the farthest times the square root of two,
-// which is the side of a square card round its place whichever way the card or the camera is turned; 0 while no draw
-// had its corners in memory). `missed`: how long
+// opacity; summed over the frame's draws), the brightest of them (`now`: its strongest channel), where its draws'
+// corners are in the world, from its own place (`off`: their middle, eased over its draws; `placed` once there is one.
+// The game sets a picture's place and draws its shape from there, and the shape need not be round it: Aht Urhgan
+// Whitegate's hanging lamps are drawn a unit below their place, its pillars' fires 10.9 units above theirs, on the
+// ground), and how far the corners have reached from that middle (`size`: the farthest times the square root of two,
+// which is the side of a square card whichever way the card or the camera is turned; 0 while no draw had its corners
+// in memory). `missed`: how long
 // the game has run it in view without drawing it, in seconds (a fire's pictures come in bursts); `seen_from`: the farthest from the camera it has been drawn
 // (look_lamps_frame).
 int32_t effect_flame_=-1;
-struct FlameDrawn { uint64_t frame=0; float colour[3]{},now=0,size=0,seen_from=0,missed=0; };
+struct FlameDrawn { uint64_t frame=0; float colour[3]{},now=0,size=0,seen_from=0,missed=0,off[3]{}; bool placed=false; };
 std::unordered_map<uint32_t,FlameDrawn> flame_drawn_;
 int32_t effect_flame_enter(uintptr_t element) {
     const int32_t prior=effect_flame_;
@@ -176,18 +179,28 @@ void effect_flame_note() {
     FlameDrawn &d=flame_drawn_[f.id];
     if(d.frame!=r_.frame) { d.frame=r_.frame; d.now=0; d.colour[0]=d.colour[1]=d.colour[2]=0; }
     for(int i=0;i<3;++i) { d.colour[i]+=colour[i]*amount; d.now=(std::max)(d.now,colour[i]*amount); }
-    // Its corners in the world (as effect_light_note takes a spell's), those within 10 units of the flame's own place.
+    // Its corners in the world (as effect_light_note takes a spell's), those within 16 units of the flame's own place
+    // (the widest lamp there is; up to 64 of them, evenly spread).
     if(!effect_light_vertices_ || effect_light_vertex_count_<3 || (vs_&0x80000000) || (vs_&D3DFVF_POSITION_MASK)==D3DFVF_XYZRHW || effect_light_stride_<12) return;
     using namespace DirectX;
     XMVECTOR det;
     const XMMATRIX to=XMLoadFloat4x4(reinterpret_cast<const XMFLOAT4X4 *>(&xf_[10]))*XMLoadFloat4x4(reinterpret_cast<const XMFLOAT4X4 *>(&xf_[0]))*
         XMMatrixInverse(&det,XMLoadFloat4x4(reinterpret_cast<const XMFLOAT4X4 *>(&glow_view_)));
-    float farthest=0;
-    for(UINT v=0,step=(std::max)(1u,effect_light_vertex_count_/64);v<effect_light_vertex_count_;v+=step) {
+    XMFLOAT3 from[64]; UINT n=0; float sum[3]{};
+    for(UINT v=0,step=(effect_light_vertex_count_+63)/64;v<effect_light_vertex_count_ && n<64;v+=step) {
         XMFLOAT3 p; memcpy(&p,effect_light_vertices_+size_t(v)*effect_light_stride_,12);
         XMFLOAT3 w; XMStoreFloat3(&w,XMVector3TransformCoord(XMLoadFloat3(&p),to));
-        const float x=w.x-f.at.x,y=w.y-f.at.y,z=w.z-f.at.z,away=x*x+y*y+z*z;
-        if(away<=10.f*10.f) farthest=(std::max)(farthest,away);   // (not one that is no number)
+        const XMFLOAT3 o{w.x-f.at.x,w.y-f.at.y,w.z-f.at.z};
+        if(!(o.x*o.x+o.y*o.y+o.z*o.z<=16.f*16.f)) continue;   // (also one that is no number)
+        from[n++]=o; sum[0]+=o.x; sum[1]+=o.y; sum[2]+=o.z;
+    }
+    if(!n) return;
+    for(int i=0;i<3;++i) d.off[i]=d.placed ? d.off[i]+(sum[i]/float(n)-d.off[i])*0.05f : sum[i]/float(n);
+    d.placed=true;
+    float farthest=0;
+    for(UINT i=0;i<n;++i) {
+        const float x=from[i].x-d.off[0],y=from[i].y-d.off[1],z=from[i].z-d.off[2];
+        farthest=(std::max)(farthest,x*x+y*y+z*z);
     }
     d.size=(std::max)(d.size,sqrtf(2*farthest));
 }

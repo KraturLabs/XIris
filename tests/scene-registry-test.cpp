@@ -165,6 +165,8 @@ int main(int argc,char **argv) {
             CHECK(flame_is_lamp(cc("ltcu"),false,cc("ligh")) && !flame_is_lamp(cc("ltcu"),true,cc("ligh")));
             CHECK(flame_is_lamp(cc("hi12"),true,cc("hi  ")) && !flame_is_lamp(cc("hi11"),true,cc("smk2")) && !flame_is_lamp(0,false,0));
             CHECK(flame_is_lamp(cc("hi12"),true,cc("tai\0")) && !flame_is_lamp(cc("hi12"),true,cc("lrnd")));
+            // (a pool of lamplight the game paints round a lamp's foot is no lamp: Port Bastok's; the lamp over it is)
+            CHECK(!flame_is_lamp(cc("twlt"),false,cc("twli")) && flame_is_lamp(cc("ligh"),true,cc("twli")));
             // A lamp's light by its drawn size: the game's middle light at a middle lamp; a small flame about a third as
             // bright as a street lamp and reaching less than half as far; no size below 0.3 or above 16 units counts.
             float reach=0,power=0,r2=0,p2=0;
