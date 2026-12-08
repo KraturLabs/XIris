@@ -646,19 +646,14 @@ void row(const Row &r) {
     case Kind::Choice: {
         std::string preview = r.none.empty() ? text(current) : r.none;
         for (const Item &it : r.items) if (it.value == current) preview = it.label;
-        // (its name where a slider's is, so the names stay in one column)
-        const float name_x = ImGui::GetCursorPosX() + ImGui::CalcItemWidth() + ImGui::GetStyle().ItemInnerSpacing.x;
         ImGui::SetNextItemWidth(combo_width());
-        const bool opened = ImGui::BeginCombo(("##" + r.key).c_str(), preview.c_str());
+        const bool opened = ImGui::BeginCombo(r.label.c_str(), preview.c_str());
         if (right_clicked(r)) to_default(r.key);
         if (opened) {
             for (const Item &it : r.items)
                 if (ImGui::Selectable(it.label.c_str(), it.value == current, it.off ? ImGuiSelectableFlags_Disabled : 0)) pick(r.key, it.value);
             ImGui::EndCombo();
         }
-        ImGui::SameLine(name_x);
-        ImGui::TextUnformatted(r.label.c_str());
-        if (right_clicked(r)) to_default(r.key);
         break;
     }
     case Kind::Modes: {
