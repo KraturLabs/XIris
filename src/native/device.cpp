@@ -735,6 +735,14 @@ namespace xi12::native
 				r_.frame_times->clock({arc.in, arc.used, environment_.continuous_state(), arc.calls, arc.smoothed, arc.passed});
 			}
 			framegen_control();   // (frame generation's presenter on or off with its setting)
+			// Alt-tab in the log (issue 56: lost devices on AMD cards around it, with frame generation on).
+			// (minimised kept apart: with no other window to take its place, a minimised game can stay the foreground one)
+			if (const int place = IsIconic(r_.hwnd) ? 2 : GetForegroundWindow() == r_.hwnd ? 0 : 1; place != window_place_) {
+				window_place_ = place;
+				static const char *const words[] = {"the game in front", "another window in front", "the game minimised"};
+				log("native: window: %s (frame %llu, frame generation %s)", words[place], static_cast<unsigned long long>(r_.frame),
+					presenter_.running() ? "on" : "off");
+			}
 			{
 				HitchScope hitch(g_hitch.present);
 				if (presenter_.running()) framegen_present(bb, producer);
