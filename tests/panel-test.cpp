@@ -91,7 +91,7 @@ int main() {
     unsigned checks = 0;
 #define CHECK(x) do { ++checks; if (!(x)) { std::printf("FAIL %d: %s\n", __LINE__, #x); return 1; } } while (0)
     // The tabs and rows: every tab's labels are each drawn once (ImGui tells rows apart by them), in flat and in VR.
-    CHECK(tabs().size() == 6 && tabs().back().vr && tabs()[0].word == "display" && tabs()[1].word == "lighting" && subtabs().size() == 5);
+    CHECK(tabs().size() == 7 && tabs().back().vr && tabs()[0].word == "display" && tabs()[1].word == "lighting" && subtabs().size() == 5);
     int sub = -1, sub2 = -1;
     CHECK(tab_of("pt", &sub) == 1 && sub == 4 && tab_of("traced", &sub2) == 1 && sub2 == 4 && tab_of("nothing") == -1);
     CHECK(tab_of("sun", &sub) == 1 && sub == 0 && tab_of("ao", &sub) == 1 && sub == 1 && tab_of("display", &sub) == 0 && sub == -1);
@@ -212,7 +212,8 @@ int main() {
         // Always on now (look_always_on): no row, command or saved value for them; Character AO goes with AO, Lamps &
         // Torches in GI with Lamp GI Intensity at 0 %, Show Baked Shading with Baked Shading at 0 %.
         // So are the ones kept at their starting values (foliage shadows, covered areas, the lamp fixes, GI's speed, path
-        // tracing's sky) and the game's daylight layers (by the lighting); the Experimental tab, which held only those, is gone.
+        // tracing's sky) and the game's daylight layers (by the lighting). The Experimental tab, which held only those, now
+        // holds the trials: Flame-First Lamps, there and not on the Light tab, greyed without Ray-Traced Lamps.
         for (const char *k : { "sun_characters", "bodies_pixel", "lamps_marked", "sun_layers", "bounce_lamps", "ao_bodies", "scenery_paint",
                                "sun_cutouts", "plant_self", "sun_all", "bounce_speed", "lamps_place", "lamps_add", "lamps_single",
                                "lamps_models", "traced_sky", "traced_dome", "sun_layers_drawn" }) {
@@ -220,7 +221,12 @@ int main() {
             for (const char *page : { "light", "shadows", "brightness", "surfaces", "quality", "checks", "effects" })
                 CHECK(!has(page, v, k) && !has(page, pt, k));
         }
-        CHECK(rows("experimental", v).empty() && tab_of("experimental") < 0);
+        CHECK(has("experimental", v, "lamps_flames") && !has("light", v, "lamps_flames") && tab_of("experimental") == int(tabs().size()) - 2);
+        {
+            Values no_lamps = v;
+            no_lamps["lamps_own"] = "0";
+            CHECK(find(rows("experimental", no_lamps), "lamps_flames").off && command("lamps_flames", "1") == "lamps flames on");
+        }
         CHECK(has("light", v, "bounce_lamp_strength") && find(rows("light", v), "bounce_lamp_strength").indent == 0);
         // Enhanced Sun & Moon Lighting: a switch under shadow maps alone, on under ray tracing whatever was saved (nothing
         // greyed for it there); Shadow Strength only under shadow maps with it off.
