@@ -503,7 +503,8 @@ class Helper {
     ComPtr<ID3D12PipelineState> traced_pso_;
     const char *traced_why_ = "";   // the last job's answer (one log line at each change)
     bool traced_pass(ID3D12GraphicsCommandList2 *list, Opened &g, const Slot &slot, uint32_t width, uint32_t height, unsigned r);
-    bool traced_air(ID3D12GraphicsCommandList2 *list, Opened &g, const Slot &slot, uint32_t width, uint32_t height, unsigned r);
+    bool traced_air(ID3D12GraphicsCommandList2 *list, Opened &g, const Slot &slot, uint32_t width, uint32_t height, unsigned r,
+                    ID3D12DescriptorHeap *heap, ID3D12Resource *onto);
     void traced_said(const char *why, const Slot &slot);
     // Path tracing's own grain remover (look_clean.hlsl), for pictures whose upscaler is FSR (Ray Reconstruction is
     // NVIDIA's): its table's root and four programs (none where the card cannot read its pictures back as it writes them).
@@ -2618,12 +2619,15 @@ bool Helper::traced_pass(ID3D12GraphicsCommandList2 *list, Opened &g, const Slot
     return true;
 }
 
-// Path tracing: the air (ground mist and light shafts) over Ray Reconstruction's picture. The sun pass, whose rays walk
-// the air and whose `compose` lays it on, does not run under path tracing: the same walk here (look_sun.hlsl's `shafts`,
-// on the sun's root as the sun pass binds it), then look_soft.hlsl's `air` on DLSS's output, at the result's size.
+// Path tracing: the air (ground mist and light shafts) over the traced picture, before the upscaler, as under ray
+// tracing. The sun pass, whose rays walk the air and whose `compose` lays it on, does not run under path tracing: the
+// same walk here (look_sun.hlsl's `shafts`, on the sun's root as the sun pass binds it), then look_soft.hlsl's `air` on
+// `onto` at the render size: the traced picture before Ray Reconstruction (`air_heap`; the picture without effects
+// stays without it, so it is taken as a layer like them), or our grain remover's before FSR (`soft_heap`).
 // False: none this frame (off, or something it needs is missing).
-bool Helper::traced_air(ID3D12GraphicsCommandList2 *list, Opened &g, const Slot &slot, uint32_t width, uint32_t height, unsigned r) {
-    if (!shaft_pso_ || !soft_pso_[5] || !sun_root_ || !g.shaft_raw || !g.air_heap || !g.sr_out || !compose_constant_values_ ||
+bool Helper::traced_air(ID3D12GraphicsCommandList2 *list, Opened &g, const Slot &slot, uint32_t width, uint32_t height, unsigned r,
+                        ID3D12DescriptorHeap *heap, ID3D12Resource *onto) {
+    if (!shaft_pso_ || !soft_pso_[5] || !sun_root_ || !g.shaft_raw || !heap || !onto || !compose_constant_values_ ||
         g.sun_views.first == UINT32_MAX)
         return false;
     const bool halos = slot.halos > 0.f && lamp_block_.set[0] && lamp_constant_values_;
@@ -2656,7 +2660,7 @@ bool Helper::traced_air(ID3D12GraphicsCommandList2 *list, Opened &g, const Slot 
     std::memcpy(sj.size, j.size, sizeof sj.size);
     ComposeSteps steps{};
     air_steps(slot, j, sj, steps);
-    steps.mask[1] = g.desc.result_width, steps.mask[2] = g.desc.result_height;
+    steps.mask[1] = width, steps.mask[2] = height;
     const UINT64 offset = (UINT64(r) * kComposeSlots + (g.view & 1) * 2) * kComposeBlock;   // (this view's first block: no `compose` ran)
     std::memcpy(compose_constant_values_ + offset, &steps, sizeof steps);
     const auto move = [&](ID3D12Resource *what, D3D12_RESOURCE_STATES from, D3D12_RESOURCE_STATES to) {
@@ -2684,17 +2688,17 @@ bool Helper::traced_air(ID3D12GraphicsCommandList2 *list, Opened &g, const Slot 
     list->SetPipelineState(shaft_pso_.Get());
     list->Dispatch(((width + 3) / 4 + 7) / 8, ((height + 3) / 4 + 7) / 8, 1);
     move(g.shaft_raw.Get(), kWrite, kRead);
-    // Its last step, in place on DLSS's output.
-    move(g.sr_out.Get(), kRead, kWrite);
-    ID3D12DescriptorHeap *own[] = {g.air_heap.Get()};
+    // Its last step, in place on the picture.
+    move(onto, kRead, kWrite);
+    ID3D12DescriptorHeap *own[] = {heap};
     list->SetDescriptorHeaps(1, own);
     list->SetComputeRootSignature(soft_root_.Get());
     list->SetComputeRoot32BitConstants(0, sizeof sj / 4, &sj, 0);
-    list->SetComputeRootDescriptorTable(1, g.air_heap->GetGPUDescriptorHandleForHeapStart());
+    list->SetComputeRootDescriptorTable(1, heap->GetGPUDescriptorHandleForHeapStart());
     list->SetComputeRootConstantBufferView(2, compose_constants_->GetGPUVirtualAddress() + offset);
     list->SetPipelineState(soft_pso_[5].Get());
-    list->Dispatch((g.desc.result_width + 7) / 8, (g.desc.result_height + 7) / 8, 1);
-    move(g.sr_out.Get(), kWrite, kRead);
+    list->Dispatch((width + 7) / 8, (height + 7) / 8, 1);
+    move(onto, kWrite, kRead);
     return true;
 }
 
@@ -3020,14 +3024,25 @@ HRESULT Helper::open_generation(const Generation &g, Opened &out, unsigned view)
             out.ao_shade.Reset(), out.ao_crossed.Reset();
             out.ao_heap.Reset();
         }
+        // Path tracing's pictures (all or none), where this generation has the picture before effects, and their
+        // views after the ray passes' tables (empty views without them: the true picture's program names the last).
+        if (out.sun_lit && out.sun_views.first != UINT32_MAX && out.before && traced_pso_ && out.sun_lamps &&
+            !(picture(DXGI_FORMAT_R16G16B16A16_FLOAT, g.render_width, g.render_height, out.trace_colour) &&
+              picture(DXGI_FORMAT_R8G8B8A8_UNORM, g.render_width, g.render_height, out.trace_albedo) &&
+              picture(DXGI_FORMAT_R16G16B16A16_FLOAT, g.render_width, g.render_height, out.trace_normal) &&
+              picture(DXGI_FORMAT_R8G8B8A8_UNORM, g.render_width, g.render_height, out.trace_specular) &&
+              picture(DXGI_FORMAT_R16_FLOAT, g.render_width, g.render_height, out.trace_far) &&
+              picture(DXGI_FORMAT_R16G16B16A16_FLOAT, g.render_width, g.render_height, out.trace_under)))
+            out.trace_colour.Reset(), out.trace_albedo.Reset(), out.trace_normal.Reset(), out.trace_specular.Reset(), out.trace_far.Reset(),
+                out.trace_under.Reset();
         // Light shafts: the walks' small picture (a quarter of the size each way).
         if (out.soft_heap && (shaft_pso_ || map_shaft_pso_) && !picture(DXGI_FORMAT_R16G16B16A16_FLOAT, (g.render_width + 3) / 4, (g.render_height + 3) / 4, out.shaft_raw, 2))
             out.shaft_raw.Reset();
-        if (out.shaft_raw && out.sr_out && soft_pso_[5] && !table_heap(out.air_heap))
+        if (out.shaft_raw && out.trace_colour && soft_pso_[5] && !table_heap(out.air_heap))
             out.air_heap.Reset();
         // The three tables (look_soft.hlsl's t0 to t12 and u0 to u3): the same but for each filter's own hard shadow,
-        // tiles, half-softened shadow and edge tiles (t4 to t7, u1 to u3). And a fourth, path tracing's for the air: the
-        // sun filter's, with DLSS's output as the picture (u0).
+        // tiles, half-softened shadow and edge tiles (t4 to t7, u1 to u3). And a fourth, path tracing's for the air before
+        // Ray Reconstruction: the sun filter's, with the traced picture as the picture (u0).
         for (unsigned which = 0; which < 4; ++which) {
             const unsigned table = which == 3 ? 0 : which;
             ID3D12DescriptorHeap *into = which == 3 ? out.air_heap.Get() : table == 2 ? out.ao_heap.Get() : table ? out.lamp_soft_heap.Get() : out.soft_heap.Get();
@@ -3051,8 +3066,8 @@ HRESULT Helper::open_generation(const Generation &g, Opened &out, unsigned view)
                 if (i == 12) sv.Texture2DArray.ArraySize = 2;
                 dev_->CreateShaderResourceView(read[i], &sv, at);
             }
-            ID3D12Resource *written[4] = {which == 3 ? out.sr_out.Get() : out.sun_lit.Get(), crossed, tiles, edges};
-            const DXGI_FORMAT written_format[4] = {which == 3 ? DXGI_FORMAT(g.result_format) : DXGI_FORMAT_R8G8B8A8_UNORM, DXGI_FORMAT_R16G16_FLOAT,
+            ID3D12Resource *written[4] = {which == 3 ? out.trace_colour.Get() : out.sun_lit.Get(), crossed, tiles, edges};
+            const DXGI_FORMAT written_format[4] = {which == 3 ? DXGI_FORMAT_R16G16B16A16_FLOAT : DXGI_FORMAT_R8G8B8A8_UNORM, DXGI_FORMAT_R16G16_FLOAT,
                                                    DXGI_FORMAT_R32_UINT, DXGI_FORMAT_R32_UINT};
             D3D12_UNORDERED_ACCESS_VIEW_DESC uv{};
             uv.ViewDimension = D3D12_UAV_DIMENSION_TEXTURE2D;
@@ -3061,17 +3076,6 @@ HRESULT Helper::open_generation(const Generation &g, Opened &out, unsigned view)
                 dev_->CreateUnorderedAccessView(written[i], nullptr, &uv, at);
             }
         }
-        // Path tracing's pictures (all or none), where this generation has the picture before effects, and their
-        // views after the ray passes' tables (empty views without them: the true picture's program names the last).
-        if (out.sun_lit && out.sun_views.first != UINT32_MAX && out.before && traced_pso_ && out.sun_lamps &&
-            !(picture(DXGI_FORMAT_R16G16B16A16_FLOAT, g.render_width, g.render_height, out.trace_colour) &&
-              picture(DXGI_FORMAT_R8G8B8A8_UNORM, g.render_width, g.render_height, out.trace_albedo) &&
-              picture(DXGI_FORMAT_R16G16B16A16_FLOAT, g.render_width, g.render_height, out.trace_normal) &&
-              picture(DXGI_FORMAT_R8G8B8A8_UNORM, g.render_width, g.render_height, out.trace_specular) &&
-              picture(DXGI_FORMAT_R16_FLOAT, g.render_width, g.render_height, out.trace_far) &&
-              picture(DXGI_FORMAT_R16G16B16A16_FLOAT, g.render_width, g.render_height, out.trace_under)))
-            out.trace_colour.Reset(), out.trace_albedo.Reset(), out.trace_normal.Reset(), out.trace_specular.Reset(), out.trace_far.Reset(),
-                out.trace_under.Reset();
         // Our own grain remover's pictures and table, where path tracing runs before FSR (all or none).
         if (out.trace_colour && clean_pso_[3] && (g.before & 2) && generation_upscaler(g) == UpscalerFsr) {
             const DXGI_FORMAT kept[14] = {DXGI_FORMAT_R16G16B16A16_FLOAT, DXGI_FORMAT_R16G16B16A16_FLOAT, DXGI_FORMAT_R16G16_FLOAT,
@@ -3601,6 +3605,8 @@ void Helper::view_job(ID3D12GraphicsCommandList2 *list, Opened &g, const Slot *s
         if (asked && g.clean_heap && up && up->fits(g.desc)) {
             traced = traced_pass(list, g, *slot, width, height, r);
             cleaned = traced && clean_pass(list, g, *slot, slot->reset != 0 || viewed_before_[v] || clean_missed_[v]);
+            if (cleaned)   // ground mist and light shafts over its picture, before FSR (as the sun pass's `compose` does)
+                traced_air(list, g, *slot, width, height, r, g.soft_heap.Get(), g.sun_lit.Get());
             traced = cleaned;   // (traced but not filtered: today's light this frame, never Ray Reconstruction's branch)
         } else
             traced_said(!g.clean_heap ? "waiting: our own grain remover is not made for these pictures" :
@@ -3612,8 +3618,11 @@ void Helper::view_job(ID3D12GraphicsCommandList2 *list, Opened &g, const Slot *s
     Rr &rr = rr_[v];
     if (!fsr && asked && rr.ready() && rr.mode() == g.desc.dlss && rr.render_width() == g.desc.render_width &&
         rr.render_height() == g.desc.render_height && rr.output_width() == g.desc.result_width &&
-        rr.output_height() == g.desc.result_height)
+        rr.output_height() == g.desc.result_height) {
         traced = traced_pass(list, g, *slot, width, height, r);
+        if (traced)   // ground mist and light shafts over the traced picture, after the game's effects, before Ray Reconstruction
+            traced_air(list, g, *slot, width, height, r, g.air_heap.Get(), g.trace_colour.Get());
+    }
     else if (!fsr && slot && slot->traced)
         traced_said(!rr.ready() ? "waiting: Ray Reconstruction is not made for these pictures" : !bounce_done ? "waiting: the light meters did not run" :
                     "waiting: a check view, or no DLSS or sun in this job", *slot);
@@ -3639,6 +3648,7 @@ void Helper::view_job(ID3D12GraphicsCommandList2 *list, Opened &g, const Slot *s
     // format (sr_out is made as the result is). The final pass and DLSS's own picture are then skipped.
     const bool direct = mode == ModeCopy && !(slot && slot->eye && eye_pso_) && !traced;
     bool direct_done = false;
+    bool held = false;   // Ray Reconstruction refused this frame: its output still holds the last one, shown again
 #ifdef XI12_NGX
     if (traced && !cleaned) {   // Ray Reconstruction on the traced picture, into DLSS's own output
         D3D12_RESOURCE_BARRIER t{};
@@ -3661,13 +3671,10 @@ void Helper::view_job(ID3D12GraphicsCommandList2 *list, Opened &g, const Slot *s
         std::swap(t.Transition.StateBefore, t.Transition.StateAfter);
         list->ResourceBarrier(1, &t);
         mark(list, r, eye + EyeDlssEnd);
-#ifdef XI12_SUN
-        if (sr_done)   // ground mist and light shafts over its picture (the game's effects go on after them)
-            traced_air(list, g, *slot, width, height, r);
-#endif
-        if (!sr_done) {   // refused: this frame is the game's picture; the next frame tries again
+        if (!sr_done) {   // refused: this frame holds the last one, if that was Ray Reconstruction's; the next frame tries again
             traced_said("Ray Reconstruction refused an evaluate", *slot);
             InterlockedExchange(&c_->traced_result, LONG(rr.result()));
+            held = !rr_missed_[v];   // (only one frame: a second refusal in a row is the game's picture, never a frozen one)
         }
         rr_missed_[v] = !sr_done;
         sr_missed_[v] = true;   // (DLSS did not run: its history starts afresh when it next does)
@@ -3707,10 +3714,6 @@ void Helper::view_job(ID3D12GraphicsCommandList2 *list, Opened &g, const Slot *s
             mark(list, r, eye + EyeDlssEnd);
         }
         sr_frame(sr_done, up->result());   // a refused evaluate gives this frame the copy; the next frame tries again
-#ifdef XI12_SUN
-        if (cleaned && sr_done)   // path tracing's ground mist and light shafts over the upscaled picture, as over Ray Reconstruction's
-            traced_air(list, g, *slot, width, height, r);
-#endif
         direct_done = direct && sr_done;
     }
     if (direct_done) {   // (no final pass: the eye neither measured nor scaled)
@@ -3721,9 +3724,9 @@ void Helper::view_job(ID3D12GraphicsCommandList2 *list, Opened &g, const Slot *s
         return;
     }
     // With DLSS this frame the base picture is its output, at the result size.
-    ID3D12Resource *base = sr_done ? g.sr_out.Get() : picture;
+    ID3D12Resource *base = sr_done || held ? g.sr_out.Get() : picture;
     const bool up = g.desc.result_width != g.desc.render_width || g.desc.result_height != g.desc.render_height;
-    const uint32_t out_w = sr_done || up ? g.desc.result_width : width, out_h = sr_done || up ? g.desc.result_height : height;
+    const uint32_t out_w = sr_done || held || up ? g.desc.result_width : width, out_h = sr_done || held || up ? g.desc.result_height : height;
     {   // the base copied (with the mark)
         ID3D12DescriptorHeap *heaps[] = {g.heap.Get()};
         list->SetDescriptorHeaps(1, heaps);
@@ -3738,7 +3741,7 @@ void Helper::view_job(ID3D12GraphicsCommandList2 *list, Opened &g, const Slot *s
             std::memcpy(&eye_bits, &factor, sizeof eye_bits);
         } else if (measure)
             eye_now_ = eye_state_ = -1;   // switched on again, the eye starts where the picture is
-        const uint32_t constants[8] = {mode | (sr_done ? kBaseDlss : sun_done ? kBaseSun : 0u), out_w, out_h, 0u, width, height, eye_bits,
+        const uint32_t constants[8] = {mode | (sr_done || held ? kBaseDlss : sun_done ? kBaseSun : 0u), out_w, out_h, 0u, width, height, eye_bits,
                                        r * kEyeCells};
         list->SetComputeRootDescriptorTable(1, g.heap->GetGPUDescriptorHandleForHeapStart());
         if (eyes && measure) {   // (the measure reads the picture before DLSS: the sun pass's when it ran, else the game's)
