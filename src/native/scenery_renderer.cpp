@@ -55,12 +55,14 @@ Texture2D<float4> bounce_light : register(t36); Texture2D<float2> bounce_reach :
 SamplerState bounce_linear : register(s5);
 // The zone's water (water.z): from above, its level over each unit square of the world (1e30: none; +y is down). What
 // lies under the level is under water: it keeps the colours the game paints there (the game's own water: the darkness
-// on Windurst's pond beds), and path tracing's water mirror lies over it.
-Texture2D<float> water_map : register(t38);
+// on Windurst's pond beds), and path tracing's water mirror lies over it. y: a higher water over the square (WaterMap::
+// upper: its level and the height down to which a point belongs to it, 64ths of a unit, low and high; 0 none).
+Texture2D<uint2> water_map : register(t38);
 float water_level(float3 at) {
  const float2 cell=floor(at.xz-water.xy);
  if(water.z<=0 || any(cell<0) || any(cell>=water_size.xy)) return 1e30;
- return water_map.Load(int3(cell,0));
+ const uint2 w=water_map.Load(int3(cell,0));
+ return w.y && at.y<float(asint(w.y)>>16)/64 ? float(asint(w.y<<16)>>16)/64 : asfloat(w.x);
 }
 float water_deep(float3 view_at) {   // how far under the water's level a point lies (0: not under it)
  const float3 at=mul(float4(view_at,1),view_to_world).xyz;
@@ -419,14 +421,17 @@ OwnOut ps_sun_own(OwnVertex o) {
  // The game's own picture of the water's surface, where it is not under the water (a ship's sea, at the level): no
  // colour of its own, so path tracing leaves it to the game's light, as it leaves the sea the game draws beyond it as
  // an effect (lit by ours, the piece was a paler rectangle in that sea, round the ship).
- if(water_size.z>.5 && deep<.05) { own_colour=0; deep=-1; }
+ // A picture the game names as the water's surface (water_size.z 2: Mount Zhayolm's river, at the level and so 0 deep):
+ // the water's surface itself, map or none: the mirror lies on it whole.
+ if(water_size.z>1.5) deep=-2;
+ else if(water_size.z>.5 && deep<.05) { own_colour=0; deep=-1; }
  const uint3 q=uint3(saturate(own_colour)*255+.5);
  r.lamps=uint2(q.x|(q.y<<8)|(q.z<<16)|(uint(saturate(v.fog)*255+.5)<<24),relief_marked(fog_marked(oct16(rn)),v.view_at,sn,rn,n));
  // (where it is a target: a ground layer blends it by its alpha, and leaves the alpha under it. A solid piece's alpha
  // (water.w) says how deep under the zone's water it lies, 0 for dry, as the root of its 64th, 254 255ths at most:
- // path tracing's water mirror goes by it, look_bounce.hlsl. 1: the game's own picture of the sea, above: no mirror
- // on it, nor on the wake the game lays over it.)
- r.paint=float4(saturate(own_colour),water.w>.5 ? (deep<0 ? 1 : min(sqrt(saturate(deep/64)),254./255)) : r.color.a);
+ // path tracing's water mirror goes by it, look_bounce.hlsl; 2 255ths at least. 1: the game's own picture of the sea,
+ // above: no mirror on it, nor on the wake the game lays over it. 1 255th: a picture of the water's surface.)
+ r.paint=float4(saturate(own_colour),water.w>.5 ? (deep<-1.5 ? 1./255 : deep<0 ? 1 : deep>0 ? clamp(sqrt(saturate(deep/64)),2./255,254./255) : 0) : r.color.a);
  return r;
 }
 // A cut-out (a tree, a fence) under our own light: ps_sun, and beside it its own card as our scenery writes its surface
@@ -597,6 +602,7 @@ const SceneryRenderer::AssetBuffers *SceneryRenderer::upload(const std::shared_p
     for(const auto &s:asset->surfaces)
         if(s.water) log("native: scenery: the water's surface: model '%s', %u corners",asset->name,unsigned(s.vertices.size()));
         else if(s.sea) log("native: scenery: the water's surface with a picture of its own (the game's light where it is not under water): model '%s', %u corners",asset->name,unsigned(s.vertices.size()));
+        else if(s.water_picture) log("native: scenery: a picture of the water's surface (the mirror whole on it): model '%s', %u corners",asset->name,unsigned(s.vertices.size()));
         else if(s.water_sheet) log("native: scenery: the water's surface as a picture (out of the rays): model '%s', %u corners",asset->name,unsigned(s.vertices.size()));
     uint8_t *data=nullptr;
     if(total) {
@@ -628,7 +634,7 @@ const SceneryRenderer::AssetBuffers *SceneryRenderer::upload(const std::shared_p
     r_->reserve_upload(32ull<<20);
     return &assets_.emplace(asset.get(),std::move(cache)).first->second;
 }
-// Our own water's map as a texture (R32F, a texel a unit square): made anew when the zone's map changes. False: the zone
+// Our own water's map as a texture (two 32 bits a unit square: the level's bits, and the upper water's): made anew when the zone's map changes. False: the zone
 // has none, or it could not be made (no water of ours this frame).
 bool SceneryRenderer::water_upload(const SceneRegistry &scene) {
     const WaterMap &map=scene.water_map;
@@ -640,7 +646,7 @@ bool SceneryRenderer::water_upload(const SceneRegistry &scene) {
     if(map.empty()) return false;
     D3D12_HEAP_PROPERTIES heap{}; heap.Type=D3D12_HEAP_TYPE_DEFAULT;
     D3D12_RESOURCE_DESC desc{}; desc.Dimension=D3D12_RESOURCE_DIMENSION_TEXTURE2D; desc.Width=UINT64(map.width); desc.Height=UINT(map.height);
-    desc.DepthOrArraySize=1; desc.MipLevels=1; desc.Format=DXGI_FORMAT_R32_FLOAT; desc.SampleDesc.Count=1;
+    desc.DepthOrArraySize=1; desc.MipLevels=1; desc.Format=DXGI_FORMAT_R32G32_UINT; desc.SampleDesc.Count=1;
     D3D12_PLACED_SUBRESOURCE_FOOTPRINT foot{}; UINT rows=0; UINT64 row_bytes=0,total=0;
     r_->dev->GetCopyableFootprints(&desc,0,1,0,&foot,&rows,&row_bytes,&total);
     if(FAILED(r_->dev->CreateCommittedResource(&heap,D3D12_HEAP_FLAG_NONE,&desc,D3D12_RESOURCE_STATE_COPY_DEST,nullptr,IID_PPV_ARGS(&water_res_)))) return false;
@@ -648,14 +654,17 @@ bool SceneryRenderer::water_upload(const SceneRegistry &scene) {
     const UINT srv=up.cpu ? r_->srv_cpu.alloc() : UINT_MAX;
     if(srv==UINT_MAX) { r_->release_later(water_res_.Detach()); return false; }
     r_->ensure_open();   // (a large piece from a full ring ended the list: the copy goes in a new one)
-    for(UINT y=0;y<rows;++y) memcpy(up.cpu+foot.Offset+UINT64(foot.Footprint.RowPitch)*y,map.level.data()+size_t(y)*map.width,size_t(map.width)*4);
+    for(UINT y=0;y<rows;++y) {
+        uint32_t *row=reinterpret_cast<uint32_t *>(up.cpu+foot.Offset+UINT64(foot.Footprint.RowPitch)*y);
+        for(size_t x=0,i=size_t(y)*map.width;x<size_t(map.width);++x,++i) { memcpy(row+2*x,&map.level[i],4); row[2*x+1]=map.upper.empty() ? 0 : map.upper[i]; }
+    }
     D3D12_TEXTURE_COPY_LOCATION to{},from{};
     to.pResource=water_res_.Get(); to.Type=D3D12_TEXTURE_COPY_TYPE_SUBRESOURCE_INDEX;
     from.pResource=up.res; from.Type=D3D12_TEXTURE_COPY_TYPE_PLACED_FOOTPRINT; from.PlacedFootprint=foot; from.PlacedFootprint.Offset+=up.offset;
     r_->list->CopyTextureRegion(&to,0,0,0,&from,nullptr);
     D3D12_RESOURCE_STATES state=D3D12_RESOURCE_STATE_COPY_DEST;
     r_->transition(water_res_.Get(),state,D3D12_RESOURCE_STATE_PIXEL_SHADER_RESOURCE|D3D12_RESOURCE_STATE_NON_PIXEL_SHADER_RESOURCE);
-    D3D12_SHADER_RESOURCE_VIEW_DESC view{}; view.Format=DXGI_FORMAT_R32_FLOAT; view.ViewDimension=D3D12_SRV_DIMENSION_TEXTURE2D;
+    D3D12_SHADER_RESOURCE_VIEW_DESC view{}; view.Format=DXGI_FORMAT_R32G32_UINT; view.ViewDimension=D3D12_SRV_DIMENSION_TEXTURE2D;
     view.Shader4ComponentMapping=D3D12_DEFAULT_SHADER_4_COMPONENT_MAPPING; view.Texture2D.MipLevels=1;
     r_->dev->CreateShaderResourceView(water_res_.Get(),&view,r_->srv_cpu.at(srv));
     water_srv_=srv;
@@ -1097,14 +1106,14 @@ bool SceneryRenderer::render(const SceneRegistry &scene,const SceneryTarget &tar
         c.closed.z=float(fog_index+((scene.lamp_glass(o,*draw.asset)>>draw.surface)&1?4u:0u));
         // The zone's water (water_on): on our scenery that is not a cut-out (a tree's or a fence's foot under water follows
         // the painted colours' dial, as before). A solid piece's own colour carries its depth under the water, map or none
-        // (0: dry). A ship's sea is left to the game's light either way.
-        if(sun_own_ && o.alpha_mode!=1) {
+        // (0: dry). A ship's sea is left to the game's light either way. A picture of the water's surface, cut-out or not.
+        if(sun_own_ && (o.alpha_mode!=1 || s.water_picture)) {
             c.water={0,0,0,water_on_ && !s.blend ? 1.f : 0.f};
             if(wet) {
                 c.water.x=scene.water_map.origin_x; c.water.y=scene.water_map.origin_z; c.water.z=1;
                 c.water_size={float(scene.water_map.width),float(scene.water_map.height),0,0}; c.view_to_world=view_to_world;
             }
-            c.water_size.z=s.sea ? 1.f : 0.f;
+            c.water_size.z=s.sea ? 1.f : s.water_picture ? 2.f : 0.f;
             c.water_size.w=bounce_on_ && bounce_.relief ? 1.f : 0.f;   // (relief_marked)
         }
         const auto constants=r_->upload(sizeof c,256); if(!constants.cpu) {complete=false;continue;} memcpy(constants.cpu,&c,sizeof c);

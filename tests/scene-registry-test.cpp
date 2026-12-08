@@ -99,6 +99,14 @@ int main(int argc,char **argv) {
             const WaterMap whole=water_map_build(with(with(bed(0.f,5.f,0),bed(0.f,3.f,-10)),bed(4.f,5.f,10)));
             CHECK(whole.at(2,5)==4.f && whole.at(-8,5)==4.f && whole.at(15,5)==4.f);   // (the far end stands a unit over the water: dry)
             CHECK(water_map_build(square(0.f)).taken==0);                              // alone: water at 0
+            // One canal over another (Bastok Markets): water at -4 over a bed at -2, right over water at 7.8 over a bed at
+            // 8. The upper bed is under the upper water, the lower bed under the lower; between them (the upper canal's
+            // outside wall) dry. Water a unit or less over the other: the lower alone.
+            const WaterMap two=water_map_build(with(bed(-4.f,-2.f,0),bed(7.8f,8.f,0)));
+            CHECK(two.stacked>0 && two.at(5,5)==7.8f && two.at(5,-2.f,5)==-4.f && two.at(5,8.f,5)==7.8f && two.at(5,-1.f,5)==7.8f);
+            CHECK(0.f-two.at(5,0.f,5)<0 && -5.f-two.at(5,-5.f,5)<0);                   // (over the water it belongs to: dry)
+            const WaterMap close_by=water_map_build(with(bed(1.f,2.f,0),bed(1.5f,2.f,0)));
+            CHECK(close_by.stacked==0 && close_by.upper.empty() && close_by.at(5,2.f,5)==1.5f);
         }
     }
     // A model the game freed while it waited for its textures (Escha - Zi'Tah): a slot that cannot be read or holds

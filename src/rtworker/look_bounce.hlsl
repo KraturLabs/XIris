@@ -1107,7 +1107,7 @@ bool truth_pixel(uint2 px, inout uint rng, uint bounces, bool cached, out float3
         const float3 eye_at = inverse_view[3].xyz;
         if (code > 0 && code < 0.998 && eye_at.y < p.y - deep - 0.05) {   // (1: the game's own picture of the sea, no mirror)
             water_at = lerp(eye_at, p, saturate((p.y - deep - eye_at.y) / max(p.y - eye_at.y, 1e-4)));
-            shallow = (l.x & 0xFFFFFF) ? smoothstep(0, 0.4, deep) : 1;
+            shallow = (l.x & 0xFFFFFF) && code > 1.5 / 255 ? smoothstep(0, 0.4, deep) : 1;   // (1 255th: a picture of the water's surface, whole)
             wet = own_water = true;
         }
     }

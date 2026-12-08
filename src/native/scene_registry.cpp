@@ -810,8 +810,9 @@ void SceneRegistry::begin(const ZoneLight *light, uint64_t current_frame) {
                 if(!view_grid.water_known) log("native: water: the zone's water is not read (the collision objects are not laid out as the zone file's); the game's own stays");
                 else if(water_map.empty()) log("native: water: %zu water faces in this zone, no map%s",view_grid.water.size(),view_grid.water.empty() ? "" : " (they span too far)");
                 else log("native: water: the zone's water map: %u water faces at %u levels (the first at %.2f) over %d x %d units from %.0f %.0f; "
-                         "%u squares without a level of their own took the level of the water beside them",water_map.faces,
-                         water_map.levels,view_grid.water.front().level,water_map.width,water_map.height,water_map.origin_x,water_map.origin_z,water_map.taken);
+                         "%u squares without a level of their own took the level of the water beside them; %u squares hold a higher water over the lower",
+                         water_map.faces,water_map.levels,view_grid.water.front().level,water_map.width,water_map.height,water_map.origin_x,
+                         water_map.origin_z,water_map.taken,water_map.stacked);
             }
             view_grid.water.clear(); view_grid.water.shrink_to_fit();
             if(view_ready) log("native: M1 view snapshot epoch=%llu cells=%zu objects=%zu geometries=%zu collision_pairs=%zu lists=%zu ms=%.2f",epoch,size_t(view_grid.width)*view_grid.height,view_grid.objects.size(),view_grid.geometries.size(),view_grid.collisions.size(),view_grid.lists.size(),qpc_ms_since(view_started));
