@@ -103,7 +103,7 @@ int main() {
                 Values v = { { "ready", "1" }, { "state_vr", vr }, { "headset_ready", "1" }, { "sun", "1" }, { "traced", traced } };
                 std::set<std::string> labels;
                 for (const Row &r : rows(page, v))
-                    if (r.kind != Kind::State && r.kind != Kind::Heading && r.kind != Kind::Modes && r.kind != Kind::View && r.kind != Kind::Fold)
+                    if (r.kind != Kind::State && r.kind != Kind::Heading && r.kind != Kind::Modes && r.kind != Kind::View)
                         CHECK(labels.insert(r.label).second);
             }
     // The lighting chosen: from the switches, and the switches it sets.
@@ -163,12 +163,8 @@ int main() {
         for (size_t i = 0; i + 1 < shadows.size(); ++i)
             if (shadows[i].key == "sun_soft") CHECK(shadows[i + 1].key == "sun_size" && shadows[i + 1].indent == 1);
         CHECK(find(rows("display", v), "show_fps").pair && !find(rows("display", v), "vsync").pair);
-        // Fine-tune folds: three or more settings only, and only under a setting of the section's own (with rays the
-        // Sun & Moon section has none left to show: its settings show unfolded).
-        int folds = 0;
-        for (const Row &r : rows("light", v)) folds += r.kind == Kind::Fold;
-        CHECK(folds == 2 && !find(rows("light", v), "sun_tilt").fine);
-        for (const Row &r : rows("brightness", v)) CHECK(r.kind != Kind::Fold && !r.fine);
+        // Every setting in view: those once in Fine-tune folds are on their tabs.
+        CHECK(has("light", v, "sun_tilt") && has("light", v, "lamps_plants") && has("display", v, "cutscene_speed"));
         // Shadow maps chosen where the card has none: ray tracing runs, and its rows are there.
         Values ray_only = v;
         ray_only["sun_maps"] = "1";
@@ -518,7 +514,7 @@ int main() {
     // Explicit English: NO CJK font loaded (Fonts.Size == 1).
     CHECK(command("lang en") == 1);
     CHECK(command("display") == 1);
-    frame(), frame();   // (a panel made new is measured on two hidden frames)
+    frame(), frame(), frame();   // (a panel made new is measured on three hidden frames)
     {
         ImDrawData *d = frame();
         CHECK(d && d->TotalVtxCount > 0);
@@ -711,8 +707,7 @@ int main() {
                 CHECK(lr.size() == er.size());
                 std::set<std::string> unique_labels;
                 for (size_t ri = 0; ri < lr.size(); ++ri) {
-                    if (lr[ri].kind != Kind::State && lr[ri].kind != Kind::Heading && lr[ri].kind != Kind::Modes && lr[ri].kind != Kind::View &&
-                        lr[ri].kind != Kind::Fold)
+                    if (lr[ri].kind != Kind::State && lr[ri].kind != Kind::Heading && lr[ri].kind != Kind::Modes && lr[ri].kind != Kind::View)
                         CHECK(unique_labels.insert(lr[ri].label).second);
                     auto check_field = [&](const char *kind_name, const std::string &en_s, const std::string &loc_s) {
                         if (en_s.empty() || allow_same(en_s, lang)) return;

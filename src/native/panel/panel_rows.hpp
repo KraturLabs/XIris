@@ -17,8 +17,7 @@ double num(const Values &v, const std::string &key);   // the value as a number,
 // A choice's or a view's entry: its value and label; a view's also its `view` word and, on the first of a group, the group's
 // name. `off`: shown, not to be picked (a lighting mode this card cannot run).
 struct Item { double value; std::string label, word, group; bool off = false; };
-// Fold: a section's fine-tune settings, folded away; the rows marked `fine` after it are in it.
-enum class Kind { Toggle, Slider, Choice, Heading, State, Modes, View, Button, Fold };
+enum class Kind { Toggle, Slider, Choice, Heading, State, Modes, View, Button };
 using Set = std::function<void(const std::string &key, const std::string &value)>;   // a change, as the player's (sent, saved)
 using Send = std::function<void(const std::string &line)>;                           // a renderer command, as it is
 struct Row {
@@ -40,7 +39,6 @@ struct Row {
     bool rays = false;         // needs ray tracing: greyed while shadow maps stand in for it (rows() marks whole tabs too)
     bool any_card = false;     // works without ray tracing and our own light: never greyed for them by rows()
     std::string note;          // the line under it, worked out by rows()
-    bool fine = false;         // in the fold before it (Kind::Fold)
     bool pair = false;         // a switch drawn beside the one before it
     bool reset = false;        // changed from its default: the reset mark beside it (rows())
     std::function<void(const Set &, const Send &)> act;   // Button
