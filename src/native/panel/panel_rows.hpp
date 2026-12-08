@@ -17,7 +17,6 @@ double num(const Values &v, const std::string &key);   // the value as a number,
 // A choice's or a view's entry: its value and label; a view's also its `view` word and, on the first of a group, the group's
 // name. `off`: shown, not to be picked (a lighting mode this card cannot run).
 struct Item { double value; std::string label, word, group; bool off = false; };
-// Heading: a section's title; its key ("<tab>/<English title>") is what the panel remembers it folded by.
 enum class Kind { Toggle, Slider, Choice, Heading, State, Modes, View, Button };
 using Set = std::function<void(const std::string &key, const std::string &value)>;   // a change, as the player's (sent, saved)
 using Send = std::function<void(const std::string &line)>;                           // a renderer command, as it is

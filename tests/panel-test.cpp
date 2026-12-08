@@ -163,17 +163,8 @@ int main() {
         for (size_t i = 0; i + 1 < shadows.size(); ++i)
             if (shadows[i].key == "sun_soft") CHECK(shadows[i + 1].key == "sun_size" && shadows[i + 1].indent == 1);
         CHECK(find(rows("display", v), "show_fps").pair && !find(rows("display", v), "vsync").pair);
-        // Every setting in view (no fold of its own); each section's heading keyed by its tab and English title, the same
-        // in every language, for the panel to remember it folded.
+        // Every setting in view: those once in Fine-tune folds are on their tabs.
         CHECK(has("light", v, "sun_tilt") && has("light", v, "lamps_plants") && has("display", v, "cutscene_speed"));
-        std::set<std::string> heads;
-        for (const std::string &page : pages())
-            for (const Row &r : rows(page, v))
-                if (r.kind == Kind::Heading) CHECK(r.key.rfind(page + "/", 0) == 0 && heads.insert(r.key).second);
-        CHECK(heads.count("light/Lamps") && heads.count("experimental/Lamps") && heads.count("light/Sun & Moon"));
-        set_panel_lang(2, false);
-        for (const Row &r : rows("light", v)) CHECK(r.kind != Kind::Heading || heads.count(r.key));
-        set_panel_lang(1, false);
         // Shadow maps chosen where the card has none: ray tracing runs, and its rows are there.
         Values ray_only = v;
         ray_only["sun_maps"] = "1";
@@ -328,16 +319,13 @@ int main() {
             return y;
         };
         // (as after an earlier game: its saved size there, so ImGui measures it new; Display's notes, as in the game)
-        // (and a section folded in an earlier game: read from the file, written back with it)
-        write(settings / L"panel-layout.ini", "[Window][XIris]\nPos=100,8\nSize=962,1539\nCollapsed=0\n\n"
-                                              "[XIrisSections][Panel]\nFolded=display/Panel\n");
+        write(settings / L"panel-layout.ini", "[Window][XIris]\nPos=100,8\nSize=962,1539\nCollapsed=0\n");
         renderer["state_timing"] = "on", renderer["state_smooth"] = "51 of 51";
         renderer["state_world"] = renderer["state_window"] = "2560x1040";
         CHECK(command("") == 1);
         float first = -1;
         for (int i = 0; i < 4 && first < 0; ++i) first = bottom();
         CHECK(first > 0 && bottom() == first && bottom() == first);
-        CHECK(std::string(ImGui::SaveIniSettingsToMemory()).find("[XIrisSections][Panel]\nFolded=display/Panel\n") != std::string::npos);
         command("hide");
         CHECK(frame() == nullptr);
         for (const char *k : { "state_timing", "state_smooth", "state_world", "state_window" }) renderer.erase(k);

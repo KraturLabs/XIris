@@ -177,7 +177,7 @@ R choice(const char *key, const char *label, std::vector<Item> items, const std:
     r.items = std::move(items);
     return r;
 }
-R heading(const char *text) { return row(Kind::Heading, text, text, ""); }   // (key: its English title; rows() adds the tab)
+R heading(const char *text) { return row(Kind::Heading, "", text, ""); }
 R state(const std::string &text) { return row(Kind::State, "", text, ""); }   // without text: Lua's nil, left out by rows()
 R button(const char *label, const char *help, std::function<void(const Set &, const Send &)> act) {
     R r = row(Kind::Button, "", label, help);
@@ -305,8 +305,7 @@ std::vector<Row> dlss(const C &c) {
         "many frames reach the screen, made between the game's own (Max FPS counts the frames shown). Menus and names stay "
         "sharp. NVIDIA's needs an RTX 40 card or newer (3x and 4x: RTX 50), with NVIDIA Reflex on while it runs; AMD's "
         "FSR runs on any card, at 2x.").off(c.is("state_framegen_available", "no")).vr_why("Not in VR: use Spacewarp (the VR tab)"));
-    rows.push_back(choice("framegen_by", "Frame Generator", { { 0, "Automatic (NVIDIA where it runs, else AMD)" }, { 1, "NVIDIA DLSS Frame Generation" },
-        { 2, "AMD FSR Frame Generation" } }, "Who makes the frames. Automatic: NVIDIA's where it runs, else AMD's.")
+    rows.push_back(choice("framegen_by", "Frame Generator", { { 0, "Automatic" }, { 1, "NVIDIA DLSS" }, { 2, "AMD FSR" } },"Who makes the frames. Automatic: NVIDIA's where it runs, else AMD's.")
         .indent(1).vr_why("Not in VR: use Spacewarp (the VR tab)"));
     if (!c.vr) {
         rows.push_back(state(c.is("state_framegen_available", "no") ? f(tr("Frame Generation is unavailable: %s."), c.str("state_framegen_why", "?").c_str()) : ""));
@@ -732,7 +731,7 @@ bool needs_rays(const Row &r, const std::string &from) {
 }
 
 // The tabs placed in sections: each section's settings by key, in order (">" before a key: under the one before it;
-// "@<maker>": that row maker's lines before its first setting). The player can fold any section away (the panel keeps it).
+// "@<maker>": that row maker's lines before its first setting). Every setting is shown.
 struct Section { const char *title; std::vector<const char *> keys; const char *note; };
 const std::unordered_map<std::string, std::vector<Section>> &layouts() {
     static const std::unordered_map<std::string, std::vector<Section>> list = {
@@ -924,9 +923,6 @@ std::vector<Row> rows(const std::string &tab, const Values &v) {
             }
         }
     }
-    // Each heading's key, for the panel to remember it folded: the tab and its English title ("light/Lamps").
-    for (auto &[from, r] : list)
-        if (r.kind == Kind::Heading) r.key = tab + "/" + r.key;
     const bool maps = c.maps();
     const unsigned features = unsigned(c.num("state_sun_features"));
     std::vector<Row> out;

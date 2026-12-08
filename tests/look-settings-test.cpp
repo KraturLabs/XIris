@@ -1556,8 +1556,8 @@ int main() {
                 for (const Row &r : rows(page, v)) {
                     // Every row's setting is saved, or it would be lost at the next start: all but the diagnostics (they
                     // reset at every start), the headset's own and the language (each kept in its own file). The Lighting
-                    // choice is the switches it sets; a heading is none.
-                    const bool kept = r.key.empty() || r.kind == Kind::Heading || r.key == "lighting" || r.check || r.headset ||
+                    // choice is the switches it sets.
+                    const bool kept = r.key.empty() || r.key == "lighting" || r.check || r.headset ||
                                       r.key == "panel_lang" || remembered(r.key);
                     if (!kept) std::printf("panel row %s is not saved: its key is not in order()\n", r.key.c_str());
                     CHECK(kept);

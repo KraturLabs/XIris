@@ -18,7 +18,6 @@
 #include <cstdlib>
 #include <cstring>
 #include <mutex>
-#include <set>
 #include <unordered_map>
 #include <vector>
 
@@ -34,7 +33,6 @@ std::wstring folder;   // ...\xiris\settings\ (with its backslash)
 std::string layout;    // panel-layout.ini there (ImGui's window places), UTF-8
 ImGuiContext *context = nullptr;
 bool panel_made = false;   // this context's panel window made (panel_window)
-std::set<std::string> folded;   // the sections the player folded, by heading key ("light/Lamps"); kept in panel-layout.ini
 ImFont *font_en = nullptr, *font_zh = nullptr, *font_ja = nullptr;
 float scale_now = 0;
 LARGE_INTEGER ticks_per_second{}, last_tick{};
@@ -468,21 +466,6 @@ void make_context() {
     layout = narrow(folder + L"panel-layout.ini");
     io.IniFilename = layout.c_str();
     io.LogFilename = nullptr;
-    // The folded sections, a [XIrisSections][Panel] part of the same file ("Folded=<key>" lines).
-    folded.clear();
-    ImGuiSettingsHandler sections;
-    sections.TypeName = "XIrisSections";
-    sections.TypeHash = ImHashStr(sections.TypeName);
-    sections.ReadOpenFn = [](ImGuiContext *, ImGuiSettingsHandler *, const char *) -> void * { return &folded; };
-    sections.ReadLineFn = [](ImGuiContext *, ImGuiSettingsHandler *, void *, const char *line) {
-        if (std::strncmp(line, "Folded=", 7) == 0 && line[7]) folded.insert(line + 7);
-    };
-    sections.WriteAllFn = [](ImGuiContext *, ImGuiSettingsHandler *h, ImGuiTextBuffer *out) {
-        out->appendf("[%s][Panel]\n", h->TypeName);
-        for (const std::string &k : folded) out->appendf("Folded=%s\n", k.c_str());
-        out->append("\n");
-    };
-    ImGui::AddSettingsHandler(&sections);
     io.BackendRendererName = "xiris_d3d8";
     io.BackendFlags |= ImGuiBackendFlags_RendererHasTextures;
     io.ConfigFlags |= ImGuiConfigFlags_NoMouseCursorChange;
@@ -610,7 +593,31 @@ void dim_line(const std::string &text) {
     ImGui::TextDisabled("%s", text.c_str());
     ImGui::PopTextWrapPos();
 }
+// Every dropdown one width: the longest choice in any of the panel's dropdowns, with room for its arrow and a little more.
+// Worked out again each second and when the text's size changes (some choices follow the values, the language changes
+// them all).
+float combo_width() {
+    static float width = 0, font = 0;
+    static double at = -10;
+    const double now = ImGui::GetTime();
+    if (font == ImGui::GetFontSize() && now - at < 1) return width;
+    font = ImGui::GetFontSize(), at = now;
+    float most = 0;
+    const auto take = [&](const std::string &s) { most = (std::max)(most, ImGui::CalcTextSize(s.c_str()).x); };
+    std::vector<std::string> pages = { "top" };
+    for (const Tab &t : tabs()) if (t.word != "lighting") pages.push_back(t.word);
+    for (const Tab &t : subtabs()) pages.push_back(t.word);
+    for (const std::string &p : pages)
+        for (const Row &r : rows(p, values))
+            if (r.kind == Kind::Choice) {
+                take(r.none);
+                for (const Item &it : r.items) take(it.label);
+            }
+    for (const std::string &n : others_list) take(n);
+    return width = most + 2 * ImGui::GetStyle().FramePadding.x + ImGui::GetFrameHeight() + font * 0.5f;
+}
 void row(const Row &r) {
+    if (r.kind == Kind::Heading) { ImGui::Spacing(); ImGui::SeparatorText(r.label.c_str()); return; }
     if (r.kind == Kind::State) { dim_line(r.label); return; }
     if (r.pair) {   // beside the switch before it, at the panel's middle when that is free
         ImGui::SameLine();
@@ -639,13 +646,19 @@ void row(const Row &r) {
     case Kind::Choice: {
         std::string preview = r.none.empty() ? text(current) : r.none;
         for (const Item &it : r.items) if (it.value == current) preview = it.label;
-        const bool opened = ImGui::BeginCombo(r.label.c_str(), preview.c_str());
+        // (its name where a slider's is, so the names stay in one column)
+        const float name_x = ImGui::GetCursorPosX() + ImGui::CalcItemWidth() + ImGui::GetStyle().ItemInnerSpacing.x;
+        ImGui::SetNextItemWidth(combo_width());
+        const bool opened = ImGui::BeginCombo(("##" + r.key).c_str(), preview.c_str());
         if (right_clicked(r)) to_default(r.key);
         if (opened) {
             for (const Item &it : r.items)
                 if (ImGui::Selectable(it.label.c_str(), it.value == current, it.off ? ImGuiSelectableFlags_Disabled : 0)) pick(r.key, it.value);
             ImGui::EndCombo();
         }
+        ImGui::SameLine(name_x);
+        ImGui::TextUnformatted(r.label.c_str());
+        if (right_clicked(r)) to_default(r.key);
         break;
     }
     case Kind::Modes: {
@@ -685,24 +698,7 @@ void row(const Row &r) {
     if (indent > 0) ImGui::Unindent(indent);
 }
 
-// A tab's rows, each section under a heading the player can fold (open at first; kept in `folded`).
-void draw(const std::vector<Row> &list) {
-    bool shut = false;
-    for (const Row &r : list) {
-        if (r.kind != Kind::Heading) {
-            if (!shut) row(r);
-            continue;
-        }
-        ImGui::Spacing();
-        const bool was = folded.count(r.key) != 0;
-        ImGui::SetNextItemOpen(!was, ImGuiCond_Always);
-        shut = !ImGui::CollapsingHeader((r.label + "###" + r.key).c_str());
-        if (shut == was) continue;
-        if (shut) folded.insert(r.key);
-        else folded.erase(r.key);
-        ImGui::MarkIniSettingsDirty();
-    }
-}
+void draw(const std::vector<Row> &list) { for (const Row &r : list) row(r); }
 // A tab's rows in a part of their own that scrolls when the panel would grow past 85% of the screen's height: what is
 // over the tabs and the lines under them stay in view.
 // As wide as the panel's other lines (the top, the tabs, and the footer as last drawn), so its headings reach the panel's
@@ -729,6 +725,7 @@ void copy_row(ULONGLONG now) {
     if (list.empty()) return;
     if (std::find(list.begin(), list.end(), copy_from) == list.end()) copy_from = list[0];
     ImGui::SameLine();
+    ImGui::SetNextItemWidth(combo_width());
     if (ImGui::BeginCombo((std::string(tr("Copy From")) + "##xiris_copy").c_str(), copy_from.c_str())) {
         for (const auto &n : list) if (ImGui::Selectable(n.c_str(), n == copy_from)) copy_from = n;
         ImGui::EndCombo();
