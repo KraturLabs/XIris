@@ -312,7 +312,7 @@ uint32_t SceneRegistry::camera_list(const XMFLOAT3 &eye) const {
 void SceneRegistry::clear() {
     empty_zone_since = 0;
     retirements += objects.size(); objects.clear(); actor_objects.clear(); assets.clear(); surface_assets.clear(); area_inputs.clear(); local_inputs.clear(); ++local_generation;
-    local_light_tables={}; view_grid={}; view_ready=false; view_distance_only=false; view_has_lists=false; view_error_logged=false; view_native_list=0; view_list_found=0;
+    local_light_tables={}; view_grid={}; water_map={}; ++water_generation; view_ready=false; view_distance_only=false; view_has_lists=false; view_error_logged=false; view_native_list=0; view_list_found=0;
     view_audit_frame=UINT64_MAX;view_eye_ready[0]=view_eye_ready[1]=false;
 #ifdef XI12_SCENE_DEBUG
     view_compare_frame=UINT64_MAX;view_compare_list=UINTPTR_MAX;
@@ -804,6 +804,16 @@ void SceneRegistry::begin(const ZoneLight *light, uint64_t current_frame) {
                 log("native: M1 view epoch=%llu distance-only selection (moving-zone ride: pool 0 mode 3 %s, pool 1 %u pieces)",epoch,
                     pool_moving[0]?"registered":"left to the game",pools[1].count);
             } else view_ready=scene_view_snapshot(owner,view_layout,pools[0].placements,pools[0].count,layout.placement_step,view_grid,&view_failure);
+            // The zone's water map, from the snapshot's water faces (kept only as the map).
+            water_map=view_ready ? water_map_build(view_grid.water) : WaterMap{}; ++water_generation;
+            if(view_ready && !view_distance_only) {
+                if(!view_grid.water_known) log("native: water: the zone's water is not read (the collision objects are not laid out as the zone file's); the game's own stays");
+                else if(water_map.empty()) log("native: water: %zu water faces in this zone, no map%s",view_grid.water.size(),view_grid.water.empty() ? "" : " (they span too far)");
+                else log("native: water: the zone's water map: %u water faces at %u levels (the first at %.2f) over %d x %d units from %.0f %.0f; "
+                         "%u squares without a level of their own took the level of the water beside them",water_map.faces,
+                         water_map.levels,view_grid.water.front().level,water_map.width,water_map.height,water_map.origin_x,water_map.origin_z,water_map.taken);
+            }
+            view_grid.water.clear(); view_grid.water.shrink_to_fit();
             if(view_ready) log("native: M1 view snapshot epoch=%llu cells=%zu objects=%zu geometries=%zu collision_pairs=%zu lists=%zu ms=%.2f",epoch,size_t(view_grid.width)*view_grid.height,view_grid.objects.size(),view_grid.geometries.size(),view_grid.collisions.size(),view_grid.lists.size(),qpc_ms_since(view_started));
             // (once per scene: the snapshot is retried every frame, and its success is logged as usual)
             if(!view_ready && !view_error_logged) {log("native: M1 view selection unavailable for epoch=%llu: %s (zone pools %u and %u pieces); original path retained",

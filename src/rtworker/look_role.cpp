@@ -2326,7 +2326,7 @@ bool Helper::bounce_pass(ID3D12GraphicsCommandList2 *list, const Slot &slot, uns
         j.traced_dials[2] = shine > 0.f ? (shine < 1.f ? shine : 1.f) : 0.f;
         j.traced_dials[3] = rough >= 0.05f && rough <= 1.f ? rough : 0.35f;
     }
-    if (slot.water > 0.f && slot.water_count) {   // water's mirror
+    if (slot.water > 0.f && (slot.water_count || (slot.traced_flags & TracedWaterDepth))) {   // water's mirror: on the pieces, on our own water
         const uint32_t count = slot.water_count < 16 ? slot.water_count : 16;
         std::memcpy(j.water_box, slot.water_box, sizeof j.water_box);
         std::memcpy(j.water_height, slot.water_height, sizeof j.water_height);
@@ -2516,7 +2516,8 @@ bool Helper::truth_start(Opened &g, const Slot &slot, uint32_t width, uint32_t h
     // The sun's or moon's radius: half its size (soft shadow edges' setting, in degrees; 0: a point, hard edges).
     const float radius = slot.sun_soft > 0.f && slot.sun_soft <= 10.f ? slot.sun_soft * (0.5f * 3.14159265f / 180.f) : 0.f;
     std::memcpy(&j.truth[1], &radius, sizeof radius);
-    j.traced[0] = (j.traced[0] & 255u) | (g.paint ? 256u : 0u);   // each pixel's own colour as layered is there
+    j.traced[0] = (j.traced[0] & 255u) | (g.paint ? 256u : 0u) |   // each pixel's own colour as layered is there
+                  (g.paint && (slot.traced_flags & TracedWaterDepth) ? 512u : 0u);   // ... and its depth under our own water
     std::memcpy(bounce_constant_values_ + at, &j, sizeof j);
     if (truth_frames_ < 0x7FFFFFFF)
         ++truth_frames_;
@@ -2569,7 +2570,8 @@ bool Helper::traced_pass(ID3D12GraphicsCommandList2 *list, Opened &g, const Slot
     const float dial = slot.traced_set[TracedBounce];
     j.least[3] = dial > 0.f ? (dial < 3.f ? dial : 3.f) : 0.f;
     const float bounces = slot.traced_set[TracedBounces];
-    j.traced[0] = (bounces >= 2.5f ? 3u : bounces >= 1.5f ? 2u : 1u) | (g.paint ? 256u : 0u);   // (bit 8: the layered own colour)
+    j.traced[0] = (bounces >= 2.5f ? 3u : bounces >= 1.5f ? 2u : 1u) | (g.paint ? 256u : 0u) |   // (bit 8: the layered own colour)
+                  (g.paint && (slot.traced_flags & TracedWaterDepth) ? 512u : 0u);               // (bit 9: its depth under our own water)
     const float view = slot.traced_set[TracedView], characters = slot.traced_set[TracedCharacters];
     j.traced[1] = view >= 0.5f && view < float(TracedViews) ? uint32_t(view + 0.5f) : 0u;   // a check view
     const float body_dial = characters >= 0.5f && characters <= 3.f ? characters : 1.f;

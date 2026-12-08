@@ -96,7 +96,7 @@ const std::unordered_map<std::string, Form> &commands() {
         { "lamps_own", cmd_switch("lamps") },
         { "lamps_body", cmd_switch("lamps body") }, { "lamps_crystals", cmd_switch("lamps crystals") },
         { "lamps_windows", cmd_switch("lamps windows") }, { "lamps_plants", cmd_switch("lamps plants") }, { "lamps_all", cmd_switch("lamps all") },
-        { "lamps_flames", cmd_switch("lamps flames") },
+        { "lamps_flames", cmd_switch("lamps flames") }, { "water", cmd_switch("water") },
         { "lamp_strength", cmd_number("lamps strength") }, { "lamp_reach", cmd_number("lamps reach") }, { "lamp_size", cmd_number("lamps size") },
         { "lamps_far", cmd_number("lamps far") },
         { "spell_light", cmd_number("lamps spells") }, { "spell_reach", cmd_number("lamps spellreach") }, { "halos", cmd_number("lamps halos") },
@@ -304,8 +304,7 @@ std::vector<Row> dlss(const C &c) {
         "sharp. NVIDIA's needs an RTX 40 card or newer (3x and 4x: RTX 50), with NVIDIA Reflex on while it runs; AMD's "
         "FSR runs on any card, at 2x. Without G-Sync the frames shown follow the screen's refresh, so the game is held "
         "at the refresh divided by 2, 3 or 4 (82.5 FPS at 2x on a 165 Hz screen), even with Max FPS at Unlimited.").off(c.is("state_framegen_available", "no")).vr_why("Not in VR: use Spacewarp (the VR tab)"));
-    rows.push_back(choice("framegen_by", "Frame Generator", { { 0, "Automatic (NVIDIA where it runs, else AMD)" }, { 1, "NVIDIA DLSS Frame Generation" },
-        { 2, "AMD FSR Frame Generation" } }, "Who makes the frames. Automatic: NVIDIA's where it runs, else AMD's.")
+    rows.push_back(choice("framegen_by", "Frame Generator", { { 0, "Automatic" }, { 1, "NVIDIA DLSS" }, { 2, "AMD FSR" } },"Who makes the frames. Automatic: NVIDIA's where it runs, else AMD's.")
         .indent(1).vr_why("Not in VR: use Spacewarp (the VR tab)"));
     if (!c.vr) {
         rows.push_back(state(c.is("state_framegen_available", "no") ? f(tr("Frame Generation is unavailable: %s."), c.str("state_framegen_why", "?").c_str()) : ""));
@@ -532,6 +531,9 @@ std::vector<Row> experimental(const C &c) {
             "its flame, where the game draws it, in the colour the game gives its kind, coming on and going off with the "
             "game's own lamps. A lamp the game lights keeps that light; a very strong one is held to the size of its "
             "painted glow. Needs Ray-Traced Lamps (Light tab). Off: lamp light as before.").off(!c.on("lamps_own")).rays(),
+        toggle("water", "Water (Trial)", "Not finished. Wherever the game marks water (where characters wade and splash), the "
+            "water the game paints on the ground under it stays at any Baked Shading, and Water Reflections lie on all of "
+            "it, the open sea included, with the sky as the game draws it. Off: water as before.").rays(),
     };
 }
 
@@ -724,48 +726,45 @@ bool needs_rays(const Row &r, const std::string &from) {
 }
 
 // The tabs placed in sections: each section's settings by key, in order (">" before a key: under the one before it;
-// "@<maker>": that row maker's lines before its first setting). The fine-tune ones are folded away when there are three
-// or more of them; one or two show with the rest.
-struct Section { const char *title; std::vector<const char *> main, fine; const char *note; };
+// "@<maker>": that row maker's lines before its first setting). Every setting is shown.
+struct Section { const char *title; std::vector<const char *> keys; const char *note; };
 const std::unordered_map<std::string, std::vector<Section>> &layouts() {
     static const std::unordered_map<std::string, std::vector<Section>> list = {
         { "light", {
-            { "Sun & Moon", { "sun_own", ">sun_strength" },
-              { "sun_tilt", "sun_horizon", ">sun_horizon_height", "sun_rock", ">rock_soft" }, nullptr },
-            { "Global Illumination", { "sun_bounce", "bounce_strength" },
-              { "bounce_sky", "bounce_back", "bounce_colour", "bounce_lamp_strength" }, nullptr },
-            { "Lamps", { "lamps_own", "lamp_strength", "lamps_all" },
-              { "lamp_reach", "lamp_size", "lamps_far", "lamps_body",
-                "lamps_crystals", "lamps_windows", "lamps_plants", "halos" }, nullptr },
-            { "Spells & Abilities", { "spell_light", ">spell_reach" }, {}, nullptr } } },
+            { "Sun & Moon", { "sun_own", ">sun_strength", "sun_tilt", "sun_horizon", ">sun_horizon_height", "sun_rock", ">rock_soft" }, nullptr },
+            { "Global Illumination", { "sun_bounce", "bounce_strength", "bounce_sky", "bounce_back", "bounce_colour", "bounce_lamp_strength" }, nullptr },
+            { "Lamps", { "lamps_own", "lamp_strength", "lamps_all", "lamp_reach", "lamp_size", "lamps_far", "lamps_body",
+                         "lamps_crystals", "lamps_windows", "lamps_plants", "halos" }, nullptr },
+            { "Spells & Abilities", { "spell_light", ">spell_reach" }, nullptr } } },
         { "shadows", {
-            { "Sun & Moon Shadows", { "@sun", "sun_soft", ">sun_size" }, {}, nullptr },
-            { "Shadow Darkness", { "sun_darkness" }, { "sun_characters_shade", "paint_shade" }, nullptr },
-            { "Ambient Occlusion", { "ao", ">ao_strength", ">ao_radius" }, {}, nullptr } } },
+            { "Sun & Moon Shadows", { "@sun", "sun_soft", ">sun_size" }, nullptr },
+            { "Shadow Darkness", { "sun_darkness", "sun_characters_shade", "paint_shade" }, nullptr },
+            { "Ambient Occlusion", { "ao", ">ao_strength", ">ao_radius" }, nullptr } } },
         { "brightness", {
-            { "Night & Dark Places", { "night", "min_light", "cave_light" }, {}, nullptr },
-            { "Characters", { "traced_bodies", "glow_light" }, {}, nullptr } } },
+            { "Night & Dark Places", { "night", "min_light", "cave_light" }, nullptr },
+            { "Characters", { "traced_bodies", "glow_light" }, nullptr } } },
         { "surfaces", {
-            { "Materials", { "material_maps" }, {}, nullptr },
-            { "Reflections", { "traced_shine", ">traced_rough", ">traced_surfaces", "traced_water", ">traced_screen" }, {}, nullptr } } },
+            { "Materials", { "material_maps" }, nullptr },
+            { "Reflections", { "traced_shine", ">traced_rough", ">traced_surfaces", "traced_water", ">traced_screen" }, nullptr } } },
         { "quality", {
-            { "Path Tracing", { "traced_bounces" }, { "traced_lamps", "traced_preset", "traced_regen" }, nullptr } } },
+            { "Path Tracing", { "traced_bounces", "traced_lamps", "traced_preset", "traced_regen" }, nullptr } } },
         { "display", {
-            { "Screen", { "vsync", "show_fps", "fps_limit", ">fps_background", "world", "sharpen" }, { "detail", "aniso", "cutscene_speed" }, nullptr },
-            { "Panel", { "panel_size", "panel_lang" }, {}, nullptr } } },
+            { "Screen", { "vsync", "show_fps", "fps_limit", ">fps_background", "world", "sharpen", "detail", "aniso", "cutscene_speed" }, nullptr },
+            { "Panel", { "panel_size", "panel_lang" }, nullptr } } },
         { "dlss", {
-            { "Upscaling", { "upscaler", "dlss", "dlss_effects" }, {}, nullptr },
-            { "Frame Generation", { "framegen", ">framegen_by" }, {}, nullptr } } },
+            { "Upscaling", { "upscaler", "dlss", "dlss_effects" }, nullptr },
+            { "Frame Generation", { "framegen", ">framegen_by" }, nullptr } } },
         { "effects", {
-            { "Light in the Air", { "@effects", "shafts", ">shaft_strength" }, { "mist", "air_fog", "streaks" }, nullptr },
-            { "Glows", { "glows", ">glows_still", "lamp_halos" }, {}, nullptr },
-            { "Cel Shading", { "cel" }, { "cel_outline", "cel_width", "cel_detail", "cel_fade", "cel_shade", "cel_tones" }, nullptr } } },
+            { "Light in the Air", { "@effects", "shafts", ">shaft_strength", "mist", "air_fog", "streaks" }, nullptr },
+            { "Glows", { "glows", ">glows_still", "lamp_halos" }, nullptr },
+            { "Cel Shading", { "cel", "cel_outline", "cel_width", "cel_detail", "cel_fade", "cel_shade", "cel_tones" }, nullptr } } },
         { "experimental", {
-            { "Lamps", { "lamps_flames" }, {}, "Trials of new features, off at first. They may change or go away." } } },
+            { "Lamps", { "lamps_flames" }, "Trials of new features, off at first. They may change or go away." },
+            { "Water", { "water" }, nullptr } } },
         { "checks", {
-            { "Views", { "@checks", "view", "traced_view", "ao_view", "lamps_balls", "material_check" }, {}, nullptr },
-            { "Time of Day", { "sun_stage", ">sun_hour", "sun_run", ">sun_day_minutes" }, {}, nullptr },
-            { "Compare Lighting", { "sun_tuning", "characters_ambient" }, {}, nullptr } } },
+            { "Views", { "@checks", "view", "traced_view", "ao_view", "lamps_balls", "material_check" }, nullptr },
+            { "Time of Day", { "sun_stage", ">sun_hour", "sun_run", ">sun_day_minutes" }, nullptr },
+            { "Compare Lighting", { "sun_tuning", "characters_ambient" }, nullptr } } },
     };
     return list;
 }
@@ -900,39 +899,23 @@ std::vector<Row> rows(const std::string &tab, const Values &v) {
         };
         if (lit_own && unavailable) list.emplace_back("", state(f(tr("Sun shadows are unavailable. %s"), c.str("state_rt_why", "").c_str())));
         else if (lit_own && !lit) list.emplace_back("", state("Most of these settings need Enhanced Sun & Moon Lighting (Light tab)."));
-        using Keys = std::vector<std::pair<int, std::string>>;   // each key and how far under the one before it
         for (const Section &s : lay->second) {
-            Keys main, fine;
-            const auto take = [&](const std::vector<const char *> &from, Keys &into) {
-                for (const char *k : from) {
-                    int n = 0;
-                    while (k[n] == '>') ++n;
-                    if (shown(k + n)) into.emplace_back(n, k + n);
-                }
-            };
-            take(s.main, main), take(s.fine, fine);
-            if (main.empty() || fine.size() < 3) main.insert(main.end(), fine.begin(), fine.end()), fine.clear();
-            if (main.empty()) continue;
+            std::vector<std::pair<int, std::string>> keys;   // each key and how far under the one before it
+            for (const char *k : s.keys) {
+                int n = 0;
+                while (k[n] == '>') ++n;
+                if (shown(k + n)) keys.emplace_back(n, k + n);
+            }
+            if (keys.empty()) continue;
             list.emplace_back("", heading(s.title));
             if (s.note) list.emplace_back("", state(s.note));
-            const auto put = [&](const Keys &keys, bool in_fold) {
-                for (const auto &[n, key] : keys) {
-                    Entry &e = by_key[key];
-                    for (Row &r : e.rows) {
-                        if (!r.key.empty()) r.indent = n;
-                        r.fine = in_fold;
-                        list.emplace_back(e.from, std::move(r));
-                    }
+            for (const auto &[n, key] : keys) {
+                Entry &e = by_key[key];
+                for (Row &r : e.rows) {
+                    if (!r.key.empty()) r.indent = n;
+                    list.emplace_back(e.from, std::move(r));
                 }
-            };
-            put(main, false);
-            if (fine.empty()) continue;
-            int moved = 0;
-            for (const auto &k : fine) moved += changed(v, k.second);
-            R fold = row(Kind::Fold, "fold_" + tab + "_" + s.title, "", "");
-            fold.label = moved ? f(tr("Fine-tune (%d more, %d changed)"), int(fine.size()), moved) : f(tr("Fine-tune (%d more)"), int(fine.size()));
-            list.emplace_back("", std::move(fold));
-            put(fine, true);
+            }
         }
     }
     const bool maps = c.maps();
@@ -964,7 +947,7 @@ std::vector<Row> rows(const std::string &tab, const Values &v) {
     for (size_t i = 1; i < out.size(); ++i) {
         const Row &a = out[i - 1];
         Row &b = out[i];
-        b.pair = a.kind == Kind::Toggle && b.kind == Kind::Toggle && !a.pair && a.indent == b.indent && a.fine == b.fine &&
+        b.pair = a.kind == Kind::Toggle && b.kind == Kind::Toggle && !a.pair && a.indent == b.indent &&
             a.note.empty() && b.note.empty();
     }
     return out;
@@ -983,7 +966,7 @@ const std::vector<std::string> &order() {
         "sun_rock", "rock_soft", "sun_size", "sun_soft", "sun_maps", "sun_horizon_height", "sun_horizon", "sun_tilt", "night",
         "bounce_strength", "bounce_sky", "bounce_back", "bounce_colour", "bounce_lamp_strength",
         "cave_light", "min_light", "glow_light", "sun_bounce", "lamp_strength", "lamp_reach", "lamp_size", "lamps_far",
-        "lamps_body", "lamps_plants", "lamps_crystals", "lamps_windows", "lamps_all", "lamps_flames",
+        "lamps_body", "lamps_plants", "lamps_crystals", "lamps_windows", "lamps_all", "lamps_flames", "water",
         "lamps_own", "ao_strength", "ao_radius", "dlss_effects",
         "traced_bounces", "traced_bodies", "traced_lamps", "traced_preset", "traced_shine", "traced_rough",
         "traced", "spell_light", "spell_reach", "paint_shade", "air_fog", "streaks", "halos", "mist",

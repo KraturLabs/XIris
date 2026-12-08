@@ -848,6 +848,19 @@ int main() {
                 LookOptions before = lf; CHECK(!look_apply_command(lf, bad) && lf == before);
             }
         }
+        // The game's water, a trial: off at first and from XIris's start; its command, saved value and description.
+        CHECK(LookOptions{}.water == 0 && look_start().water == 0 && look_values(LookOptions{}).find("\nwater=0\n") != npos);
+        {
+            LookOptions w = s;
+            CHECK(look_apply_command(w, "sun on") && look_apply_command(w, "sun own on") && look_apply_command(w, "water on") &&
+                  w.water == 1 && look_values(w).find("\nwater=1\n") != npos &&
+                  look_describe(w).find("the game's water kept under its level and mirrored wherever it lies (a trial)") != npos);
+            LookOptions other = w;
+            CHECK(look_apply_command(other, "water off") && other.water == 0 && !(other == w));
+            for (auto bad : {"water", "water maybe", "water 50"}) {
+                LookOptions before = w; CHECK(!look_apply_command(w, bad) && w == before);
+            }
+        }
         {
             LookOptions lg = s;
             CHECK(look_apply_command(lg, "sun on") && look_apply_command(lg, "sun own on") && look_apply_command(lg, "lamps on") &&
@@ -1548,8 +1561,8 @@ int main() {
                 for (const Row &r : rows(page, v)) {
                     // Every row's setting is saved, or it would be lost at the next start: all but the diagnostics (they
                     // reset at every start), the headset's own and the language (each kept in its own file). The Lighting
-                    // choice is the switches it sets; a fold is none.
-                    const bool kept = r.key.empty() || r.kind == Kind::Fold || r.key == "lighting" || r.check || r.headset ||
+                    // choice is the switches it sets.
+                    const bool kept = r.key.empty() || r.key == "lighting" || r.check || r.headset ||
                                       r.key == "panel_lang" || remembered(r.key);
                     if (!kept) std::printf("panel row %s is not saved: its key is not in order()\n", r.key.c_str());
                     CHECK(kept);

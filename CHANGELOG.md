@@ -2,6 +2,15 @@
 
 ## Unreleased
 
+- **Water (Trial)**, on the Experimental tab, off at first (ray tracing or path tracing). The game marks where its water
+  is (where characters wade and splash). With it on, the colours the game paints under that level stay whatever Baked
+  Shading is set to: in Windurst and 79 other zones that paint is the only water there is, so Baked Shading below 100%
+  thinned it and 0% left dry sand. Water Reflections (path tracing) then mirror on all the water the game marks, not
+  only in zones built with water planes, and on the sea the game draws as a moving sheet (Valkurm Dunes' open sea
+  mirrored nothing beyond its lagoon: a straight line across the water). The mirror lies over the game's moving water
+  instead of under it, and shows the sky as the game draws it, clouds and all, where that part of the sky is on screen.
+- The sea round a ship keeps the game's own light under path tracing. Lit by XIris it showed a hard-edged patch beside
+  the hull, clearest at night.
 - Path tracing's surface reflections no longer turn the ground into a patchwork. Scenery with a built-in finish took
   under half the shine of scenery without one, so neighbouring ground pieces went from mirror to matte; stone with a
   finish now shines as unfinished scenery does, sand, soil and snow about two fifths of that, plants none. Mixed
@@ -14,9 +23,12 @@
 - A new settings panel layout. **Lighting**, at the top, picks Off (the game's own lighting), Shadow Maps, Ray Tracing or
   Path Tracing; Quality Preset, under it, sets what that lighting costs. The lighting's settings sit on one tab named after
   it, in Light, Shadows, Brightness, Surfaces and (with path tracing) Quality, and each mode shows only what it can use.
-  Each setting keeps one value in every mode: switching changes no value. Finer settings wait in a Fine-tune fold where a
-  section has three or more; a changed setting shows a reset mark (↺) that puts it back to its preset's value; on-off
-  switches sit two to a line; help is a small `?` after a setting's name.
+  Each setting keeps one value in every mode: switching changes no value. Every setting is in view, under section headings;
+  a tab with more settings than fit scrolls inside the panel, which stays under 85 % of the screen's height with
+  Lighting, Quality Preset and the tabs always in view; every dropdown is one width, just wider than the longest choice in any of them
+  (Frame Generator's choices are now Automatic, NVIDIA DLSS and AMD FSR); a changed
+  setting shows a reset mark (↺) that puts it back to its preset's value; on-off switches sit two to a line; help is a
+  small `?` after a setting's name.
 - One upscaling mode for every lighting: the Upscaling tab's mode is path tracing's too, and the Path Tracing tab's own
   mode row is gone. Path tracing needs an upscaler, so while it is on the Upscaling tab offers no Off, and choosing Path
   Tracing with upscaling off sets Quality. A character saved with path tracing keeps the mode path tracing had.

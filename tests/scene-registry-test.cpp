@@ -71,6 +71,36 @@ void *map_image(const char *path) {
     return memory;
 }
 int main(int argc,char **argv) {
+    {   // The zone's water: an object's level from its flags word, the map from above, its boxes.
+        CHECK(scene_view_water_level(0)==0.f && scene_view_water_level(0xFC00003Fu)==0.f);   // (the bits beside the level)
+        CHECK(scene_view_water_level((uint32_t(1997)&0xFFFFFu)<<6)==1997.f/256 && scene_view_water_level((uint32_t(-512)&0xFFFFFu)<<6)==-2.f);
+        CHECK(water_map_build({}).empty());
+        const auto square=[](float level) { return std::vector<SceneViewWater>{{{0,3,0},{10,3,0},{0,3,10},level},{{10,3,0},{10,3,10},{0,3,10},level}}; };
+        auto faces=square(0.f);
+        WaterMap map=water_map_build(faces);
+        CHECK(!map.empty() && map.faces==2 && map.levels==1 && map.origin_x==-2.f && map.origin_z==-2.f);
+        CHECK(map.at(5,5)==0.f && map.at(0.5f,9.5f)==0.f);                       // over the water
+        CHECK(map.at(-0.5f,5)==0.f && map.at(11.5f,5)==0.f && map.at(5,-1.5f)==0.f);   // the squares within a unit of its edge
+        CHECK(map.at(12.5f,5)==WaterMap::kNone && map.at(5,12.5f)==WaterMap::kNone && map.at(-2.5f,5)==WaterMap::kNone && map.at(500,5)==WaterMap::kNone);   // farther: none
+        for(const auto &f:square(5.f)) faces.push_back(f);                        // two levels over one place: the lower water's (+y is down)
+        map=water_map_build(faces);
+        CHECK(map.levels==2 && map.at(5,5)==5.f);
+        CHECK(water_map_build(square(0.f),8).empty());                            // wider than the limit: no map
+        {   // A level of 0 beside water with a level. Its bed at 3 lies under 2: the sea beside the sea, and it takes 2.
+            // Its bed at 3 stands above 7.8: an upper pond, water at 0. A shore of its own at 0 (its bed from 0.5): its
+            // own water, whatever lies beside it. Taken whole once entered: its far end, bed at 1, with the rest.
+            const auto bed=[&](float level,float y,float x) { auto f=square(level); for(auto &g:f) { g.a.y=g.b.y=g.c.y=y; g.a.x+=x; g.b.x+=x; g.c.x+=x; } return f; };
+            const auto with=[&](std::vector<SceneViewWater> a,const std::vector<SceneViewWater> &b) { a.insert(a.end(),b.begin(),b.end()); return a; };
+            const WaterMap under=water_map_build(with(bed(0.f,3.f,0),bed(2.f,3.f,10))), over=water_map_build(with(bed(0.f,3.f,0),bed(7.8f,9.f,10)));
+            CHECK(under.at(2,5)==2.f && under.at(15,5)==2.f && under.taken>0);
+            CHECK(over.at(2,5)==0.f && over.at(15,5)==7.8f && over.taken==0);
+            const WaterMap shore=water_map_build(with(bed(0.f,0.5f,0),bed(-0.7f,0.5f,10)));
+            CHECK(shore.at(2,5)==0.f && shore.at(15,5)==-0.7f && shore.taken==0);
+            const WaterMap whole=water_map_build(with(with(bed(0.f,5.f,0),bed(0.f,3.f,-10)),bed(4.f,5.f,10)));
+            CHECK(whole.at(2,5)==4.f && whole.at(-8,5)==4.f && whole.at(15,5)==4.f);   // (the far end stands a unit over the water: dry)
+            CHECK(water_map_build(square(0.f)).taken==0);                              // alone: water at 0
+        }
+    }
     // A model the game freed while it waited for its textures (Escha - Zi'Tah): a slot that cannot be read or holds
     // no pointer counts as ready (the model is read again), the reread gives 0 (changed), and a scene read that faults in the
     // game's memory drops our scene, never the game.
