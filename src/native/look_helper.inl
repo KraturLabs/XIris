@@ -1293,7 +1293,8 @@ void look_lamps_frame(bool own) {
                             if (i==l.first) { share=kind->second.share; first_drawn=true; } else share=(std::max)(share,kind->second.share);
                         }
                         const float most=(std::max)(drawn.colour[0],(std::max)(drawn.colour[1],drawn.colour[2]));
-                        if (drawn.frame+2>r_.frame && most>0.02f && most>brightest) { brightest=most; for (int c=0;c<3;++c) l.tint[c]=drawn.colour[c]/most; }
+                        // (however faint: a small flame's sheet is drawn at a hundredth of a lamp glow's level, Castle Oztroja's torches)
+                        if (drawn.frame+2>r_.frame && most>brightest) { brightest=most; for (int c=0;c<3;++c) l.tint[c]=drawn.colour[c]/most; }
                     }
                     // (One the server switches: only while the game has drawn it within the last 90 frames.)
                     if (!drawn_once || (first.switched && !lately) || !(l.tint[0]+l.tint[1]+l.tint[2]>0)) continue;
@@ -1478,6 +1479,28 @@ void look_lamps_frame(bool own) {
                     if (lamp.width>0)
                         log("native: lamps you see: list: flame-first: ... its light moved off the wall into its lantern, %.2f %.2f %.2f, %.2f units wide",
                             lamp.at.x,lamp.at.y,lamp.at.z,lamp.width);
+                }
+                // (... and each lamp of the list within 40 units that is not lit this way, picture by picture: what the game drew of it)
+                if (look_used_.lamps_flames) for (size_t k=0;k<flame_lamps_.size();++k) {
+                    const FlameLamp &lamp=flame_lamps_[k];
+                    const float away=sqrtf(d2(flames[lamp.first].at,light_centre_));
+                    bool lit=false;
+                    for (const FlameLit &l:flame_lit) lit=lit || l.lamp==k;
+                    if (lit || away>40.f) continue;
+                    for (const uint32_t i:lamp.flames) {
+                        const LampFlame &f=flames[i];
+                        name(f.folder,a); name(f.tag,b); name(f.shown,c);
+                        const auto d=flame_drawn_.find(f.id);
+                        const auto kind=flame_kinds_.find(kind_of(f)^(uint64_t(f.folder)*0x9e3779b97f4a7c15ull));
+                        char drew[200]="the game's draws of it never seen";
+                        if (d!=flame_drawn_.end())
+                            snprintf(drew,sizeof drew,"last drawn %llu frames ago in colour %.3f %.3f %.3f, %.2f units across; its kind at %.1f %% of full",
+                                static_cast<unsigned long long>(r_.frame-d->second.frame),d->second.colour[0],d->second.colour[1],d->second.colour[2],
+                                d->second.size,kind!=flame_kinds_.end() ? 100.f*kind->second.share : -1.f);
+                        log("native: lamps you see: list: flame-first: NOT LIT: %s/%s shows %s (%s) at %.2f %.2f %.2f, %.1f units from you%s%s: %s; "
+                            "last run %llu frames ago",a,b,c,f.sheet ? "sheet" : "picture",f.at.x,f.at.y,f.at.z,away,i==lamp.first ? ", its lamp's first" : "",
+                            f.switched ? ", one the server switches" : "",drew,f.ran ? static_cast<unsigned long long>(r_.frame-f.seen_frame) : 0ull);
+                    }
                 }
                 for (const PieceLamp &l:piece_lamps_) {
                     const float away=sqrtf(d2(l.at,light_centre_));
