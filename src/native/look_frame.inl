@@ -367,7 +367,7 @@ void look_frame_end() {
     if (features) chosen.sun_maps=(features & look::SunMaps) && (chosen.sun_maps || !(features & look::SunRays));
     look_always_on(chosen);
     if (vr && chosen.look) chosen.dlss=chosen.vr_dlss;
-    // Path tracing's own DLSS mode (flat), where path tracing will run with it: also with the DLSS tab off.
+    // Path tracing's upscaling mode (flat), where path tracing will run with it: Quality with the Upscaling tab off (an ini).
     else if (const uint32_t traced=look_traced_dlss(chosen)) chosen.dlss=traced;
     // A card that cannot run the upscaler in use (DLSS there, or FSR without AMD's files): none, whatever the mode chosen
     // (else an upscaling mode drew the picture smaller and only stretched it back, and in the headset the eyes' step stayed shut).

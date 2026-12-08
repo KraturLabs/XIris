@@ -11,6 +11,10 @@
   texture of whatever mirrored: at 75% a far stone floor kept under three fifths of the detail it has with reflections
   off, a near one three quarters. The two lights are now smoothed apart: four fifths and over nine tenths, the rest
   being the reflection itself lying over the stone. With Reflection Strength at 0 nothing changes.
+- Far trees no longer flicker with FSR. Reduce Particle Ghosting marks where the game's effects changed the picture, so
+  the upscaler follows this frame there; the game draws the sky after its first effect, so the whole sky was marked, and
+  FSR flickered at every edge against it: leaves, a tower's outline. The sky is now left out. A spell or particle seen
+  directly against the sky is no longer marked there.
 - **Water (Trial)**, on the Experimental tab, off at first (ray tracing or path tracing). The game marks where its water
   is (where characters wade and splash). With it on, the colours the game paints under that level stay whatever Baked
   Shading is set to: in Windurst and 79 other zones that paint is the only water there is, so Baked Shading below 100%
@@ -32,11 +36,17 @@
 - A new settings panel layout. **Lighting**, at the top, picks Off (the game's own lighting), Shadow Maps, Ray Tracing or
   Path Tracing; Quality Preset, under it, sets what that lighting costs. The lighting's settings sit on one tab named after
   it, in Light, Shadows, Brightness, Surfaces and (with path tracing) Quality, and each mode shows only what it can use.
-  Each setting keeps one value in every mode: switching changes no value. Finer settings wait in a Fine-tune fold where a
-  section has three or more; a changed setting shows a reset mark (↺) that puts it back to its preset's value; on-off
-  switches sit two to a line; help is a small `?` after a setting's name.
-- Path tracing always has its own upscaling mode, starting at Quality, also when the Upscaling tab is off. A character
-  saved with it following the Upscaling tab takes that tab's mode, or Quality if it was off.
+  Each setting keeps one value in every mode: switching changes no value. Every setting is in view, under section headings;
+  a tab with more settings than fit scrolls inside the panel, which stays under 85 % of the screen's height with
+  Lighting, Quality Preset and the tabs always in view; every dropdown is one width, just wider than the longest choice in any of them
+  (Frame Generator's choices are now Automatic, NVIDIA DLSS and AMD FSR); a changed
+  setting shows a reset mark (↺) that puts it back to its preset's value; on-off switches sit two to a line; help is a
+  small `?` after a setting's name.
+- One upscaling mode for every lighting: the Upscaling tab's mode is path tracing's too, and the Path Tracing tab's own
+  mode row is gone. Path tracing needs an upscaler, so while it is on the Upscaling tab offers no Off, and choosing Path
+  Tracing with upscaling off sets Quality. A character saved with path tracing keeps the mode path tracing had.
+- Frame Generation's help says why the frame rate can stop at a fixed number: without G-Sync, frame generation holds the
+  game at the screen's refresh divided by 2, 3 or 4 (82.5 FPS at 2x on a 165 Hz screen), whatever Max FPS says.
 - Sharpening starts at 10 % (was 30 %). A saved 30 % becomes 10 %; any other value stays.
 - Character Self-Glow is now Avatar & Monster Glow, with help that says what it is: the glow some avatars, trusts and
   monsters have in the game, kept under XIris's light. Players are not affected.
