@@ -2,6 +2,11 @@
 
 ## Unreleased
 
+- Path tracing with FSR keeps its texture detail with Reflection Strength on. XIris's own grain remover (path tracing's
+  with FSR; DLSS has Ray Reconstruction) smoothed a surface's own light and its mirror's light as one, which blurred the
+  texture of whatever mirrored: at 75% a far stone floor kept under three fifths of the detail it has with reflections
+  off, a near one three quarters. The two lights are now smoothed apart: four fifths and over nine tenths, the rest
+  being the reflection itself lying over the stone. With Reflection Strength at 0 nothing changes.
 - **Water (Trial)**, on the Experimental tab, off at first (ray tracing or path tracing). The game marks where its water
   is (where characters wade and splash). With it on, the colours the game paints under that level stay whatever Baked
   Shading is set to: in Windurst and 79 other zones that paint is the only water there is, so Baked Shading below 100%
