@@ -40,6 +40,10 @@ cbuffer Object : register(b0) {
  float4 least;      // bounce light: the least light anywhere, a colour (minimum brightness; 0 none), meters or not
  float4 maps;       // material maps (material_maps.hpp): x their tilt's strength on this draw (0: none); y the check view:
                     // 1 maps, 2 missing from pack, 3 + class for labelled scenery (class 0 unassigned). z is its roughness byte.
+ float4 water;      // the zone's water (water_map.hpp): x, y the world x and z of the map's first square's corner; z 1: the
+                    // map is there on this draw; w 1: a solid piece's own colour carries its depth under the water
+ float4 water_size; // ... x, y the map's squares each way; z 1: the game's own picture of the water's surface (a sea drawn
+                    // as scenery), left to the game's light
 };
 Texture2D base_map : register(t0); Texture2D normal_map : register(t1);
 Texture2D mat_normal : register(t2); Texture2D mat_rm : register(t3);   // the material maps (empty views without)
@@ -49,6 +53,19 @@ SamplerState sampler0 : register(s0); SamplerState sampler1 : register(s1);
 // text the helper reads them with).
 Texture2D<float4> bounce_light : register(t36); Texture2D<float2> bounce_reach : register(t37);
 SamplerState bounce_linear : register(s5);
+// The zone's water (water.z): from above, its level over each unit square of the world (1e30: none; +y is down). What
+// lies under the level is under water: it keeps the colours the game paints there (the game's own water: the darkness
+// on Windurst's pond beds), and path tracing's water mirror lies over it.
+Texture2D<float> water_map : register(t38);
+float water_level(float3 at) {
+ const float2 cell=floor(at.xz-water.xy);
+ if(water.z<=0 || any(cell<0) || any(cell>=water_size.xy)) return 1e30;
+ return water_map.Load(int3(cell,0));
+}
+float water_deep(float3 view_at) {   // how far under the water's level a point lies (0: not under it)
+ const float3 at=mul(float4(view_at,1),view_to_world).xyz;
+ return max(at.y-water_level(at),0);
+}
 )"
 #include "look_bounce_read.inc"
 R"(
@@ -200,7 +217,11 @@ OwnVertex vs_own(Input i) {
  // The painted colours' dial (own_view.z: how much of their shade is taken out, 0 none to 1 all): a colour painted
  // darker than the game's neutral grey is brightened toward it, its hue kept; a brighter one (a glowing piece) is left
  // as it is. (The stream's order is blue, green, red: vs_main turns it.) look_bounce.hlsl's rays do the same.
- if(own_view.z>0) { const float l=2*dot(i.color.xyz,float3(.114,.587,.299)); if(l<1) i.color.xyz*=1+own_view.z*(1/max(l,.05)-1); }
+ // Under the zone's water the painted shade stays whole, whatever the dial: there it is the game's painted water (at
+ // none of it Windurst's ponds were bare beds). Within .3 over the level too: the shore's corners are painted with the bed's.
+ float lift=own_view.z;
+ [branch] if(water.z>0) { const float3 at=mul(float4(mul(float4(i.p,1),world_to_view).xyz,1),view_to_world).xyz; if(at.y>water_level(at)-.3) lift=0; }
+ if(lift>0) { const float l=2*dot(i.color.xyz,float3(.114,.587,.299)); if(l<1) i.color.xyz*=1+lift*(1/max(l,.05)-1); }
  OwnVertex o; o.v=vs_main(i);
  o.at=float4(mul(float4(i.p,1),world_to_view).xyz,o.v.p.w);   // the view-space point; the clip w
  o.tangent=mul(i.t,(float3x3)world_to_view);
@@ -239,6 +260,7 @@ float3 bend(float3 base,float2 tilt,float3 dp1,float3 dp2,float2 du1,float2 du2)
 // Path tracing's fog: which of the frame's fog colours this piece is fogged toward (closed.z: 0 none of them, 1 to 3),
 // in the lowest bit of each half of the lamp surface's normal (a 65 535th of its range: every reader may ignore it).
 uint fog_marked(uint n) { const uint i=uint(closed.z+.5); return (n&0xFFFEFFFCu)|(i&1)|((i&4)>>1)|((i&2)<<15); }
+)" R"(
 struct OwnOut { float4 color:SV_Target0; float4 term:SV_Target1; float depth:SV_Target2; uint2 surface:SV_Target3; uint2 lamps:SV_Target4; float4 paint:SV_Target5; };
 OwnOut ps_sun_own(OwnVertex o) {
  // The material maps' slopes and texels before any branch (they take derivatives): the map's tilt at the draw's
@@ -251,16 +273,30 @@ OwnOut ps_sun_own(OwnVertex o) {
  [branch] if(maps.x>0) map_rough=mat_rm.SampleGrad(sampler0,o.v.uv,du1,du2).r;
  uint2 cell=0;
  [branch] if(maps.w!=0) {
-  // The base texture wraps, except for clamped scenery. Point-load the matching cell and preserve hard material edges.
+  // The base texture wraps, except for clamped scenery. The matching cell's kind stays hard (the check view); its
+  // roughness blends between the four nearest cells' centres (hard, each cell showed as a square of shine on the ground).
   const float2 uv=maps.w<0 ? saturate(o.v.uv) : frac(o.v.uv);
-  int2 at=min(int2(uv*32),31); at.y+=(int(abs(maps.w))-1)*32;
-  cell=uint2(mat_rm.Load(int3(at,0)).ra*255+.5);
+  const int top=(int(abs(maps.w))-1)*32;
+  const int2 at=min(int2(uv*32),31);
+  cell.y=uint(mat_rm.Load(int3(at.x,at.y+top,0)).a*255+.5);
+  const float2 f=uv*32-.5,w=f-floor(f);
+  int2 lo=int2(floor(f)),hi=lo+1;
+  if(maps.w<0) { lo=clamp(lo,0,31); hi=clamp(hi,0,31); } else { lo&=31; hi&=31; }
+  // (an unassigned cell takes the texture's label, or the pack's typical 0.42 without one: what the shine reads for it)
+  const float4 rs=float4(mat_rm.Load(int3(lo.x,lo.y+top,0)).r,mat_rm.Load(int3(hi.x,lo.y+top,0)).r,
+                         mat_rm.Load(int3(lo.x,hi.y+top,0)).r,mat_rm.Load(int3(hi.x,hi.y+top,0)).r);
+  const float4 q=rs>0 ? rs : (maps.z>0 ? maps.z/255 : .42);
+  const float r=lerp(lerp(q.x,q.y,w.x),lerp(q.z,q.w,w.x),w.y);
+  cell.x=max(uint(r*255+.5),1u);
  }
  // The triangle's own plane (every lane of the quad lies on it), turned to the side the camera sees.
  float3 n=cross(dp2,dp1);
  n=dot(n,n)>0 ? normalize(n) : -normalize(o.at.xyz);
  if(dot(n,o.at.xyz)>0) n=-n;
  Vertex v=o.v; const bool bump=material.x>.5;
+ // The zone's water over this pixel: how deep under it this point lies (0: dry).
+ float deep=0;
+ [branch] if(water.z>0) deep=water_deep(v.view_at);
  // It receives the light where the game's own light here is the zone's (plain: either directional light; bump: its one).
  const bool receives=shadow_flags.y>.5 && (shadow_flags.z>.5 || (!bump && shadow_flags.w>.5));
  const float3 cs=diffuse.rgb*shadow_flags.z+diffuse2.rgb*shadow_flags.w;   // the game's celestial colour (tinted)
@@ -334,7 +370,7 @@ OwnOut ps_sun_own(OwnVertex o) {
  OwnOut r; float3 shadowed; r.color=shade(v,visibility,shadowed,added,false,float4(m,bump && mapped ? 1 : 0),rn);   // (never a cut-out: state() picks it for alpha_mode != 1 only)
  r.term=float4(receives || adds ? max(r.color.rgb-shadowed,0) : 0,r.color.a);
  [branch] if(own_view.x>.5) {   // sun only: our light alone (no ambient, other light or lamps), fogged toward black
-  const float4 texel=(!bump && material.z<.5) ? float4(0,0,0,1) : base_map.Sample(sampler0,v.uv);
+  float4 texel=(!bump && material.z<.5) ? float4(0,0,0,1) : base_map.Sample(sampler0,v.uv);
   const float3 alone=adds ? saturate(added) : !receives ? 0 : bump ? v.direct*saturate(dot(m,v.tangent_light*2-1))*visibility :
                      own_view.y>.5 ? saturate(v.color.rgb*cs*max(fndl,0)) : saturate(o.sun)*soft*relief;
   r.term.rgb=saturate(v.fog)*saturate(2*texel.rgb*alone);
@@ -363,9 +399,17 @@ OwnOut ps_sun_own(OwnVertex o) {
   const float3 tint=maps.y<1.5 ? float3(.1,.85,.1) : float3(.9,.1,.1);
   r.color.rgb=lerp(r.color.rgb,tint,.55); own_colour=lerp(own_colour,tint*.5,.6);
  }
+ // The game's own picture of the water's surface, where it is not under the water (a ship's sea, at the level): no
+ // colour of its own, so path tracing leaves it to the game's light, as it leaves the sea the game draws beyond it as
+ // an effect (lit by ours, the piece was a paler rectangle in that sea, round the ship).
+ if(water_size.z>.5 && deep<.05) { own_colour=0; deep=-1; }
  const uint3 q=uint3(saturate(own_colour)*255+.5);
  r.lamps=uint2(q.x|(q.y<<8)|(q.z<<16)|(uint(saturate(v.fog)*255+.5)<<24),fog_marked(oct16(rn)));
- r.paint=float4(saturate(own_colour),r.color.a);   // (where it is a target: a ground layer blends it by its alpha)
+ // (where it is a target: a ground layer blends it by its alpha, and leaves the alpha under it. A solid piece's alpha
+ // (water.w) says how deep under the zone's water it lies, 0 for dry, as the root of its 64th, 254 255ths at most:
+ // path tracing's water mirror goes by it, look_bounce.hlsl. 1: the game's own picture of the sea, above: no mirror
+ // on it, nor on the wake the game lays over it.)
+ r.paint=float4(saturate(own_colour),water.w>.5 ? (deep<0 ? 1 : min(sqrt(saturate(deep/64)),254./255)) : r.color.a);
  return r;
 }
 // A cut-out (a tree, a fence) under our own light: ps_sun, and beside it its own card as our scenery writes its surface
@@ -399,6 +443,7 @@ struct Constants {
  XMFLOAT4 closed;   // ... and closed-in places
  XMFLOAT4 least;    // ... and the least light anywhere
  XMFLOAT4 maps;     // the material maps' strength on this draw (0: none)
+ XMFLOAT4 water,water_size;   // our own water on this draw (zero otherwise)
 };
 static_assert(offsetof(Constants,bounce)%16==0 && sizeof(Constants)%16==0,"the shader's Object block");
 XMFLOAT4 unpack_color(DWORD value) { return {float((value>>16)&255)/255,float((value>>8)&255)/255,float(value&255)/255,float(value>>24)/255}; }
@@ -410,7 +455,7 @@ bool SceneryRenderer::pipeline() {
     pipeline_attempted_ = true;
     // (the base map, the game's bump map, and the material maps' two)
     D3D12_DESCRIPTOR_RANGE textures{D3D12_DESCRIPTOR_RANGE_TYPE_SRV,4,0,0,0}, sampler{D3D12_DESCRIPTOR_RANGE_TYPE_SAMPLER,2,0,0,0};
-    D3D12_DESCRIPTOR_RANGE bounce_pictures{D3D12_DESCRIPTOR_RANGE_TYPE_SRV,2,36,0,0};   // bounce light: the meters' light and reach
+    D3D12_DESCRIPTOR_RANGE bounce_pictures{D3D12_DESCRIPTOR_RANGE_TYPE_SRV,3,36,0,0};   // bounce light: the meters' light and reach
     D3D12_ROOT_PARAMETER parameters[4]{};
     parameters[0].ParameterType=D3D12_ROOT_PARAMETER_TYPE_CBV;
     parameters[1].ParameterType=parameters[2].ParameterType=D3D12_ROOT_PARAMETER_TYPE_DESCRIPTOR_TABLE;
@@ -502,7 +547,8 @@ ID3D12PipelineState *SceneryRenderer::state(DXGI_FORMAT color,DXGI_FORMAT depth,
                     p.NumRenderTargets=6; p.RTVFormats[5]=DXGI_FORMAT_R8G8B8A8_UNORM;
                     auto &t=p.BlendState.RenderTarget[5];
                     t.RenderTargetWriteMask=ours && !(surface.blend && rigid) ? D3D12_COLOR_WRITE_ENABLE_ALL : 0;
-                    t.BlendEnable=surface.blend; t.SrcBlend=t.SrcBlendAlpha=D3D12_BLEND_SRC_ALPHA; t.DestBlend=t.DestBlendAlpha=D3D12_BLEND_INV_SRC_ALPHA;
+                    t.BlendEnable=surface.blend; t.SrcBlend=D3D12_BLEND_SRC_ALPHA; t.DestBlend=D3D12_BLEND_INV_SRC_ALPHA;
+                    t.SrcBlendAlpha=D3D12_BLEND_ZERO; t.DestBlendAlpha=D3D12_BLEND_ONE;   // (its alpha stays the solid piece's under it: our water's depth)
                     t.BlendOp=t.BlendOpAlpha=D3D12_BLEND_OP_ADD;
                 }
             }
@@ -533,6 +579,7 @@ const SceneryRenderer::AssetBuffers *SceneryRenderer::upload(const std::shared_p
     AssetBuffers cache; cache.owner=asset;
     for(const auto &s:asset->surfaces)
         if(s.water) log("native: scenery: the water's surface: model '%s', %u corners",asset->name,unsigned(s.vertices.size()));
+        else if(s.sea) log("native: scenery: the water's surface with a picture of its own (the game's light where it is not under water): model '%s', %u corners",asset->name,unsigned(s.vertices.size()));
         else if(s.water_sheet) log("native: scenery: the water's surface as a picture (out of the rays): model '%s', %u corners",asset->name,unsigned(s.vertices.size()));
     uint8_t *data=nullptr;
     if(total) {
@@ -563,6 +610,39 @@ const SceneryRenderer::AssetBuffers *SceneryRenderer::upload(const std::shared_p
     // before any pass state, a submission is safe.
     r_->reserve_upload(32ull<<20);
     return &assets_.emplace(asset.get(),std::move(cache)).first->second;
+}
+// Our own water's map as a texture (R32F, a texel a unit square): made anew when the zone's map changes. False: the zone
+// has none, or it could not be made (no water of ours this frame).
+bool SceneryRenderer::water_upload(const SceneRegistry &scene) {
+    const WaterMap &map=scene.water_map;
+    if(water_generation_==scene.water_generation) return water_srv_!=UINT_MAX;
+    water_generation_=scene.water_generation;
+    if(water_srv_!=UINT_MAX) r_->srv_cpu.release(water_srv_);
+    if(water_res_) r_->release_later(water_res_.Detach());
+    water_srv_=UINT_MAX;
+    if(map.empty()) return false;
+    D3D12_HEAP_PROPERTIES heap{}; heap.Type=D3D12_HEAP_TYPE_DEFAULT;
+    D3D12_RESOURCE_DESC desc{}; desc.Dimension=D3D12_RESOURCE_DIMENSION_TEXTURE2D; desc.Width=UINT64(map.width); desc.Height=UINT(map.height);
+    desc.DepthOrArraySize=1; desc.MipLevels=1; desc.Format=DXGI_FORMAT_R32_FLOAT; desc.SampleDesc.Count=1;
+    D3D12_PLACED_SUBRESOURCE_FOOTPRINT foot{}; UINT rows=0; UINT64 row_bytes=0,total=0;
+    r_->dev->GetCopyableFootprints(&desc,0,1,0,&foot,&rows,&row_bytes,&total);
+    if(FAILED(r_->dev->CreateCommittedResource(&heap,D3D12_HEAP_FLAG_NONE,&desc,D3D12_RESOURCE_STATE_COPY_DEST,nullptr,IID_PPV_ARGS(&water_res_)))) return false;
+    const UploadAlloc up=r_->upload(total,D3D12_TEXTURE_DATA_PLACEMENT_ALIGNMENT);
+    const UINT srv=up.cpu ? r_->srv_cpu.alloc() : UINT_MAX;
+    if(srv==UINT_MAX) { r_->release_later(water_res_.Detach()); return false; }
+    r_->ensure_open();   // (a large piece from a full ring ended the list: the copy goes in a new one)
+    for(UINT y=0;y<rows;++y) memcpy(up.cpu+foot.Offset+UINT64(foot.Footprint.RowPitch)*y,map.level.data()+size_t(y)*map.width,size_t(map.width)*4);
+    D3D12_TEXTURE_COPY_LOCATION to{},from{};
+    to.pResource=water_res_.Get(); to.Type=D3D12_TEXTURE_COPY_TYPE_SUBRESOURCE_INDEX;
+    from.pResource=up.res; from.Type=D3D12_TEXTURE_COPY_TYPE_PLACED_FOOTPRINT; from.PlacedFootprint=foot; from.PlacedFootprint.Offset+=up.offset;
+    r_->list->CopyTextureRegion(&to,0,0,0,&from,nullptr);
+    D3D12_RESOURCE_STATES state=D3D12_RESOURCE_STATE_COPY_DEST;
+    r_->transition(water_res_.Get(),state,D3D12_RESOURCE_STATE_PIXEL_SHADER_RESOURCE|D3D12_RESOURCE_STATE_NON_PIXEL_SHADER_RESOURCE);
+    D3D12_SHADER_RESOURCE_VIEW_DESC view{}; view.Format=DXGI_FORMAT_R32_FLOAT; view.ViewDimension=D3D12_SRV_DIMENSION_TEXTURE2D;
+    view.Shader4ComponentMapping=D3D12_DEFAULT_SHADER_4_COMPONENT_MAPPING; view.Texture2D.MipLevels=1;
+    r_->dev->CreateShaderResourceView(water_res_.Get(),&view,r_->srv_cpu.at(srv));
+    water_srv_=srv;
+    return true;
 }
 // A piece of the water's surface as it is placed (turned any way about the upright, never tilted): its height and the
 // box on the ground round it, joined to a piece already noted at that height that it touches. A box may reach past the
@@ -704,6 +784,9 @@ void SceneryRenderer::dump_views(FILE *file) const {
 void SceneryRenderer::shutdown() {
     if(!r_) return;
     materials_.close(*r_);
+    if(water_srv_!=UINT_MAX) r_->srv_cpu.release(water_srv_);
+    if(water_res_) r_->release_later(water_res_.Detach());
+    water_srv_=UINT_MAX; water_generation_=UINT64_MAX;
     material_grids_.destroy(device_);
     for(auto &[a,c]:assets_) r_->buffer_free(c.memory);
     assets_.clear(); for(auto &[key,p]:pipelines_) r_->release_later(p.Detach()); pipelines_.clear();
@@ -767,6 +850,9 @@ bool SceneryRenderer::render(const SceneRegistry &scene,const SceneryTarget &tar
         materials_.census(unsigned(opaque.size()),bump,cut,plain);
         if(materials_.spent()) r_->reserve_upload(32ull<<20);
     }
+    // The zone's water (with our own light, where the zone has a water map): its map as a texture, made anew when the
+    // zone's changes (before the pass's state is set: a large upload may end the command list).
+    const bool wet=sun_own_ && water_on_ && water_upload(scene);
     r_->ensure_open();
     if(sun_) { const D3D12_CPU_DESCRIPTOR_HANDLE targets[6]{target.rtv,sun_rtv_[0],sun_rtv_[1],sun_rtv_[2],sun_rtv_[3],sun_paint_rtv_}; r_->list->OMSetRenderTargets(sun_paint_?6:sun_lamps_?5:sun_own_?4:3,targets,FALSE,&target.dsv); }
     else r_->list->OMSetRenderTargets(1,&target.rtv,FALSE,&target.dsv);
@@ -783,8 +869,9 @@ bool SceneryRenderer::render(const SceneRegistry &scene,const SceneryTarget &tar
     // Bounce light: the meters' two pictures for the pass (empty views without it), and what each draw reads them by.
     const bool bounce=bounce_on_ && bounce_.pictures[0].ptr && bounce_.pictures[1].ptr;
     {
-        const D3D12_CPU_DESCRIPTOR_HANDLE pictures[2]{bounce ? bounce_.pictures[0] : r_->null_srv_2d,bounce ? bounce_.pictures[1] : r_->null_srv_2d};
-        r_->list->SetGraphicsRootDescriptorTable(bounce_parameter_,r_->gpu_srv_table(pictures,2));
+        const D3D12_CPU_DESCRIPTOR_HANDLE pictures[3]{bounce ? bounce_.pictures[0] : r_->null_srv_2d,bounce ? bounce_.pictures[1] : r_->null_srv_2d,
+            wet ? r_->srv_cpu.at(water_srv_) : r_->null_srv_2d};   // ... and our own water's map
+        r_->list->SetGraphicsRootDescriptorTable(bounce_parameter_,r_->gpu_srv_table(pictures,3));
     }
     XMFLOAT4X4 view_to_world{}; XMStoreFloat4x4(&view_to_world,XMMatrixInverse(nullptr,XMLoadFloat4x4(&view)));
     // Descriptor tables and the pipeline are set only when they differ from the previous draw. The two sampler
@@ -991,6 +1078,17 @@ bool SceneryRenderer::render(const SceneRegistry &scene,const SceneryTarget &tar
             c.closed.w=bounce_.closed_view;
         }
         c.closed.z=float(fog_index+((scene.lamp_glass(o,*draw.asset)>>draw.surface)&1?4u:0u));
+        // The zone's water (water_on): on our scenery that is not a cut-out (a tree's or a fence's foot under water follows
+        // the painted colours' dial, as before). A solid piece's own colour carries its depth under the water, map or none
+        // (0: dry). A ship's sea is left to the game's light either way.
+        if(sun_own_ && o.alpha_mode!=1) {
+            c.water={0,0,0,water_on_ && !s.blend ? 1.f : 0.f};
+            if(wet) {
+                c.water.x=scene.water_map.origin_x; c.water.y=scene.water_map.origin_z; c.water.z=1;
+                c.water_size={float(scene.water_map.width),float(scene.water_map.height),0,0}; c.view_to_world=view_to_world;
+            }
+            c.water_size.z=s.sea ? 1.f : 0.f;
+        }
         const auto constants=r_->upload(sizeof c,256); if(!constants.cpu) {complete=false;continue;} memcpy(constants.cpu,&c,sizeof c);
         const int clamp=o.alpha_mode==2?1:0;
         if(!sampler_ready[clamp]) {

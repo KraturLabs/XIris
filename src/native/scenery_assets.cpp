@@ -508,9 +508,9 @@ std::shared_ptr<SceneryAsset> read_scenery_asset(uintptr_t a, const WorldCasterL
                 if (!finite(vertex.position) || !finite(vertex.normal) || !std::isfinite(vertex.uv.x) || !std::isfinite(vertex.uv.y) || (bump && !finite(vertex.tangent))) return fail("nonfinite scenery vertex");
                 bounds(vertex.position);
             }
-            // The water's surface: no picture, not see-through, in a model named as water, every corner at one height and
-            // every corner's normal straight up or down.
-            if (vertices && !surface.blend && !rd<uintptr_t>(part + l.texture) && scenery_water_name(result->name)) {
+            // The water's surface: not see-through, in a model named as water, every corner at one height and every
+            // corner's normal straight up or down. With no picture: `water`; with one: `sea`.
+            if (vertices && !surface.blend && scenery_water_name(result->name)) {
                 float low = FLT_MAX, high = -FLT_MAX;
                 bool flat = true;
                 surface.box[0] = surface.box[1] = FLT_MAX, surface.box[2] = surface.box[3] = -FLT_MAX;
@@ -519,7 +519,9 @@ std::shared_ptr<SceneryAsset> read_scenery_asset(uintptr_t a, const WorldCasterL
                     surface.box[0] = (std::min)(surface.box[0], v.position.x); surface.box[1] = (std::min)(surface.box[1], v.position.z);
                     surface.box[2] = (std::max)(surface.box[2], v.position.x); surface.box[3] = (std::max)(surface.box[3], v.position.z);
                 }
-                surface.water = flat && high - low < 0.02f;
+                const bool level = flat && high - low < 0.02f;
+                surface.water = level && !rd<uintptr_t>(part + l.texture);
+                surface.sea = level && !surface.water && !_strnicmp(result->name, "sea1_", 5);
                 surface.height = 0.5f * (low + high);
             }
             surface.indices.reserve(size_t(index_count));

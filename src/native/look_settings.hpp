@@ -198,6 +198,17 @@ struct LookOptions {
     // light (Upper Jeuno's wall lanterns: 5 of 16 dark in the game), and with lamps_body its glass glows as theirs does.
     // The lit copy's flame pictures are drawn again in it while the game draws them (flame_copy_draws).
     uint32_t lamps_models = 0;
+    // Flame-first lamps, a trial beside the rules above (with lamps as our own lights): every flame and lamp of the whole
+    // game's list (flame_table.hpp) gives a light from its own picture once the game has drawn it in this zone: at the
+    // flame's place, its colour and its share of full strength as the game draws it, its reach and power by its drawn
+    // size (lamp_of_size). A light the game hangs within 4 units of it gives way to it. One not drawn yet stays as above.
+    uint32_t lamps_flames = 0;
+    // The game's water, a trial (with our own light): where the game marks water (the zone's water map, water_map.hpp:
+    // what characters wade and splash by), the colours the game paints under the water's level stay whatever Baked
+    // Shading says (they are the game's water in Windurst and 79 other zones), and path tracing's water mirror lies on
+    // all such water, the sea the game draws as a moving sheet included. Off: the water mirror on the game's water
+    // planes only, as before.
+    uint32_t water = 0;
     // With lamps as our own lights: a lantern's glass (its own surface, SceneRegistry::lamp_glass) takes its lamp's light
     // evenly whichever way it faces, as lit by the flame inside it (the game lit it from outside, its light hung below).
     // The hood or housing beside it keeps ordinary light.
@@ -316,10 +327,6 @@ struct LookOptions {
     // ... the sky by direction, for the traced rays (0: one colour, as the light meters see it; to 1): toward the horizon
     // the hue of the game's haze (its fog colour), overhead what keeps a level floor's light as it was.
     float traced_sky = 1.f;
-    // ... `traced_dlss`: DLSS's mode while path tracing is on (LookDlss; 0, an older choice: the same as `dlss`, or Quality
-    // with it off). Ray Reconstruction costs far more at full size than DLSS does (7.7 ms against 1.1 ms at 5 120 x 2 160,
-    // 3.8 ms at Quality), so path tracing has a mode of its own, as the headset does: it never waits for the Upscaling tab.
-    uint32_t traced_dlss = 0;
     // Light from the game's effects, with lamps as our own lights (effect_lights.inl): a spell, a job ability, a weapon
     // skill, a monster's or a pet's move lights what is around it, with shadows, in the frame it shows. `spell_light` its
     // strength (0: none; to 3); `spell_reach` how far it carries, in units (3 to 15). (Values kept from an earlier RTX
@@ -393,7 +400,7 @@ inline bool LookOptions::operator==(const LookOptions &o) const {
         && sun_stage == o.sun_stage && sun_hour == o.sun_hour && sun_run == o.sun_run && sun_day_minutes == o.sun_day_minutes && eyes == o.eyes && eyes_strength == o.eyes_strength && eyes_speed == o.eyes_speed
         && ao == o.ao && ao_strength == o.ao_strength && ao_radius == o.ao_radius && ao_view == o.ao_view && ao_bodies == o.ao_bodies
         && shafts == o.shafts && shaft_strength == o.shaft_strength && glows == o.glows && glows_still == o.glows_still && lamp_halos == o.lamp_halos
-        && sun_turned == o.sun_turned && sun_turned_gate == o.sun_turned_gate && sun_own == o.sun_own && sun_rock == o.sun_rock && rock_soft == o.rock_soft && plant_self == o.plant_self && lamps_place == o.lamps_place && lamps_add == o.lamps_add && lamps_balls == o.lamps_balls && lamps_all == o.lamps_all && lamps_single == o.lamps_single && lamps_models == o.lamps_models && lamps_plants == o.lamps_plants && lamps_crystals == o.lamps_crystals && lamps_windows == o.lamps_windows && lamps_body == o.lamps_body && lamps_far == o.lamps_far && lamps_enclosed == o.lamps_enclosed
+        && water == o.water && sun_turned == o.sun_turned && sun_turned_gate == o.sun_turned_gate && sun_own == o.sun_own && sun_rock == o.sun_rock && rock_soft == o.rock_soft && plant_self == o.plant_self && lamps_place == o.lamps_place && lamps_add == o.lamps_add && lamps_balls == o.lamps_balls && lamps_all == o.lamps_all && lamps_single == o.lamps_single && lamps_models == o.lamps_models && lamps_flames == o.lamps_flames && lamps_plants == o.lamps_plants && lamps_crystals == o.lamps_crystals && lamps_windows == o.lamps_windows && lamps_body == o.lamps_body && lamps_far == o.lamps_far && lamps_enclosed == o.lamps_enclosed
         && sun_layers == o.sun_layers && sun_layers_drawn == o.sun_layers_drawn && sun_all == o.sun_all && sun_soft == o.sun_soft && sun_size == o.sun_size && sun_maps == o.sun_maps && sun_horizon == o.sun_horizon && sun_horizon_height == o.sun_horizon_height && sun_path == o.sun_path && sun_lowest == o.sun_lowest && sun_hold == o.sun_hold && sun_bounce == o.sun_bounce && bounce_strength == o.bounce_strength
         && bounce_sky == o.bounce_sky && bounce_back == o.bounce_back && bounce_colour == o.bounce_colour
         && bounce_floor == o.bounce_floor && bounce_speed == o.bounce_speed && bounce_lamps == o.bounce_lamps && bounce_lamp_strength == o.bounce_lamp_strength && bounce_caves == o.bounce_caves && bounce_ours == o.bounce_ours && cave_light == o.cave_light && min_light == o.min_light && glow_light == o.glow_light && lamps_own == o.lamps_own && lamp_strength == o.lamp_strength && lamp_reach == o.lamp_reach && lamps_marked == o.lamps_marked && lamp_size == o.lamp_size && sun_darkness == o.sun_darkness && sun_characters_shade == o.sun_characters_shade && sun_tuning == o.sun_tuning
@@ -402,7 +409,7 @@ inline bool LookOptions::operator==(const LookOptions &o) const {
         && vsync == o.vsync && fps_limit == o.fps_limit && fps_background == o.fps_background && cutscene_speed == o.cutscene_speed && framegen == o.framegen && framegen_by == o.framegen_by && game_shadows == o.game_shadows && detail == o.detail && aniso == o.aniso && sun_tilt == o.sun_tilt && sharpen == o.sharpen && cel == o.cel && cel_outline == o.cel_outline && cel_width == o.cel_width && cel_detail == o.cel_detail && cel_fade == o.cel_fade && cel_shade == o.cel_shade && cel_tones == o.cel_tones && night == o.night && bodies_pixel == o.bodies_pixel && dlss_effects == o.dlss_effects && mist == o.mist
         && traced == o.traced && traced_bounces == o.traced_bounces && traced_characters == o.traced_characters && traced_view == o.traced_view
         && traced_lamps == o.traced_lamps && traced_preset == o.traced_preset && spell_light == o.spell_light && spell_reach == o.spell_reach
-        && traced_shine == o.traced_shine && traced_rough == o.traced_rough && traced_dlss == o.traced_dlss && traced_surfaces == o.traced_surfaces && traced_screen == o.traced_screen && traced_water == o.traced_water
+        && traced_shine == o.traced_shine && traced_rough == o.traced_rough && traced_surfaces == o.traced_surfaces && traced_screen == o.traced_screen && traced_water == o.traced_water
         && material_maps == o.material_maps && material_check == o.material_check
         && traced_sky == o.traced_sky;
 }
@@ -527,7 +534,7 @@ inline LookOptions look_effective(const LookOptions &o) {
         if (e.view == ViewSunOnly || e.view == ViewNoSun) e.view = ViewPicture;
     } else e.sun_strength = 1.f;   // with our own light, Shadow darkness sets the shade (strength would split it in two)
     if (e.sun_rock == RockFlat) e.rock_soft = 0.f;   // flat lights each face by its own facing: no cut to soften
-    if (!e.lamps_own) e.lamps_place = e.lamps_add = e.lamps_balls = e.lamps_models = 0;   // they shape and show our own lamp light
+    if (!e.lamps_own) e.lamps_place = e.lamps_add = e.lamps_balls = e.lamps_models = e.lamps_flames = 0;   // they shape and show our own lamp light
     if (!e.lamps_add) e.lamps_single = 0;   // (it narrows which lamps get one)
     if (!e.lamps_place && !e.lamps_add) e.lamps_models = 0;   // (it starts from their lamps and lights)
     if (!e.lamps_own) e.lamps_body = 0;
@@ -566,14 +573,14 @@ inline LookOptions look_effective(const LookOptions &o) {
 // The lamps' strength as the helper is told it: 0 there means "no lamps of ours" (the game's lamp light comes back on
 // characters), so Lamp Intensity at 0 % goes as a hair above it: our lamps stay, dark.
 inline float look_lamp_direct(float strength) { return strength > 0.f ? strength : 1e-4f; }
-// Path tracing's own DLSS mode (flat) where path tracing will run with it, also with the Upscaling tab off; else 0.
+// The upscaling mode path tracing runs at (flat) where it will run: the Upscaling tab's, Quality with that off (an ini;
+// commands never leave it off with path tracing chosen, look_apply_command); else 0.
 inline uint32_t look_traced_dlss(const LookOptions &o) {
     LookOptions t = o;
-    look_hold_for_check(t);   // (a check that holds path tracing on: its own mode too)
+    look_hold_for_check(t);   // (a check that holds path tracing on: a mode too)
     if (!t.look || !t.traced) return 0;
-    const uint32_t mode = t.traced_dlss && t.traced_dlss < DlssModes ? t.traced_dlss : t.dlss ? t.dlss : uint32_t(DlssQuality);
-    t.dlss = mode;
-    return look_effective(t).traced ? mode : 0;
+    if (!t.dlss) t.dlss = DlssQuality;
+    return look_effective(t).traced ? t.dlss : 0;
 }
 // What path tracing asked for still lacks (look_effective's gate), by the panel's names: "needs A, B", or empty.
 inline std::string look_traced_needs(const LookOptions &o, bool headset) {

@@ -61,7 +61,6 @@ Form cmd(const char *prefix, Form form) { return [=](const std::string &v) { ret
 Form cmd_switch(const char *prefix) { return cmd(prefix, onoff); }
 Form cmd_number(const char *prefix) { return cmd(prefix, decimal); }
 const std::vector<const char *> DLSS = { "off", "dlaa", "quality", "balanced", "performance" };   // from 0
-const char *const DLSS_NAME[] = { "Off", "DLAA", "Quality", "Balanced", "Performance" };          // (the panel's names)
 
 const std::unordered_map<std::string, Form> &commands() {
     static const std::unordered_map<std::string, Form> list = {
@@ -97,11 +96,11 @@ const std::unordered_map<std::string, Form> &commands() {
         { "lamps_own", cmd_switch("lamps") },
         { "lamps_body", cmd_switch("lamps body") }, { "lamps_crystals", cmd_switch("lamps crystals") },
         { "lamps_windows", cmd_switch("lamps windows") }, { "lamps_plants", cmd_switch("lamps plants") }, { "lamps_all", cmd_switch("lamps all") },
+        { "lamps_flames", cmd_switch("lamps flames") }, { "water", cmd_switch("water") },
         { "lamp_strength", cmd_number("lamps strength") }, { "lamp_reach", cmd_number("lamps reach") }, { "lamp_size", cmd_number("lamps size") },
         { "lamps_far", cmd_number("lamps far") },
         { "spell_light", cmd_number("lamps spells") }, { "spell_reach", cmd_number("lamps spellreach") }, { "halos", cmd_number("lamps halos") },
         { "traced", cmd_switch("traced") },
-        { "traced_dlss", cmd("dlss traced", word(0, { "same", "dlaa", "quality", "balanced", "performance" }, "quality")) },
         { "traced_bounces", cmd_number("traced bounces") }, { "traced_bodies", cmd_number("traced characters") },
         { "traced_lamps", cmd_number("traced lamps") }, { "traced_preset", cmd("traced preset", word(0, { "default", "d", "e", "f" }, "default")) },
         { "traced_regen", cmd_switch("traced regen") },
@@ -150,6 +149,7 @@ struct R : Row {
     R &step(double s) { Row::step = s; return *this; }
     R &none(const std::string &s) { Row::none = trs(s); return *this; }
     R &dlaa(const std::string &s) { Row::dlaa = trs(s); return *this; }
+    R &first(int n) { Row::first = n; return *this; }
     R &headset() { Row::headset = true; return *this; }
     R &check() { Row::check = true; return *this; }
     R &rays() { Row::rays = true; return *this; }
@@ -213,7 +213,7 @@ std::vector<Row> top(const C &c) {
 }
 
 std::vector<Row> display(const C &c) {
-    const bool upscaled = c.num("dlss") >= 2 || (c.pt && c.num("traced_dlss") >= 2);
+    const bool upscaled = c.num("dlss") >= 2;
     const bool timing_off = c.is("state_timing", "off");
     return {
         toggle("vsync", "V-Sync", "Waits for the screen's refresh, so the picture never tears. Usually on with G-Sync; "
@@ -277,20 +277,19 @@ std::vector<Row> dlss(const C &c) {
     if (c.is("state_dlss_available", "no") && chosen != 2) rows.push_back(state(f(tr("DLSS is unavailable: %s."), c.str("state_dlss_why", "?").c_str())));
     if (c.is("state_fsr_available", "no") && chosen != 1) rows.push_back(state(f(tr("FSR is unavailable: %s."), c.str("state_fsr_why", "?").c_str())));
     rows.push_back(row(Kind::Modes, "dlss", u.fsr ? "AMD FSR / Native AA" : "NVIDIA DLSS / DLAA",
-        f(tr("%s smooths edges at full resolution. Quality, Balanced and Performance draw the world smaller and upscale it for more FPS. Menus and names stay sharp."), tr(u.dlaa)))
-        .off(u.blocked).dlaa(u.dlaa).vr_why("In VR: VR DLSS, on the VR tab"));
+        f(tr("%s smooths edges at full resolution. Quality, Balanced and Performance draw the world smaller and upscale it for more FPS. Menus and names stay sharp."), tr(u.dlaa))
+        + (c.vr ? "" : std::string(" ") + tr("Path Tracing needs upscaling: while it is on there is no Off, and choosing it with upscaling off sets Quality.")))
+        .off(u.blocked).dlaa(u.dlaa).first(c.pt && !c.vr ? 1 : 0).vr_why("In VR: VR DLSS, on the VR tab"));
+    if (c.pt && !c.vr) rows.push_back(state("Upscaling is required for Path Tracing."));
     double mode;
     const std::string *drawn = c.get("state_dlss_mode");
     if (!c.vr && c.str("state_fallback", "") != "" && c.num("dlss") >= 2 && !(drawn && tonumber(*drawn, mode) && mode == c.num("dlss")))
         rows.push_back(state(f(tr("Using %s instead: the world could not be drawn at this mode's size (%s)."),
             tr(u.dlaa), c.get("state_fallback")->c_str())));
-    rows.push_back(state(s == "on" ? (c.num("dlss") == 0 ? "Active for Path Tracing (its own DLSS mode)." : "Active.")
+    rows.push_back(state(s == "on" ? "Active."
         : s == "making" ? "Starting (a few seconds the first time)." : s == "stalled"
         ? "Paused: its last frame was refused; the plain picture until it recovers." : s == "failed"
         ? f(tr("Failed (code %s)."), c.str("state_dlss_code", "?").c_str()) : ""));
-    double own = c.num("traced_dlss");
-    if (c.pt && !c.vr) rows.push_back(state(f(tr("Path Tracing uses its own upscaling mode while it runs: %s (Path Tracing, Quality)."),
-        own == 1 ? tr(u.dlaa) : tr(DLSS_NAME[own >= 2 && own <= 4 ? int(own) : 2]))));
     if (s == "failed") {
         const char *key = c.vr ? "vr_dlss" : "dlss";
         const std::string value = tostring(c.num(key));
@@ -303,9 +302,9 @@ std::vector<Row> dlss(const C &c) {
     rows.push_back(choice("framegen", "Frame Generation", { { 0, "Off" }, { 1, "2x" }, { 2, "3x" }, { 3, "4x" } }, "2, 3 or 4 times as "
         "many frames reach the screen, made between the game's own (Max FPS counts the frames shown). Menus and names stay "
         "sharp. NVIDIA's needs an RTX 40 card or newer (3x and 4x: RTX 50), with NVIDIA Reflex on while it runs; AMD's "
-        "FSR runs on any card, at 2x.").off(c.is("state_framegen_available", "no")).vr_why("Not in VR: use Spacewarp (the VR tab)"));
-    rows.push_back(choice("framegen_by", "Frame Generator", { { 0, "Automatic (NVIDIA where it runs, else AMD)" }, { 1, "NVIDIA DLSS Frame Generation" },
-        { 2, "AMD FSR Frame Generation" } }, "Who makes the frames. Automatic: NVIDIA's where it runs, else AMD's.")
+        "FSR runs on any card, at 2x. Without G-Sync the frames shown follow the screen's refresh, so the game is held "
+        "at the refresh divided by 2, 3 or 4 (82.5 FPS at 2x on a 165 Hz screen), even with Max FPS at Unlimited.").off(c.is("state_framegen_available", "no")).vr_why("Not in VR: use Spacewarp (the VR tab)"));
+    rows.push_back(choice("framegen_by", "Frame Generator", { { 0, "Automatic" }, { 1, "NVIDIA DLSS" }, { 2, "AMD FSR" } },"Who makes the frames. Automatic: NVIDIA's where it runs, else AMD's.")
         .indent(1).vr_why("Not in VR: use Spacewarp (the VR tab)"));
     if (!c.vr) {
         rows.push_back(state(c.is("state_framegen_available", "no") ? f(tr("Frame Generation is unavailable: %s."), c.str("state_framegen_why", "?").c_str()) : ""));
@@ -433,7 +432,6 @@ std::vector<Row> bounce(const C &c) {
 
 std::vector<Row> shade(const C &c) {
     const bool ao = !c.on("ao");
-    const char *traced_ao = "Path Tracing shades corners itself";   // (it keeps only Minimum Brightness's lift: nothing to see)
     return {
         slider("sun_darkness", "Shadow Darkness", -100, 100, "%+.0f%%", 100, "How dark the shade is on ground, rock, "
             "buildings and plants: cast shadows and faces turned from the light. Above 0% darker, below lighter.").step(10),
@@ -446,11 +444,11 @@ std::vector<Row> shade(const C &c) {
         heading("Ambient Occlusion"),
         toggle("ao", "Ambient Occlusion (AO)", "Spots with little open space around them (where a wall meets the floor, under "
             "a ledge, at your feet; on characters under hats and arms) get less of the soft light from all around. Sunlight "
-            "and lamp light are not touched; plants and fences don't count.").why(traced_ao).rays(),
+            "and lamp light are not touched; plants and fences don't count.").rays(),
         slider("ao_strength", "AO Intensity", 0, 100, PCT, 100, "How much of that light a fully closed-in spot loses.")
-            .indent(1).off(ao).why(traced_ao).rays(),
+            .indent(1).off(ao).rays(),
         slider("ao_radius", "AO Radius", 0.25, 4, "%.2f units", 1, "How far away something still counts as closing a spot "
-            "in. Small: thin lines in creases. Large: wide, soft shading.").indent(1).off(ao).why(traced_ao).step(0.25).rays(),
+            "in. Small: thin lines in creases. Large: wide, soft shading.").indent(1).off(ao).step(0.25).rays(),
     };
 }
 
@@ -494,10 +492,6 @@ std::vector<Row> traced(const C &c) {
     const bool off = !c.on("traced"), shine = c.num("traced_shine") > 0;
     const Upscaler u = upscaler_of(c);
     return {
-        choice("traced_dlss", "Path Tracing Upscaling Mode", { { 1, u.dlaa }, { 2, "Quality" }, { 3, "Balanced" }, { 4, "Performance" } },
-            f(tr("Path tracing's own upscaling mode, apart from the Upscaling tab's, so it always has one: path tracing never runs "
-            "without it. Removing the grain costs far more at full size: Quality is about twice as fast as %s."), tr(u.dlaa)))
-            .indent(1).off(off).vr_why("In VR: the VR tab's upscaling mode"),
         choice("traced_bounces", "Light Bounces", { { 1, "1 (Least Grain)" }, { 2, "2 Bounces" }, { 3, "3 Bounces" } },
             "How many bounces are traced ray by ray before the light probes take over. More: finer bounced light, more "
             "grain and cost. Leaves, grass and fences use the probes alone, so they stay steady as you move.")
@@ -530,6 +524,19 @@ std::vector<Row> traced(const C &c) {
 
 // The air (shafts, mist, streaks) is the helper's sun pass: it needs the sun's switch, not our own light. Lamp glow cards
 // are hidden only beside our own lamps (lamp_halo_card), which need our own light. The rest is any card's.
+// The Experimental tab: trials, off at first, beside what they would replace.
+std::vector<Row> experimental(const C &c) {
+    return {
+        toggle("lamps_flames", "Flame-First Lamps (Trial)", "Not finished. Every fire, torch, candle and lamp gives light at "
+            "its flame, where the game draws it, in the colour the game gives its kind, coming on and going off with the "
+            "game's own lamps. A lamp the game lights keeps that light; a very strong one is held to the size of its "
+            "painted glow. Needs Ray-Traced Lamps (Light tab). Off: lamp light as before.").off(!c.on("lamps_own")).rays(),
+        toggle("water", "Water (Trial)", "Not finished. Wherever the game marks water (where characters wade and splash), the "
+            "water the game paints on the ground under it stays at any Baked Shading, and Water Reflections lie on all of "
+            "it, the open sea included, with the sky as the game draws it. Off: water as before.").rays(),
+    };
+}
+
 std::vector<Row> effects(const C &c) {
     const bool sun = c.on("sun");
     return {
@@ -719,46 +726,45 @@ bool needs_rays(const Row &r, const std::string &from) {
 }
 
 // The tabs placed in sections: each section's settings by key, in order (">" before a key: under the one before it;
-// "@<maker>": that row maker's lines before its first setting). The fine-tune ones are folded away when there are three
-// or more of them; one or two show with the rest.
-struct Section { const char *title; std::vector<const char *> main, fine; const char *note; };
+// "@<maker>": that row maker's lines before its first setting). Every setting is shown.
+struct Section { const char *title; std::vector<const char *> keys; const char *note; };
 const std::unordered_map<std::string, std::vector<Section>> &layouts() {
     static const std::unordered_map<std::string, std::vector<Section>> list = {
         { "light", {
-            { "Sun & Moon", { "sun_own", ">sun_strength" },
-              { "sun_tilt", "sun_horizon", ">sun_horizon_height", "sun_rock", ">rock_soft" }, nullptr },
-            { "Global Illumination", { "sun_bounce", "bounce_strength" },
-              { "bounce_sky", "bounce_back", "bounce_colour", "bounce_lamp_strength" }, nullptr },
-            { "Lamps", { "lamps_own", "lamp_strength", "lamps_all" },
-              { "lamp_reach", "lamp_size", "lamps_far", "lamps_body",
-                "lamps_crystals", "lamps_windows", "lamps_plants", "halos" }, nullptr },
-            { "Spells & Abilities", { "spell_light", ">spell_reach" }, {}, nullptr } } },
+            { "Sun & Moon", { "sun_own", ">sun_strength", "sun_tilt", "sun_horizon", ">sun_horizon_height", "sun_rock", ">rock_soft" }, nullptr },
+            { "Global Illumination", { "sun_bounce", "bounce_strength", "bounce_sky", "bounce_back", "bounce_colour", "bounce_lamp_strength" }, nullptr },
+            { "Lamps", { "lamps_own", "lamp_strength", "lamps_all", "lamp_reach", "lamp_size", "lamps_far", "lamps_body",
+                         "lamps_crystals", "lamps_windows", "lamps_plants", "halos" }, nullptr },
+            { "Spells & Abilities", { "spell_light", ">spell_reach" }, nullptr } } },
         { "shadows", {
-            { "Sun & Moon Shadows", { "@sun", "sun_soft", ">sun_size" }, {}, nullptr },
-            { "Shadow Darkness", { "sun_darkness" }, { "sun_characters_shade", "paint_shade" }, nullptr },
-            { "Ambient Occlusion", { "ao", ">ao_strength", ">ao_radius" }, {}, nullptr } } },
+            { "Sun & Moon Shadows", { "@sun", "sun_soft", ">sun_size" }, nullptr },
+            { "Shadow Darkness", { "sun_darkness", "sun_characters_shade", "paint_shade" }, nullptr },
+            { "Ambient Occlusion", { "ao", ">ao_strength", ">ao_radius" }, nullptr } } },
         { "brightness", {
-            { "Night & Dark Places", { "night", "min_light", "cave_light" }, {}, nullptr },
-            { "Characters", { "traced_bodies", "glow_light" }, {}, nullptr } } },
+            { "Night & Dark Places", { "night", "min_light", "cave_light" }, nullptr },
+            { "Characters", { "traced_bodies", "glow_light" }, nullptr } } },
         { "surfaces", {
-            { "Materials", { "material_maps" }, {}, nullptr },
-            { "Reflections", { "traced_shine", ">traced_rough", ">traced_surfaces", "traced_water", ">traced_screen" }, {}, nullptr } } },
+            { "Materials", { "material_maps" }, nullptr },
+            { "Reflections", { "traced_shine", ">traced_rough", ">traced_surfaces", "traced_water", ">traced_screen" }, nullptr } } },
         { "quality", {
-            { "Path Tracing", { "traced_dlss", "traced_bounces" }, { "traced_lamps", "traced_preset", "traced_regen" }, nullptr } } },
+            { "Path Tracing", { "traced_bounces", "traced_lamps", "traced_preset", "traced_regen" }, nullptr } } },
         { "display", {
-            { "Screen", { "vsync", "show_fps", "fps_limit", ">fps_background", "world", "sharpen" }, { "detail", "aniso", "cutscene_speed" }, nullptr },
-            { "Panel", { "panel_size", "panel_lang" }, {}, nullptr } } },
+            { "Screen", { "vsync", "show_fps", "fps_limit", ">fps_background", "world", "sharpen", "detail", "aniso", "cutscene_speed" }, nullptr },
+            { "Panel", { "panel_size", "panel_lang" }, nullptr } } },
         { "dlss", {
-            { "Upscaling", { "upscaler", "dlss", "dlss_effects" }, {}, nullptr },
-            { "Frame Generation", { "framegen", ">framegen_by" }, {}, nullptr } } },
+            { "Upscaling", { "upscaler", "dlss", "dlss_effects" }, nullptr },
+            { "Frame Generation", { "framegen", ">framegen_by" }, nullptr } } },
         { "effects", {
-            { "Light in the Air", { "@effects", "shafts", ">shaft_strength" }, { "mist", "air_fog", "streaks" }, nullptr },
-            { "Glows", { "glows", ">glows_still", "lamp_halos" }, {}, nullptr },
-            { "Cel Shading", { "cel" }, { "cel_outline", "cel_width", "cel_detail", "cel_fade", "cel_shade", "cel_tones" }, nullptr } } },
+            { "Light in the Air", { "@effects", "shafts", ">shaft_strength", "mist", "air_fog", "streaks" }, nullptr },
+            { "Glows", { "glows", ">glows_still", "lamp_halos" }, nullptr },
+            { "Cel Shading", { "cel", "cel_outline", "cel_width", "cel_detail", "cel_fade", "cel_shade", "cel_tones" }, nullptr } } },
+        { "experimental", {
+            { "Lamps", { "lamps_flames" }, "Trials of new features, off at first. They may change or go away." },
+            { "Water", { "water" }, nullptr } } },
         { "checks", {
-            { "Views", { "@checks", "view", "traced_view", "ao_view", "lamps_balls", "material_check" }, {}, nullptr },
-            { "Time of Day", { "sun_stage", ">sun_hour", "sun_run", ">sun_day_minutes" }, {}, nullptr },
-            { "Compare Lighting", { "sun_tuning", "characters_ambient" }, {}, nullptr } } },
+            { "Views", { "@checks", "view", "traced_view", "ao_view", "lamps_balls", "material_check" }, nullptr },
+            { "Time of Day", { "sun_stage", ">sun_hour", "sun_run", ">sun_day_minutes" }, nullptr },
+            { "Compare Lighting", { "sun_tuning", "characters_ambient" }, nullptr } } },
     };
     return list;
 }
@@ -783,7 +789,7 @@ double num(const Values &v, const std::string &key) {
 // The tabs: the word that opens each (/xiris <word>) and its title. Old words open where their settings are now (tab_of).
 const std::vector<Tab> &tabs() {
     static const std::vector<Tab> base = { { "display", "Display" }, { "lighting", "Lighting" }, { "dlss", "Upscaling" },
-        { "effects", "Effects" }, { "checks", "Diagnostics" }, { "vr", "VR", true } };
+        { "effects", "Effects" }, { "checks", "Diagnostics" }, { "experimental", "Experimental" }, { "vr", "VR", true } };
     static std::vector<Tab> cache;
     static unsigned gen = 0;
     return localized(base, cache, gen);
@@ -839,7 +845,7 @@ std::vector<Row> rows(const std::string &tab, const Values &v) {
     using Make = std::vector<Row> (*)(const C &);
     static const std::unordered_map<std::string, Make> build = { { "top", top }, { "display", display }, { "dlss", dlss },
         { "sun", sun }, { "bounce", bounce }, { "shade", shade }, { "lamps", lamps }, { "traced", traced }, { "effects", effects },
-        { "checks", checks }, { "vr", vr } };
+        { "checks", checks }, { "experimental", experimental }, { "vr", vr } };
     const auto lay = layouts().find(tab);
     if (lay == layouts().end() && !build.count(tab)) return {};
     // (the one this card runs: shadow maps in place of rays without them, rays in place of shadow maps without those)
@@ -893,39 +899,23 @@ std::vector<Row> rows(const std::string &tab, const Values &v) {
         };
         if (lit_own && unavailable) list.emplace_back("", state(f(tr("Sun shadows are unavailable. %s"), c.str("state_rt_why", "").c_str())));
         else if (lit_own && !lit) list.emplace_back("", state("Most of these settings need Enhanced Sun & Moon Lighting (Light tab)."));
-        using Keys = std::vector<std::pair<int, std::string>>;   // each key and how far under the one before it
         for (const Section &s : lay->second) {
-            Keys main, fine;
-            const auto take = [&](const std::vector<const char *> &from, Keys &into) {
-                for (const char *k : from) {
-                    int n = 0;
-                    while (k[n] == '>') ++n;
-                    if (shown(k + n)) into.emplace_back(n, k + n);
-                }
-            };
-            take(s.main, main), take(s.fine, fine);
-            if (main.empty() || fine.size() < 3) main.insert(main.end(), fine.begin(), fine.end()), fine.clear();
-            if (main.empty()) continue;
+            std::vector<std::pair<int, std::string>> keys;   // each key and how far under the one before it
+            for (const char *k : s.keys) {
+                int n = 0;
+                while (k[n] == '>') ++n;
+                if (shown(k + n)) keys.emplace_back(n, k + n);
+            }
+            if (keys.empty()) continue;
             list.emplace_back("", heading(s.title));
             if (s.note) list.emplace_back("", state(s.note));
-            const auto put = [&](const Keys &keys, bool in_fold) {
-                for (const auto &[n, key] : keys) {
-                    Entry &e = by_key[key];
-                    for (Row &r : e.rows) {
-                        if (!r.key.empty()) r.indent = n;
-                        r.fine = in_fold;
-                        list.emplace_back(e.from, std::move(r));
-                    }
+            for (const auto &[n, key] : keys) {
+                Entry &e = by_key[key];
+                for (Row &r : e.rows) {
+                    if (!r.key.empty()) r.indent = n;
+                    list.emplace_back(e.from, std::move(r));
                 }
-            };
-            put(main, false);
-            if (fine.empty()) continue;
-            int moved = 0;
-            for (const auto &k : fine) moved += changed(v, k.second);
-            R fold = row(Kind::Fold, "fold_" + tab + "_" + s.title, "", "");
-            fold.label = moved ? f(tr("Fine-tune (%d more, %d changed)"), int(fine.size()), moved) : f(tr("Fine-tune (%d more)"), int(fine.size()));
-            list.emplace_back("", std::move(fold));
-            put(fine, true);
+            }
         }
     }
     const bool maps = c.maps();
@@ -935,7 +925,7 @@ std::vector<Row> rows(const std::string &tab, const Values &v) {
         if (r.kind == Kind::State && r.label.empty()) continue;
         // (in the headset: what it turns off greyed, with why on its line; the headset's own settings need the renderer's)
         // Rows marked any_card work on any card, with or without our own light: greyed by none of the makers' rules.
-        const bool needs_own = from == "bounce" || from == "shade" || from == "lamps" || from == "traced";
+        const bool needs_own = from == "bounce" || from == "shade" || from == "lamps" || from == "traced" || from == "experimental";
         const bool air = r.key == "shafts" || r.key == "shaft_strength" || r.key == "mist" || r.key == "air_fog" || r.key == "streaks";
         const bool soft = r.key == "sun_soft" || r.key == "sun_size";
         const bool missing = features && ((soft && !(features & look::SunSoft))
@@ -957,7 +947,7 @@ std::vector<Row> rows(const std::string &tab, const Values &v) {
     for (size_t i = 1; i < out.size(); ++i) {
         const Row &a = out[i - 1];
         Row &b = out[i];
-        b.pair = a.kind == Kind::Toggle && b.kind == Kind::Toggle && !a.pair && a.indent == b.indent && a.fine == b.fine &&
+        b.pair = a.kind == Kind::Toggle && b.kind == Kind::Toggle && !a.pair && a.indent == b.indent &&
             a.note.empty() && b.note.empty();
     }
     return out;
@@ -976,10 +966,10 @@ const std::vector<std::string> &order() {
         "sun_rock", "rock_soft", "sun_size", "sun_soft", "sun_maps", "sun_horizon_height", "sun_horizon", "sun_tilt", "night",
         "bounce_strength", "bounce_sky", "bounce_back", "bounce_colour", "bounce_lamp_strength",
         "cave_light", "min_light", "glow_light", "sun_bounce", "lamp_strength", "lamp_reach", "lamp_size", "lamps_far",
-        "lamps_body", "lamps_plants", "lamps_crystals", "lamps_windows", "lamps_all",
+        "lamps_body", "lamps_plants", "lamps_crystals", "lamps_windows", "lamps_all", "lamps_flames", "water",
         "lamps_own", "ao_strength", "ao_radius", "dlss_effects",
         "traced_bounces", "traced_bodies", "traced_lamps", "traced_preset", "traced_shine", "traced_rough",
-        "traced_dlss", "traced", "spell_light", "spell_reach", "paint_shade", "air_fog", "streaks", "halos", "mist",
+        "traced", "spell_light", "spell_reach", "paint_shade", "air_fog", "streaks", "halos", "mist",
         "traced_surfaces", "traced_screen", "traced_water", "traced_regen", "material_maps", "ao", "shaft_strength", "shafts",
         "glows_still", "glows", "lamp_halos", "sun_own",
         "sun_strength", "sun_darkness", "sun_characters_shade", "sun", "upscaler", "dlss", "vr_dlss", "vr_edge", "vr_spacewarp", "framegen_by",

@@ -141,6 +141,29 @@ namespace xi12::native
 	}
 	static float f32(DWORD v) { float f; memcpy(&f, &v, 4); return f; }
 
+	// Your character's Invisible as the game holds it, for the log (issue 98): the entity's status word (+0x128 in the
+	// local client, bit 0x40 Invisible), and on its body (the actor) what the game's Invisible step (0x10097400) sets and
+	// what decides whether and how the body is drawn: the colour whose alpha is the see-through (+0x660: 0x27 for your
+	// character, 0 for others, 0x80 none), the refraction bit (+0x734 bit 1), the word that step waits on (+0x84), the
+	// arrival and near-camera fades (+0x59C, +0x664), the game's hide word (+0xB2) and its last on-screen test (+0x9F4).
+	struct InvisibleState { uint32_t status, colour, bits, waits, hide, tested; float arrival, near_camera; uintptr_t actor; };
+	static bool read_invisible_state(uintptr_t entity, uint32_t status_offset, uint8_t actor_offset, InvisibleState &s)
+	{
+		__try {
+			s.status = *reinterpret_cast<const uint32_t *>(entity + status_offset);
+			s.actor = *reinterpret_cast<const uintptr_t *>(entity + actor_offset);
+			if (!s.actor) return true;
+			s.colour = *reinterpret_cast<const uint32_t *>(s.actor + 0x660);
+			s.bits = *reinterpret_cast<const uint32_t *>(s.actor + 0x734);
+			s.waits = *reinterpret_cast<const uint32_t *>(s.actor + 0x84);
+			s.hide = *reinterpret_cast<const uint16_t *>(s.actor + 0xb2);
+			s.tested = *reinterpret_cast<const uint32_t *>(s.actor + 0x9f4);
+			s.arrival = *reinterpret_cast<const float *>(s.actor + 0x59c);
+			s.near_camera = *reinterpret_cast<const float *>(s.actor + 0x664);
+			return true;
+		} __except (EXCEPTION_EXECUTE_HANDLER) { return false; }
+	}
+
 	static UINT index_count(D3DPRIMITIVETYPE t, UINT prims)
 	{
 		switch (t)
@@ -735,6 +758,14 @@ namespace xi12::native
 				r_.frame_times->clock({arc.in, arc.used, environment_.continuous_state(), arc.calls, arc.smoothed, arc.passed});
 			}
 			framegen_control();   // (frame generation's presenter on or off with its setting)
+			// Alt-tab in the log (issue 56: lost devices on AMD cards around it, with frame generation on).
+			// (minimised kept apart: with no other window to take its place, a minimised game can stay the foreground one)
+			if (const int place = IsIconic(r_.hwnd) ? 2 : GetForegroundWindow() == r_.hwnd ? 0 : 1; place != window_place_) {
+				window_place_ = place;
+				static const char *const words[] = {"the game in front", "another window in front", "the game minimised"};
+				log("native: window: %s (frame %llu, frame generation %s)", words[place], static_cast<unsigned long long>(r_.frame),
+					presenter_.running() ? "on" : "off");
+			}
 			{
 				HitchScope hitch(g_hitch.present);
 				if (presenter_.running()) framegen_present(bb, producer);
@@ -773,6 +804,7 @@ namespace xi12::native
 					frame_entity = entries[player_index_];
 				}
 			}
+			invisible_step(frame_entity);
 			look_frame_end();
 			hitch_frame_end(r_.frame - 1, r_.frame_times.get());   // (present counted the frame on)
 			if (environment_installed_)
@@ -1014,6 +1046,7 @@ namespace xi12::native
             if(!covered)return false;
             const auto result=ActorHandoff::scene_body_pose(self,actor,body,look,s.actor_color.body_model(),s.actor_color.body_triangles());
             s.actor_color.body_result(result);
+            if(actor==invisible_watch_.actor && result) invisible_watch_.ours_frame=r_.frame;
             if(result==1)s.registry.actor_native_pose(actor,self);
             // The game's body draw is skipped: turn the body's aura outline as that draw would have.
             if(result)ActorHandoff::scene_aura_step(actor);
@@ -1062,6 +1095,7 @@ namespace xi12::native
 #endif
         void scene_actor_body_scope(uintptr_t actor,const float *position,const float *direction,uint32_t body,uint32_t look,uint32_t color) {
             body_scope_actor_=actor;   // the game's draws of this body, until the scope ends (actor 0), take their sun share
+            if(actor && actor==invisible_watch_.actor) { invisible_watch_.drawn_frame=r_.frame; invisible_watch_.draw_colour=color; }
             if(!scenery_) return;
             auto &s=*scenery_;
 #ifdef XI12_SCENE_DEBUG
@@ -2658,6 +2692,7 @@ namespace xi12::native
 					sun_fixed_kept_ ? look_used_.cave_light : 1.f,sun_areas_);
 				s.color.sun_shape(sun_fade_,sun_ray_shaped_ ? sun_ray_ : nullptr);
 				s.color.sun_lamp_points(&frame_lamp_lookup_,lamps_marked_);
+				s.color.water_on(look_used_.water!=0);
 				s.color.sun_paint(sun_targets_.paint(r_.frame) ? sun_targets_.paint_view() : D3D12_CPU_DESCRIPTOR_HANDLE{});
 			}
 			const bool rendered=!draw_flat || s.color.render(s.registry,color,depth,vp,eye,&light,view,look_main_shift());
@@ -4810,6 +4845,8 @@ namespace xi12::native
 				effect_light_note(primitive_count);
 			if (effect_crystal_ >= 0 && !independent_view_target_ && !ui_count_ && rt_->img == world_picture_)
 				effect_crystal_note(primitive_count);   // (a glowing crystal's colour, for its light: look_helper.inl)
+			if (effect_flame_ >= 0 && !independent_view_target_ && !ui_count_ && rt_->img == world_picture_)
+				effect_flame_note();   // (a flame or lamp as the game draws it, for its light: lamps_flames)
 
 			// vertex input and shaders
 			const VertexDecl *decl = nullptr;
@@ -5137,6 +5174,14 @@ namespace xi12::native
 				if (k.zenable)   // with depth off, write, function and bias don't change anything
 				{
 					k.zwrite = rs_[D3DRS_ZWRITEENABLE] ? 1 : 0;
+					// The game's heat haze and distortions: its copy of the world (a picture it rendered into) drawn back
+					// over the scene as a blended fan, with the alpha test off and depth writing on. The fan is air, not
+					// a surface: left in the depth, everything that reads it took the fan for a wall a few units away
+					// (light shafts stopped there: a dark diamond in the sky behind a brazier's flame). It writes none.
+					if (k.zwrite && rs_[D3DRS_ALPHABLENDENABLE] && !rs_[D3DRS_ALPHATESTENABLE] &&
+						(rt_->img == world_picture_ || (stereo_.mode && rt_ == stereo_scene_.Get())))
+						if (const Image *shown = image_of(tex_[0]); shown && shown->rt)
+							k.zwrite = 0;
 					k.zfunc = static_cast<uint8_t>(rs_[D3DRS_ZFUNC]);
 					k.zbias = static_cast<int8_t>(rs_[D3DRS_ZBIAS] & 0x1F);
 				}
@@ -6198,6 +6243,62 @@ namespace xi12::native
 		PadSearch pad_search_;
 		GameTime game_time_;
 		uint32_t player_id_ = 0, player_index_ = 0;   // your character as last named outside an event (Present)
+		// Your character's Invisible (invisible_step): its body, the frame the game last drew it (and that draw's colour)
+		// and the frame XIris drew it in the game's place; while Invisible, the frame and time its body was first missed.
+		struct {
+			uintptr_t actor = 0; bool on = false; uint32_t colour = 0, draw_colour = 0;
+			uint64_t drawn_frame = UINT64_MAX, ours_frame = UINT64_MAX, missed_frame = UINT64_MAX;
+			ULONGLONG missed_ms = 0; bool missed_logged = false;
+		} invisible_watch_;
+		// Once a frame at Present, for your character's entity (0: not known): a line when Invisible begins or ends, when the
+		// game changes its see-through colour meanwhile, and when its body goes undrawn for a second or more while Invisible
+		// and when it is drawn again. Lines only on those changes: nothing while Invisible is off.
+		void invisible_step(uintptr_t entity) {
+			auto &w = invisible_watch_;
+			const auto *registry = scene_registry;
+			InvisibleState s{};
+			if (!entity || !registry || !registry->entity_layout.invisible || !environment_.players().actor ||
+				!read_invisible_state(entity, registry->entity_layout.invisible, environment_.players().actor, s) || !s.actor)
+				return;   // (between zones: no body; the state is taken up again with the next one)
+			const bool on = (s.status & 64) != 0;
+			if (s.actor != w.actor) {   // a new body (a zone change, a model reload): Invisible's state carries on
+				if (w.actor && w.on && on)
+					log("native: your character's Invisible: its body was replaced (frame %llu)", static_cast<unsigned long long>(r_.frame - 1));
+				w.actor = s.actor; w.drawn_frame = w.ours_frame = UINT64_MAX; w.missed_frame = UINT64_MAX; w.missed_logged = false;
+			}
+			const uint64_t shown = r_.frame - 1;   // (Present has counted the frame on)
+			const bool drawn = w.drawn_frame == shown, ours = w.ours_frame == shown;
+			char state[256];
+			snprintf(state, sizeof state, "status=%08X colour=%08X refraction=%u waits=%08X arrival=%.3f near=%.3f hide=%04X "
+				"tested=%u drawn=%s draw_colour=%08X", s.status, s.colour, (s.bits >> 1) & 1, s.waits, s.arrival, s.near_camera,
+				s.hide, s.tested, ours ? "by XIris" : drawn ? "by the game" : "no", w.draw_colour);
+			if (on != w.on) {
+				log("native: your character's Invisible %s (frame %llu): %s", on ? "began" : "ended",
+					static_cast<unsigned long long>(shown), state);
+				w.on = on; w.colour = s.colour; w.missed_frame = UINT64_MAX; w.missed_logged = false;
+				return;
+			}
+			if (!on) return;
+			if (s.colour != w.colour) {
+				log("native: your character's Invisible: the game changed its colour from %08X (frame %llu): %s", w.colour,
+					static_cast<unsigned long long>(shown), state);
+				w.colour = s.colour;
+			}
+			const auto now = GetTickCount64();
+			if (!drawn && !ours) {
+				if (w.missed_frame == UINT64_MAX) { w.missed_frame = shown; w.missed_ms = now; }
+				else if (!w.missed_logged && now - w.missed_ms >= 1000) {
+					log("native: your character's Invisible: its body has not been drawn for 1 s (since frame %llu): %s",
+						static_cast<unsigned long long>(w.missed_frame), state);
+					w.missed_logged = true;
+				}
+			} else if (w.missed_frame != UINT64_MAX) {
+				if (w.missed_logged)
+					log("native: your character's Invisible: its body is drawn again after %.1f s (frame %llu): %s",
+						double(now - w.missed_ms) / 1000, static_cast<unsigned long long>(shown), state);
+				w.missed_frame = UINT64_MAX; w.missed_logged = false;
+			}
+		}
         VrNames vr_names_;
         VrCursor vr_cursor_;
         bool vr_cursor_installed_=false,vr_cursor_draw_=false;

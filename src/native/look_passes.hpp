@@ -44,9 +44,11 @@ public:
                 const float *tint = nullptr, float sharpen = 0.f,   // sharpen: after DLSS, 0 to 1 (1:1 only)
                 const D3D12_CPU_DESCRIPTOR_HANDLE *layers = nullptr, const MovedNames *moved = nullptr,
                 const Outline *outline = nullptr);
-    // DLSS's effects mask into `target` (R8): where `after` differs from `before` (both the world picture's size), times `gain`.
+    // DLSS's effects mask into `target` (R8): where `after` differs from `before` (both the world picture's size), times `gain`;
+    // none where `depth` (the world's, of the size given; null: not asked) holds nothing: the sky.
     bool mask(D3D12_CPU_DESCRIPTOR_HANDLE target, UINT width, UINT height, D3D12_CPU_DESCRIPTOR_HANDLE after,
-              D3D12_CPU_DESCRIPTOR_HANDLE before, float gain);
+              D3D12_CPU_DESCRIPTOR_HANDLE before, float gain, const D3D12_CPU_DESCRIPTOR_HANDLE *depth = nullptr,
+              UINT depth_width = 0, UINT depth_height = 0);
     void depth(D3D12_CPU_DESCRIPTOR_HANDLE target, UINT width, UINT height, D3D12_CPU_DESCRIPTOR_HANDLE world_depth,
                UINT world_width, UINT world_height);
     // Frame generation's interface into `target` (a made frame at the window's size): `finished`, the frame as it goes to
