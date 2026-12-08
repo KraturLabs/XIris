@@ -273,10 +273,21 @@ OwnOut ps_sun_own(OwnVertex o) {
  [branch] if(maps.x>0) map_rough=mat_rm.SampleGrad(sampler0,o.v.uv,du1,du2).r;
  uint2 cell=0;
  [branch] if(maps.w!=0) {
-  // The base texture wraps, except for clamped scenery. Point-load the matching cell and preserve hard material edges.
+  // The base texture wraps, except for clamped scenery. The matching cell's kind stays hard (the check view); its
+  // roughness blends between the four nearest cells' centres (hard, each cell showed as a square of shine on the ground).
   const float2 uv=maps.w<0 ? saturate(o.v.uv) : frac(o.v.uv);
-  int2 at=min(int2(uv*32),31); at.y+=(int(abs(maps.w))-1)*32;
-  cell=uint2(mat_rm.Load(int3(at,0)).ra*255+.5);
+  const int top=(int(abs(maps.w))-1)*32;
+  const int2 at=min(int2(uv*32),31);
+  cell.y=uint(mat_rm.Load(int3(at.x,at.y+top,0)).a*255+.5);
+  const float2 f=uv*32-.5,w=f-floor(f);
+  int2 lo=int2(floor(f)),hi=lo+1;
+  if(maps.w<0) { lo=clamp(lo,0,31); hi=clamp(hi,0,31); } else { lo&=31; hi&=31; }
+  // (an unassigned cell takes the texture's label, or the pack's typical 0.42 without one: what the shine reads for it)
+  const float4 rs=float4(mat_rm.Load(int3(lo.x,lo.y+top,0)).r,mat_rm.Load(int3(hi.x,lo.y+top,0)).r,
+                         mat_rm.Load(int3(lo.x,hi.y+top,0)).r,mat_rm.Load(int3(hi.x,hi.y+top,0)).r);
+  const float4 q=rs>0 ? rs : (maps.z>0 ? maps.z/255 : .42);
+  const float r=lerp(lerp(q.x,q.y,w.x),lerp(q.z,q.w,w.x),w.y);
+  cell.x=max(uint(r*255+.5),1u);
  }
  // The triangle's own plane (every lane of the quad lies on it), turned to the side the camera sees.
  float3 n=cross(dp2,dp1);
