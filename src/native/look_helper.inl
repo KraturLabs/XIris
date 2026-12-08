@@ -20,6 +20,7 @@ FramePresenter presenter_;
 Microsoft::WRL::ComPtr<IDirect3DTexture8> framegen_real_[FramePresenter::kSlots], framegen_made_[FramePresenter::kSlots][look::max_between];
 bool framegen_failed_=false;        // the presenter could not start: not tried again until the setting changes
 unsigned framegen_made_frame_=0;    // the made frames the last frame showed (the limit holds the game at 1 / (this + 1) then)
+bool window_front_=true;            // the game's window in front at the last Present (its changes logged: issue 56)
 unsigned framegen_count_=0;         // the made frames this frame's hand-off asked for (Slot::between)
 bool framegen_cut_=false;           // this frame's hand-off starts its motion afresh: nothing to show between
 UINT helper_between_more_srv_[look::max_between-1]{UINT_MAX,UINT_MAX};   // 3x and 4x: the generation's other made frames
