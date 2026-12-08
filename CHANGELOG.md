@@ -14,8 +14,11 @@
   - Where the weather turns a zone between sunlight and cave light (Sealion's Den), the change is smooth: shadows fade
     out, and fade back in over about 2 seconds when the sun returns.
   - Minimum Brightness still works everywhere.
-- In caves under Shadow Maps (Gusgen Mines, for one), lamps and torches now light characters as they light the walls.
-  Before, characters there had only the game's light.
+  - Under Shadow Maps the slider needs Enhanced Sun & Moon Lighting on. It then sets how much of the game's own light
+    a cave keeps, on characters too.
+- In caves under Ray Tracing with Global Illumination (GI) off (Gusgen Mines, for one), Ray-Traced Lamps now light
+  characters as they light the walls. Before, characters there had only the game's light. With GI on, and outside
+  caves, they already did.
 - Cave rock keeps its rough surface under ray tracing and path tracing. Rock and walls lit mostly by XIris looked
   smooth; the game's own surface detail shows again (Fei'Yin's rock pillars keep their mottling).
 
