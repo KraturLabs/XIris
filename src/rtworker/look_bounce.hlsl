@@ -1217,10 +1217,11 @@ bool truth_pixel(uint2 px, inout uint rng, uint bounces, bool cached, out float3
         // The game's own light made ours: a closed-in spot sends it as the meters' spots do (spot_light), not as its colour
         // reflects it. (Without it a cave the meters held lit went black: the least light, measured against the meters,
         // added nothing, and the meters' light came only after the last bounce, through the dark rock's colour.)
+        float3 given = 0;
         if (tune.y > 0 && any(s.fill)) {
             float open_here;
             const float4 m = bounce_read(at, facing, side, open_here);
-            bounced += through * max(fill_given(facing, s.colour, s.fill, m, open_here), 0);
+            given = fill_given(facing, s.colour, s.fill, m, open_here);
             // ... and its directional part on this pixel, as a meter takes it (meters()): the first ray's piece's
             // directional game light, from that light's way, where the pixel sees no open sky (a floor under a light
             // from above: all of it)
@@ -1229,11 +1230,14 @@ bool truth_pixel(uint2 px, inout uint rng, uint bounces, bool cached, out float3
                            float3((s.fill.y >> 16) & 31, (s.fill.y >> 21) & 63, s.fill.y >> 27) / float3(31, 63, 31) * 2 *
                            max(dot(n, bounce_unoct(float2(s.fill.y & 255, (s.fill.y >> 8) & 255) / 255 * 2 - 1)), 0);
         }
-        through *= s.colour;
         float3 here = truth_direct(at, facing, side, off, false, 0, false, rng);
         if (cached && k + 1 == bounces)   // every bounce after this one, as the meters there hold it
             here += sun_colour.w * bounce_read(at, facing, side).rgb;
-        bounced += through * here;
+        // What the spot reflects and the game's light it gives, together, never below none, as a meter's spot sends them
+        // (spot_light): the given light takes off the game's directional light the spot already reflects from the
+        // meters. (Each clamped apart, that light came twice: Fei'Yin a fifth brighter than ray tracing.)
+        bounced += through * max(s.colour * here + given, 0);
+        through *= s.colour;
     }
     // Contact shading on all the bounced light, as ray tracing takes it off all but the sun; never on the sun, moon or
     // lamps on the pixel itself (`direct`, `sunlit`). (On the meters' share alone, covered streets' corners hardly changed:
