@@ -582,7 +582,7 @@ int main() {
         if (s.empty()) return true;
         static const std::set<std::string> exact = {
             "VR", "English", "DLAA", "NVIDIA DLSS", "AMD FSR", "NVIDIA DLSS / DLAA", "VR DLSS / DLAA", "AMD Ray Regeneration",
-            "2x", "3x", "4x", "30", "60", "90", "120", "144", "165", "240", "360",
+            "2x", "3x", "4x", "30", "60", "90", "120", "144", "165", "240", "360", "64", "128", "256", "512",
             "15 FPS", "30 FPS", "60 FPS",
             "50%", "60%", "70%", "75%", "80%", "90%", "100%", "110%", "125%", "150%", "175%", "200%",
             "%.0f%%", "%+.0f%%", "%.1f", "%.0f"

@@ -55,7 +55,7 @@ static void __cdecl effect_order_dispatch(uintptr_t element) {
     if(flare)self.begin_eye_flare();
     self.native_flare_drawing_=flare;
     ++self.effect_scope_;   // (DLSS's effects mask: an effect draws)
-    const uint32_t prior_light=self.effect_light_enter(element);   // (light from spells and abilities)
+    const auto prior_light=self.effect_light_enter(element);   // (light from spells and abilities)
     const int32_t prior_crystal=self.effect_crystal_enter(element);   // (a glowing crystal's colour, for its light)
     const int32_t prior_flame=self.effect_flame_enter(element);   // (a flame or lamp as the game draws it, for its light: lamps_flames)
     const bool prior_halo=self.lamp_halo_hidden_;
@@ -69,7 +69,7 @@ static void __cdecl effect_order_dispatch(uintptr_t element) {
     self.lamp_halo_hidden_=prior_halo;
     self.effect_flame_=prior_flame;
     self.effect_crystal_=prior_crystal;
-    self.effect_light_kind_=prior_light;
+    self.effect_light_leave(prior_light);
     --self.effect_scope_;
     self.native_flare_drawing_=false;
     if(flare)self.draw_eye_flare(element);

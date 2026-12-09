@@ -1492,6 +1492,13 @@ int main() {
         CHECK(look_apply_command(w, "traced shine 0") && look_apply_command(w, "traced rough 0.35") && look_apply_command(w, "traced lamps 1") &&
               look_apply_command(w, "traced preset default") && look_apply_command(w, "traced view off") && look_apply_command(w, "traced characters 1") &&
               look_apply_command(w, "lamps spells 1") && look_apply_command(w, "lamps spellreach 7"));
+        // Weapon glows' light (issue 135): on at full by default, 0 to 3, reported.
+        CHECK(LookOptions{}.weapon_light == 1.f && look_apply_command(w, "lamps weapons 0.5") && w.weapon_light == 0.5f &&
+              !look_apply_command(w, "lamps weapons 4") && look_values(w).find("\nweapon_light=0.500\n") != std::string::npos &&
+              look_apply_command(w, "lamps weapons 0") && w.weapon_light == 0.f && look_apply_command(w, "lamps weapons 1"));
+        CHECK(LookOptions{}.spell_most == 512.f && look_apply_command(w, "lamps spellmost 128") && w.spell_most == 128.f &&
+              !look_apply_command(w, "lamps spellmost 32") && !look_apply_command(w, "lamps spellmost 1024") &&
+              look_values(w).find("\nspell_most=128.000\n") != std::string::npos && look_apply_command(w, "lamps spellmost 512"));
         CHECK(start.bodies_pixel == 1 && LookOptions{}.bodies_pixel == 0 && look_apply_command(w, "sun pixel off") && w.bodies_pixel == 0 &&
               look_values(w).find("\nbodies_pixel=0\n") != std::string::npos && look_apply_command(w, "sun pixel on"));
         CHECK(start.dlss_effects == 1 && LookOptions{}.dlss_effects == 0 && look_apply_command(w, "dlss effects off") && w.dlss_effects == 0 &&
