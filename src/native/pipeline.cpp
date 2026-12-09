@@ -470,6 +470,8 @@ cbuffer VSCommon : register(b3) {
 				s << " float3 ours = 0;\n";
 			if (pixel)
 				s << " float pp_inside = 0;\n";
+			if (lamp_surface)   // (the target flash under path tracing: how much brighter the game's flash makes this light)
+				s << " float flash_boost = 0;\n";
 			s << " int nl = (int)misc.y;\n"
 				 " [loop] for (int li = 0; li < nl; ++li) {\n"
 				 "  Light L = lights[li]; float att = 1; float3 ld;\n"
@@ -505,8 +507,9 @@ cbuffer VSCommon : register(b3) {
 				     "   float inside = closed.x > 0 ? bounce_closed(met, sky, closed.x) : 0;\n"
 				     "   float3 flat = met.a * global_ambient.rgb, peak = amb - global_ambient.rgb + min(1, 220.0 / 255 * body.x); amb += (lerp(max(max(met.rgb * bounce.y, least.rgb) * body.x * body.z, bounce.z * flat), flat, body.y) - flat) * (1 - inside);\n"
 				     // (the target flash, as the game pulls its flat light toward 220, times the body's light factor, by the flash's
-				     // strength; under path tracing (body.w negative) the picture at the peak, path tracing keeping that share of it)
-				     "   amb = lerp(amb, peak, body.w < 0 ? 1 : body.w);\n"
+				     // strength; under path tracing (body.w negative) none: path tracing lights it, so mirrors never show it)
+				     "   amb = lerp(amb, peak, max(body.w, 0));\n"
+				  << (lamp_surface ? "   flash_boost = -min(body.w, 0) * max(dot(peak, 1) / max(dot(amb, 1), 1e-3) - 1, 0);\n" : "")
 				  << (term ? "   dif -= inside * ours; sun_dif *= 1 - inside; sun_spe *= 1 - inside;\n" : "")
 				  << (pixel ? "   pp_inside = inside;\n" : "") << " }\n";
 			if (pixel)   // the sums without the directional lights, unsaturated: the pixel shader adds them and saturates
@@ -526,9 +529,9 @@ cbuffer VSCommon : register(b3) {
 			if (term)
 				s << " o.shadow_pos = 0;\n";
 			// (a body's own brightness factor, body.x, as the game gives its lights; w: the share of its light path tracing
-			// keeps as drawn: a glowing body's own light, body.y, or a target's flash, body.w)
+			// keeps as drawn, a glowing body's own light, body.y; or, negative, a target's flash under path tracing, body.w)
 			if (lamp_surface)
-				s << " o.lamp_unit = float4(0.25 * md.rgb * misc.z * body.x, max(body.y, abs(body.w))); o.lamp_n = N;\n";
+				s << " o.lamp_unit = float4(0.25 * md.rgb * misc.z * body.x, body.y > 0 ? body.y : -flash_boost); o.lamp_n = N;\n";
 		}
 		else
 		{
@@ -763,7 +766,8 @@ cbuffer VSCommon : register(b3) {
 		// (so the fog's share is in it: 255; measured from black, where no stage caps a colour), laid over by the pass's
 		// alpha as its colour is; and its smooth normal (view space). The top byte: 255, a fading body's (FADED) 254, by
 		// which path tracing leaves its pixels as the picture has them (what is behind shows through it), and a glowing
-		// body's 128 + 125 times the share of its light that is its own (look_bounce.hlsl keeps that share of the picture's).
+		// body's 128 + 125 times the share of its light that is its own (look_bounce.hlsl keeps that share of the picture's);
+		// a flashing target's under path tracing 1 + 63 times how much brighter the flash makes its light, up to twice (look_bounce.hlsl).
 		const bool lamp_surface = (k.stage_misc[0] & 128) != 0;
 		const bool over = k.blend && k.src == D3DBLEND_SRCALPHA && k.dst == D3DBLEND_INVSRCALPHA && k.op == D3DBLENDOP_ADD;
 		s << " return cur;\n}\n";
@@ -813,7 +817,7 @@ cbuffer VSCommon : register(b3) {
 				 " const float3 ln = dot(i.lamp_n, i.lamp_n) > 0 ? normalize(i.lamp_n) : float3(0, 0, -1);\n"
 				 " o.lamps = uint2(lq.x | (lq.y << 8) | (lq.z << 16) | "
 			  << ((k.ff_vs & FFVS_SUN_TERM_FADED) ? "0xFE000000u"
-			      : "(i.lamp_unit.w > 0 ? (128u + uint(round(saturate(i.lamp_unit.w) * 125))) << 24 : 0xFF000000u)")
+			      : "(i.lamp_unit.w > 0 ? (128u + uint(round(saturate(i.lamp_unit.w) * 125))) << 24 : i.lamp_unit.w < 0 ? (1u + uint(round(saturate(-i.lamp_unit.w / 2) * 126))) << 24 : 0xFF000000u)")
 			  << ", oct16(ln));\n";
 		s << " return o;\n}\n";
 	}
