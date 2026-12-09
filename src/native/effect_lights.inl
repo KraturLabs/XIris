@@ -397,7 +397,8 @@ bool effect_draw_colour(float colour[3],float &amount,float &corner_alpha) {
 }
 // Into the hand-off's lamps, after the lamps and torches, the nearest the camera first (where the lamps leave too little
 // room): each as a spell's light (kind 3: a ball of light on the characters within it, look_lamps.hlsli's spell_ball),
-// its colour kept and its strength by what was drawn there (1 at the most), times its dial (a weapon's glow:
+// a weapon's glow as a light of our own (kind 2: its point is inside its wielder, and a ball lit the wielder whole in the
+// glow's colour, Ukonvasara's a solid red: it lights what is around them), its colour kept and its strength by what was drawn there (1 at the most), times its dial (a weapon's glow:
 // weapon_light; else spell_light); its light reaches `spell_reach` units.
 void effect_lights_slot(look::Slot &slot) {
     if(effect_lights_frame_!=r_.frame || effect_lights_.empty() || !(slot.lamp_gain>0 || slot.lamp_direct>0) || !effect_lights_wanted()) return;
@@ -415,7 +416,7 @@ void effect_lights_slot(look::Slot &slot) {
         glows+=l.source!=0;
         const uint32_t i=slot.lamp_count++;
         slot.lamp[i]={{l.at[0],l.at[1],l.at[2]},look_used_.spell_reach,{l.colour[0]*power,l.colour[1]*power,l.colour[2]*power},0.3f};
-        slot.lamp_kinds[i/16]|=3u<<(2*(i%16));
+        slot.lamp_kinds[i/16]|=(l.source ? 2u : 3u)<<(2*(i%16));
         ++added;
     }
     effect_light_most_=(std::max)(effect_light_most_,added);
