@@ -43,6 +43,7 @@
 #include "shutdown_diagnostics.hpp"
 #include "rt_service.hpp"
 #include "rt_assets.hpp"
+#include "effect_kinds.hpp"   // (which effects give light: effect_lights.inl)
 #include "rt_pack.hpp"   // (rt_texture_colour: an effect texture's mean colour, effect_lights.inl)
 #include "look_sun.hpp"
 #include "sun_bodies.hpp"
