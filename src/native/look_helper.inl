@@ -2609,9 +2609,11 @@ void framegen_present(Image *bb, VrProducer *producer) {
             for (unsigned j=0;moving && j<steps.count;++j) { moved.shift[j][0]=share*steps.shift[j][0]; moved.shift[j][1]=share*steps.shift[j][1]; }
             LookPasses::Outline outline{};   // (a made frame: the real frame's shapes, moved back along the motion as its picture)
             const bool outlined=cel_inputs(outline,share);
+            D3D12_CPU_DESCRIPTOR_HANDLE body_view{};
+            const D3D12_CPU_DESCRIPTOR_HANDLE *body=body_layer_view(body_view);   // (an Invisible body stays where it was)
             look_passes_.window(made.rtv_handle(this,0),w,h,r_.srv_cpu.at(between_srv[i]),helper_result_[0],helper_result_[1],
                 layer ? &names : nullptr,look_used_.resize!=0,nullptr,look_used_.sharpen,layers ? over : nullptr,moving ? &moved : nullptr,
-                outlined ? &outline : nullptr);
+                outlined ? &outline : nullptr,body);
             r_.transition(between,*between_state[i],D3D12_RESOURCE_STATE_COMMON);
             if (!layers) {   // the difference mask: the real frame's pixels wherever they differ from the window image under them
                 r_.transition(bb->res,bb->state,D3D12_RESOURCE_STATE_PIXEL_SHADER_RESOURCE);

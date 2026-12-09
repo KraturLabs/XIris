@@ -311,7 +311,7 @@ namespace xi12::native
 			pad_search_.shutdown();
 			remove_zone_gap_guard();
 			game_time_.shutdown();
-			window_image_.Reset(); names_layer_.Reset(); names_depth_.destroy(this); proxy_depth_.destroy(this);
+			window_image_.Reset(); names_layer_.Reset(); body_layer_.Reset(); names_depth_.destroy(this); invisible_depth_.destroy(this); proxy_depth_.destroy(this);
 			motion_teardown();
 			vr_ui_target_.Reset();
 			vr_ui_candidate_.Reset();
@@ -1384,8 +1384,9 @@ namespace xi12::native
 			if(effects && !capture_actor_refraction(view,current))return false;
 			const auto &target = view.target;
 			// An Invisible body (issue 98) goes over the finished light: drawn against a copy of the world's depth, writing
-			// neither that depth nor the sun's pictures (what is behind it is lit as if it were not there), and laid into the
-			// names layer, which the window pass lays over the helper's picture. Elsewhere (the look off, the eyes, an aura)
+			// neither that depth nor the sun's pictures (what is behind it is lit as if it were not there), and laid into its
+			// own layer, which the window pass lays over the helper's picture with the picture under it frosted (soft: a sharp
+			// shadow's edge behind it no longer cuts across it). Elsewhere (the look off, the eyes, an aura)
 			// the fading path below as before.
 			const bool over = over_light && !aura && over_light_depth(target);
 			auto &fade = fade_targets_[uint64_t(target.width) << 32 | target.height];
@@ -1471,7 +1472,7 @@ namespace xi12::native
 			rs_[D3DRS_ALPHAFUNC] = D3DCMP_GREATER; rs_[D3DRS_ALPHAREF] = 0; rs_[D3DRS_ALPHABLENDENABLE] = TRUE;
 			stage[D3DTSS_COLOROP] = stage[D3DTSS_ALPHAOP] = D3DTOP_MODULATE2X;
 			stage[D3DTSS_MAGFILTER] = stage[D3DTSS_MINFILTER] = D3DTEXF_POINT;
-			if (over) {   // premultiplied into the names layer (its pass lays it over that way), stretched to its size
+			if (over) {   // premultiplied into the body layer (the window pass lays it over that way), stretched to its size
 				rs_[D3DRS_SRCBLEND] = D3DBLEND_ONE;
 				auto &premultiply = tss_[1];
 				premultiply[D3DTSS_COLOROP] = D3DTOP_MODULATE;
@@ -1479,10 +1480,10 @@ namespace xi12::native
 				premultiply[D3DTSS_ALPHAOP] = D3DTOP_SELECTARG1; premultiply[D3DTSS_ALPHAARG1] = D3DTA_CURRENT;
 				premultiply[D3DTSS_RESULTARG] = D3DTA_CURRENT;
 				tss_[2][D3DTSS_COLOROP] = tss_[2][D3DTSS_ALPHAOP] = D3DTOP_DISABLE;
-				if (names_target_.width != target.width || names_target_.height != target.height)
+				if (body_target_.width != target.width || body_target_.height != target.height)
 					stage[D3DTSS_MAGFILTER] = stage[D3DTSS_MINFILTER] = D3DTEXF_LINEAR;
 			}
-			const SceneryTarget &onto = over ? names_target_ : target;
+			const SceneryTarget &onto = over ? body_target_ : target;
 			const bool drawn = quad(onto, fade.Get(), 0, 0, float(onto.width), float(onto.height), DWORD(alpha) << 24 | 0x808080u);
 			memcpy(rs_, render, sizeof render);
 			memcpy(tss_, stages, sizeof stages);
@@ -1491,7 +1492,7 @@ namespace xi12::native
 			invalidate_owned_state();
 			return drawn;
 		}
-		// For an Invisible body over the finished light (draw_actor_faded): the names layer open and invisible_depth_ a copy of
+		// For an Invisible body over the finished light (draw_actor_faded): the body layer open and invisible_depth_ a copy of
 		// the world's depth, ready to be drawn against. False: not here (the look off, names in the world picture, an eye,
 		// another depth); the body then takes the ordinary fading path.
 		Image invisible_depth_;
@@ -1499,7 +1500,7 @@ namespace xi12::native
 		{
 			if (target.view_id || stereo_.mode || !look_used_.look || !look_used_.names_after || !world_depth_ || !world_depth_->res ||
 				world_depth_->format != D3DFMT_D24S8 || world_depth_->dsv_handle(this).ptr != target.dsv.ptr ||
-				world_depth_->real_width() != target.width || world_depth_->real_height() != target.height || !begin_names_layer(false))
+				world_depth_->real_width() != target.width || world_depth_->real_height() != target.height || !open_body_layer())
 				return false;
 			if ((invisible_depth_.width != target.width || invisible_depth_.height != target.height || !invisible_depth_.res) &&
 				(invisible_depth_.destroy(this), !invisible_depth_.create(this, target.width, target.height, 1, 1, D3DUSAGE_DEPTHSTENCIL, D3DFMT_D24S8, D3DPOOL_DEFAULT, false)))

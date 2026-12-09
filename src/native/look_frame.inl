@@ -179,7 +179,7 @@ bool look_copy_draw(D3DPRIMITIVETYPE type,UINT prims,const void *data,UINT strid
         if (look_used_.look && world_depth_) motion_frame();   // the world picture is complete here
         helper_handed_=helper_between_shown_=helper_between_made_=framegen_cut_=false; framegen_count_=0;
         if (look_used_.look && look_used_.helper) helper_round_trip();   // out to the helper and back
-        if (look_used_.look && (look_used_.resize || (look_used_.names_after && names_drawn_) || motion_view_srv_.ptr || look_used_.helper || look_used_.cel_outline>0.f || look_used_.cel_shade>0.f))
+        if (look_used_.look && (look_used_.resize || (look_used_.names_after && names_drawn_) || body_drawn_ || motion_view_srv_.ptr || look_used_.helper || look_used_.cel_outline>0.f || look_used_.cel_shade>0.f))
             through_w=make_window_image();
         if (through_w) ++look_final_copies_;
     } else if (after_final_copy_ && window_image_ready_ && src==world_picture_ && rt_->img!=backbuffer_->img &&
@@ -240,8 +240,10 @@ bool make_window_image() {
     const UINT source_h=helper_handed_ ? helper_result_[1] : world_picture_->real_height();
     LookPasses::Outline outline{};
     const bool outlined=!motion_view_srv_.ptr && cel_inputs(outline);
+    D3D12_CPU_DESCRIPTOR_HANDLE body_view{};
+    const D3D12_CPU_DESCRIPTOR_HANDLE *body=motion_view_srv_.ptr ? nullptr : body_layer_view(body_view);
     look_passes_.window(out.rtv_handle(this,0),w,h,world,source_w,source_h,layer ? &names : nullptr,look_used_.resize!=0,nullptr,
-        motion_view_srv_.ptr ? 0.f : look_used_.sharpen,nullptr,nullptr,outlined ? &outline : nullptr);   // (not a check view)
+        motion_view_srv_.ptr ? 0.f : look_used_.sharpen,nullptr,nullptr,outlined ? &outline : nullptr,body);   // (not a check view)
     if (r_.frame_times) { r_.ensure_open(); r_.frame_times->gpu_mark(r_.list,FrameTimes::WindowEnd); }
     if (helper_handed_) r_.transition(helper_out,helper_out_state,D3D12_RESOURCE_STATE_COMMON);
     invalidate_owned_state();
@@ -291,18 +293,10 @@ void look_route_names(const VertexDecl &decl) {
     }
     if (divert) ++look_name_draws_;
 }
-// Once per frame, at the first name draw: the layer cleared, and the names depth filled from the world depth. `depth` false
-// (an Invisible body laid into it before the world is finished, Device::over_light_depth): the layer alone, the depth at
-// the first name draw.
-bool names_depth_ready_=false;
-bool begin_names_layer(bool depth=true) {
-    if (names_drawn_ && (names_depth_ready_ || !depth)) return true;
+// Once per frame, at the first name draw: the layer cleared, and the names depth filled from the world depth.
+bool begin_names_layer() {
+    if (names_drawn_) return true;
     if (names_failed_) return false;
-    if (!names_drawn_ && !open_names_layer()) return false;
-    if (depth) fill_names_depth();
-    return true;
-}
-bool open_names_layer() {
     const UINT w=backbuffer_->width(), h=backbuffer_->height();
     if (!distortion_texture(names_layer_,w,h,D3DFMT_A8R8G8B8) ||
         ((names_depth_.width!=w || names_depth_.height!=h || !names_depth_.res) &&
@@ -315,16 +309,6 @@ bool open_names_layer() {
     r_.transition(layer.res,layer.state,D3D12_RESOURCE_STATE_RENDER_TARGET);
     const float clear[4]{};
     r_.list->ClearRenderTargetView(layer.rtv_handle(this,0),clear,0,nullptr);
-    names_target_.width=w; names_target_.height=h;
-    names_target_.color=DXGI_FORMAT_B8G8R8A8_UNORM; names_target_.depth=DXGI_FORMAT_D24_UNORM_S8_UINT;
-    names_target_.rtv=layer.rtv_handle(this,0); names_target_.dsv=names_depth_.dsv_handle(this);
-    names_drawn_=true; names_depth_ready_=false;
-    return true;
-}
-void fill_names_depth() {
-    const UINT w=names_target_.width, h=names_target_.height;
-    flush_ui();
-    r_.ensure_open();
     if (world_depth_->real_width()==w && world_depth_->real_height()==h && world_depth_->format==D3DFMT_D24S8) {
         r_.transition(world_depth_->res,world_depth_->state,D3D12_RESOURCE_STATE_COPY_SOURCE);
         r_.transition(names_depth_.res,names_depth_.state,D3D12_RESOURCE_STATE_COPY_DEST);
@@ -336,7 +320,41 @@ void fill_names_depth() {
         invalidate_owned_state();
     }
     r_.transition(names_depth_.res,names_depth_.state,D3D12_RESOURCE_STATE_DEPTH_WRITE);
-    names_depth_ready_=true;
+    names_target_.width=w; names_target_.height=h;
+    names_target_.color=DXGI_FORMAT_B8G8R8A8_UNORM; names_target_.depth=DXGI_FORMAT_D24_UNORM_S8_UINT;
+    names_target_.rtv=layer.rtv_handle(this,0); names_target_.dsv=names_depth_.dsv_handle(this);
+    names_drawn_=true;
+    return true;
+}
+
+// An Invisible body's layer (Device::draw_actor_faded over the light): the window's size, cleared at the body's first
+// draw of the frame; the window pass frosts the picture under it, then lays it over, under the names.
+Microsoft::WRL::ComPtr<IDirect3DTexture8> body_layer_;
+SceneryTarget body_target_{};
+bool body_drawn_=false;
+bool open_body_layer() {
+    if (body_drawn_) return true;
+    const UINT w=backbuffer_->width(), h=backbuffer_->height();
+    if (!distortion_texture(body_layer_,w,h,D3DFMT_A8R8G8B8)) return false;
+    Image &layer=static_cast<Texture8 *>(body_layer_.Get())->img;
+    flush_ui();
+    r_.ensure_open();
+    r_.transition(layer.res,layer.state,D3D12_RESOURCE_STATE_RENDER_TARGET);
+    const float clear[4]{};
+    r_.list->ClearRenderTargetView(layer.rtv_handle(this,0),clear,0,nullptr);
+    body_target_.width=w; body_target_.height=h;
+    body_target_.color=DXGI_FORMAT_B8G8R8A8_UNORM; body_target_.depth=DXGI_FORMAT_UNKNOWN;
+    body_target_.rtv=layer.rtv_handle(this,0); body_target_.dsv={};
+    body_drawn_=true;
+    return true;
+}
+// This frame's body layer, ready to be read (nullptr: none).
+const D3D12_CPU_DESCRIPTOR_HANDLE *body_layer_view(D3D12_CPU_DESCRIPTOR_HANDLE &view) {
+    if (!body_drawn_ || !body_layer_) return nullptr;
+    Image &layer=static_cast<Texture8 *>(body_layer_.Get())->img;
+    r_.transition(layer.res,layer.state,D3D12_RESOURCE_STATE_PIXEL_SHADER_RESOURCE);
+    view=r_.srv_cpu.at(layer.srv);
+    return &view;
 }
 
 // ---- once per frame, at Present ---------------------------------------------------------------------------------
@@ -532,7 +550,7 @@ void look_frame_end() {
             if (machine!=look_machine_) { look_machine_=machine; log("native: look: this machine: %s",machine.c_str()); }
         }
     }
-    final_copy_seen_=after_final_copy_=names_drawn_=window_image_ready_=false;
+    final_copy_seen_=after_final_copy_=names_drawn_=body_drawn_=window_image_ready_=false;
     framegen_layers_live_=false; framegen_menu_=nullptr; framegen_layers_off_="the game's copy was not seen";
     name_anchors_before_.swap(name_anchors_); name_anchors_.clear();
     helper_between_made_=false;   // (made at a frame's hand-off, shown at its Present: never carried to the next frame)
@@ -545,8 +563,8 @@ void look_reset() {
     world_group_.clear(); world_picture_=world_depth_=nullptr;
     if (look_fallback_) log("native: look: Reset; the earlier fallback (%s) is lifted",look_fallback_);
     look_fallback_=nullptr; look_depth_warned_=false;
-    window_image_.Reset(); names_layer_.Reset(); names_depth_.destroy(this); invisible_depth_.destroy(this); proxy_depth_.destroy(this); names_failed_=false; proxy_stale_=true; proxy_why_=0;
-    final_copy_seen_=after_final_copy_=names_drawn_=window_image_ready_=names_scope_=false;
+    window_image_.Reset(); names_layer_.Reset(); body_layer_.Reset(); names_depth_.destroy(this); invisible_depth_.destroy(this); proxy_depth_.destroy(this); names_failed_=false; proxy_stale_=true; proxy_why_=0;
+    final_copy_seen_=after_final_copy_=names_drawn_=body_drawn_=window_image_ready_=names_scope_=false;
     framegen_layers_live_=false; framegen_menu_=nullptr; name_anchors_.clear(); name_anchors_before_.clear();
     if (independent_view_target_==&names_target_) independent_view_target_=nullptr;
     motion_reset();
