@@ -92,6 +92,11 @@ int main(int argc,char **argv) {
             CHECK(water_shore_packed(map,i)==(9u<<16) && water_shore_packed(map,i+8)==0);   // (level 0, 9 away; none past 16)
             map.shore[i]=-2.5f; CHECK(water_shore_packed(map,i)==((9u<<16)|uint16_t(-160)));
         }
+        {   // Inward from the edge: 1 on the water's edge square, kInside at most, 0 off the water.
+            const auto in_at=[&](float x,float z) { return map.inside[size_t(std::floor(z-map.origin_z))*map.width+size_t(std::floor(x-map.origin_x))]; };
+            CHECK(in_at(11.5f,5)==1 && in_at(-1.5f,5)==1 && in_at(-0.5f,5)==2 && in_at(5,-1.5f)==1);   // (the water reaches x -2 to 11)
+            CHECK(in_at(10.5f,5)==2 && in_at(5,5)==WaterMap::kInside && in_at(12.5f,5)==0 && in_at(20.5f,5)==0);
+        }
         for(const auto &f:square(5.f)) faces.push_back(f);                        // two levels over one place: the lower water's (+y is down)
         map=water_map_build(faces);
         CHECK(map.levels==2 && map.at(5,5)==5.f);

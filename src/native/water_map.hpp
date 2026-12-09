@@ -31,6 +31,12 @@ struct WaterMap {
     static constexpr int kShore = 16;
     std::vector<float> shore;
     std::vector<uint8_t> shore_far;
+    // On the water: how many squares in from the nearest square without water it lies, the eight ways round (1 at the
+    // edge, kInside at most; 0 off the water). The mirror comes in over them where the water is shallow (the scenery's
+    // shader reads them smoothed): Valkurm's wet sand is marked a tenth under the level, so its mirror started at a sixth
+    // of its share along the marking's edge, a line across the beach.
+    static constexpr int kInside = 2;
+    std::vector<uint8_t> inside;
     bool empty() const { return level.empty(); }
     float at(float x, float z) const {
         const float cx = std::floor(x - origin_x), cz = std::floor(z - origin_z);
@@ -189,6 +195,27 @@ inline WaterMap water_map_build(const std::vector<SceneViewWater> &faces, int li
                 front.push_back(uint32_t(n));
             }
     }
+    // Inward: from every square without water into the water, kInside squares at most.
+    map.inside.assign(map.level.size(), 0);
+    front.clear();
+    for (size_t i = 0; i < map.level.size(); ++i)
+        if (map.level[i] == WaterMap::kNone) front.push_back(uint32_t(i));
+    for (size_t at = 0; at < front.size(); ++at) {
+        const uint32_t i = front[at];
+        if (map.inside[i] >= WaterMap::kInside) continue;
+        const int x = int(i % uint32_t(map.width)), z = int(i / uint32_t(map.width));
+        for (int dz = -1; dz <= 1; ++dz)
+            for (int dx = -1; dx <= 1; ++dx) {
+                const int nx = x + dx, nz = z + dz;
+                if (nx < 0 || nz < 0 || nx >= map.width || nz >= map.height) continue;
+                const size_t n = size_t(nz) * map.width + nx;
+                if (map.level[n] == WaterMap::kNone || map.inside[n]) continue;
+                map.inside[n] = uint8_t(map.inside[i] + 1);
+                front.push_back(uint32_t(n));
+            }
+    }
+    for (size_t i = 0; i < map.level.size(); ++i)   // (water out of reach of any dry square: the most)
+        if (map.level[i] != WaterMap::kNone && !map.inside[i]) map.inside[i] = WaterMap::kInside;
     return map;
 }
 

@@ -213,7 +213,7 @@ private:
     // The zone's water map as a texture (SceneRegistry::water_map, by its generation), with our own light and water_on.
     // A map of the zone's as a texture (our own water's, the game's sea sheets'), made anew when its generation changes.
     struct MapTexture { Microsoft::WRL::ComPtr<ID3D12Resource> res; UINT srv=UINT_MAX; uint64_t generation=UINT64_MAX; };
-    bool water_on_=false; MapTexture water_tex_,sheets_tex_;
+    bool water_on_=false; MapTexture water_tex_,sheets_tex_,inside_tex_;
     bool map_upload(MapTexture &t,uint64_t generation,int width,int height,DXGI_FORMAT format,const std::function<void(uint32_t *row,UINT y)> &fill);
     void map_release(MapTexture &t);
     void note_water(const DirectX::XMFLOAT4X4 &world,const ScenerySurface &surface);
