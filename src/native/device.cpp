@@ -5677,7 +5677,7 @@ namespace xi12::native
 			memcpy(c.mat_emissive, &material_.Emissive, 16);
 			color4(rs_[D3DRS_AMBIENT], c.global_ambient);
 			c.misc[0] = material_.Power;
-			c.body[0] = body_gain_; c.body[1] = body_own_light_; c.body[2] = 1.f; c.body[3] = body_flash_ > 0 && look_used_.traced && look_used_.view != ViewClosed ? -body_flash_ : body_flash_;   // (negative: path tracing keeps that share)
+			c.body[0] = body_gain_; c.body[1] = body_own_light_; c.body[2] = 1.f; c.body[3] = body_flash_ > 0 && look_used_.traced && look_used_.view != ViewClosed ? -body_flash_ : body_flash_;   // (negative: path tracing lights it)
 			int count = 0;
 			const D3DMATRIX &view = xf_[0];
 			for (size_t i = 0; i < lights_.size() && count < 8; ++i)
