@@ -23,6 +23,7 @@ $tests = @(
     @{ Name = 'sun and moon clock'; Run = "$bin\celestial-time-tests.exe" },
     @{ Name = 'game clock'; Run = "$bin\game-time-tests.exe" },
     @{ Name = 'effect lights'; Run = "$bin\effect-lights-tests.exe" },
+    @{ Name = 'effect kinds'; Run = "$bin\effect-kinds-tests.exe" },
     @{ Name = 'sun casters'; Run = "$bin\sun-casters-tests.exe" },
     @{ Name = 'shadow map axes'; Run = "$bin\map-axes-tests.exe" },
     @{ Name = 'sun bodies'; Run = "$bin\sun-bodies-tests.exe" },

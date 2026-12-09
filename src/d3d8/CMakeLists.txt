@@ -228,4 +228,7 @@ if(XI12_SCENE_DEBUG)
   #: light from the game's effects: a spell's pieces as one light, each character's weapon glow its own, the nearest kept.
   add_executable(effect-lights-tests ../../tests/effect-lights-test.cpp)
   target_include_directories(effect-lights-tests PRIVATE ../native)
+  #: which of the game's effects give light (spells and abilities, crafting by its crystal effect), offline.
+  add_executable(effect-kinds-tests ../../tests/effect-kinds-test.cpp)
+  target_include_directories(effect-kinds-tests PRIVATE ../native)
 endif()

@@ -479,8 +479,8 @@ std::vector<Row> lamps(const C &c) {
         slider("lamps_far", "Lamp Draw Distance", 100, 500, PCT, 100, "How far away the game keeps showing a lamp's "
             "flame, glow and crystal, and the glass they hang in (Port Jeuno's wall lanterns go out at about 25 units, "
             "the room in plain sight). 100%: the game's distances.").step(50).any_card(),
-        slider("spell_light", "Spell & Ability Lighting", 0, 300, PCT, 100, "Spells, job abilities, weapon skills and "
-            "monster moves light what is around them, with shadows, while they show. 0%: none.").indent(1).off(off).step(25),
+        slider("spell_light", "Spell & Ability Lighting", 0, 300, PCT, 100, "Spells, job abilities, weapon skills, "
+            "monster moves and crafting light what is around them, with shadows, while they show. 0%: none.").indent(1).off(off).step(25),
         slider("spell_reach", "Spell Light Range", 3, 15, "%.1f units", 1, "How far a spell's light carries.")
             .indent(2).off(off || c.num("spell_light") == 0).step(1),
         slider("weapon_light", "Weapon Glow Lighting", 0, 300, PCT, 100, "The glow of a Relic, Mythic or Empyrean "

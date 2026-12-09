@@ -9,7 +9,10 @@
 // local client: effect light by FFXI's own effect categories. The
 // classes are found by their names in the client, each step unique; without them no effect gives light.)
 // Kinds that give light: weapon skills, magic, job abilities, monsters' moves and pets' abilities; melee swings, ranged
-// shots and items do not (an earlier RTX Remix setup's defaults).
+// shots and items do not (an earlier RTX Remix setup's defaults). Crafting too (issue 136): a synthesis's pieces have no
+// action (their script's status is empty, or another class runs them as they fade), but each is a running copy of a
+// generator from the game's crystal effect, whose top resource is `cris`, in every outcome and with every crystal
+// (effect_kinds.hpp). Its light follows what it draws, so a break, a success and a high quality light as they look.
 // Weapon glows give light too, on their own dial (weapon_light): the glow a level-119 Relic, Mythic or Empyrean weapon
 // puts round its wielder is a copy of a generator in a directory named `aura` (`fr00`, `gp00` under `aura` in the
 // race's file), owned by a script with no action (status 0) that runs while the weapon is worn, one a character (issue
@@ -137,7 +140,22 @@ static bool effect_ground_painted(uintptr_t element) {
     __try { return *reinterpret_cast<const uintptr_t *>(*reinterpret_cast<const uintptr_t *>(element)+0x48)==effect_light_tables.ground; }
     __except(EXCEPTION_EXECUTE_HANDLER) { return false; }
 }
-static bool effect_kind_lights(uint32_t kind) { return kind==3 || kind==4 || kind==6 || kind==11 || kind==13; }
+// The name of the top resource of the data file an element's running copy came from, up its parents (a resource's
+// parent: a handle at +0x28, its name at +0x20, as lamps.cpp reads them), 0: not a running copy, or unreadable.
+static uint32_t effect_top_tag(uintptr_t element) {
+    __try {
+        const auto handle=*reinterpret_cast<const uintptr_t *>(element+0xfc);
+        uintptr_t p=handle ? *reinterpret_cast<const uintptr_t *>(handle) : 0;
+        if(!p || *reinterpret_cast<const uintptr_t *>(p)!=effect_light_tables.clone) return 0;
+        for(int level=0; level<8; ++level) {
+            const auto parent=*reinterpret_cast<const uintptr_t *>(p+0x28);
+            const auto next=parent ? *reinterpret_cast<const uintptr_t *>(parent) : 0;
+            if(!next || next==p) return *reinterpret_cast<const uint32_t *>(p+0x20);
+            p=next;
+        }
+    } __except(EXCEPTION_EXECUTE_HANDLER) {}
+    return 0;
+}
 static constexpr uint32_t kEffectGlow=100;   // (a light's kind for a weapon's glow: no action's)
 static constexpr size_t kEffectLightsMost=look::max_lamps;
 size_t effect_lights_most() const { return std::clamp<size_t>(size_t(look_used_.spell_most),1,kEffectLightsMost); }   // (spell_most)
@@ -177,8 +195,9 @@ EffectLightNow effect_light_enter(uintptr_t element) {
     const EffectLightNow prior{effect_light_kind_,effect_light_source_};
     effect_light_kind_=0; effect_light_source_=0;
     if(!effect_lights_wanted()) return prior;
-    const uint32_t kind=look_used_.spell_light>0.f ? effect_action_kind(element) : 0;
-    if(effect_kind_lights(kind)) { if(!effect_ground_painted(element)) effect_light_kind_=kind; }
+    const uint32_t action=look_used_.spell_light>0.f ? effect_action_kind(element) : 0;
+    const uint32_t kind=look_used_.spell_light>0.f ? effect_light_kind(action,action ? 0 : effect_top_tag(element)) : 0;
+    if(kind) { if(!effect_ground_painted(element)) effect_light_kind_=kind; }
     else if(look_used_.weapon_light>0.f && (effect_light_source_=effect_glow_source(element))) effect_light_kind_=kEffectGlow;
     return prior;
 }
