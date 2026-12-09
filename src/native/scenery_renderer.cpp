@@ -326,7 +326,8 @@ OwnOut ps_sun_own(OwnVertex o) {
  Vertex v=o.v; const bool bump=material.x>.5;
  // The zone's water over this pixel: how deep under it this point lies (0: dry).
  float deep=0;
- [branch] if(water.z>0) { deep=water_deep(v.view_at); if(deep<.4 && under_sea_sheet(v.view_at)) deep=-2; }   // (under the game's sea: its surface, whole, also where a bed lies a hair under the level, which came in only partly: a straight line at the marked water's edge, Kazham)
+ bool sea=false;   // under the game's own sea beyond the water it marks: its surface whole, one colour under it, at any depth (a bed a hair under the level came in only partly, a straight line at the marked water's edge; the deeper bed by the pier showed its own colour, and the step between them was a line across the sea: Kazham)
+ [branch] if(water.z>0) { deep=water_deep(v.view_at); sea=under_sea_sheet(v.view_at); }
  // It receives the light where the game's own light here is the zone's (plain: either directional light; bump: its one).
  const bool receives=shadow_flags.y>.5 && (shadow_flags.z>.5 || (!bump && shadow_flags.w>.5));
  const float3 cs=diffuse.rgb*shadow_flags.z+diffuse2.rgb*shadow_flags.w;   // the game's celestial colour (tinted)
@@ -439,13 +440,15 @@ OwnOut ps_sun_own(OwnVertex o) {
  const uint3 q=uint3(saturate(own_colour)*255+.5);
  r.lamps=uint2(q.x|(q.y<<8)|(q.z<<16)|(uint(saturate(v.fog)*255+.5)<<24),relief_marked(fog_marked(oct16(rn)),v.view_at,sn,rn,n));
  // (where it is a target: a ground layer blends it by its alpha, and leaves the alpha under it. A solid piece's alpha
- // (water.w) says how deep under the zone's water it lies, 0 for dry, as the root of its 64th, 254 255ths at most:
+ // (water.w) says how deep under the zone's water it lies, 0 for dry, as the root of its 64th, 253 255ths at most:
  // path tracing's water mirror goes by it, look_bounce.hlsl; 2 255ths at least where it rounds to any. 1: the game's own
  // picture of the sea, above: no mirror on it, nor on the wake the game lays over it. 1 255th: a picture of the water's
- // surface. (Sand lying at the level itself, Buburimu's beach, is dry: rounding its depth of a few millionths of a unit
- // up flipped it wet and dry from frame to frame.)
+ // surface. Under the game's own sea beyond the water it marks (`sea`), the depth's lowest bit is set, 3 255ths at least
+ // (one colour under its mirror). (Sand lying at the level itself, Buburimu's beach, is dry: rounding its depth of a few
+ // millionths of a unit up flipped it wet and dry from frame to frame.)
  const float code=sqrt(saturate(deep/64));
- r.paint=float4(saturate(own_colour),water.w>.5 ? (deep<-1.5 ? 1./255 : deep<0 ? 1 : code*255>=.5 ? clamp(code,2./255,254./255) : 0) : r.color.a);
+ const uint depth_q=sea && deep>=0 ? (uint(clamp(code*255+.5,2,253))&~1u)|1u : code*255>=.5 ? uint(clamp(code*255+.5,2,253))&~1u : 0;   // (elsewhere even)
+ r.paint=float4(saturate(own_colour),water.w>.5 ? (deep<-1.5 ? 1./255 : deep<0 ? 1 : depth_q/255.) : r.color.a);
  return r;
 }
 // A cut-out (a tree, a fence) under our own light: ps_sun, and beside it its own card as our scenery writes its surface
