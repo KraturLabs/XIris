@@ -179,6 +179,7 @@ static_assert(sizeof(LampBlock) == 49472 && offsetof(LampBlock, at) == 64 && off
               "look_lamps.hlsli's lamp_job");
 // A ring slot's block; where its second and third jobs start (VR: the check views' and path tracing's right eye).
 constexpr UINT64 kBounceBlock = 3072, kBounceSecond = 1024, kBounceThird = 2048;
+constexpr UINT64 kSkyMemoryCells = 128 * 32;   // path tracing's remembered sky: 128 ways round, 32 from the horizon up
 // `compose`'s constants (look_soft.hlsl's b1: four steps, then the mask), a block each of a ring slot's kComposeSlots.
 struct ComposeSteps {
     SoftJob sun, lamp, ao, shaft;
@@ -524,6 +525,7 @@ class Helper {
     float truth_camera_[16]{};
     ComPtr<ID3D12Resource> bounce_light_, bounce_reach_, bounce_light_was_, bounce_reach_was_, bounce_spots_, bounce_constants_;
     ComPtr<ID3D12Resource> bounce_spot_fills_;   // per meter and ray: the game's light on what it met (look_bounce.hlsl)
+    ComPtr<ID3D12Resource> sky_memory_;          // path tracing's remembered sky (look_bounce.hlsl's sky_memory)
     uint8_t *bounce_constant_values_ = nullptr;
     ComPtr<ID3D12Resource> bounce_lamp_constants_;   // the lamp block, a ring slot each, as the meters read it (b1)
     uint8_t *bounce_lamp_constant_values_ = nullptr;
@@ -1930,6 +1932,8 @@ void Helper::open_bounce() {
         hr = buffer(UINT64(kBounceMeters) * kBounceRays * 8, D3D12_HEAP_TYPE_DEFAULT, D3D12_RESOURCE_STATE_UNORDERED_ACCESS, bounce_spots_);
     if (SUCCEEDED(hr))   // (written with the spots)
         hr = buffer(UINT64(kBounceMeters) * kBounceRays * 8, D3D12_HEAP_TYPE_DEFAULT, D3D12_RESOURCE_STATE_UNORDERED_ACCESS, bounce_spot_fills_);
+    if (SUCCEEDED(hr))   // (each cell stamped with its zone: one of another, or never written, is not taken)
+        hr = buffer(kSkyMemoryCells * 16, D3D12_HEAP_TYPE_DEFAULT, D3D12_RESOURCE_STATE_UNORDERED_ACCESS, sky_memory_);
     if (SUCCEEDED(hr))
         hr = buffer(kRing * kBounceBlock, D3D12_HEAP_TYPE_UPLOAD, D3D12_RESOURCE_STATE_GENERIC_READ, bounce_constants_);
     if (SUCCEEDED(hr))
@@ -1955,7 +1959,7 @@ void Helper::open_bounce() {
         ranges[8] = {D3D12_DESCRIPTOR_RANGE_TYPE_UAV, 7, 1, 3, kTraceTable};       // (path tracing's six pictures, u1 to u6; u7 our grain remover's mirror light, or none)
         ranges[9] = {D3D12_DESCRIPTOR_RANGE_TYPE_SRV, 1, 9, 3, kTraceTable + 7};   // (the picture before effects, t9)
         ranges[10] = {D3D12_DESCRIPTOR_RANGE_TYPE_SRV, 1, 10, 3, kTraceTable + 8};  // (each pixel's own colour as layered, t10)
-        D3D12_ROOT_PARAMETER params[14]{};
+        D3D12_ROOT_PARAMETER params[15]{};
         params[0].ParameterType = D3D12_ROOT_PARAMETER_TYPE_CBV;   // b0: the job
         params[1].ParameterType = D3D12_ROOT_PARAMETER_TYPE_SRV;   // t0: the scene
         params[2].ParameterType = D3D12_ROOT_PARAMETER_TYPE_DESCRIPTOR_TABLE;
@@ -1980,6 +1984,8 @@ void Helper::open_bounce() {
         params[11].Descriptor = {0, 4};
         params[12].Descriptor = {0, 4};
         params[13].Descriptor = {1, 4};
+        params[14].ParameterType = D3D12_ROOT_PARAMETER_TYPE_UAV;   // u1, space 4: path tracing's remembered sky
+        params[14].Descriptor = {1, 4};
         D3D12_STATIC_SAMPLER_DESC samplers[2]{};   // s0: linear and wrapped, every level; s1: linear and clamped
         for (unsigned i = 0; i < 2; ++i) {
             samplers[i].Filter = D3D12_FILTER_MIN_MAG_MIP_LINEAR;
@@ -1988,7 +1994,7 @@ void Helper::open_bounce() {
             samplers[i].ShaderRegister = i;
         }
         D3D12_ROOT_SIGNATURE_DESC rd{};
-        rd.NumParameters = 14;
+        rd.NumParameters = 15;
         rd.pParameters = params;
         rd.NumStaticSamplers = 2;
         rd.pStaticSamplers = samplers;
@@ -2068,6 +2074,7 @@ void Helper::open_bounce() {
         bounce_lamp_constant_values_ = nullptr;
         bounce_light_.Reset(), bounce_reach_.Reset(), bounce_light_was_.Reset(), bounce_reach_was_.Reset();
         bounce_spots_.Reset(), bounce_spot_fills_.Reset(), bounce_constants_.Reset(), bounce_lamp_constants_.Reset();
+        sky_memory_.Reset();
     }
 }
 
@@ -2367,6 +2374,7 @@ bool Helper::bounce_pass(ID3D12GraphicsCommandList2 *list, const Slot &slot, uns
         list->SetComputeRootDescriptorTable(5, start);
         list->SetComputeRootDescriptorTable(6, start);
         list->SetComputeRootUnorderedAccessView(9, bounce_spot_fills_->GetGPUVirtualAddress());
+        list->SetComputeRootUnorderedAccessView(14, sky_memory_->GetGPUVirtualAddress());   // (path tracing's remembered sky)
         list->SetComputeRootShaderResourceView(10, scene_.fills(slot.scene_frame));
         list->Dispatch(bounce_count[0][0] * bounce_count[0][1], kBounceLayers / step, bounce_grids);
         std::memcpy(bounce_first_[first_layer % kBounceTurns], slot.bounce_first, sizeof bounce_first_[0]);
@@ -2476,6 +2484,7 @@ bool Helper::bounce_view(ID3D12GraphicsCommandList2 *list, Opened &g, const Slot
     list->SetComputeRootDescriptorTable(6, start);
     list->SetComputeRootDescriptorTable(7, {start.ptr + UINT64(g.sun_views.first) * srv_size_});
     list->SetComputeRootUnorderedAccessView(9, bounce_spot_fills_->GetGPUVirtualAddress());
+    list->SetComputeRootUnorderedAccessView(14, sky_memory_->GetGPUVirtualAddress());   // (path tracing's remembered sky)
     list->SetComputeRootShaderResourceView(10, scene_.fills(slot.scene_frame));
     list->Dispatch((width + 7) / 8, (height + 7) / 8, 1);
     std::swap(b.Transition.StateBefore, b.Transition.StateAfter);
@@ -2584,6 +2593,8 @@ bool Helper::traced_pass(ID3D12GraphicsCommandList2 *list, Opened &g, const Slot
     std::memcpy(&j.traced[2], &body_dial, sizeof body_dial);
     const float picked = slot.traced_set[TracedLamps];
     j.traced[3] = picked >= 0.5f ? (picked >= 1.5f ? 2u : 1u) : 0u;
+    const uint32_t sky_stamp = uint32_t(scene_.epoch() & 0xFFFFFF) + 1;   // (the remembered sky's zone: cave.y's bits)
+    std::memcpy(&j.cave[1], &sky_stamp, sizeof sky_stamp);
     std::memcpy(bounce_constant_values_ + at, &j, sizeof j);
     D3D12_RESOURCE_BARRIER b[6]{};
     ID3D12Resource *written[6] = {g.trace_colour.Get(), g.trace_albedo.Get(), g.trace_normal.Get(), g.trace_specular.Get(), g.trace_far.Get(),
@@ -2613,6 +2624,11 @@ bool Helper::traced_pass(ID3D12GraphicsCommandList2 *list, Opened &g, const Slot
     list->SetComputeRootDescriptorTable(7, {start.ptr + UINT64(g.sun_views.first) * srv_size_});
     list->SetComputeRootUnorderedAccessView(9, bounce_spot_fills_->GetGPUVirtualAddress());
     list->SetComputeRootShaderResourceView(10, scene_.fills(slot.scene_frame));
+    list->SetComputeRootUnorderedAccessView(14, sky_memory_->GetGPUVirtualAddress());
+    D3D12_RESOURCE_BARRIER kept{};   // (the last frame's sky written before this one reads it)
+    kept.Type = D3D12_RESOURCE_BARRIER_TYPE_UAV;
+    kept.UAV.pResource = sky_memory_.Get();
+    list->ResourceBarrier(1, &kept);
     list->Dispatch((width + 7) / 8, (height + 7) / 8, 1);
     for (unsigned i = 0; i < 6; ++i)
         std::swap(b[i].Transition.StateBefore, b[i].Transition.StateAfter);

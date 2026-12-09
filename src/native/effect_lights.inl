@@ -129,12 +129,12 @@ uint32_t effect_light_said_=0,effect_light_draws_=0,effect_light_most_=0;
 // set around prepare() by the draw calls while such an element draws.
 const uint8_t *effect_light_vertices_=nullptr; UINT effect_light_stride_=0,effect_light_vertex_count_=0;
 void effect_light_corners(const void *data,UINT stride,UINT count) {
-    effect_light_vertices_=effect_light_kind_ || effect_crystal_>=0 || effect_flame_>=0 ? static_cast<const uint8_t *>(data) : nullptr; effect_light_stride_=stride; effect_light_vertex_count_=count;
+    effect_light_vertices_=effect_light_kind_ || effect_crystal_>=0 || effect_flame_>=0 || effect_sea_ ? static_cast<const uint8_t *>(data) : nullptr; effect_light_stride_=stride; effect_light_vertex_count_=count;
 }
 // ... from stream 0's buffer, `first` corners in.
 void effect_light_corners_stream(UINT first,UINT count) {
     effect_light_vertices_=nullptr;
-    if((!effect_light_kind_ && effect_crystal_<0 && effect_flame_<0) || !streams_[0].vb || !streams_[0].stride) return;
+    if((!effect_light_kind_ && effect_crystal_<0 && effect_flame_<0 && !effect_sea_) || !streams_[0].vb || !streams_[0].stride) return;
     const auto &b=streams_[0].vb->buf;
     const uint8_t *bytes=b.dynamic ? b.slice.cpu : (b.shadow.empty() ? nullptr : b.shadow.data());
     const UINT64 from=UINT64(first)*streams_[0].stride;
@@ -178,6 +178,54 @@ int32_t effect_crystal_enter(uintptr_t element) {
 // the game has run it in view without drawing it, in seconds (a fire's pictures come in bursts); `seen_from`: the farthest from the camera it has been drawn
 // (look_lamps_frame).
 int32_t effect_flame_=-1;
+// The sea the game draws past the water it marks (Water (Trial): water_map.hpp's WaterSheets): the generator of the
+// zone's own placed picture being drawn, while it is one whose draws are still looked at (0: none), and each such
+// generator's draws looked at in its first three frames drawn (for the zone's water map's generation).
+uintptr_t effect_sea_=0;
+struct SeaSeen { uint64_t frame=0; uint8_t frames=0; };
+std::unordered_map<uintptr_t,SeaSeen> effect_sea_seen_; uint64_t effect_sea_zone_=UINT64_MAX; unsigned effect_sea_said_=0;
+uintptr_t effect_sea_enter(uintptr_t element) {
+    const uintptr_t prior=effect_sea_;
+    effect_sea_=0;
+    if(!look_used_.water || !scenery_ || scenery_->registry.water_map.empty()) return prior;
+    if(effect_sea_zone_!=scenery_->registry.water_generation) { effect_sea_seen_.clear(); effect_sea_zone_=scenery_->registry.water_generation; effect_sea_said_=0; }
+    const uintptr_t g=effect_generator(element);
+    if(!g) return prior;
+    const auto found=effect_sea_seen_.find(g);
+    if(found!=effect_sea_seen_.end() && found->second.frames>=3 && found->second.frame!=r_.frame) return prior;
+    if(LampRegistry::zone_lamp(g)) effect_sea_=g;
+    else effect_sea_seen_[g].frames=3;   // (not one: never looked at again)
+    return prior;
+}
+// One draw of such a picture into the world picture (Device::prepare): a sheet lying level (its corners within 0.05 of
+// one height), at least 8 units each way, within a unit of a level the zone's water gives, is the sea there.
+void effect_sea_note() {
+    SeaSeen &seen=effect_sea_seen_[effect_sea_];
+    if(seen.frame!=r_.frame) { seen.frame=r_.frame; ++seen.frames; }
+    if(glow_view_frame_!=r_.frame || !effect_light_vertices_ || effect_light_vertex_count_<3 || (vs_&0x80000000) ||
+       (vs_&D3DFVF_POSITION_MASK)==D3DFVF_XYZRHW || effect_light_stride_<12) return;
+    using namespace DirectX;
+    XMVECTOR det;
+    const XMMATRIX to=XMLoadFloat4x4(reinterpret_cast<const XMFLOAT4X4 *>(&xf_[10]))*XMLoadFloat4x4(reinterpret_cast<const XMFLOAT4X4 *>(&xf_[0]))*
+        XMMatrixInverse(&det,XMLoadFloat4x4(reinterpret_cast<const XMFLOAT4X4 *>(&glow_view_)));
+    WaterSheet s{0,1e30f,1e30f,-1e30f,-1e30f};
+    float low=1e30f,high=-1e30f;
+    for(UINT v=0,step=(effect_light_vertex_count_+1023)/1024;v<effect_light_vertex_count_;v+=step) {
+        XMFLOAT3 p; memcpy(&p,effect_light_vertices_+size_t(v)*effect_light_stride_,12);
+        XMFLOAT3 w; XMStoreFloat3(&w,XMVector3TransformCoord(XMLoadFloat3(&p),to));
+        if(!(std::isfinite(w.x) && std::isfinite(w.y) && std::isfinite(w.z))) return;
+        low=(std::min)(low,w.y); high=(std::max)(high,w.y);
+        s.x0=(std::min)(s.x0,w.x); s.z0=(std::min)(s.z0,w.z); s.x1=(std::max)(s.x1,w.x); s.z1=(std::max)(s.z1,w.z);
+    }
+    if(!(high-low<0.05f) || s.x1-s.x0<8 || s.z1-s.z0<8) return;
+    s.height=0.5f*(low+high);
+    auto &scene=scenery_->registry;
+    bool near_level=false;
+    for(const float l:scene.water_map.marked) near_level=near_level || std::fabs(l-s.height)<=1.f;
+    if(!near_level || !scene.note_water_sheet(s)) return;
+    if(effect_sea_said_<16) log("native: water: the game's sea sheet at %.2f over %.0f %.0f to %.0f %.0f taken as water (%zu sheets, the map %d x %d squares of %.0f units)%s",
+        s.height,s.x0,s.z0,s.x1,s.z1,scene.water_sheet_list.size(),scene.water_sheets.width,scene.water_sheets.height,WaterSheets::kCell,++effect_sea_said_==16 ? "; no more said this zone" : "");
+}
 struct FlameDrawn { uint64_t frame=0; float colour[3]{},now=0,size=0,seen_from=0,missed=0,off[3]{}; bool placed=false; uint32_t elsewhere=0; };
 std::unordered_map<uint32_t,FlameDrawn> flame_drawn_;
 int32_t effect_flame_enter(uintptr_t element) {

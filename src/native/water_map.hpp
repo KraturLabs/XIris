@@ -23,6 +23,7 @@ struct WaterMap {
     // low and high (0: one water only). Empty in a zone with none; `stacked` such squares.
     std::vector<uint32_t> upper;
     unsigned stacked = 0;
+    std::vector<float> marked;   // the levels its faces gave (0 among them where a face gave none)
     bool empty() const { return level.empty(); }
     float at(float x, float z) const {
         const float cx = std::floor(x - origin_x), cz = std::floor(z - origin_z);
@@ -103,6 +104,7 @@ inline WaterMap water_map_build(const std::vector<SceneViewWater> &faces, int li
         if (std::find(seen.begin(), seen.end(), f.level) == seen.end() && seen.size() < 4096) seen.push_back(f.level);
     }
     map.levels = unsigned(seen.size());
+    map.marked = seen;
     // shortcut: levels and beds past 511 units either way keep the lower water alone; widen the packing if one appears.
     for (size_t i = 0; i < map.level.size(); ++i) {
         const float split = high_bed[i] + 0.5f;
@@ -160,6 +162,52 @@ inline WaterMap water_map_build(const std::vector<SceneViewWater> &faces, int li
     }
     for (size_t i = 0; i < map.level.size(); ++i)
         if (level_less(i)) map.level[i] = 0.f;
+    return map;
+}
+
+// The sea the game draws past the water it marks (Kazham's beyond its docks: its sea sheets lie on over a plane of mud at
+// the level, dry by the map above): from above, over each square of kCell units, the height of the game's sea sheet
+// there (the highest where two lie over it; kNone: none). Made from the boxes on the ground of the sheets' draws, each
+// at its own height (Device's effect_sea_note keeps only level sheets of the zone's own placed pictures that lie within
+// a unit of a level the zone's water gives). The shaders take a point under it as under water, the mirror whole.
+// shortcut: a draw's box, not its triangles; a sheet that is no rectangle covers its box's corners too (only what lies
+// under its height there counts as wet). Its own shape if that shows.
+struct WaterSheet { float height, x0, z0, x1, z1; };
+struct WaterSheets {
+    static constexpr float kCell = 4;
+    int width = 0, height = 0;
+    float origin_x = 0, origin_z = 0;
+    std::vector<float> level;
+    bool empty() const { return level.empty(); }
+    float at(float x, float z) const {
+        const float cx = std::floor((x - origin_x) / kCell), cz = std::floor((z - origin_z) / kCell);
+        if (level.empty() || cx < 0 || cz < 0 || cx >= float(width) || cz >= float(height)) return WaterMap::kNone;
+        return level[size_t(cz) * width + size_t(cx)];
+    }
+};
+inline WaterSheets water_sheets_build(const std::vector<WaterSheet> &sheets, int limit = 2048) {
+    WaterSheets map;
+    float low_x = 1e30f, low_z = 1e30f, high_x = -1e30f, high_z = -1e30f;
+    for (const auto &s : sheets) {
+        if (!(std::isfinite(s.height) && std::isfinite(s.x0) && std::isfinite(s.z0) && std::isfinite(s.x1) && std::isfinite(s.z1))) return map;
+        low_x = (std::min)(low_x, s.x0), low_z = (std::min)(low_z, s.z0), high_x = (std::max)(high_x, s.x1), high_z = (std::max)(high_z, s.z1);
+    }
+    if (sheets.empty()) return map;
+    const float k = WaterSheets::kCell;
+    map.origin_x = std::floor(low_x / k) * k, map.origin_z = std::floor(low_z / k) * k;
+    const float wide = std::ceil((high_x - map.origin_x) / k) + 1, deep = std::ceil((high_z - map.origin_z) / k) + 1;
+    if (!(wide >= 1 && deep >= 1 && wide <= float(limit) && deep <= float(limit))) return map;
+    map.width = int(wide), map.height = int(deep);
+    map.level.assign(size_t(map.width) * map.height, WaterMap::kNone);
+    for (const auto &s : sheets) {
+        const int x0 = int(std::floor((s.x0 - map.origin_x) / k)), x1 = (std::min)(map.width - 1, int(std::floor((s.x1 - map.origin_x) / k)));
+        const int z0 = int(std::floor((s.z0 - map.origin_z) / k)), z1 = (std::min)(map.height - 1, int(std::floor((s.z1 - map.origin_z) / k)));
+        for (int z = (std::max)(z0, 0); z <= z1; ++z)
+            for (int x = (std::max)(x0, 0); x <= x1; ++x) {
+                float &l = map.level[size_t(z) * map.width + x];
+                l = (std::min)(l, s.height);   // (+y is down: the highest)
+            }
+    }
     return map;
 }
 }

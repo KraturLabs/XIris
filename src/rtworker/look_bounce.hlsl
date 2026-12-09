@@ -94,7 +94,8 @@ cbuffer job : register(b0) {
     float4 water_height[4];  // x, min z, max x, max z) and its height in the world (one a component); water_set.y: its
     float4 water_set;        // mirror's strength (0: none)
     float4 cave;             // x: how much of the zone's light is a cave's fixed one (the game's own marker), 0 the sun and moon
-                             // to 1: every spot counts that much closed in for the game's light made ours (tune.y)
+                             // to 1: every spot counts that much closed in for the game's light made ours (tune.y); y (path
+                             // tracing): the remembered sky's zone stamp (its bits; sky_memory)
 };
 #include "look_lamps.hlsli"   // the lamps and torches, as the picture has them (b1; the meters' dial: lamp_more.y)
 #include "look_bounce_read.hlsli"
@@ -856,12 +857,37 @@ float3 truth_sky(float3 way) {
     const float3 over = max(1.5 * sky.rgb - 0.5 * level, 0);
     return lerp(flat, lerp(level, over, saturate(-way.y)) * saturate(0.5 - 8 * way.y), dial);   // (+y is down)
 }
+// Path tracing's remembered sky (Water (Trial)): the sky as the game drew it, by its direction from the eye, 128 ways
+// round and 32 from the horizon up, each cell its colour and the zone it was seen in (cave.y's stamp; another zone's, or
+// none, is not taken), eased toward each frame's sky pixels there. A mirror ray whose sky is off the picture takes it:
+// looking down at the water, the rays' own sky (the meters' one colour by the dome's rings) was a yellow-green sheen.
+// shortcut: by zone only, never aged: a part of the sky not seen since the hour or weather turned keeps its old colour
+// until it is seen again. Age it by the hand-off number if that shows.
+RWStructuredBuffer<uint4> sky_memory : register(u1, space4);
+uint sky_cell(float3 way) {   // (+y is down)
+    const float e = asin(saturate(-way.y)) * (2 / 3.14159265), a = atan2(way.z, way.x) * (0.5 / 3.14159265) + 0.5;
+    return min(uint(e * 32), 31) * 128 + min(uint(a * 128), 127);
+}
+bool sky_remembered(float3 way, out float3 colour) {
+    const uint4 c = sky_memory[sky_cell(way)];
+    colour = asfloat(c.xyz);
+    return c.w == asuint(cave.y) && c.w && all(colour >= 0);   // (0: no stamp, the true picture's)
+}
+void sky_remember(uint2 px) {   // a pixel of the sky (nothing drew depth there), as the game drew it
+    const float3 way = normalize(point_at(int2(px), 1) - inverse_view[3].xyz);
+    if (!(way.y < 0)) return;
+    const float3 now = truth_base(px);
+    const uint i = sky_cell(way);
+    float3 was;
+    sky_memory[i] = uint4(asuint(sky_remembered(way, was) ? lerp(was, now, 0.1) : now), asuint(cave.y));
+}
 // The sky a mirror ray meets: where that part of the sky is in the picture, the sky as the game drew it this frame (its
 // own colours, its clouds); behind the eye, or with something standing before it there, the rays' own sky. A way that
 // leaves the picture takes the picture's nearest edge, fading to the rays' sky over half a picture beyond it. (By the
 // rays' sky alone an open sea, four fifths mirror at a flat look, was the meters' one sky colour: khaki under a blue sky.)
 float3 truth_sky_shown(float3 way) {
-    const float3 sky = truth_sky(way);
+    float3 sky;
+    if (!sky_remembered(way, sky)) sky = truth_sky(way);
     const float3 v = mul((float3x3)inverse_view, way);
     const float w = v.z / depth_map.z;
     if (!(w > 1e-4)) return sky;
@@ -1027,7 +1053,13 @@ bool truth_pixel(uint2 px, inout uint rng, uint bounces, bool cached, out float3
     const bool marked = (asuint(sd) >> 31) != 0;
     const uint2 l = view_lamps[uint3(px, 0)];
     float3 sheet;
-    if (truth_sheet(int2(px), sheet)) {   // the game's own water: its picture, and the water's mirror on it
+    // Where our scenery under the game's sheet lies under our own water (its own colour's depth code), that water's path
+    // below takes it, as on the water next to it: the sheet's own path there met ours at the sheet's edge, a straight
+    // line with a paler sea beyond (Buburimu Peninsula).
+    const float under_code = view_paint[uint3(px, 0)].a;
+    const bool ours_under = (traced_job.x & 768) == 768 && view_sun_depth[uint3(px, 0)] < 1 && !marked && under_code > 0 && under_code < 0.998;
+    const bool sheet_shown = truth_sheet(int2(px), sheet);
+    if (sheet_shown && !ours_under) {   // the game's own water: its picture, and the water's mirror on it
         const float3 from = inverse_view[3].xyz, back = normalize(from - sheet), up = float3(0, -1, 0);
         rough = 0.08;
         float3 r = reflect(-back, up);
@@ -1043,8 +1075,16 @@ bool truth_pixel(uint2 px, inout uint rng, uint bounces, bool cached, out float3
         mirror_light = float4(seen, mirror);
         return true;
     }
-    if (!(d < 1 && abs(abs(sd) - d) <= 2 * depth_map.w) || (marked && !true_job.z))
-        return false;
+    // So too where the game draws something else over that scenery, under the water's surface or at it (Buburimu's other
+    // straight line: a long strip the game draws a little under the level, its dark picture across the mirror): the
+    // surface stands in front of it. What stands over the water (a boat, an effect) stays the game's.
+    bool drawn_under = false;
+    if (ours_under && !sheet_shown && d < 1 && abs(sd - d) > 2 * depth_map.w) {
+        const float level = point_at(int2(px), asfloat(view_surface[uint3(px, 0)].x)).y - 64 * under_code * under_code;
+        drawn_under = point_at(int2(px), view_w(d)).y > level - 0.5;   // (+y is down)
+    }
+    if (!(sheet_shown || drawn_under || (d < 1 && abs(abs(sd) - d) <= 2 * depth_map.w)) || (marked && !true_job.z))
+        return false;   // (under the game's sheet the depth is the sheet's: ours lies just under it)
     // A fading character (the renderer's mark: 254 in the top byte of its surface, 255 on every other character): what
     // stands behind shows through it and a pixel holds one surface, so the picture stands there as the renderer blended
     // it. A character's pixel alone (marked, no card's distance stored at its depth): our scenery and its cut-outs keep
@@ -1368,6 +1408,7 @@ void traced(uint3 id : SV_DispatchThreadID) {
         trace_far[px] = far;
     } else {
         colour = balled ? ball : truth_base(px);
+        if (!balled && (traced_job.x & 512) && !(depth[px] < 1) && !traced_job.y) sky_remember(px);
         trace_albedo[px] = float4(0.5, 0.5, 0.5, 1);
         trace_normal[px] = 0;
         trace_specular[px] = 0;

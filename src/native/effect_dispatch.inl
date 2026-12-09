@@ -58,6 +58,7 @@ static void __cdecl effect_order_dispatch(uintptr_t element) {
     const uint32_t prior_light=self.effect_light_enter(element);   // (light from spells and abilities)
     const int32_t prior_crystal=self.effect_crystal_enter(element);   // (a glowing crystal's colour, for its light)
     const int32_t prior_flame=self.effect_flame_enter(element);   // (a flame or lamp as the game draws it, for its light: lamps_flames)
+    const uintptr_t prior_sea=self.effect_sea_enter(element);   // (the sea the game draws past the water it marks)
     const bool prior_halo=self.lamp_halo_hidden_;
     self.lamp_halo_hidden_=self.lamp_halo_card(element);   // (a lamp's glow card, lamp_halos off: its draws are dropped in prepare)
     const auto *prior_copies=self.flame_copies_now_;   // (a lit lantern's flame: its draws drawn again in the lantern's dark copies)
@@ -68,6 +69,7 @@ static void __cdecl effect_order_dispatch(uintptr_t element) {
     self.flame_copies_now_=prior_copies;
     self.lamp_halo_hidden_=prior_halo;
     self.effect_flame_=prior_flame;
+    self.effect_sea_=prior_sea;
     self.effect_crystal_=prior_crystal;
     self.effect_light_kind_=prior_light;
     --self.effect_scope_;

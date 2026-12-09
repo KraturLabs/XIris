@@ -108,6 +108,15 @@ int main(int argc,char **argv) {
             const WaterMap close_by=water_map_build(with(bed(1.f,2.f,0),bed(1.5f,2.f,0)));
             CHECK(close_by.stacked==0 && close_by.upper.empty() && close_by.at(5,2.f,5)==1.5f);
         }
+        // The sea the game draws past the water it marks (Kazham): each sheet's box at its height, the highest where two lie
+        // over one square, none beyond them; and the levels the faces gave, for which sheets count.
+        {
+            CHECK(water_sheets_build({}).empty());
+            const WaterSheets sea=water_sheets_build({{-0.02f,0,0,40,20},{-0.5f,30,0,60,8}});
+            CHECK(!sea.empty() && sea.at(10,10)==-0.02f && sea.at(35,4)==-0.5f && sea.at(50,15)==WaterMap::kNone && sea.at(-10,0)==WaterMap::kNone);
+            CHECK(water_sheets_build({{0,0,0,1e6f,10}}).empty());                       // wider than the limit: none
+            CHECK(water_map_build(square(0.f)).marked.size()==1);
+        }
     }
     // A model the game freed while it waited for its textures (Escha - Zi'Tah): a slot that cannot be read or holds
     // no pointer counts as ready (the model is read again), the reread gives 0 (changed), and a scene read that faults in the
