@@ -439,7 +439,7 @@ namespace xi12::native
 				log("native: %s (%llu MB of address space)", memory_notice_.c_str(), m.ullTotalVirtual >> 20);
 			}
 			game_time_.init();
-            invisible_eye_body_ = cfg_inspection_int("native.vr_invisible_body",1)!=0;
+            invisible_body_ = cfg_inspection_int("native.invisible_body",1)!=0;
 			D3D12_FEATURE_DATA_FORMAT_SUPPORT fs = { DXGI_FORMAT_B4G4R4A4_UNORM };
 			has4444_ = SUCCEEDED(r_.dev->CheckFeatureSupport(D3D12_FEATURE_FORMAT_SUPPORT, &fs, sizeof(fs))) && (fs.Support1 & D3D12_FORMAT_SUPPORT1_TEXTURE2D);
 			if (!make_swap_images())
@@ -1539,12 +1539,12 @@ namespace xi12::native
 			invalidate_owned_state();
 		}
 
-        bool invisible_eye_body_enabled() const {
-            bool enabled=invisible_eye_body_;
+        bool invisible_body_enabled() const {
+            bool enabled=invisible_body_;
 #ifdef XI12_SCENE_DEBUG
             if(scenery_ && scenery_->inspection.invisible_body>=0) enabled=scenery_->inspection.invisible_body!=0;
 #endif
-            return enabled && stereo_.mode;
+            return enabled;
         }
 #ifdef XI12_SCENE_DEBUG
         void dump_observed_camera(FILE *f) const {
@@ -1558,7 +1558,7 @@ namespace xi12::native
         }
 #endif
         void begin_scene_actor_snapshot(const ZoneLight &light) {
-            if (scenery_) scenery_->registry.invisible_eye_body = invisible_eye_body_enabled();
+            if (scenery_) scenery_->registry.invisible_body = invisible_body_enabled();
             if (scenery_ && scenery_->registry.schedule_actor_pose && scenery_->snapshot_frame != r_.frame) {
                 auto &registry = scenery_->registry;
                 registry.actor_eye_consumer = stereo_.mode != 0;
@@ -2563,7 +2563,7 @@ namespace xi12::native
 		}
 		void prepare_owned_snapshot(const ZoneLight &light) {
 			auto &s=*scenery_; if(!s.enabled) return;
-            s.registry.invisible_eye_body = invisible_eye_body_enabled();
+            s.registry.invisible_body = invisible_body_enabled();
             if(s.material_frame!=r_.frame) {
                 D3D12_SAMPLER_DESC samplers[2]; sampler_desc(0,samplers[0]); sampler_desc(1,samplers[1]);
                 s.color.material_state(samplers);s.material_frame=r_.frame;
@@ -6376,7 +6376,7 @@ namespace xi12::native
 		ID3D12PipelineState *stereo_pso_ = nullptr, *panel_pso_ = nullptr, *framegen_layer_pso_ = nullptr;
 		bool stereo_selected_ = false, stereo_projection_dirty_ = true, vr_camera_installed_ = false;
 		bool vr_labels_installed_ = false, vr_ui_enabled_ = false;
-        bool invisible_eye_body_ = false;
+        bool invisible_body_ = false;
 		bool stereo_label_valid_ = false, stereo_label_constants_ = false, stereo_sprite_constants_ = false;
         bool name_card_on_=false;
         uint64_t name_card_serial_=0;
