@@ -1,6 +1,11 @@
 #include "owned_actor_renderer.hpp"
+#include "actor_outline_snapshot.hpp"
 #include "look_motion.hpp"
 #include "xi.hpp"
+
+extern "C" void __cdecl XIrisSubmitActorOutlinesV1(const XIrisActorOutline* entries, uint32_t count) {
+    xi12::native::actor_outlines().submit(entries, count);
+}
 
 namespace xi12::native {
 namespace {
@@ -174,7 +179,9 @@ bool OwnedActorRenderer::render(const SceneRegistry &scene,const SceneryTarget &
 #endif
     uint32_t lamp_lights=0;   // the material's lights that came from lamps (L4a: never the body's sun)
     for(unsigned i=0;i<o->owned_materials.light_keys.size();++i) if(o->owned_materials.light_keys[i]) lamp_lights|=1u<<i;
-    const ActorView actor_view{target,view,projection,lamp_lights};
+    ActorView actor_view{target,view,projection,lamp_lights};
+    if (target.view_id == 0)
+        actor_view.outline = actor_outlines().find(uint32_t(o->actor), o->entity_id);
 #ifdef XI12_SCENE_DEBUG
     static const bool trace_visibility=cfg_int("native.vr_visibility_trace",0)!=0;
     if(trace_visibility && scene.frame<=12000) {

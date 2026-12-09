@@ -22,6 +22,7 @@
 #include "imgui.h"
 #include "look_passes.hpp"
 #include "glow_pass.hpp"
+#include "actor_outline_snapshot.hpp"
 #include "look_motion.hpp"
 #include "zone_environment.hpp"
 #include "scene_wind.hpp"
@@ -657,6 +658,7 @@ namespace xi12::native
 
 		HRESULT STDMETHODCALLTYPE Reset(D3DPRESENT_PARAMETERS8 *pp) override
 		{
+			actor_outlines().submit(nullptr, 0);
 			shutdown_diagnostics::checkpoint("reset-entry");
 			flush_ui();
 			if (!pp)
@@ -709,6 +711,7 @@ namespace xi12::native
 
 		HRESULT STDMETHODCALLTYPE Present(const RECT *, const RECT *, HWND, const RGNDATA *) override
 		{
+			actor_outlines().present();
 #ifdef XI12_SCENE_DEBUG
 			if (dump_) fprintf(dump_, "present frame %llu look %u jitter %.6g %.6g bias %.6g\n", static_cast<unsigned long long>(r_.frame),
 				look_used_.look, jitter_now_[0], jitter_now_[1], mip_bias_now_);   // this frame's shift and bias
@@ -1375,7 +1378,14 @@ namespace xi12::native
 		bool draw_actor_faded(const scene::Material &material, const std::vector<ActorPartDraw> &parts, ActorLightTint tint,
 			uint32_t game_device, const ActorView &view, uint8_t alpha, const ActorEnvironment *environment_transform, const ActorAura *aura, const ActorMaterialEffects *effects=nullptr)
 		{
-			ActorMaterialEffects current=effects?*effects:ActorMaterialEffects{};
+            // The normal game camera supplies a readable scene depth. If the bridge
+            // cannot draw here, preserve the original opaque body path.
+            const bool outline = view.outline.actor && view.target.view_id == 0 && ds_ &&
+                ds_->img->res && ds_->img->srv != UINT(-1) && ds_->img->dsv_handle(this).ptr == view.target.dsv.ptr &&
+                glow_pass_.outline_ready(r_, view.target.color);
+            if (view.outline.actor && !outline && !aura && alpha >= 128)
+                return draw_actor(material, parts, tint, game_device, true, environment_transform, &view, effects);
+            ActorMaterialEffects current=effects?*effects:ActorMaterialEffects{};
 #ifdef XI12_SCENE_DEBUG
             if(effects && scenery_ && scenery_->pair_frame==r_.frame)
                 log("native: material pair fade frame=%llu view=%u alpha=%u",r_.frame,view.target.view_id,unsigned(alpha));
@@ -1419,8 +1429,30 @@ namespace xi12::native
 			sun_body_fade_ = aura ? 1.f : (std::min)(1.f, 2.f * float(alpha) / 255.f);
 			const bool body_drawn = draw_actor(material, parts, tint, game_device, true, environment_transform, &body,effects?&current:nullptr);
 			sun_body_fade_ = old_fade;
-			if (!body_drawn)
-				return false;
+            if (!body_drawn) return false;
+            if (outline && image.srv != UINT(-1)) {
+                constexpr auto read = D3D12_RESOURCE_STATE_PIXEL_SHADER_RESOURCE;
+                auto& depth = *ds_->img;
+                const auto saved_depth = depth.state;
+                look_glow_before(target);
+                r_.transition(image.res, image.state, read);
+                r_.transition(depth.res, depth.state, read);
+                glow_pass_.outline(target.rtv, target.color, target.width, target.height,
+                    r_.srv_cpu.at(image.srv), depth.res, format_info(depth.format).srv,
+                    view.projection, view.outline, alpha);
+                // Path tracing compares the picture with the one before effects.
+                // Keep the solid body in both pictures so only its ring is an effect.
+                D3D12_CPU_DESCRIPTOR_HANDLE before_rtv{};
+                if (!aura && alpha >= 128 && look_before_target(target, before_rtv)) {
+                    D3D12_RESOURCE_STATES before = D3D12_RESOURCE_STATE_COMMON;
+                    auto* kept = look_before_resource(target);
+                    r_.transition(kept, before, D3D12_RESOURCE_STATE_RENDER_TARGET);
+                    glow_pass_.solid(before_rtv, target.color, target.width, target.height, r_.srv_cpu.at(image.srv));
+                    r_.transition(kept, before, D3D12_RESOURCE_STATE_COMMON);
+                }
+                r_.transition(depth.res, depth.state, saved_depth);
+                invalidate_owned_state();
+            }
 			if (aura) {
 				draw_body_glow(view, image, *whole, *shrunk, *aura, alpha);
 				return true;

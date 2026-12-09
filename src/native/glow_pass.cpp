@@ -2,6 +2,8 @@
 #include "pipeline.hpp"
 #include "xi.hpp"
 #include <cstring>
+#include <cmath>
+#include <algorithm>
 #include <d3dcompiler.h>
 
 namespace xi12::native {
@@ -77,6 +79,24 @@ float4 ps_solid(float4 pos : SV_Position) : SV_Target {
     const float4 b = body.Load(int3(pos.xy, 0));
     if (b.a <= 96.0 / 255) discard;
     return float4(b.rgb, 1);
+}
+// The mask contains only body pixels that passed the scene depth test. Check
+// destination depth as well so expansion cannot paint over a nearer wall.
+float4 ps_outline(float4 pos : SV_Position) : SV_Target {
+    const int2 dest = int2(pos.xy);
+    const float inside = saturate(body.Load(int3(dest, 0)).a);
+    if (inside >= 1) discard;
+    const float here = distance_at(dest);
+    float coverage = 0;
+    [loop] for (uint i = 0; i < count; ++i) {
+        const int2 from = dest + int2(round(copies[i].shift));
+        if (any(from < 0) || any(from >= int2(size))) continue;
+        const float mask = body.Load(int3(from, 0)).a;
+        if (mask > coverage && distance_at(from) <= here + 0.01) coverage = mask;
+    }
+    const float a = saturate(coverage - inside) * copies[0].colour.a;
+    if (a <= 0) discard;
+    return float4(copies[0].colour.rgb * a, a);
 }
 struct Glow { float4 colour : SV_Target0; float4 term : SV_Target1; };
 Glow glow(float4 pos) {
@@ -176,7 +196,7 @@ ID3D12PipelineState *GlowPass::pipeline(const char *entry, DXGI_FORMAT format, b
     const bool glow = !strcmp(entry, "ps_glow");
     for (unsigned i = 0; i < p.NumRenderTargets; ++i) {   // both laid over what is there (premultiplied)
         auto &b = p.BlendState.RenderTarget[i];
-        b.BlendEnable = glow;
+        b.BlendEnable = glow || !strcmp(entry, "ps_outline");
         b.SrcBlend = b.SrcBlendAlpha = D3D12_BLEND_ONE;
         b.DestBlend = b.DestBlendAlpha = D3D12_BLEND_INV_SRC_ALPHA;
         b.BlendOp = b.BlendOpAlpha = D3D12_BLEND_OP_ADD;
@@ -217,6 +237,37 @@ void GlowPass::bind(UINT width, UINT height, D3D12_CPU_DESCRIPTOR_HANDLE body, D
     l->IASetPrimitiveTopology(D3D_PRIMITIVE_TOPOLOGY_TRIANGLELIST);
 }
 
+bool GlowPass::outline_ready(Renderer &r, DXGI_FORMAT format) {
+    if (outline_failed_ || !ready(r, format)) return false;
+    if (!pipeline("ps_outline", format, false)) {
+        outline_failed_ = true;
+        log("native: external actor outline shader unavailable");
+        return false;
+    }
+    return true;
+}
+void GlowPass::outline(D3D12_CPU_DESCRIPTOR_HANDLE target, DXGI_FORMAT format, UINT width, UINT height,
+                       D3D12_CPU_DESCRIPTOR_HANDLE body, ID3D12Resource *depth, DXGI_FORMAT depth_format,
+                       const DirectX::XMFLOAT4X4 &projection, const XIrisActorOutline &style, uint8_t alpha) {
+    Constants c{};
+    c.size[0] = float(width); c.size[1] = float(height);
+    c.lens[0] = projection._33 / projection._34; c.lens[1] = projection._43;
+    c.count = style.samples;
+    for (unsigned i = 0; i < c.count; ++i) {
+        const float angle = 6.28318530718f * float(i) / float(c.count);
+        c.copies[i].shift[0] = std::cos(angle) * style.pixels;
+        c.copies[i].shift[1] = std::sin(angle) * style.pixels;
+    }
+    auto &colour = c.copies[0].colour;
+    colour[0] = float((style.argb >> 16) & 255) / 255;
+    colour[1] = float((style.argb >> 8) & 255) / 255;
+    colour[2] = float(style.argb & 255) / 255;
+    colour[3] = float(style.argb >> 24) / 255 * (std::min)(1.f, 2.f * alpha / 255);
+    r_->list->OMSetRenderTargets(1, &target, FALSE, nullptr);
+    bind(width, height, body, r_->null_srv_2d, r_->null_srv_2d, depth, depth_format, 0, c);
+    r_->list->SetPipelineState(pipeline("ps_outline", format, false));
+    r_->list->DrawInstanced(3, 1, 0, 0);
+}
 void GlowPass::shrink(D3D12_CPU_DESCRIPTOR_HANDLE target, UINT width, UINT height, D3D12_CPU_DESCRIPTOR_HANDLE body, UINT body_width, UINT body_height) {
     Constants c{};
     c.size[0] = float(width); c.size[1] = float(height);
