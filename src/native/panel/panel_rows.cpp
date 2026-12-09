@@ -518,8 +518,10 @@ std::vector<Row> traced(const C &c) {
             "as the game draws it.").indent(1).off(off),
         slider("traced_rough", "Surface Roughness", 5, 100, PCT, 100, "How blurred reflections are: 5% a mirror, 100% matte.")
             .indent(2).off(off || !shine),
-        toggle("traced_surfaces", "Reflections by Surface", "Floors take the full strength, walls a quarter, grass and moss "
-            "none, and dark surfaces more than pale ones. Off: every surface alike.").indent(2).off(off || !shine),
+        toggle("traced_surfaces", "Reflections by Surface", "Each surface reflects by its material: stone, metal, ice and "
+            "ceramic the most (metal in its own color), wood less, sand, soil and snow a little; plants, cloth, paper and "
+            "surfaces without a known material not at all. Floors take the full strength, walls a quarter. Off: every "
+            "surface alike.").indent(2).off(off || !shine),
         slider("traced_water", "Water Reflections", 0, 100, PCT, 100, "Water reflects the sky, the shore and buildings, more "
             "the flatter you look across it. So far only in zones built with water planes (Bastok Markets).").indent(1).off(off),
         toggle("traced_screen", "Detailed Characters in Reflections", "Reflections show characters with their own textures "
