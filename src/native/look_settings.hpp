@@ -305,8 +305,9 @@ struct LookOptions {
     // a quarter looking straight at a surface, all of it at a grazing look), spread by `traced_rough` (0.05 a mirror to 1).
     // One dial for all scenery: the game's files say nothing of which surfaces shine.
     float traced_shine = 0.f, traced_rough = 0.35f;
-    // ... which surfaces take it: on, by the surface itself (a floor whole, a wall a quarter, green ground none, a dark
-    // surface more than a pale one: no labels, only what each pixel already tells of itself); off, every surface alike.
+    // ... which surfaces take it: on, by each surface's material (the material labels: how much and how sharp by its
+    // kind, metal in its own colour, none where its material is not known) and a floor whole, a wall a quarter; never by
+    // its colour. Off: every surface alike.
     uint32_t traced_surfaces = 1;
     // ... and what a mirror shows of the things in the picture: on, as the game drew them (a character with its textures
     // and gear, a lantern's flare, a spell's light, wherever the mirrored spot is also in view); off, a character as a
