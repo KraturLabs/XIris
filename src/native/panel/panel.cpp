@@ -135,6 +135,12 @@ void one_upscaling_mode(Saved &s, double traced_dlss) {
     const bool pt = num(s, "traced") != 0 && (!has("sun") || num(s, "sun") != 0) && num(s, "sun_maps") == 0;
     if (pt && traced_dlss >= 1 && traced_dlss <= 4) s["dlss"] = text(traced_dlss);
 }
+// A file from before Effect Lighting's groups (format 3 or older): Spell & Ability Lighting (spell_light) was the strength
+// of every effect but weapon glows, so each group it covered keeps it.
+void effect_groups(Saved &s) {
+    if (const auto it = s.find("spell_light"); it != s.end())
+        for (const char *k : { "ability_light", "skill_light", "monster_light", "pet_light", "craft_light" }) s.emplace(k, it->second);
+}
 bool read_into(const std::wstring &path, Saved &into) {
     FILE *f = _wfopen(path.c_str(), L"r");
     if (!f) return false;
@@ -160,6 +166,7 @@ bool read_into(const std::wstring &path, Saved &into) {
     if (lamps_gi_off) into["bounce_lamp_strength"] = "0";
     if (format < 2) from_older(into);
     if (format < 3) one_upscaling_mode(into, traced_dlss);
+    if (format < 4) effect_groups(into);
     return true;
 }
 void write_saved() {
@@ -168,7 +175,7 @@ void write_saved() {
     FILE *f = _wfopen(aside.c_str(), L"w");
     save_failed = !f;   // said in the panel
     if (!f) return;
-    fprintf(f, "format=3\n");   // (read_into: what an older file meant)
+    fprintf(f, "format=4\n");   // (read_into: what an older file meant)
     for (const auto &k : order())
         if (auto it = saved.find(k); it != saved.end()) fprintf(f, "%s=%s\n", k.c_str(), it->second.c_str());
     // written aside, then put in place: a game stopped halfway never leaves half a file
@@ -182,7 +189,9 @@ void load_saved(const std::string &name) {
 }
 
 // A change: sent at once; remembered unless it is a check or a slider still being dragged (remembered when let go).
+bool effects_open = false;   // Effect Lighting's own window (effects_window)
 void set(const std::string &key, const std::string &v, bool keep = true) {
+    if (key == "effect_window") { effects_open = true; return; }   // (its button on the Lighting tab)
     if (key == "panel_lang") {
         set_panel_lang(int(std::strtod(v.c_str(), nullptr)), true);
         values[key] = text(panel_lang_setting());
@@ -612,6 +621,7 @@ float combo_width() {
     std::vector<std::string> pages = { "top" };
     for (const Tab &t : tabs()) if (t.word != "lighting") pages.push_back(t.word);
     for (const Tab &t : subtabs()) pages.push_back(t.word);
+    pages.push_back("effect_lights");
     for (const std::string &p : pages)
         for (const Row &r : rows(p, values))
             if (r.kind == Kind::Choice) {
@@ -833,6 +843,13 @@ constexpr ImGuiWindowFlags CORNER = ImGuiWindowFlags_NoTitleBar | ImGuiWindowFla
     ImGuiWindowFlags_NoCollapse | ImGuiWindowFlags_NoFocusOnAppearing | ImGuiWindowFlags_NoNav;
 // The FPS counter (panel fps): the game's frames over each half second, and under them what reaches the eye beside them,
 // as the renderer counts it: frame generation's frames (FG) or the headset's moved pictures (SW, spacewarp).
+// Effect Lighting's own window, from its button on the Lighting tab, while the panel is open.
+void effects_window() {
+    ImGui::SetNextWindowSize(ImVec2(460 * scale_now, 0), ImGuiCond_FirstUseEver);
+    const std::string title = std::string(tr("Effect Lighting")) + "###xiris_effects";
+    if (ImGui::Begin(title.c_str(), &effects_open, ImGuiWindowFlags_AlwaysAutoResize)) draw(rows("effect_lights", values));
+    ImGui::End();
+}
 void fps_window() {
     LARGE_INTEGER t;
     QueryPerformanceCounter(&t);
@@ -924,6 +941,7 @@ ImDrawData *frame(unsigned width, unsigned height) {
     mouse_in(width, height);
     ImGui::NewFrame();
     if (open) panel_window(now);
+    if (open && effects_open && value("ready") == "1") effects_window();
     if (fps_on) fps_window();
     else fps_since = -1;
     if (!notice.empty()) notice_window(notice);

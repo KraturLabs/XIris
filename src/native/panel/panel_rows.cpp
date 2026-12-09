@@ -99,7 +99,11 @@ const std::unordered_map<std::string, Form> &commands() {
         { "lamps_flames", cmd_switch("lamps flames") }, { "water", cmd_switch("water") },
         { "lamp_strength", cmd_number("lamps strength") }, { "lamp_reach", cmd_number("lamps reach") }, { "lamp_size", cmd_number("lamps size") },
         { "lamps_far", cmd_number("lamps far") },
-        { "spell_light", cmd_number("lamps spells") }, { "spell_reach", cmd_number("lamps spellreach") }, { "weapon_light", cmd_number("lamps weapons") }, { "spell_most", cmd_number("lamps spellmost") }, { "halos", cmd_number("lamps halos") },
+        { "spell_light", cmd_number("lamps spells") }, { "spell_reach", cmd_number("lamps spellreach") }, { "weapon_light", cmd_number("lamps weapons") }, { "spell_most", cmd_number("lamps spellmost") },
+        { "effect_light", cmd_switch("lamps effects") }, { "ability_light", cmd_number("lamps abilities") }, { "skill_light", cmd_number("lamps skills") },
+        { "monster_light", cmd_number("lamps monsters") }, { "pet_light", cmd_number("lamps pets") }, { "item_light", cmd_number("lamps items") },
+        { "craft_light", cmd_number("lamps crafting") }, { "effect_mine", cmd_switch("lamps frommine") }, { "effect_players", cmd_switch("lamps fromplayers") },
+        { "effect_others", cmd_switch("lamps fromothers") }, { "halos", cmd_number("lamps halos") },
         { "traced", cmd_switch("traced") },
         { "traced_bounces", cmd_number("traced bounces") }, { "traced_bodies", cmd_number("traced characters") },
         { "traced_lamps", cmd_number("traced lamps") }, { "traced_preset", cmd("traced preset", word(0, { "default", "d", "e", "f" }, "default")) },
@@ -453,7 +457,7 @@ std::vector<Row> shade(const C &c) {
 }
 
 std::vector<Row> lamps(const C &c) {
-    const bool off = !c.on("lamps_own");
+    const bool off = !c.on("lamps_own"), fx_off = off || !c.on("effect_light");
     return {
         toggle("lamps_own", "Ray-Traced Lamps", "Lamps are all the lights the game places in the scenery: lanterns, lamp posts, "
             "torches and the like. XIris works out each lamp's light at every point of the ground, walls and buildings, and "
@@ -479,16 +483,32 @@ std::vector<Row> lamps(const C &c) {
         slider("lamps_far", "Lamp Draw Distance", 100, 500, PCT, 100, "How far away the game keeps showing a lamp's "
             "flame, glow and crystal, and the glass they hang in (Port Jeuno's wall lanterns go out at about 25 units, "
             "the room in plain sight). 100%: the game's distances.").step(50).any_card(),
-        slider("spell_light", "Spell & Ability Lighting", 0, 300, PCT, 100, "Spells, job abilities, weapon skills, "
-            "monster moves and crafting light what is around them, with shadows, while they show. 0%: none.").indent(1).off(off).step(25),
-        slider("spell_reach", "Spell Light Range", 3, 15, "%.1f units", 1, "How far a spell's light carries.")
-            .indent(2).off(off || c.num("spell_light") == 0).step(1),
-        slider("weapon_light", "Weapon Glow Lighting", 0, 300, PCT, 100, "The glow of a Relic, Mythic or Empyrean "
-            "weapon lights what is around its wielder, in the glow's own color, each character's its own. 0%: none.")
-            .indent(1).off(off).step(25),
-        choice("spell_most", "Most Spell & Glow Lights", { { 64, "64" }, { 128, "128" }, { 256, "256" }, { 512, "512" } },
-            "The most spell, ability and weapon glow lights at once; past it the farthest from the camera go dark first. Lower it if big fights slow your card down.")
-            .indent(1).off(off || (c.num("spell_light") == 0 && c.num("weapon_light") == 0)),
+        // Effect Lighting: its switch here, the rest in its own window (the "effect_lights" layout; panel.cpp's effects_window).
+        toggle("effect_light", "Effect Lighting", "Spells, abilities, weapon skills, monster moves, pets, items, crafting and "
+            "glowing weapons light what is around them, with shadows, while they show.").indent(1).off(off),
+        button("Customize Effect Lighting", "Each kind's strength, whose effects give light, how far it carries and how many "
+            "at once, in a window of its own.", [](const Set &set, const Send &) { set("effect_window", "1"); })
+            .indent(1).off(off || !c.on("effect_light")),
+        slider("spell_light", "Spells", 0, 300, PCT, 100, "Spells, with the circle under the caster and the sparkles of a "
+            "cure.").off(fx_off).step(25),
+        slider("ability_light", "Job Abilities", 0, 300, PCT, 100, "Job abilities, Dancer's and Rune Fencer's included.")
+            .off(fx_off).step(25),
+        slider("skill_light", "Weapon Skills", 0, 300, PCT, 100, "Weapon skills.").off(fx_off).step(25),
+        slider("monster_light", "Monster Moves", 0, 300, PCT, 100, "Monsters' own moves.").off(fx_off).step(25),
+        slider("pet_light", "Pets, Summons & Trusts", 0, 300, PCT, 100, "Pets' and avatars' moves, and pets, avatars and "
+            "trusts arriving.").off(fx_off).step(25),
+        slider("item_light", "Items", 0, 300, PCT, 100, "Items used that show an effect.").off(fx_off).step(25),
+        slider("craft_light", "Crafting", 0, 300, PCT, 100, "A synthesis, whatever comes of it: a success, a high quality "
+            "item or a break.").off(fx_off).step(25),
+        slider("weapon_light", "Weapon Glows", 0, 300, PCT, 100, "The glow of a Relic, Mythic or Empyrean weapon lights what "
+            "is around its wielder, in the glow's own color, each character's its own.").off(fx_off).step(25),
+        toggle("effect_mine", "Your Effects", "What you use.").off(fx_off),
+        toggle("effect_players", "Other Players' Effects", "What other players use.").off(fx_off),
+        toggle("effect_others", "Monsters' & NPCs' Effects", "What monsters and NPCs use, on you or anyone.").off(fx_off),
+        slider("spell_reach", "Effect Light Range", 3, 15, "%.1f units", 1, "How far an effect's light carries.").off(fx_off).step(1),
+        choice("spell_most", "Most Effect Lights", { { 64, "64" }, { 128, "128" }, { 256, "256" }, { 512, "512" } },
+            "The most effect lights at once; past it the farthest from the camera go dark first. Lower it if big fights slow "
+            "your card down.").off(fx_off),
         slider("halos", "Light Halos", 0, 100, PCT, 100, "A soft glow in the air around each lamp, stronger in ground "
             "mist.").indent(1).off(off),
     };
@@ -741,7 +761,13 @@ const std::unordered_map<std::string, std::vector<Section>> &layouts() {
             { "Global Illumination", { "sun_bounce", "bounce_strength", "bounce_sky", "bounce_back", "bounce_colour", "bounce_lamp_strength" }, nullptr },
             { "Lamps", { "lamps_own", "lamp_strength", "lamps_all", "lamp_reach", "lamp_size", "lamps_far", "lamps_body",
                          "lamps_crystals", "lamps_windows", "lamps_plants", "halos" }, nullptr },
-            { "Spells & Abilities", { "spell_light", ">spell_reach", "weapon_light", "spell_most" }, nullptr } } },
+            { "Effect Lighting", { "effect_light" }, nullptr } } },
+        { "effect_lights", {   // (Effect Lighting's own window: panel.cpp)
+            { "Strength of Each Kind", { "spell_light", "ability_light", "skill_light", "monster_light", "pet_light", "item_light",
+                                         "craft_light", "weapon_light" }, "0% turns that kind's light off." },
+            { "Whose Effects Give Light", { "effect_mine", "effect_players", "effect_others" },
+              "Pets' and trusts' effects give light while yours or other players' do." },
+            { "Range & Limit", { "spell_reach", "spell_most" }, nullptr } } },
         { "shadows", {
             { "Sun & Moon Shadows", { "@sun", "sun_soft", ">sun_size" }, nullptr },
             { "Shadow Darkness", { "sun_darkness", "sun_characters_shade", "paint_shade" }, nullptr },
@@ -775,7 +801,7 @@ const std::unordered_map<std::string, std::vector<Section>> &layouts() {
     return list;
 }
 bool lit_tab(const std::string &tab) {   // the lighting tab's own
-    return tab == "light" || tab == "shadows" || tab == "brightness" || tab == "surfaces" || tab == "quality";
+    return tab == "light" || tab == "shadows" || tab == "brightness" || tab == "surfaces" || tab == "quality" || tab == "effect_lights";
 }
 const std::vector<Tab> &localized(const std::vector<Tab> &base, std::vector<Tab> &cache, unsigned &gen) {
     if (gen != lang_generation() || cache.empty()) {
@@ -975,7 +1001,8 @@ const std::vector<std::string> &order() {
         "lamps_body", "lamps_plants", "lamps_crystals", "lamps_windows", "lamps_all", "lamps_flames", "water",
         "lamps_own", "ao_strength", "ao_radius", "dlss_effects",
         "traced_bounces", "traced_bodies", "traced_lamps", "traced_preset", "traced_shine", "traced_rough",
-        "traced", "spell_light", "spell_reach", "weapon_light", "spell_most", "paint_shade", "air_fog", "streaks", "halos", "mist",
+        "traced", "effect_light", "spell_light", "ability_light", "skill_light", "monster_light", "pet_light", "item_light",
+        "craft_light", "weapon_light", "effect_mine", "effect_players", "effect_others", "spell_reach", "spell_most", "paint_shade", "air_fog", "streaks", "halos", "mist",
         "traced_surfaces", "traced_screen", "traced_water", "traced_regen", "material_maps", "ao", "shaft_strength", "shafts",
         "glows_still", "glows", "lamp_halos", "sun_own",
         "sun_strength", "sun_darkness", "sun_characters_shade", "sun", "upscaler", "dlss", "vr_dlss", "vr_edge", "vr_spacewarp", "framegen_by",

@@ -328,13 +328,19 @@ struct LookOptions {
     // ... the sky by direction, for the traced rays (0: one colour, as the light meters see it; to 1): toward the horizon
     // the hue of the game's haze (its fog colour), overhead what keeps a level floor's light as it was.
     float traced_sky = 1.f;
-    // Light from the game's effects, with lamps as our own lights (effect_lights.inl): a spell, a job ability, a weapon
-    // skill, a monster's or a pet's move lights what is around it, with shadows, in the frame it shows. `spell_light` its
-    // strength (0: none; to 3); `spell_reach` how far it carries, in units (3 to 15). (Values kept from an earlier RTX
-    // Remix setup: strength 1, reach 7.) `weapon_light`: the same for the glow a level-119 Relic, Mythic or Empyrean
-    // weapon puts round its wielder, each character's its own light (0: none; to 3; issue 135); it carries as far.
-    // `spell_most`: the most of those lights at once (64 to 512), the farthest from the camera left out past it.
+    // Effect Lighting: light from the game's effects, with lamps as our own lights (effect_lights.inl): a spell, an
+    // ability, a weapon skill, a monster's or a pet's move, an item, a synthesis, a glowing weapon lights what is around it,
+    // with shadows, in the frame it shows. `effect_light` the switch; each group's strength (0: none; to 3; effect_kinds.hpp):
+    // `spell_light` spells (with casting circles and cures' sparkles), `ability_light` job abilities (Dancer's and Rune
+    // Fencer's too), `skill_light` weapon skills, `monster_light` monsters' moves, `pet_light` pets', avatars' and trusts',
+    // `item_light` items, `craft_light` synthesis, `weapon_light` the glow a level-119 Relic, Mythic or Empyrean weapon puts
+    // round its wielder (each character's its own light; issue 135). Whose light: `effect_mine` yours, `effect_players`
+    // other players', `effect_others` monsters' and NPCs'. `spell_reach` how far it carries, in units (3 to 15; values
+    // kept from an earlier RTX Remix setup: strength 1, reach 7). `spell_most`: the most of those lights at once (64 to
+    // 512), the farthest from the camera left out past it.
     float spell_light = 1.f, spell_reach = 7.f, weapon_light = 1.f, spell_most = 512.f;
+    float ability_light = 1.f, skill_light = 1.f, monster_light = 1.f, pet_light = 1.f, item_light = 1.f, craft_light = 1.f;
+    uint32_t effect_light = 1, effect_mine = 1, effect_players = 1, effect_others = 1;
     // Light shafts, with the sun and moon shadows: the air glows where the
     // sun or moon reaches it and stays dark behind what blocks it, strongest looking toward the light;
     // `shaft_strength` 0 to 2.
@@ -412,6 +418,9 @@ inline bool LookOptions::operator==(const LookOptions &o) const {
         && vsync == o.vsync && fps_limit == o.fps_limit && fps_background == o.fps_background && cutscene_speed == o.cutscene_speed && framegen == o.framegen && framegen_by == o.framegen_by && game_shadows == o.game_shadows && detail == o.detail && aniso == o.aniso && sun_tilt == o.sun_tilt && sharpen == o.sharpen && cel == o.cel && cel_outline == o.cel_outline && cel_width == o.cel_width && cel_detail == o.cel_detail && cel_fade == o.cel_fade && cel_shade == o.cel_shade && cel_tones == o.cel_tones && night == o.night && bodies_pixel == o.bodies_pixel && dlss_effects == o.dlss_effects && mist == o.mist
         && traced == o.traced && traced_bounces == o.traced_bounces && traced_characters == o.traced_characters && traced_view == o.traced_view
         && traced_lamps == o.traced_lamps && traced_preset == o.traced_preset && spell_light == o.spell_light && spell_reach == o.spell_reach && weapon_light == o.weapon_light && spell_most == o.spell_most
+        && ability_light == o.ability_light && skill_light == o.skill_light && monster_light == o.monster_light && pet_light == o.pet_light
+        && item_light == o.item_light && craft_light == o.craft_light && effect_light == o.effect_light && effect_mine == o.effect_mine
+        && effect_players == o.effect_players && effect_others == o.effect_others
         && traced_shine == o.traced_shine && traced_rough == o.traced_rough && traced_surfaces == o.traced_surfaces && traced_screen == o.traced_screen && traced_water == o.traced_water
         && material_maps == o.material_maps && material_check == o.material_check
         && traced_sky == o.traced_sky;

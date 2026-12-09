@@ -198,6 +198,8 @@ void look_read_ini(LookOptions &o, const std::function<std::string(const char *k
         {"native.rt_lamps_crystals", "off", "on", &LookOptions::lamps_crystals},
         {"native.rt_lamps_windows", "off", "on", &LookOptions::lamps_windows},
         {"native.rt_lamps_body", "off", "on", &LookOptions::lamps_body},
+        {"native.rt_effect_light", "off", "on", &LookOptions::effect_light}, {"native.rt_effect_mine", "off", "on", &LookOptions::effect_mine},
+        {"native.rt_effect_players", "off", "on", &LookOptions::effect_players}, {"native.rt_effect_others", "off", "on", &LookOptions::effect_others},
         {"native.rt_lamps_enclosed", "off", "on", &LookOptions::lamps_enclosed}, {"native.rt_ao", "off", "on", &LookOptions::ao},
         {"native.rt_ao_characters", "off", "on", &LookOptions::ao_bodies},
         {"native.rt_characters_pixel", "off", "on", &LookOptions::bodies_pixel},
@@ -235,6 +237,9 @@ void look_read_ini(LookOptions &o, const std::function<std::string(const char *k
         {"native.rt_traced_sky", 0, 1, &LookOptions::traced_sky},
         {"native.rt_spell_light", 0, 3, &LookOptions::spell_light}, {"native.rt_spell_reach", 3, 15, &LookOptions::spell_reach},
         {"native.rt_weapon_light", 0, 3, &LookOptions::weapon_light}, {"native.rt_spell_most", 64, 512, &LookOptions::spell_most},
+        {"native.rt_ability_light", 0, 3, &LookOptions::ability_light}, {"native.rt_skill_light", 0, 3, &LookOptions::skill_light},
+        {"native.rt_monster_light", 0, 3, &LookOptions::monster_light}, {"native.rt_pet_light", 0, 3, &LookOptions::pet_light},
+        {"native.rt_item_light", 0, 3, &LookOptions::item_light}, {"native.rt_craft_light", 0, 3, &LookOptions::craft_light},
         {"native.rt_bounce_strength", 0, 3, &LookOptions::bounce_strength}, {"native.rt_bounce_sky", 0, 3, &LookOptions::bounce_sky},
         {"native.rt_bounce_back", 0, 1, &LookOptions::bounce_back}, {"native.rt_bounce_colour", 0, 1, &LookOptions::bounce_colour},
         {"native.rt_bounce_floor", 0, 1, &LookOptions::bounce_floor}, {"native.rt_bounce_speed", 0.05f, 1, &LookOptions::bounce_speed},
@@ -520,6 +525,17 @@ bool look_apply_command(LookOptions &o, const char *line) {
         ok = number(count, 0, 3, next.weapon_light);
     } else if (n == 3 && is(verb, "lamps") && is(word, "spellmost")) {   // ... the most of those lights at once, 64 to 512
         ok = number(count, 64, 512, next.spell_most);
+    } else if (n == 3 && is(verb, "lamps") && (is(word, "abilities") || is(word, "skills") || is(word, "monsters") || is(word, "pets") ||
+                                                is(word, "items") || is(word, "crafting"))) {   // ... each other group's strength, 0 to 3
+        float LookOptions::*dial = is(word, "abilities") ? &LookOptions::ability_light : is(word, "skills") ? &LookOptions::skill_light
+            : is(word, "monsters") ? &LookOptions::monster_light : is(word, "pets") ? &LookOptions::pet_light
+            : is(word, "items") ? &LookOptions::item_light : &LookOptions::craft_light;
+        ok = number(count, 0, 3, next.*dial);
+    } else if (n == 3 && is(verb, "lamps") && (is(word, "effects") || is(word, "frommine") || is(word, "fromplayers") ||
+                                                is(word, "fromothers"))) {   // ... Effect Lighting's switch, and whose effects light
+        uint32_t LookOptions::*flag_of = is(word, "effects") ? &LookOptions::effect_light : is(word, "frommine") ? &LookOptions::effect_mine
+            : is(word, "fromplayers") ? &LookOptions::effect_players : &LookOptions::effect_others;
+        ok = flag(count, "off", "on", next.*flag_of);
     } else if (n == 3 && is(verb, "traced") && is(word, "shine")) {   // ... surface shine on our scenery, 0 to 1
         ok = number(count, 0, 1, next.traced_shine);
     } else if (n == 3 && is(verb, "traced") && is(word, "rough")) {   // ... and its roughness, 0.05 to 1
@@ -1033,6 +1049,10 @@ std::string look_values(const LookOptions &o) {
              o.traced, o.traced_bounces, o.traced_characters, o.traced_view, o.traced_lamps, o.traced_preset, o.spell_light, o.spell_reach, o.weapon_light, o.spell_most,
              o.traced_shine, o.traced_rough, o.traced_sky, o.paint_shade, o.air_fog, o.gear_shine, o.traced_dome,
              o.traced_surfaces, o.streaks, o.traced_screen, o.halos, o.traced_water, o.lamps_far, o.cel, o.cel_outline, o.cel_width, o.cel_detail, o.cel_fade, o.cel_shade, o.cel_tones);
+    char effects[320];
+    snprintf(effects, sizeof effects, "effect_light=%u\neffect_mine=%u\neffect_players=%u\neffect_others=%u\nability_light=%.3f\nskill_light=%.3f\n"
+             "monster_light=%.3f\npet_light=%.3f\nitem_light=%.3f\ncraft_light=%.3f\n", o.effect_light, o.effect_mine, o.effect_players,
+             o.effect_others, o.ability_light, o.skill_light, o.monster_light, o.pet_light, o.item_light, o.craft_light);
     char maps[640];   // (the held time of day added: room to spare)
     snprintf(maps, sizeof maps, "material_maps=%.3f\nmaterial_check=%u\nfps_limit=%u\nfps_background=%u\ncutscene_speed=%u\nframegen=%u\nvr_spacewarp=%u\n"
              "preset=%u\npreset_keys=%s\nupscaler=%u\nframegen_by=%u\ntraced_regen=%u\nsun_stage=%u\nsun_hour=%.3f\nsun_run=%u\nsun_day_minutes=%.3f\nsun_maps=%u\nlamps_flames=%u\nwater=%u\n",
@@ -1041,7 +1061,7 @@ std::string look_values(const LookOptions &o) {
              o.sun_maps, o.lamps_flames, o.water);
     std::string on, off;   // what the chosen diagnostics check holds (the panel's Diagnostics tab says so)
     look_check_holds(o, on, off);
-    return std::string(s) + more + maps + "check_on=" + on + "\ncheck_off=" + off + "\n";
+    return std::string(s) + more + effects + maps + "check_on=" + on + "\ncheck_off=" + off + "\n";
 }
 }
 
