@@ -116,6 +116,11 @@ int main(int argc,char **argv) {
             CHECK(!sea.empty() && sea.at(10,10)==-0.02f && sea.at(35,4)==-0.5f && sea.at(50,15)==WaterMap::kNone && sea.at(-10,0)==WaterMap::kNone);
             CHECK(water_sheets_build({{0,0,0,1e6f,10}}).empty());                       // wider than the limit: none
             CHECK(water_map_build(square(0.f)).marked.size()==1);
+            // A sheet counts only when most of its points lie past the marked water (a wave strip along the shore does not).
+            const WaterMap marked=water_map_build(square(0.f));
+            const float shore[4][2]{{1,1},{9,1},{9,9},{40,9}}, open[4][2]{{1,1},{40,1},{40,40},{1,40}};
+            CHECK(!water_sheet_past_marked(marked,shore,4,0.f) && water_sheet_past_marked(marked,open,4,0.f));
+            CHECK(water_sheet_past_marked(marked,shore,4,5.f) && !water_sheet_past_marked(marked,open,0,0.f));   // (another level's water: past it)
         }
     }
     // A model the game freed while it waited for its textures (Escha - Zi'Tah): a slot that cannot be read or holds

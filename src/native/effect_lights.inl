@@ -198,7 +198,7 @@ uintptr_t effect_sea_enter(uintptr_t element) {
     return prior;
 }
 // One draw of such a picture into the world picture (Device::prepare): a sheet lying level (its corners within 0.05 of
-// one height), at least 8 units each way, within a unit of a level the zone's water gives, is the sea there.
+// one height), at least 32 units each way, within a unit of a level the zone's water gives, is the sea there.
 void effect_sea_note() {
     SeaSeen &seen=effect_sea_seen_[effect_sea_];
     if(seen.frame!=r_.frame) { seen.frame=r_.frame; ++seen.frames; }
@@ -210,19 +210,23 @@ void effect_sea_note() {
         XMMatrixInverse(&det,XMLoadFloat4x4(reinterpret_cast<const XMFLOAT4X4 *>(&glow_view_)));
     WaterSheet s{0,1e30f,1e30f,-1e30f,-1e30f};
     float low=1e30f,high=-1e30f;
-    for(UINT v=0,step=(effect_light_vertex_count_+1023)/1024;v<effect_light_vertex_count_;v+=step) {
+    static float points[1024][2];
+    size_t count=0;
+    for(UINT v=0,step=(effect_light_vertex_count_+1023)/1024;v<effect_light_vertex_count_ && count<1024;v+=step) {
         XMFLOAT3 p; memcpy(&p,effect_light_vertices_+size_t(v)*effect_light_stride_,12);
         XMFLOAT3 w; XMStoreFloat3(&w,XMVector3TransformCoord(XMLoadFloat3(&p),to));
         if(!(std::isfinite(w.x) && std::isfinite(w.y) && std::isfinite(w.z))) return;
         low=(std::min)(low,w.y); high=(std::max)(high,w.y);
         s.x0=(std::min)(s.x0,w.x); s.z0=(std::min)(s.z0,w.z); s.x1=(std::max)(s.x1,w.x); s.z1=(std::max)(s.z1,w.z);
+        points[count][0]=w.x; points[count][1]=w.z; ++count;
     }
-    if(!(high-low<0.05f) || s.x1-s.x0<8 || s.z1-s.z0<8) return;
+    // (a strip narrower than 32 units is a wave along a shore, not the sea: Valkurm's at 3.87, 24 wide, lay on its beach)
+    if(!(high-low<0.05f) || s.x1-s.x0<32 || s.z1-s.z0<32) return;
     s.height=0.5f*(low+high);
     auto &scene=scenery_->registry;
     bool near_level=false;
     for(const float l:scene.water_map.marked) near_level=near_level || std::fabs(l-s.height)<=1.f;
-    if(!near_level || !scene.note_water_sheet(s)) return;
+    if(!near_level || !water_sheet_past_marked(scene.water_map,points,count,s.height) || !scene.note_water_sheet(s)) return;
     if(effect_sea_said_<16) log("native: water: the game's sea sheet at %.2f over %.0f %.0f to %.0f %.0f taken as water (%zu sheets, the map %d x %d squares of %.0f units)%s",
         s.height,s.x0,s.z0,s.x1,s.z1,scene.water_sheet_list.size(),scene.water_sheets.width,scene.water_sheets.height,WaterSheets::kCell,++effect_sea_said_==16 ? "; no more said this zone" : "");
 }

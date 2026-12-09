@@ -179,7 +179,7 @@ static_assert(sizeof(LampBlock) == 49472 && offsetof(LampBlock, at) == 64 && off
               "look_lamps.hlsli's lamp_job");
 // A ring slot's block; where its second and third jobs start (VR: the check views' and path tracing's right eye).
 constexpr UINT64 kBounceBlock = 3072, kBounceSecond = 1024, kBounceThird = 2048;
-constexpr UINT64 kSkyMemoryCells = 128 * 32 + 1;   // path tracing's remembered sky: 128 ways round, 32 from the horizon up; then the sea's colour (look_bounce.hlsl's kSeaCell)
+constexpr UINT64 kSkyMemoryCells = 128 * 32;   // path tracing's remembered sky: 128 ways round, 32 from the horizon up
 // `compose`'s constants (look_soft.hlsl's b1: four steps, then the mask), a block each of a ring slot's kComposeSlots.
 struct ComposeSteps {
     SoftJob sun, lamp, ao, shaft;

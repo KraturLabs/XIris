@@ -173,6 +173,15 @@ inline WaterMap water_map_build(const std::vector<SceneViewWater> &faces, int li
 // shortcut: a draw's box, not its triangles; a sheet that is no rectangle covers its box's corners too (only what lies
 // under its height there counts as wet). Its own shape if that shows.
 struct WaterSheet { float height, x0, z0, x1, z1; };
+// Whether a level sheet at `height` is the sea past the marked water: most of its points (x, z) lie where the zone's
+// water gives no level within a unit of it. The game's waves along a shore (Valkurm's `nmic`, `nmka`: strips over the
+// marked water) are not: their boxes reached over the beach, and its wet sand took the sea's whole mirror.
+inline bool water_sheet_past_marked(const WaterMap &map, const float (*points)[2], size_t count, float height) {
+    size_t marked = 0;
+    for (size_t i = 0; i < count; ++i)
+        marked += std::fabs(map.at(points[i][0], points[i][1]) - height) <= 1.f;
+    return count && marked * 2 < count;
+}
 struct WaterSheets {
     static constexpr float kCell = 4;
     int width = 0, height = 0;

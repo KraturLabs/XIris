@@ -326,7 +326,7 @@ OwnOut ps_sun_own(OwnVertex o) {
  Vertex v=o.v; const bool bump=material.x>.5;
  // The zone's water over this pixel: how deep under it this point lies (0: dry).
  float deep=0;
- bool sea=false;   // under the game's own sea beyond the water it marks: its surface whole, one colour under it, at any depth (a bed a hair under the level came in only partly, a straight line at the marked water's edge; the deeper bed by the pier showed its own colour, and the step between them was a line across the sea: Kazham)
+ bool sea=false;   // under the game's own sea beyond the water it marks: its surface whole, the game's picture of it under the mirror, at any depth (a bed a hair under the level came in only partly, a straight line at the marked water's edge; the deeper bed by the pier showed its own colour, and the step between them was a line across the sea: Kazham)
  [branch] if(water.z>0) { deep=water_deep(v.view_at); sea=under_sea_sheet(v.view_at); }
  // It receives the light where the game's own light here is the zone's (plain: either directional light; bump: its one).
  const bool receives=shadow_flags.y>.5 && (shadow_flags.z>.5 || (!bump && shadow_flags.w>.5));
@@ -444,7 +444,7 @@ OwnOut ps_sun_own(OwnVertex o) {
  // path tracing's water mirror goes by it, look_bounce.hlsl; 2 255ths at least where it rounds to any. 1: the game's own
  // picture of the sea, above: no mirror on it, nor on the wake the game lays over it. 1 255th: a picture of the water's
  // surface. Under the game's own sea beyond the water it marks (`sea`), the depth's lowest bit is set, 3 255ths at least
- // (one colour under its mirror). (Sand lying at the level itself, Buburimu's beach, is dry: rounding its depth of a few
+ // (the game's picture of it under its mirror). (Sand lying at the level itself, Buburimu's beach, is dry: rounding its depth of a few
  // millionths of a unit up flipped it wet and dry from frame to frame.)
  const float code=sqrt(saturate(deep/64));
  const uint depth_q=sea && deep>=0 ? (uint(clamp(code*255+.5,2,253))&~1u)|1u : code*255>=.5 ? uint(clamp(code*255+.5,2,253))&~1u : 0;   // (elsewhere even)
