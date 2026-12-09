@@ -140,6 +140,7 @@ static bool effect_ground_painted(uintptr_t element) {
 static bool effect_kind_lights(uint32_t kind) { return kind==3 || kind==4 || kind==6 || kind==11 || kind==13; }
 static constexpr uint32_t kEffectGlow=100;   // (a light's kind for a weapon's glow: no action's)
 static constexpr size_t kEffectLightsMost=look::max_lamps;
+size_t effect_lights_most() const { return std::clamp<size_t>(size_t(look_used_.spell_most),1,kEffectLightsMost); }   // (spell_most)
 
 std::vector<EffectLight> effect_lights_;          // this frame's, merged
 uint64_t effect_lights_frame_=UINT64_MAX;
@@ -323,7 +324,7 @@ void effect_light_note(UINT primitives) {
     if(!(colour[0]+colour[1]+colour[2]>0.02f) || !(amount>0)) return;
     ++effect_light_draws_;
     const float where[3]{at.x,at.y,at.z};
-    effect_light_add(effect_lights_,where,colour,amount,effect_light_kind_,effect_light_source_,effect_lights_eye_,kEffectLightsMost);
+    effect_light_add(effect_lights_,where,colour,amount,effect_light_kind_,effect_light_source_,effect_lights_eye_,effect_lights_most());
 }
 // One draw of a glowing crystal's picture into the world picture (Device::prepare): its colour into its kind's
 // (crystal_kind_colours_), until the kind is well known.
@@ -422,7 +423,7 @@ void effect_lights_slot(look::Slot &slot) {
     }
     if(added>effect_light_most_ && added>=8)   // a new most (from 8 up), to see how full a busy frame gets
         log("native: effect light: frame %llu: %u lights, the most yet (of at most %zu), from %u draws",
-            static_cast<unsigned long long>(r_.frame),added,kEffectLightsMost,effect_light_draws_);
+            static_cast<unsigned long long>(r_.frame),added,effect_lights_most(),effect_light_draws_);
     effect_light_most_=(std::max)(effect_light_most_,added);
     if(added && effect_light_said_<24) {   // the first few, for a look at what it found
         const auto &l=effect_lights_.front();
