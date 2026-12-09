@@ -13,6 +13,7 @@
 //        [--whole-look]
 #include "look_link.hpp"
 #include "../src/rtworker/look_open.hpp"
+#include "../src/rtworker/mirror.hpp"
 #include <dxgi1_6.h>
 #include <share.h>
 #include <algorithm>
@@ -772,7 +773,13 @@ struct Casters {
         handles.push_back(h);
         return true;
     }
-    bool buffer(uint32_t serial, const void *data, UINT64 bytes) {
+    // `texture`: shared as the renderer shares a shape under Wine (mirror.hpp: an R32_UINT texture holding its bytes row
+    // after row), which the helper copies into a buffer of its own.
+    bool buffer(uint32_t serial, const void *data, UINT64 bytes, bool texture = false) {
+        uint32_t w = 0, h = 0;
+        if (texture)
+            xi12::mirror::size(bytes, w, h);
+        const UINT64 staged = texture ? UINT64(w) * 4 * h : bytes;
         D3D12_RESOURCE_DESC d{};
         d.Dimension = D3D12_RESOURCE_DIMENSION_BUFFER;
         d.Width = bytes;
@@ -783,8 +790,9 @@ struct Casters {
         ComPtr<ID3D12Resource> shared;
         ComPtr<ID3D12Fence> ready;
         wchar_t name[128];
-        if (FAILED(gpu.dev->CreateCommittedResource(&heap, D3D12_HEAP_FLAG_SHARED, &d, D3D12_RESOURCE_STATE_COPY_DEST, nullptr,
-                                                    IID_PPV_ARGS(&shared))) ||
+        if ((texture ? FAILED(xi12::mirror::make(gpu.dev.Get(), w, h, D3D12_RESOURCE_STATE_COPY_DEST, IID_PPV_ARGS(&shared)))
+                     : FAILED(gpu.dev->CreateCommittedResource(&heap, D3D12_HEAP_FLAG_SHARED, &d, D3D12_RESOURCE_STATE_COPY_DEST,
+                                                               nullptr, IID_PPV_ARGS(&shared)))) ||
             FAILED(gpu.dev->CreateFence(0, D3D12_FENCE_FLAG_SHARED, IID_PPV_ARGS(&ready))))
             return false;
         xi12::rt::asset_name(name, GetCurrentProcessId(), serial, L'b');
@@ -793,13 +801,17 @@ struct Casters {
         xi12::rt::asset_name(name, GetCurrentProcessId(), serial, L'f');
         if (!share(ready.Get(), name))
             return false;
-        ComPtr<ID3D12Resource> up = ::buffer(gpu.dev.Get(), D3D12_HEAP_TYPE_UPLOAD, bytes);
+        ComPtr<ID3D12Resource> up = ::buffer(gpu.dev.Get(), D3D12_HEAP_TYPE_UPLOAD, staged);
         uint8_t *p = nullptr;
         up->Map(0, nullptr, reinterpret_cast<void **>(&p));
+        std::memset(p, 0, size_t(staged));
         std::memcpy(p, data, size_t(bytes));
         up->Unmap(0, nullptr);
         ID3D12GraphicsCommandList *l = gpu.open();
-        l->CopyBufferRegion(shared.Get(), 0, up.Get(), 0, bytes);
+        if (texture)
+            xi12::mirror::copy(l, shared.Get(), up.Get(), 0, 0, h, true);
+        else
+            l->CopyBufferRegion(shared.Get(), 0, up.Get(), 0, bytes);
         barrier(l, shared.Get(), D3D12_RESOURCE_STATE_COPY_DEST, D3D12_RESOURCE_STATE_COMMON);
         gpu.wait(gpu.submit());
         return SUCCEEDED(gpu.queue->Signal(ready.Get(), 1));
@@ -817,9 +829,9 @@ struct Casters {
     // An opaque shape of one part (`vertices` vertices from its buffer's start, `indices` indices at `index_at`), sent
     // and built; `flags`: its part's (rt::Geometry: the colour bounce light sees from bit 8).
     bool shape(uint32_t serial, const void *data, UINT64 bytes, uint32_t vertices, uint32_t index_at, uint32_t indices,
-               uint32_t flags = 0) {
+               uint32_t flags = 0, bool texture = false) {
         const LONG built_before = read(ring->assets_built);
-        if (!buffer(serial, data, bytes) || !slot([&](xi12::rt::AssetSlot &a) {
+        if (!buffer(serial, data, bytes, texture) || !slot([&](xi12::rt::AssetSlot &a) {
                 a.serial = serial, a.geometry_count = 1, a.pose_count = 1, a.epoch = 1;
                 a.geometry[0] = {0, vertices, uint32_t(sizeof(Vertex)), index_at, indices, flags, 0, 0, 0, xi12::rt::no_texture};
             }))
@@ -1705,6 +1717,16 @@ void sun_test(Gpu &gpu) {
         const float v = sun_block(x, y) ? 2.f : sun_wall_depth();
         std::memcpy(px, &v, 4);
     });
+    // 12 again, as under Wine: the square shared as the renderer shares a shape there (a texture, mirror.hpp), which the
+    // helper copies into a buffer of its own before the build. The same shadow exactly.
+    wrong = ~0u;
+    dark = 0;
+    if (sender.shape(107, &square, sizeof square, 4, uint32_t(offsetof(Square, i)), 6, 0, true) && sender.frame(54, {placed(107)}) &&
+        sun_frame(gpu, link, t, true, px, 1.f, 54) && counted(frame_rays, frame_candidates))
+        wrong = sun_wrong(px, 0, 150, &dark);
+    printf("sun under Wine: the square shared as a texture, %u pixels in shadow, %u wrong; %llu rays\n", dark, wrong,
+           static_cast<unsigned long long>(frame_rays));
+    check(!wrong && dark == shadowed && frame_rays == kTraced, "sun under Wine: a shape shared as a texture casts exactly as from a buffer");
     constexpr uint64_t kPool = 77;
     constexpr UINT64 kPoolBytes = 8u << 20;   // (room for a crowd of 128 bodies of 3 000 triangles)
     ComPtr<ID3D12Resource> pool;
@@ -1721,25 +1743,26 @@ void sun_test(Gpu &gpu) {
               "bodies: the pool made and shared");
     }
     // Into the pool at `at`, on our queue (the pool common before and after, as the helper takes it).
-    const auto pool_write = [&](UINT64 at, const void *data, UINT64 bytes) {
+    const auto pool_write = [&](UINT64 at, const void *data, UINT64 bytes, ID3D12Resource *into = nullptr) {
+        into = into ? into : pool.Get();
         ComPtr<ID3D12Resource> up = buffer(gpu.dev.Get(), D3D12_HEAP_TYPE_UPLOAD, bytes);
         uint8_t *p = nullptr;
         up->Map(0, nullptr, reinterpret_cast<void **>(&p));
         std::memcpy(p, data, size_t(bytes));
         up->Unmap(0, nullptr);
         ID3D12GraphicsCommandList *l = gpu.open();
-        barrier(l, pool.Get(), D3D12_RESOURCE_STATE_COMMON, D3D12_RESOURCE_STATE_COPY_DEST);
-        l->CopyBufferRegion(pool.Get(), at, up.Get(), 0, bytes);
-        barrier(l, pool.Get(), D3D12_RESOURCE_STATE_COPY_DEST, D3D12_RESOURCE_STATE_COMMON);
+        barrier(l, into, D3D12_RESOURCE_STATE_COMMON, D3D12_RESOURCE_STATE_COPY_DEST);
+        l->CopyBufferRegion(into, at, up.Get(), 0, bytes);
+        barrier(l, into, D3D12_RESOURCE_STATE_COPY_DEST, D3D12_RESOURCE_STATE_COMMON);
         gpu.wait(gpu.submit());
     };
     // The square of test 12 as a body at view z = `z`, moved `dx` along x: its four positions at `at` (12 bytes each).
-    const auto body_square = [&](UINT64 at, float dx, float z) {
+    const auto body_square = [&](UINT64 at, float dx, float z, ID3D12Resource *into = nullptr) {
         float p[4][3];
         const float corner[4][2] = {{kX0, kY0}, {kX1, kY0}, {kX1, kY1}, {kX0, kY1}};
         for (unsigned k = 0; k < 4; ++k)
             world(corner[k][0] + dx, corner[k][1], z, p[k]);
-        pool_write(at, p, sizeof p);
+        pool_write(at, p, sizeof p, into);
     };
     constexpr uint32_t kSquare = 0, kSquareList = 4096, kOther = 8192, kOtherList = 12288;
     pool_write(kSquareList, square.i, sizeof square.i);
@@ -1776,6 +1799,56 @@ void sun_test(Gpu &gpu) {
            wrong, static_cast<unsigned long long>(frame_rays), static_cast<unsigned long long>(frame_body_rays));
     check(!wrong && dark == shadowed && frame_rays == kTraced && frame_body_rays == kTraced,
           "bodies: a body's shadow on the wall exactly, with no scenery");
+    // The same, as under Wine: the pool shared as the renderer shares it there (mirror.hpp: a texture the pool's rows are
+    // copied into before each hand-off, which the helper copies into a buffer of its own at each job's start). The same
+    // shadow exactly, and the next frame, moved, it follows; then the helper takes the first pool back.
+    {
+        constexpr uint64_t kMirrored = 78;
+        D3D12_RESOURCE_DESC d{};
+        d.Dimension = D3D12_RESOURCE_DIMENSION_BUFFER;
+        d.Width = kPoolBytes;
+        d.Height = d.DepthOrArraySize = d.MipLevels = 1;
+        d.SampleDesc.Count = 1;
+        d.Layout = D3D12_TEXTURE_LAYOUT_ROW_MAJOR;
+        uint32_t w = 0, h = 0;
+        xi12::mirror::size(kPoolBytes, w, h);
+        ComPtr<ID3D12Resource> source, mirrored;
+        look::object_name(name, link.mapping(), L"bodies", kMirrored);
+        check(SUCCEEDED(gpu.dev->CreateCommittedResource(&heap, D3D12_HEAP_FLAG_NONE, &d, D3D12_RESOURCE_STATE_COMMON, nullptr,
+                                                         IID_PPV_ARGS(&source))) &&
+                  SUCCEEDED(xi12::mirror::make(gpu.dev.Get(), w, h, D3D12_RESOURCE_STATE_COMMON, IID_PPV_ARGS(&mirrored))) &&
+                  sender.share(mirrored.Get(), name),
+              "bodies under Wine: the pool and its texture made, the texture shared");
+        const auto mirror_pool = [&] {   // every row (the renderer copies only the rows it wrote)
+            std::vector<bool> rows(h, true);
+            ID3D12GraphicsCommandList *l = gpu.open();
+            barrier(l, mirrored.Get(), D3D12_RESOURCE_STATE_COMMON, D3D12_RESOURCE_STATE_COPY_DEST);
+            xi12::mirror::copy_rows(l, mirrored.Get(), source.Get(), rows, true);
+            barrier(l, mirrored.Get(), D3D12_RESOURCE_STATE_COPY_DEST, D3D12_RESOURCE_STATE_COMMON);
+            gpu.wait(gpu.submit());
+        };
+        pool_write(kSquareList, square.i, sizeof square.i, source.Get());
+        body_square(kSquare, 0, -5, source.Get());
+        mirror_pool();
+        unsigned moved_wrong = ~0u, moved_dark = 0;
+        uint64_t moved_body_rays = 0;
+        wrong = ~0u;
+        dark = 0;
+        if (sun_frame(gpu, link, t, true, px, 1.f, 60, kToLight, kShift, kMirrored, {body(kSquare, kSquareList, 255)}) &&
+            counted_bodies(frame_rays, frame_body_rays))
+            wrong = sun_wrong(px, 0, 150, &dark);
+        body_square(kSquare, kPoseShift, -5, source.Get());
+        mirror_pool();
+        if (sun_frame(gpu, link, t, true, px, 1.f, 60, kToLight, kShift, kMirrored, {body(kSquare, kSquareList, 255)}) &&
+            counted_bodies(frame_rays, moved_body_rays))
+            moved_wrong = sun_wrong(px, kPoseShift, 150, &moved_dark);
+        printf("bodies under Wine: the pool shared as a texture, %u pixels in shadow, %u wrong, %llu bodies' rays; moved, %u, %u wrong, "
+               "%llu\n", dark, wrong, static_cast<unsigned long long>(frame_body_rays), moved_dark, moved_wrong,
+               static_cast<unsigned long long>(moved_body_rays));
+        check(!wrong && dark == shadowed && frame_body_rays == kTraced && !moved_wrong && moved_dark == in_shadow[1] &&
+                  moved_body_rays == kTraced,
+              "bodies under Wine: a pool shared as a texture casts exactly as from a buffer, and follows a move");
+    }
     // The next frame the body moved (its positions rewritten in its block): the shadow follows exactly, the old place lit.
     body_square(kSquare, kPoseShift, -5);
     wrong = ~0u;
