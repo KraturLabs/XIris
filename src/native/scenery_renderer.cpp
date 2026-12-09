@@ -590,9 +590,10 @@ ID3D12PipelineState *SceneryRenderer::state(DXGI_FORMAT color,DXGI_FORMAT depth,
             }
         }
     }
-    if(layer) {   // a ground layer's surface draw: the surface alone, never blended (the shader leaves the pixels it does not cover)
+    if(layer) {   // a ground layer's surface draw: its face and finish alone (the solid piece's depth kept), never blended (the
+                  // shader leaves the pixels it does not cover)
         p.BlendState.IndependentBlendEnable=TRUE;
-        for(unsigned i=0;i<p.NumRenderTargets;++i) { p.BlendState.RenderTarget[i].BlendEnable=FALSE; p.BlendState.RenderTarget[i].RenderTargetWriteMask=i==3 ? D3D12_COLOR_WRITE_ENABLE_ALL : 0; }
+        for(unsigned i=0;i<p.NumRenderTargets;++i) { p.BlendState.RenderTarget[i].BlendEnable=FALSE; p.BlendState.RenderTarget[i].RenderTargetWriteMask=i==3 ? D3D12_COLOR_WRITE_ENABLE_GREEN : 0; }
     }
     ComPtr<ID3D12PipelineState> result;
     // A failure is kept as well, and said once: every draw with this key would ask for it again, every frame.
