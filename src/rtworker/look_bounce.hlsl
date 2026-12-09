@@ -1061,6 +1061,7 @@ bool truth_pixel(uint2 px, inout uint rng, uint bounces, bool cached, out float3
     float lift;
     float map_rough = 0;       // the surface's own roughness here, its material's or its maps' (0: none, the dial's)
     uint finish = 0;           // its material's kind, as the shine takes it (truth_shine: 0 not known, 1 known, 2 metal)
+    float gear = 0;            // a character's: its gear's shine here, as the game adds its reflection picture (0 to 1)
     uint plant = 0xFFFFFFFF;   // a leaf's own plant, whose cards do not shade it (the picture's dial, by chance between)
     float3 card = 0;           // a tree's or a fence's own card: its plane (either side)
     if (marked) {   // a character's pixel: its point at its depth, its rays off along themselves. A tree's or a fence's: its
@@ -1078,6 +1079,12 @@ bool truth_pixel(uint2 px, inout uint rng, uint bounces, bool cached, out float3
             card = normalize(mul(float4(surface_unoct(s.y), 0), inverse_view).xyz);
             lift = 0.02 + 1e-5 * exact;
             if (traced_more.x > truth_random(rng)) plant = truth_plant_at(p, exact);
+        }
+        // A character's shiny gear (plate, helmets: pipeline.cpp writes the strength the game adds its reflection picture
+        // by in the lowest bits of its normal) is metal: our light cancels the game's picture, so it mirrors instead.
+        if (character) {
+            gear = ((l.y & 15) | ((l.y >> 12) & 0xF0)) / 255.0;
+            finish = gear > 0 ? 2 : 0;
         }
     } else {        // our scenery's: its exact point and true face
         const uint2 s = view_surface[uint3(px, 0)];
@@ -1155,7 +1162,9 @@ bool truth_pixel(uint2 px, inout uint rng, uint bounces, bool cached, out float3
         shine_rough = clamp(shine_rough * map_rough / 0.42, 0.05, 1);
         gloss = saturate((1 - map_rough) / 0.58);
     }
-    const float shine = !marked && traced_dials.z > 0 && !traced_job.y ? saturate(traced_dials.z) * truth_shine(face, finish) * gloss : 0;
+    // (a character's gear: four times the game's strength, its usual 32 of 255 half the dial; cut-outs never)
+    const float shine = traced_dials.z > 0 && !traced_job.y
+                        ? saturate(traced_dials.z) * (marked ? saturate(4 * gear) : truth_shine(face, finish) * gloss) : 0;
     const bool shiny = shine > 0.004 && !wet;   // (under half a step of 8 bits at a grazing look: no ray; water has its own)
     // A metal's mirror takes its own colour (brass, copper, gold); every other surface's mirror shows what it sees.
     const float3 tint = shiny && finish == 2 ? saturate(own) : 1;
