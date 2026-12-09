@@ -243,6 +243,7 @@ void LookLink::poll() {
             other_version_ = code == look::exit_other_version;
             fail("the helper ended at start (exit code %lu%s)", code, other_version_ ?
                  ": xiris-helper.exe and d3d8.dll are from different XIris versions; copy both from one download" :
+                 code == look::exit_dll_missing ? ": one of its graphics DLLs could not be loaded; xiris-helper.log names it" :
                  ": the last \"start:\" line in xiris-helper.log names the step it stopped in");
         } else if (GetTickCount64() - started_ >= kSetupTimeoutMs) {
             fail("no Ready from the helper within 60 seconds");

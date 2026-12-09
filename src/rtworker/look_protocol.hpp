@@ -16,6 +16,7 @@ namespace xi12::look {
 constexpr uint32_t magic = 0x4B4F4F4C, version = 48;   // 32: the effects mask; 33: the true picture; 34: path tracing; 35: each area's fog; 36: the air, the painted colours' dial; 37: the sky's rings; 38: which surfaces mirror, lamp halos, still water; 39: path tracing and streaks in the eyes; 40: frame generation; 41: its answer on a fence of its own ("<mapping>-between"); 42: FSR; 43: FSR frame generation; 44: AMD's Ray Regeneration; 45: sun capabilities; 46: a cave's light; 48: no shared fences under Wine (cpu_fences, look_relay.hpp)   // 'LOOK'; the parked ray role's block has its own magic
 enum : LONG { Starting = 0, Ready = 1, Failed = 2, Stopped = 3 };
 constexpr DWORD exit_other_version = 4;   // the helper's exit code when this block is another XIris version's
+constexpr DWORD exit_dll_missing = 6;     // ... when one of its graphics DLLs could not be loaded (main.cpp; xiris-helper.log names it)
 enum : uint32_t { ModeOff = 0, ModeCopy = 1, ModeMark = 2 };
 // The state of each of the helper's parts (Control::sr_state for DLSS, sun_state, bounce_state, lamp_state).
 // PartStalled (DLSS): made for the current pictures, but NVIDIA refused the last evaluate; the helper's copy meanwhile,

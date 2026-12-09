@@ -19,8 +19,10 @@ add_executable(xiris-helper main.cpp look_protocol.hpp look_role.cpp look_role.h
   "${CMAKE_CURRENT_BINARY_DIR}/xiris-helper.rc")
 target_compile_features(xiris-helper PRIVATE cxx_std_17)
 target_compile_definitions(xiris-helper PRIVATE WIN32_LEAN_AND_MEAN NOMINMAX UNICODE _UNICODE _CRT_SECURE_NO_WARNINGS)
-target_link_libraries(xiris-helper PRIVATE d3d12 dxgi dxguid d3dcompiler)
-target_link_options(xiris-helper PRIVATE "/PDBALTPATH:%_PDB%")   # (the PDB's name only, not the build folder)
+target_link_libraries(xiris-helper PRIVATE d3d12 dxgi dxguid d3dcompiler delayimp)
+target_link_options(xiris-helper PRIVATE "/PDBALTPATH:%_PDB%"   # (the PDB's name only, not the build folder)
+  # Loaded late, after main.cpp has loaded each by hand and logged any that cannot load (#8).
+  /DELAYLOAD:d3d12.dll /DELAYLOAD:dxgi.dll /DELAYLOAD:D3DCOMPILER_47.dll)
 set_property(TARGET xiris-helper PROPERTY MSVC_RUNTIME_LIBRARY "MultiThreaded$<$<CONFIG:Debug>:Debug>")
 if(MSVC)
   target_compile_options(xiris-helper PRIVATE /W3)

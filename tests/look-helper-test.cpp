@@ -4053,6 +4053,54 @@ int wmain(int argc, wchar_t **argv) {
         check(buffer_open, "by name, Wine's way: the buffer opens");
     }
 
+    // 0c. A graphics DLL that cannot load (#8): a copy of the helper in a folder of its own, beside a d3d12.dll that is not a
+    // DLL, ends with look::exit_dll_missing, and its log (beside it) names the DLL and the copy the loader tried. Linked to
+    // load at start, the helper never ran a line and Windows ended it with 0xC000007B.
+    {
+        wchar_t temp[MAX_PATH], dir[MAX_PATH];
+        GetTempPathW(MAX_PATH, temp);
+        swprintf_s(dir, L"%lsxiris-dll-test-%lu", temp, GetCurrentProcessId());
+        CreateDirectoryW(dir, nullptr);
+        const std::wstring exe = std::wstring(dir) + L"\\xiris-helper.exe", dll = std::wstring(dir) + L"\\d3d12.dll",
+                           log = std::wstring(dir) + L"\\xiris-helper.log";
+        bool ready = CopyFileW(g_exe.c_str(), exe.c_str(), FALSE);
+        if (FILE *f = _wfopen(dll.c_str(), L"wb")) {
+            fputs("not a DLL", f);
+            fclose(f);
+        } else {
+            ready = false;
+        }
+        DWORD code = 0;
+        if (ready) {
+            std::wstring command = L"\"" + exe + L"\" Local\\XI12-NO-BLOCK";
+            STARTUPINFOW si{sizeof si};
+            PROCESS_INFORMATION pi{};
+            if (CreateProcessW(exe.c_str(), command.data(), nullptr, nullptr, FALSE, CREATE_NO_WINDOW, nullptr, dir, &si, &pi)) {
+                if (WaitForSingleObject(pi.hProcess, 30000) != WAIT_OBJECT_0)
+                    TerminateProcess(pi.hProcess, 1);
+                GetExitCodeProcess(pi.hProcess, &code);
+                CloseHandle(pi.hThread);
+                CloseHandle(pi.hProcess);
+            }
+        }
+        std::string text;
+        if (FILE *f = _wfopen(log.c_str(), L"rb")) {
+            char part[4096];
+            for (size_t n; (n = fread(part, 1, sizeof part, f)) > 0;)
+                text.append(part, n);
+            fclose(f);
+        }
+        if (code != look::exit_dll_missing)
+            printf("  the helper beside a broken d3d12.dll ended with exit code 0x%08lX\n", code);
+        check(ready && code == look::exit_dll_missing, "a d3d12.dll that is not a DLL: the helper ends with exit code 6");
+        check(text.find("start: d3d12.dll could not be loaded (error 193)") != std::string::npos &&
+                  text.find("\\d3d12.dll: 9 bytes, not a DLL") != std::string::npos,
+              "a d3d12.dll that is not a DLL: xiris-helper.log names it and the copy tried");
+        for (const std::wstring &file : {exe, dll, log})
+            DeleteFileW(file.c_str());
+        RemoveDirectoryW(dir);
+    }
+
     // 1. Start, Ready, a generation acknowledged; 300 checked round trips with up to three in flight.
     check(link.start(gpu.dev.Get(), gpu.fence.Get(), g_exe, g_debug), "start");
     check(wait_ready(link, 15000), "Ready");
