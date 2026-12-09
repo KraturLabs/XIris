@@ -24,12 +24,13 @@ constexpr bool effect_chain_has(const uint32_t *chain, size_t links, uint32_t ta
 // The group of an effect element: `action` its script's action kind (0: none or no script), `chain` the names from its
 // generator up to the top resource of its data file (the top last), `glow` a looping glow on gear (an `aura` folder in a
 // script without an action: Relic, Mythic and Empyrean weapons; the game's data has `aura` folders in weapon files only),
-// `pet` the script's caster or target a pet or trust.
+// `pet` the script's caster or target a pet or trust, `script` the name of the script running it (0: none or unread).
 // The action kinds (the game's): weapon skills 3, magic 4, items 5, job abilities 6, monsters' moves 11, pets' abilities
 // 13, Dancer 14, Rune Fencer 15; melee 1 and ranged 2 give none. Without an action: a synthesis (its crystal effect's top,
 // `cris`, whatever the outcome), the circle under a caster before the spell's own script runs (`syst`'s casting
-// folders), the sparkles and numbers of a cure (`damv`'s `curv` and `misv`), a pet's or trust's arrival.
-constexpr EffectGroup effect_group(uint32_t action, const uint32_t *chain, size_t links, bool glow, bool pet) {
+// folders), the sparkles and numbers of a cure (`damv`'s, run by the scripts `curv` and `misv`; seen in play December 9,
+// 2026: the folders are the script's, not the pieces'), a pet's or trust's arrival.
+constexpr EffectGroup effect_group(uint32_t action, const uint32_t *chain, size_t links, bool glow, bool pet, uint32_t script = 0) {
     const uint32_t top = links ? chain[links - 1] : 0;
     if ((!action || action == 5) && top == effect_tag("cris")) return EffectCrafting;
     switch (action) {
@@ -47,8 +48,7 @@ constexpr EffectGroup effect_group(uint32_t action, const uint32_t *chain, size_
         for (const uint32_t dir : { effect_tag("neri"), effect_tag("ner3"), effect_tag("ner4"), effect_tag("ner5"), effect_tag("nrao"),
                                     effect_tag("fath"), effect_tag("geom") })
             if (effect_chain_has(chain, links, dir)) return EffectSpells;
-    if (top == effect_tag("damv") && (effect_chain_has(chain, links, effect_tag("curv")) || effect_chain_has(chain, links, effect_tag("misv"))))
-        return EffectSpells;
+    if (top == effect_tag("damv") && (script == effect_tag("curv") || script == effect_tag("misv"))) return EffectSpells;
     return pet ? EffectPets : EffectNone;
 }
 

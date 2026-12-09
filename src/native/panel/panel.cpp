@@ -337,6 +337,8 @@ void run(const std::string &words) {
         const int l = parse_lang_word(arg);
         if (l >= 0) set("panel_lang", text(l));
         else xi12::log("native: panel: unknown language '%s' (use auto, en, zh or ja)", arg.c_str());
+    } else if (words == "effects") {   // (the Lighting tab with Effect Lighting's own window)
+        open = true, effects_open = true, select_tab = tab_of("light"), select_sub = -1, values_at = 0;
     } else if (words == "recenter") {
         send("headset recenter");
     } else if (words == "mouse-file") {
@@ -758,6 +760,7 @@ void copy_row(ULONGLONG now) {
     }
 }
 
+ImVec2 panel_right;   // (beside the panel's right edge: where Effect Lighting's window first opens)
 void panel_window(ULONGLONG now) {
     footer_right = footer_seen, footer_seen = 0;
     ImGui::SetNextWindowSize(ImVec2(560 * scale_now, 0), ImGuiCond_FirstUseEver);
@@ -835,6 +838,8 @@ void panel_window(ULONGLONG now) {
             }
             copy_row(now);
         }
+        if (!ImGui::GetCurrentWindow()->Hidden)   // (not on its measuring frames)
+            panel_right = ImVec2(ImGui::GetWindowPos().x + ImGui::GetWindowSize().x + 8 * scale_now, ImGui::GetWindowPos().y);
     }
     ImGui::End();
 }
@@ -845,7 +850,9 @@ constexpr ImGuiWindowFlags CORNER = ImGuiWindowFlags_NoTitleBar | ImGuiWindowFla
 // as the renderer counts it: frame generation's frames (FG) or the headset's moved pictures (SW, spacewarp).
 // Effect Lighting's own window, from its button on the Lighting tab, while the panel is open.
 void effects_window() {
+    if (panel_right.x <= 0) return;   // (until the panel has been measured: it opens beside it)
     ImGui::SetNextWindowSize(ImVec2(460 * scale_now, 0), ImGuiCond_FirstUseEver);
+    ImGui::SetNextWindowPos(panel_right, ImGuiCond_FirstUseEver);
     const std::string title = std::string(tr("Effect Lighting")) + "###xiris_effects";
     if (ImGui::Begin(title.c_str(), &effects_open, ImGuiWindowFlags_AlwaysAutoResize)) draw(rows("effect_lights", values));
     ImGui::End();

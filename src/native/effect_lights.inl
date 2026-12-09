@@ -91,12 +91,12 @@ static void discover_effect_lights(const ClientText &t) {
 // What is read of an effect element (effect objects can end while their pieces fade: every read is guarded): the names
 // from its generator copy up to the top resource of its data file (`chain`, the top last; a resource's parent: a handle at
 // +0x28, its name at +0x20, as lamps.cpp reads them) and that file's number (the top's +0x34); its generator copy's owner
-// (+0x64): a running script (`script`; its action status +0x90 -> record +0x0c -> kind +0x0c, its caster's and target's
-// actors +0x40 and +0x44), a finished one's (`ended`: CMoTask, its pieces still fading) or another (a character's
+// (+0x64): a running script (`script`; `script_name` its resource's name: a handle at +0x80, the name at +0x20; its
+// action status +0x90 -> record +0x0c -> kind +0x0c, its caster's and target's actors +0x40 and +0x44), a finished one's (`ended`: CMoTask, its pieces still fading) or another (a character's
 // footsteps, scenery: none).
 struct EffectSeen {
     uint32_t chain[8]{}; uint32_t links=0, file=0, action=0;
-    uintptr_t script=0; bool status=false, ended=false;
+    uintptr_t script=0; uint32_t script_name=0; bool status=false, ended=false;
     uintptr_t actors[2]{};
 };
 static bool effect_seen(uintptr_t element,EffectSeen &s) {
@@ -121,6 +121,9 @@ static bool effect_seen(uintptr_t element,EffectSeen &s) {
             s.status=status!=0;
             s.action=record ? *reinterpret_cast<const uint32_t *>(record+0x0c) : 0;
             s.actors[0]=*reinterpret_cast<const uintptr_t *>(owner+0x40); s.actors[1]=*reinterpret_cast<const uintptr_t *>(owner+0x44);
+            const auto running=*reinterpret_cast<const uintptr_t *>(owner+0x80);   // (its script resource's handle)
+            const auto resource=running ? *reinterpret_cast<const uintptr_t *>(running) : 0;
+            s.script_name=resource ? *reinterpret_cast<const uint32_t *>(resource+0x20) : 0;
         } else if(owner_class) {
             if(!effect_light_tables.ended && effect_class_named(owner_class,"CMoTask")) {
                 effect_light_tables.ended=owner_class;
@@ -243,7 +246,7 @@ EffectLightNow effect_light_enter(uintptr_t element) {
         const auto &r=GameTime::entity_ranges();
         const auto pet=[&](uintptr_t actor) { const uint32_t i=effect_actor_index(actor); return r.players_end && i!=UINT32_MAX && i>=r.players_end; };
         const bool glow=!s.status && s.links>2 && s.chain[2]==effect_tag("aura");   // (lop0 < aura < the weapon's file)
-        group=effect_group(s.action,s.chain,s.links,glow,!s.action && (pet(s.actors[0]) || pet(s.actors[1])));
+        group=effect_group(s.action,s.chain,s.links,glow,!s.action && (pet(s.actors[0]) || pet(s.actors[1])),s.script_name);
         who=effect_who_of(s.actors[0]);
         if(group==EffectGlows) effect_light_source_=s.script;
         if(group && s.file) {

@@ -1,7 +1,7 @@
 # Settings
 
 Use the panel: `/xiris` in Ashita or `//xiris` in Windower opens and closes it, `/xiris <tab>` opens it on a tab
-(`/xiris dlss`, `/xiris vr`), `/xiris fps` shows the FPS counter. XIris draws the panel itself, so it is the same under
+(`/xiris dlss`, `/xiris vr`), `/xiris effects` opens it with the Effect Lighting window, `/xiris fps` shows the FPS counter. XIris draws the panel itself, so it is the same under
 Ashita and Windower; the small `xiris` add-on only passes the command on and says which character is logged in. The
 panel shows what your PC can use; a row that cannot act is greyed with the reason beside it. What you change is
 remembered **for each character**, in `xiris\settings\characters\<name>.txt` beside `d3d8.dll`, and applied whenever that
