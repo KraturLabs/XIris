@@ -487,6 +487,14 @@ bool LookLink::publish(const look::Generation &in, Textures &out) {
             t.paint.Reset();
         if (vr) t.right->paint = t.paint;
     }
+    // The game's sky round the eye (version 48), with the paint; handle 15, free in both kinds of generation.
+    if (SUCCEEDED(hr) && g.sun) {
+        look::object_name(name, name_, L"sky", g.number);
+        if (FAILED(make_shared(dev_, DXGI_FORMAT(g.colour_format), look::sky_face, look::sky_face, D3D12_RESOURCE_FLAG_ALLOW_RENDER_TARGET,
+                               name, t.sky, handles[15], 6)))
+            t.sky.Reset();
+        if (vr) t.right->sky = t.sky;
+    }
     // Frame generation's made frame (version 40, flat, when asked): as the result is; without the memory, none.
     if (SUCCEEDED(hr) && !vr && (g.before & look::GenerationBetween)) {
         look::object_name(name, name_, L"between", g.number);

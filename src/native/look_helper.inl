@@ -1993,7 +1993,7 @@ void helper_drop() {
     const auto later=[&](Microsoft::WRL::ComPtr<ID3D12Resource> &t) { if (t) r_.release_later(t.Detach()); };
     const auto drop_set=[&](LookLink::Textures &s) {
         later(s.colour); later(s.motion); later(s.depth); later(s.result); later(s.sun_term); later(s.sun_depth); later(s.sun_surface);
-        later(s.sun_lamps); later(s.effects); later(s.before); later(s.paint); later(s.between);
+        later(s.sun_lamps); later(s.effects); later(s.before); later(s.paint); later(s.sky); later(s.between);
         for (auto &t : s.between_more) later(t);
     };
     drop_set(helper_tex_); effects_views_generation_=0;
@@ -2164,6 +2164,7 @@ void helper_slot_light(look::Slot &slot) {
                       (look_used_.traced_surfaces ? uint32_t(look::TracedSurfaces) : 0u) |
                       (look_used_.traced_screen ? uint32_t(look::TracedScreen) : 0u) |
                       (look_used_.water && slot.sun_own ? uint32_t(look::TracedWaterDepth) : 0u) |   // (our scenery writes it: scenery_renderer.cpp)
+                      (sky_cube_frame_==r_.frame ? uint32_t(look::TracedSkyRound) : 0u) |   // (the sky drawn round the eye: sky_cube_draws)
                       uint32_t((look_used_.traced_sky>0 ? look_used_.traced_sky<1 ? look_used_.traced_sky : 1.f : 0.f)*255.f+.5f)<<look::TracedSkyShift |
                       (bounce_ff_frame_==r_.frame && bounce_ff_.closed[0]>0 && bounce_ff_.closed[0]<=0.5f ?   // (closed-in places, where drawn so)
                            uint32_t(bounce_ff_.closed[0]*100000.f+.5f)<<look::TracedClosedShift : 0u);
@@ -2367,6 +2368,91 @@ void effects_mask_pass() {
         effects_masked_=effects_handoffs_=0;
     }
     r_.transition(helper_tex_.effects.Get(),mask,D3D12_RESOURCE_STATE_COMMON);
+}
+// Path tracing's sky round the eye (version 48, the generation's "sky"): each sky draw the game makes into the world
+// picture (fixed-function, no depth writes and no fog, a view without the eye's place, every point it draws over 300 units
+// out: the dome, its clouds, the sun and moon and their glow; the sky census, December 9, 2026) drawn again, after the
+// game's own, into the six faces round the eye, so a mirror ray meets the sky as the game drew it whichever way it goes
+// (look_bounce.hlsl's truth_sky_shown). Before, it met the picture's own sky pixel where the picture had one and an
+// estimate elsewhere, and the two did not match: blocks and streaks in the water at night. The faces are cleared at the
+// frame's first sky draw. Only with path tracing and Water (Trial). True: the draw is done.
+uint64_t sky_cube_frame_=UINT64_MAX, sky_turn_frame_=UINT64_MAX, sky_rtv_generation_=0;
+UINT sky_rtv_[6]{UINT_MAX,UINT_MAX,UINT_MAX,UINT_MAX,UINT_MAX,UINT_MAX};
+SceneryTarget sky_faces_[6];
+DirectX::XMFLOAT4X4 sky_turn_{};
+bool sky_cube_drawing_=false;
+uint32_t sky_cube_draws_=0;
+const uint8_t *stream_vertices(UINT first,UINT count) const {
+    if (!streams_[0].vb || !streams_[0].stride) return nullptr;
+    const BufferStore &b=streams_[0].vb->buf;
+    const uint8_t *base=b.dynamic ? b.slice.cpu : (b.shadow.empty() ? nullptr : b.shadow.data());
+    return base && SIZE_T(first+count)*streams_[0].stride<=b.size ? base+SIZE_T(first)*streams_[0].stride : nullptr;
+}
+template<class Draw> bool sky_cube_draws(Draw draw,const uint8_t *v,UINT stride,UINT count) {
+    if (sky_cube_drawing_ || independent_view_target_ || recording_ || ui_count_ || !helper_tex_.sky || !look_traced_wanted() ||
+        !look_used_.water || !v || stride<12 || !count || (vs_&0x80000000) || (vs_&D3DFVF_POSITION_MASK)!=D3DFVF_XYZ ||
+        rs_[D3DRS_ZWRITEENABLE] || rs_[D3DRS_FOGENABLE] || !rt_ || !(rt_->img==world_picture_ || (stereo_.mode && rt_==stereo_scene_.Get())))
+        return false;
+    const D3DMATRIX &view=xf_[0];
+    if (view._41!=0 || view._42!=0 || view._43!=0) return false;
+    using namespace DirectX;
+    const XMMATRIX seen=XMLoadFloat4x4(reinterpret_cast<const XMFLOAT4X4 *>(&view));
+    const XMMATRIX to_eye=XMMatrixMultiply(XMLoadFloat4x4(reinterpret_cast<const XMFLOAT4X4 *>(&xf_[10])),seen);
+    for (UINT i=0;i<count;i+=(std::max)(1u,count/16)) {
+        XMFLOAT3 p; memcpy(&p,v+SIZE_T(i)*stride,12);
+        if (XMVectorGetX(XMVector3LengthSq(XMVector3TransformCoord(XMLoadFloat3(&p),to_eye)))<300.f*300.f) return false;
+    }
+    // The camera's turn: a dome strip's view is it; the clouds and the sun and moon draw with no view (their world holds the
+    // turn), so the frame's dome's, or the camera's own.
+    const bool turns=!(view._11==1 && view._22==1 && view._33==1 && view._12==0 && view._13==0 && view._21==0 && view._23==0 && view._31==0 && view._32==0);
+    if (turns) { XMStoreFloat4x4(&sky_turn_,seen); sky_turn_frame_=r_.frame; }
+    XMFLOAT4X4 camera; memcpy(&camera,&camera_view_,64); camera._41=camera._42=camera._43=0;
+    const XMMATRIX turn=turns ? seen : XMLoadFloat4x4(sky_turn_frame_==r_.frame ? &sky_turn_ : &camera);
+    const XMMATRIX back=XMMatrixMultiply(seen,XMMatrixInverse(nullptr,turn));   // (into the world's axes round the eye)
+    sky_cube_drawing_=true;
+    draw();   // the game's own first
+    if (sky_rtv_generation_!=helper_tex_.generation) {
+        const DXGI_FORMAT format=helper_tex_.sky->GetDesc().Format;
+        for (UINT f=0;f<6;++f) {
+            if (sky_rtv_[f]==UINT_MAX && (sky_rtv_[f]=r_.rtv_cpu.alloc())==UINT_MAX) { sky_cube_drawing_=false; return true; }
+            D3D12_RENDER_TARGET_VIEW_DESC d{};
+            d.Format=format; d.ViewDimension=D3D12_RTV_DIMENSION_TEXTURE2DARRAY;
+            d.Texture2DArray.FirstArraySlice=f; d.Texture2DArray.ArraySize=1;
+            r_.dev->CreateRenderTargetView(helper_tex_.sky.Get(),&d,r_.rtv_cpu.at(sky_rtv_[f]));
+            SceneryTarget &t=sky_faces_[f];
+            t.width=t.height=look::sky_face; t.color=format; t.depth=DXGI_FORMAT_UNKNOWN; t.rtv=r_.rtv_cpu.at(sky_rtv_[f]);
+        }
+        sky_rtv_generation_=helper_tex_.generation;
+    }
+    r_.ensure_open();
+    D3D12_RESOURCE_STATES state=D3D12_RESOURCE_STATE_COMMON;
+    r_.transition(helper_tex_.sky.Get(),state,D3D12_RESOURCE_STATE_RENDER_TARGET);
+    if (sky_cube_frame_!=r_.frame) {
+        const float none[4]{};
+        for (const SceneryTarget &f:sky_faces_) r_.list->ClearRenderTargetView(f.rtv,none,0,nullptr);
+        if (r_.frame%600==0) log("native: the sky round the eye: %u of the game's sky draws last frame",sky_cube_draws_);
+        sky_cube_frame_=r_.frame; sky_cube_draws_=0;
+    }
+    const D3DMATRIX old_view=xf_[0],old_projection=xf_[1];
+    const auto old_vp=vp_;
+    const DWORD old_z=rs_[D3DRS_ZENABLE],old_cull=rs_[D3DRS_CULLMODE];
+    rs_[D3DRS_ZENABLE]=D3DZB_FALSE; rs_[D3DRS_CULLMODE]=D3DCULL_NONE;   // (no depth; the faces' turns are not the game's hand)
+    vp_={0,0,look::sky_face,look::sky_face,0,1};
+    static const XMFLOAT3 ahead[6]{{1,0,0},{-1,0,0},{0,1,0},{0,-1,0},{0,0,1},{0,0,-1}},up[6]{{0,1,0},{0,1,0},{0,0,-1},{0,0,1},{0,1,0},{0,1,0}};
+    XMStoreFloat4x4(reinterpret_cast<XMFLOAT4X4 *>(&xf_[1]),XMMatrixPerspectiveFovLH(XM_PIDIV2,1.f,1.f,100000.f));   // (the dome: 52 430 out)
+    for (UINT f=0;f<6;++f) {   // (D3D's cube faces: +x, -x, +y, -y, +z, -z, each with its own up)
+        XMStoreFloat4x4(reinterpret_cast<XMFLOAT4X4 *>(&xf_[0]),XMMatrixMultiply(back,XMMatrixLookToLH(XMVectorZero(),XMLoadFloat3(&ahead[f]),XMLoadFloat3(&up[f]))));
+        independent_view_target_=&sky_faces_[f];
+        invalidate_owned_state();
+        draw();
+    }
+    independent_view_target_=nullptr; xf_[0]=old_view; xf_[1]=old_projection; vp_=old_vp;
+    rs_[D3DRS_ZENABLE]=old_z; rs_[D3DRS_CULLMODE]=old_cull;
+    invalidate_owned_state();
+    r_.transition(helper_tex_.sky.Get(),state,D3D12_RESOURCE_STATE_COMMON);
+    ++sky_cube_draws_;
+    sky_cube_drawing_=false;
+    return true;
 }
 void helper_round_trip() {
     helper_handed_=helper_between_shown_=helper_between_made_=false;

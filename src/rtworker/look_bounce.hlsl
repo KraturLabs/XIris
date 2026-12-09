@@ -94,8 +94,7 @@ cbuffer job : register(b0) {
     float4 water_height[4];  // x, min z, max x, max z) and its height in the world (one a component); water_set.y: its
     float4 water_set;        // mirror's strength (0: none)
     float4 cave;             // x: how much of the zone's light is a cave's fixed one (the game's own marker), 0 the sun and moon
-                             // to 1: every spot counts that much closed in for the game's light made ours (tune.y); y (path
-                             // tracing): the remembered sky's zone stamp (its bits; sky_memory)
+                             // to 1: every spot counts that much closed in for the game's light made ours (tune.y)
 };
 #include "look_lamps.hlsli"   // the lamps and torches, as the picture has them (b1; the meters' dial: lamp_more.y)
 #include "look_bounce_read.hlsli"
@@ -857,44 +856,6 @@ float3 truth_sky(float3 way) {
     const float3 over = max(1.5 * sky.rgb - 0.5 * level, 0);
     return lerp(flat, lerp(level, over, saturate(-way.y)) * saturate(0.5 - 8 * way.y), dial);   // (+y is down)
 }
-// Path tracing's remembered sky (Water (Trial)): the sky as the game drew it, by its direction from the eye, 128 ways
-// round and 32 from the horizon up, each cell its colour and the zone it was seen in (cave.y's stamp; another zone's, or
-// none, is not taken), eased slowly toward each frame's sky pixels there (their average, not the last cloud or blue that
-// fell in it). A mirror ray whose sky is off the picture takes it, blended between the four cells round its direction:
-// looking down at the water, the rays' own sky (the meters' one colour by the dome's rings) was a yellow-green sheen, and
-// read cell by cell the memory drew long streaks across the sea, fanning out from the horizon (Kazham's pier).
-// shortcut: by zone only, never aged: a part of the sky not seen since the hour or weather turned keeps its old colour
-// until it is seen again. Age it by the hand-off number if that shows.
-RWStructuredBuffer<uint4> sky_memory : register(u1, space4);
-float2 sky_place(float3 way) {   // (+y is down) the cells' units: round, up
-    return float2(atan2(way.z, way.x) * (0.5 / 3.14159265) + 0.5, asin(saturate(-way.y)) * (2 / 3.14159265)) * float2(128, 32);
-}
-uint sky_cell(float3 way) { const float2 f = sky_place(way); return min(uint(f.y), 31) * 128 + min(uint(f.x), 127); }
-bool sky_cell_remembered(uint i, out float3 colour) {
-    const uint4 c = sky_memory[i];
-    colour = asfloat(c.xyz);
-    return c.w == asuint(cave.y) && c.w && all(colour >= 0);   // (0: no stamp, the true picture's)
-}
-bool sky_remembered(float3 way, out float3 colour) {   // blended between the four cells round `way` (round wraps)
-    const float2 f = sky_place(way) - 0.5, b = floor(f), t = f - b;
-    float4 sum = 0;
-    for (uint k = 0; k < 4; ++k) {
-        const int2 c = int2(b) + int2(k & 1, k >> 1);
-        const float w = ((k & 1) ? t.x : 1 - t.x) * ((k >> 1) ? t.y : 1 - t.y);
-        float3 cell;
-        if (w > 0 && sky_cell_remembered(uint(clamp(c.y, 0, 31)) * 128 + uint(c.x & 127), cell)) sum += float4(cell, 1) * w;
-    }
-    colour = sum.rgb / max(sum.w, 1e-6);
-    return sum.w > 0;
-}
-void sky_remember(uint2 px) {   // a pixel of the sky (nothing drew depth there), as the game drew it
-    const float3 way = normalize(point_at(int2(px), 1) - inverse_view[3].xyz);
-    if (!(way.y < 0)) return;
-    const float3 now = truth_base(px);
-    const uint i = sky_cell(way);
-    float3 was;
-    sky_memory[i] = uint4(asuint(sky_cell_remembered(i, was) ? lerp(was, now, 0.02) : now), asuint(cave.y));
-}
 // Under the game's own sea beyond the water it marks (our scenery's depth code odd there, scenery_renderer.cpp), the
 // mirror lies over the game's own picture of that sea, fog and light as it drew them: our bed's own colour showed through
 // (a dark step in Kazham's far sea floor was a straight line across the sea), and a zone's one colour from our lit beds
@@ -902,23 +863,15 @@ void sky_remember(uint2 px) {   // a pixel of the sky (nothing drew depth there)
 bool water_sea(float code) { const uint q = uint(code * 255 + 0.5); return q >= 3 && q <= 253 && (q & 1); }
 float water_code_deep(float code) { const float q = (uint(code * 255 + 0.5) & ~1u) / 255.0; return 64 * q * q; }   // (the mark's bit off)
 
-// The sky a mirror ray meets: where that part of the sky is in the picture, the sky as the game drew it this frame (its
-// own colours, its clouds); behind the eye, or with something standing before it there, the rays' own sky. A way that
-// leaves the picture takes the picture's nearest edge, fading to the rays' sky over half a picture beyond it. (By the
-// rays' sky alone an open sea, four fifths mirror at a flat look, was the meters' one sky colour: khaki under a blue sky.)
+// The sky a mirror ray meets (Water (Trial)): the game's own sky round the eye, as it drew it this frame (its dome, its
+// clouds, the sun and moon: the generation's "sky", Device::sky_cube_draws), any way the ray goes; just under the horizon,
+// the horizon's (the dome's lowest ring is the horizon: nothing below it is drawn). Without it this frame (indoors,
+// where nothing draws a dome), the rays' own sky. (Before: the picture's own sky pixel where the picture had one, a
+// remembered sky elsewhere, an estimate past both: three colours for one sky, blocks and streaks in the sea at night.)
+TextureCube<float4> view_sky : register(t11, space3);
 float3 truth_sky_shown(float3 way) {
-    float3 sky;
-    if (!sky_remembered(way, sky)) sky = truth_sky(way);
-    const float3 v = mul((float3x3)inverse_view, way);
-    const float w = v.z / depth_map.z;
-    if (!(w > 1e-4)) return sky;
-    const float2 ndc = float2(v.x * projection.x + v.z * projection.z, v.y * projection.y + v.z * projection.w) / w;
-    const float2 f = float2(0.5 + 0.5 * ndc.x, 0.5 - 0.5 * ndc.y) * size.xy + jitter.xy;
-    const float2 in_picture = clamp(f, 0, size.xy - 1);
-    const int2 px = int2(in_picture + 0.5);
-    if (depth[px] < 1) return sky;
-    const float2 beyond = abs(f - in_picture) / size.xy;
-    return lerp(view_colour[px].rgb, sky, saturate(2 * max(beyond.x, beyond.y)));
+    if (!(traced_job.x & 1024)) return truth_sky(way);
+    return view_sky.SampleLevel(bounce_linear, normalize(float3(way.x, min(way.y, -0.02), way.z)), 0).rgb;   // (+y is down)
 }
 // The game's own water where it is not our scenery: a sheet the game draws with depth over our scenery or over nothing
 // of ours (Valkurm's open sea over its sea floor; the moving water on Bastok Markets' canals, over their water plane).
@@ -1432,7 +1385,6 @@ void traced(uint3 id : SV_DispatchThreadID) {
         trace_far[px] = far;
     } else {
         colour = balled ? ball : truth_base(px);
-        if (!balled && (traced_job.x & 512) && !(depth[px] < 1) && !traced_job.y) sky_remember(px);
         trace_albedo[px] = float4(0.5, 0.5, 0.5, 1);
         trace_normal[px] = 0;
         trace_specular[px] = 0;
