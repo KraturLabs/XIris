@@ -331,8 +331,9 @@ struct LookOptions {
     // Light from the game's effects, with lamps as our own lights (effect_lights.inl): a spell, a job ability, a weapon
     // skill, a monster's or a pet's move lights what is around it, with shadows, in the frame it shows. `spell_light` its
     // strength (0: none; to 3); `spell_reach` how far it carries, in units (3 to 15). (Values kept from an earlier RTX
-    // Remix setup: strength 1, reach 7.)
-    float spell_light = 1.f, spell_reach = 7.f;
+    // Remix setup: strength 1, reach 7.) `weapon_light`: the same for the glow a level-119 Relic, Mythic or Empyrean
+    // weapon puts round its wielder, each character's its own light (0: none; to 3; issue 135); it carries as far.
+    float spell_light = 1.f, spell_reach = 7.f, weapon_light = 1.f;
     // Light shafts, with the sun and moon shadows: the air glows where the
     // sun or moon reaches it and stays dark behind what blocks it, strongest looking toward the light;
     // `shaft_strength` 0 to 2.
@@ -409,7 +410,7 @@ inline bool LookOptions::operator==(const LookOptions &o) const {
         && paint_shade == o.paint_shade && air_fog == o.air_fog && gear_shine == o.gear_shine && traced_dome == o.traced_dome && traced_regen == o.traced_regen && streaks == o.streaks && halos == o.halos
         && vsync == o.vsync && fps_limit == o.fps_limit && fps_background == o.fps_background && cutscene_speed == o.cutscene_speed && framegen == o.framegen && framegen_by == o.framegen_by && game_shadows == o.game_shadows && detail == o.detail && aniso == o.aniso && sun_tilt == o.sun_tilt && sharpen == o.sharpen && cel == o.cel && cel_outline == o.cel_outline && cel_width == o.cel_width && cel_detail == o.cel_detail && cel_fade == o.cel_fade && cel_shade == o.cel_shade && cel_tones == o.cel_tones && night == o.night && bodies_pixel == o.bodies_pixel && dlss_effects == o.dlss_effects && mist == o.mist
         && traced == o.traced && traced_bounces == o.traced_bounces && traced_characters == o.traced_characters && traced_view == o.traced_view
-        && traced_lamps == o.traced_lamps && traced_preset == o.traced_preset && spell_light == o.spell_light && spell_reach == o.spell_reach
+        && traced_lamps == o.traced_lamps && traced_preset == o.traced_preset && spell_light == o.spell_light && spell_reach == o.spell_reach && weapon_light == o.weapon_light
         && traced_shine == o.traced_shine && traced_rough == o.traced_rough && traced_surfaces == o.traced_surfaces && traced_screen == o.traced_screen && traced_water == o.traced_water
         && material_maps == o.material_maps && material_check == o.material_check
         && traced_sky == o.traced_sky;

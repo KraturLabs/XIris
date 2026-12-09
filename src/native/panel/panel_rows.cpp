@@ -99,7 +99,7 @@ const std::unordered_map<std::string, Form> &commands() {
         { "lamps_flames", cmd_switch("lamps flames") }, { "water", cmd_switch("water") },
         { "lamp_strength", cmd_number("lamps strength") }, { "lamp_reach", cmd_number("lamps reach") }, { "lamp_size", cmd_number("lamps size") },
         { "lamps_far", cmd_number("lamps far") },
-        { "spell_light", cmd_number("lamps spells") }, { "spell_reach", cmd_number("lamps spellreach") }, { "halos", cmd_number("lamps halos") },
+        { "spell_light", cmd_number("lamps spells") }, { "spell_reach", cmd_number("lamps spellreach") }, { "weapon_light", cmd_number("lamps weapons") }, { "halos", cmd_number("lamps halos") },
         { "traced", cmd_switch("traced") },
         { "traced_bounces", cmd_number("traced bounces") }, { "traced_bodies", cmd_number("traced characters") },
         { "traced_lamps", cmd_number("traced lamps") }, { "traced_preset", cmd("traced preset", word(0, { "default", "d", "e", "f" }, "default")) },
@@ -483,6 +483,9 @@ std::vector<Row> lamps(const C &c) {
             "monster moves light what is around them, with shadows, while they show. 0%: none.").indent(1).off(off).step(25),
         slider("spell_reach", "Spell Light Range", 3, 15, "%.1f units", 1, "How far a spell's light carries.")
             .indent(2).off(off || c.num("spell_light") == 0).step(1),
+        slider("weapon_light", "Weapon Glow Lighting", 0, 300, PCT, 100, "The glow of a Relic, Mythic or Empyrean "
+            "weapon lights what is around its wielder, in the glow's own color, each character's its own. 0%: none.")
+            .indent(1).off(off).step(25),
         slider("halos", "Light Halos", 0, 100, PCT, 100, "A soft glow in the air around each lamp, stronger in ground "
             "mist.").indent(1).off(off),
     };
@@ -735,7 +738,7 @@ const std::unordered_map<std::string, std::vector<Section>> &layouts() {
             { "Global Illumination", { "sun_bounce", "bounce_strength", "bounce_sky", "bounce_back", "bounce_colour", "bounce_lamp_strength" }, nullptr },
             { "Lamps", { "lamps_own", "lamp_strength", "lamps_all", "lamp_reach", "lamp_size", "lamps_far", "lamps_body",
                          "lamps_crystals", "lamps_windows", "lamps_plants", "halos" }, nullptr },
-            { "Spells & Abilities", { "spell_light", ">spell_reach" }, nullptr } } },
+            { "Spells & Abilities", { "spell_light", ">spell_reach", "weapon_light" }, nullptr } } },
         { "shadows", {
             { "Sun & Moon Shadows", { "@sun", "sun_soft", ">sun_size" }, nullptr },
             { "Shadow Darkness", { "sun_darkness", "sun_characters_shade", "paint_shade" }, nullptr },
@@ -969,7 +972,7 @@ const std::vector<std::string> &order() {
         "lamps_body", "lamps_plants", "lamps_crystals", "lamps_windows", "lamps_all", "lamps_flames", "water",
         "lamps_own", "ao_strength", "ao_radius", "dlss_effects",
         "traced_bounces", "traced_bodies", "traced_lamps", "traced_preset", "traced_shine", "traced_rough",
-        "traced", "spell_light", "spell_reach", "paint_shade", "air_fog", "streaks", "halos", "mist",
+        "traced", "spell_light", "spell_reach", "weapon_light", "paint_shade", "air_fog", "streaks", "halos", "mist",
         "traced_surfaces", "traced_screen", "traced_water", "traced_regen", "material_maps", "ao", "shaft_strength", "shafts",
         "glows_still", "glows", "lamp_halos", "sun_own",
         "sun_strength", "sun_darkness", "sun_characters_shade", "sun", "upscaler", "dlss", "vr_dlss", "vr_edge", "vr_spacewarp", "framegen_by",

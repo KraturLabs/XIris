@@ -278,6 +278,8 @@ Spell & Ability Lighting=魔法・アビリティ発光
 Spells, job abilities, weapon skills and monster moves light what is around them, with shadows, while they show. 0%: none.=魔法・アビリティ・WS・敵技のエフェクトが周囲を影付きで照らします。0% でオフ。
 Spell Light Range=魔法ライト範囲
 How far a spell's light carries.=魔法・技の動的ライトが届く範囲。
+Weapon Glow Lighting=武器オーラ発光
+The glow of a Relic, Mythic or Empyrean weapon lights what is around its wielder, in the glow's own color, each character's its own. 0%: none.=レリック・ミシック・エンピリアン武器のオーラが、その色で持ち主の周囲を照らします。キャラクターごとに個別のライトです。0% でオフ。
 Light Halos=ライトハロー
 A soft glow in the air around each lamp, stronger in ground mist.=各ランプの周囲に柔らかな空気の光暈を加えます（地霧があるほど強調）。
 
