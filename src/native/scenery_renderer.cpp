@@ -39,7 +39,8 @@ cbuffer Object : register(b0) {
                     // game's light is kept there (the indoor dial), w: the check view's open sky edge (0: off)
  float4 least;      // bounce light: the least light anywhere, a colour (minimum brightness; 0 none), meters or not
  float4 maps;       // material maps (material_maps.hpp): x their tilt's strength on this draw (0: none); y the check view:
-                    // 1 maps, 2 missing from pack, 3 + class for labelled scenery (class 0 unassigned). z is its roughness byte.
+                    // 1 maps, 2 missing from pack, 3 + class for labelled scenery (class 0 unassigned). z: its label's
+                    // roughness byte plus 256 times its kind (0: no label); w: its finish grid's tile (minus: clamped).
  float4 water;      // the zone's water (water_map.hpp): x, y the world x and z of the map's first square's corner; z 1: the
                     // map is there on this draw; w 1: a solid piece's own colour carries its depth under the water
  float4 water_size; // ... x, y the map's squares each way; z 1: the game's own picture of the water's surface (a sea drawn
@@ -299,10 +300,11 @@ OwnOut ps_sun_own(OwnVertex o) {
   const float2 f=uv*32-.5,w=f-floor(f);
   int2 lo=int2(floor(f)),hi=lo+1;
   if(maps.w<0) { lo=clamp(lo,0,31); hi=clamp(hi,0,31); } else { lo&=31; hi&=31; }
-  // (an unassigned cell takes the texture's label, or the pack's typical 0.42 without one: what the shine reads for it)
+  // (an unassigned cell takes the texture's label, or none's 1 without one: matte, fading softly into its neighbours)
   const float4 rs=float4(mat_rm.Load(int3(lo.x,lo.y+top,0)).r,mat_rm.Load(int3(hi.x,lo.y+top,0)).r,
                          mat_rm.Load(int3(lo.x,hi.y+top,0)).r,mat_rm.Load(int3(hi.x,hi.y+top,0)).r);
-  const float4 q=rs>0 ? rs : (maps.z>0 ? maps.z/255 : .42);
+  const float label=float(uint(maps.z)&255)/255;
+  const float4 q=rs>0 ? rs : (label>0 ? label : 1);
   const float r=lerp(lerp(q.x,q.y,w.x),lerp(q.z,q.w,w.x),w.y);
   cell.x=max(uint(r*255+.5),1u);
  }
@@ -393,10 +395,15 @@ OwnOut ps_sun_own(OwnVertex o) {
   r.term.rgb=saturate(v.fog)*saturate(2*texel.rgb*alone);
  }
  r.depth=o.v.p.z;
- // ... and the material maps' roughness (1 to 255 in 255ths; 0: no maps) in the lowest 4 bits of each half of the true
- // face (a 2 048th of its range: every reader may ignore it; look_bounce.hlsl's truth_pixel reads it for the shine).
- const uint rough=mapped ? clamp(uint(map_rough*255+.5),1u,255u) : cell.x ? cell.x : uint(maps.z);
- r.surface=uint2(asuint(o.at.w),(oct16(n)&0xFFF0FFF0u)|(rough&15)|((rough>>4)<<16));
+ // ... and its finish for path tracing's shine, in the lowest 4 bits of each half of the true face (a 2 048th of its
+ // range: every reader may ignore it; look_bounce.hlsl's truth_pixel reads it). Its low 6 bits: the roughness of the
+ // material maps, the finish grid or the label (1 to 63 in 63rds; 0: none, the dial's); its top 2: the material's kind
+ // as the shine takes it (0 not known, 1 known, 2 metal), the grid's cell's or else the label's. A texture with a grid is
+ // known throughout: its unassigned cells are matte by their roughness, which fades softly into their neighbours.
+ const uint rough=mapped ? clamp(uint(map_rough*255+.5),1u,255u) : cell.x ? cell.x : uint(maps.z)&255;
+ const uint kind=cell.y ? cell.y : uint(maps.z)>>8;
+ const uint finish=(rough ? max((rough*63+127)/255,1u) : 0u)|(kind==3 ? 128u : kind!=0 || maps.w!=0 ? 64u : 0u);
+ r.surface=uint2(asuint(o.at.w),(oct16(n)&0xFFF0FFF0u)|(finish&15)|((finish>>4)<<16));
  // Lamps and torches as our own lights (written only where the lamp surface is a target): what the helper lights this
  // pixel by: the surface's own colour (its texture times its painted colour, half of what a light of 1 shows), the
  // fog's share, and the piece's smooth normal turned to the side the camera sees (sn), bent by the material maps or the
@@ -925,14 +932,14 @@ bool SceneryRenderer::render(const SceneRegistry &scene,const SceneryTarget &tar
                           static_cast<Texture8 *>(s.texture.Get())->img.material_state==1 ? 2.f : 0.f;
         const bool labels=material_labels_ && mappable(o,s) && !s.blend && !s.water && !s.water_sheet;
         // In the class view 3 means unassigned, 4 and up select the class colour.
-        // A contributing pack retains its roughness and its existing green check.
+        // A contributing pack retains its roughness and its existing green check; the label still gives the kind.
         const bool pack_finish=mapped && material_strength_>0;
         int tile=0;
         if(labels && !pack_finish && grids)
             tile=material_grid_tile(static_cast<Texture8 *>(s.texture.Get())->img);
         if(tile) textures[3]=r_->srv_cpu.at(material_grids_.srv);
         c.maps={mapped ? material_strength_ : 0.f,material_check_ && labels && !pack_finish ? 3.f+s.label.kind : check,
-                labels && !pack_finish ? float(s.label.roughness) : 0.f,float(o.alpha_mode==2 ? -tile : tile)};
+                labels ? float(s.label.roughness+256u*s.label.kind) : 0.f,float(o.alpha_mode==2 ? -tile : tile)};
         if(!o.area_input || !o.area_input->ready) {complete=false;continue;}
         const auto &environment=*o.area_input;
         XMStoreFloat4x4(&c.view,world*XMLoadFloat4x4(&view));

@@ -766,13 +766,24 @@ cbuffer VSCommon : register(b3) {
 		// (so the fog's share is in it: 255; measured from black, where no stage caps a colour), laid over by the pass's
 		// alpha as its colour is; and its smooth normal (view space). The top byte: 255, a fading body's (FADED) 254, by
 		// which path tracing leaves its pixels as the picture has them (what is behind shows through it), and a glowing
-		// body's 128 + 125 times the share of its light that is its own (look_bounce.hlsl keeps that share of the picture's);
-		// The normal's bits 2 to 5 and 17 to 20 (spare, as scenery's relief uses them): a target's flash under path tracing,
-		// how much brighter it makes the body, 0 to 8 in 255ths (look_bounce.hlsl; the top byte stays as it was, which a
-		// pixel taken for a card reads as its fog share).
+		// body's 128 + 125 times the share of its light that is its own (look_bounce.hlsl keeps that share of the picture's).
+		// In the lowest 4 bits of each half of the normal: the gear's shine here, the share the game adds its reflection
+		// picture by (Device's actor passes: stage 1 adds it by the alpha stage 0 leaves; 0 to 255, 0: none), which path
+		// tracing takes as metal and mirrors, as its light cancels the game's picture (look_bounce.hlsl's truth_pixel).
+		// In the next 4 bits of each half: a target's flash under path tracing, how much brighter it makes the body, 0 to 8
+		// in 255ths (look_bounce.hlsl; the top byte stays as it was, which a pixel taken for a card reads as its fog share).
 		const bool lamp_surface = (k.stage_misc[0] & 128) != 0;
 		const bool over = k.blend && k.src == D3DBLEND_SRCALPHA && k.dst == D3DBLEND_INVSRCALPHA && k.op == D3DBLENDOP_ADD;
 		s << " return cur;\n}\n";
+		const bool gear_shine = lamp_surface && k.ff_ps[1][0] == D3DTOP_MODULATEALPHA_ADDCOLOR && k.ff_ps[1][1] == D3DTA_CURRENT;
+		if (gear_shine)
+		{
+			DrawKey first = k;
+			first.ff_ps[1][0] = D3DTOP_DISABLE;
+			s << "float ff_shine(VSOut i) {\n float4 cur = i.d0; float4 temp = 0; float4 tex;\n";
+			emit_stages(s, first);
+			s << " return cur.a;\n}\n";
+		}
 		if (lamp_surface)
 			s << "uint oct16(float3 n) {\n n /= abs(n.x) + abs(n.y) + abs(n.z);\n"
 				 " const float2 e = n.z >= 0 ? n.xy : (1 - abs(n.yx)) * float2(n.x >= 0 ? 1 : -1, n.y >= 0 ? 1 : -1);\n"
@@ -816,12 +827,13 @@ cbuffer VSCommon : register(b3) {
 			 " o.depth = -saturate(i.pos.z);\n";
 		if (lamp_surface)
 			s << " const uint3 lq = uint3(unit * 255 + .5);\n"
-				 " const uint fq = uint(round(saturate(i.lamp_n.w) * 255)), flash_q = ((fq & 15) << 2) | ((fq >> 4) << 17);\n"
+				 " const uint fq = uint(round(saturate(i.lamp_n.w) * 255)), flash_q = ((fq & 15) << 4) | ((fq >> 4) << 20);\n"
 				 " const float3 ln = dot(i.lamp_n.xyz, i.lamp_n.xyz) > 0 ? normalize(i.lamp_n.xyz) : float3(0, 0, -1);\n"
-				 " o.lamps = uint2(lq.x | (lq.y << 8) | (lq.z << 16) | "
+			  << (gear_shine ? " const uint gs = uint(round(saturate(ff_shine(i)) * 255));\n" : " const uint gs = 0;\n")
+			  << " o.lamps = uint2(lq.x | (lq.y << 8) | (lq.z << 16) | "
 			  << ((k.ff_vs & FFVS_SUN_TERM_FADED) ? "0xFE000000u"
 			      : "(i.lamp_unit.w > 0 ? (128u + uint(round(saturate(i.lamp_unit.w) * 125))) << 24 : 0xFF000000u)")
-			  << ", (oct16(ln) & ~0x001E003Cu) | flash_q);\n";
+			  << ", (oct16(ln) & 0xFF00FF00u) | (gs & 15) | ((gs >> 4) << 16) | flash_q);\n";
 		s << " return o;\n}\n";
 	}
 
