@@ -419,6 +419,9 @@ void effect_lights_slot(look::Slot &slot) {
         slot.lamp_kinds[i/16]|=(l.source ? 2u : 3u)<<(2*(i%16));
         ++added;
     }
+    if(added>effect_light_most_ && added>=8)   // a new most (from 8 up), to see how full a busy frame gets
+        log("native: effect light: frame %llu: %u lights, the most yet (of at most %zu), from %u draws",
+            static_cast<unsigned long long>(r_.frame),added,kEffectLightsMost,effect_light_draws_);
     effect_light_most_=(std::max)(effect_light_most_,added);
     if(added && effect_light_said_<24) {   // the first few, for a look at what it found
         const auto &l=effect_lights_.front();
