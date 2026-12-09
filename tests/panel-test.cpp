@@ -98,6 +98,17 @@ int main() {
     CHECK(tab_of("sun", &sub) == 1 && sub == 0 && tab_of("ao", &sub) == 1 && sub == 1 && tab_of("display", &sub) == 0 && sub == -1);
     CHECK(local("show_fps") && remembered("show_fps") && !remembered("headset_level") && command("nothing", "1").empty());
     CHECK(headset("headset_level") && headset_line("headset_level", "1") == "level 1" && headset_actions("headset_recenter"));
+    // A settings code: the look only, never this PC's own; a post's added spaces and line breaks are dropped.
+    {
+        const std::unordered_map<std::string, std::string> s = { { "sharpen", "0.1" }, { "dlss", "3" }, { "framegen", "1" },
+            { "vsync", "1" }, { "panel_size", "120" }, { "preset", "4" } };
+        const std::string code = to_code(s, 3);
+        CHECK(code == "XIris:format=3;preset=4;sharpen=0.1");
+        CHECK(from_code("Try this: " + code.substr(0, 20) + "\r\n " + code.substr(20)) == "format=3\npreset=4\nsharpen=0.1\n");
+        CHECK(from_code("XIris:format=3;dlss=4;vsync=0;bogus=1;sharpen") == "format=3\n");
+        CHECK(from_code("format=3;preset=4").empty() && from_code("XIris:preset=4").empty() && from_code("").empty());
+        CHECK(shared("sharpen") && !shared("framegen_by") && !shared("show_fps") && !shared("headset_level"));
+    }
     for (const char *vr : { "0", "1" })
         for (const char *traced : { "0", "1" })
             for (const std::string &page : pages()) {
@@ -229,6 +240,50 @@ int main() {
             Values no_lamps = v;
             no_lamps["lamps_own"] = "0";
             CHECK(find(rows("experimental", no_lamps), "lamps_flames").off && command("lamps_flames", "1") == "lamps flames on");
+        }
+        // DLSS 5, a trial: its switch and five dials on the Experimental tab, remembered, each with its command; never greyed
+        // for the lighting (any card's rule), greyed with its reason where it cannot run, its dials greyed while it is off.
+        for (const char *k : { "dlss5", "dlss5_look", "dlss5_amount", "dlss5_tone", "dlss5_detail", "dlss5_skin", "dlss5_size", "dlss5_keep",
+                               "dlss5_colors", "dlss5_lights", "dlss5_brighten", "dlss5_darken", "dlss5_characters", "dlss5_effects", "dlss5_sky" })
+            CHECK(has("experimental", v, k) && !has("dlss", v, k) && remembered(k));
+        // Amount reaches 200 % and NVIDIA's two dials 150 % (past NVIDIA's own range); Faces and Skin stops at 100 %.
+        CHECK(find(rows("experimental", v), "dlss5_amount").hi == 200 && find(rows("experimental", v), "dlss5_tone").hi == 150 &&
+              find(rows("experimental", v), "dlss5_detail").hi == 150 && find(rows("experimental", v), "dlss5_skin").hi == 100 &&
+              command("dlss5_amount", "2") == "dlss5 amount 2.000");
+        // ... its preset (remembered before the three dials it sets, which then say what they were) and the compare view (a check) too.
+        CHECK(has("experimental", v, "dlss5_preset") && remembered("dlss5_preset") && has("experimental", v, "dlss5_compare") &&
+              !remembered("dlss5_compare") && find(rows("experimental", v), "dlss5_compare").check);
+        CHECK(command("dlss5_preset", "1") == "dlss5 preset faithful" && command("dlss5_preset", "3") == "dlss5 preset strong" &&
+              command("dlss5_size", "0") == "dlss5 size full" && command("dlss5_size", "3") == "dlss5 size performance" &&
+              command("dlss5_keep", "0.5") == "dlss5 keep 0.500" && command("dlss5_colors", "1") == "dlss5 colors 1.000" &&
+              command("dlss5_lights", "0") == "dlss5 lights off" && command("dlss5_brighten", "0.25") == "dlss5 brighten 0.250" &&
+              command("dlss5_darken", "1") == "dlss5 darken 1.000" && command("dlss5_characters", "0") == "dlss5 characters 0.000" &&
+              command("dlss5_effects", "0.5") == "dlss5 effects 0.500" && command("dlss5_sky", "0.5") == "dlss5 sky 0.500" &&
+              command("dlss5_compare", "1") == "dlss5 compare on");
+        CHECK(command("dlss5", "1") == "dlss5 on" && command("dlss5", "0") == "dlss5 off" && command("dlss5_look", "2") == "dlss5 look cinematic" &&
+              command("dlss5_amount", "0.5") == "dlss5 amount 0.500" && command("dlss5_tone", "0.3") == "dlss5 tone 0.300" &&
+              command("dlss5_detail", "0.7") == "dlss5 detail 0.700" && command("dlss5_skin", "0") == "dlss5 skin 0.000");
+        {
+            Values n = v;
+            n["sun"] = "0", n["dlss5"] = "0";
+            CHECK(!find(rows("experimental", n), "dlss5").off && find(rows("experimental", n), "dlss5_skin").off);
+            n["dlss5"] = "1", n["state_dlss5"] = "on";
+            CHECK(!find(rows("experimental", n), "dlss5_skin").off && !find(rows("experimental", n), "dlss5_amount").off);
+            // The share characters take is told only where our own lighting draws; the effects' only with DLSS's effects mask.
+            n["dlss_effects"] = "0";
+            CHECK(find(rows("experimental", n), "dlss5_characters").off && find(rows("experimental", n), "dlss5_effects").off &&
+                  !find(rows("experimental", n), "dlss5_sky").off && !find(rows("experimental", n), "dlss5_keep").off);
+            n["sun"] = "1", n["dlss_effects"] = "1";
+            CHECK(!find(rows("experimental", n), "dlss5_characters").off && !find(rows("experimental", n), "dlss5_effects").off);
+            n["sun"] = "0";
+            bool active = false, why = false;
+            for (const Row &r : rows("experimental", n)) active = active || (r.kind == Kind::State && r.label == "Active.");
+            n["state_dlss5_available"] = "no", n["state_dlss5_why"] = "not an NVIDIA graphics card";
+            for (const Row &r : rows("experimental", n))
+                why = why || (r.kind == Kind::State && r.label == "DLSS 5 is unavailable: not an NVIDIA graphics card.");
+            CHECK(active && why && find(rows("experimental", n), "dlss5").off && find(rows("experimental", n), "dlss5_amount").off);
+            n["state_vr"] = "1";
+            CHECK(find(rows("experimental", n), "dlss5").off);
         }
         CHECK(has("experimental", v, "water") && !has("surfaces", v, "water") && command("water", "1") == "water on" &&
               command("water", "0") == "water off" && remembered("water"));
@@ -616,7 +671,7 @@ int main() {
     auto allow_same = [](const std::string &s, int lang) {
         if (s.empty()) return true;
         static const std::set<std::string> exact = {
-            "VR", "English", "DLAA", "NVIDIA DLSS", "AMD FSR", "NVIDIA DLSS / DLAA", "VR DLSS / DLAA", "AMD Ray Regeneration",
+            "VR", "English", "DLAA", "NVIDIA DLSS", "AMD FSR", "NVIDIA DLSS / DLAA", "VR DLSS / DLAA", "AMD Ray Regeneration", "DLSS 5",
             "2x", "3x", "4x", "30", "60", "90", "120", "144", "165", "240", "360", "64", "128", "256", "512",
             "15 FPS", "30 FPS", "60 FPS",
             "50%", "60%", "70%", "75%", "80%", "90%", "100%", "110%", "125%", "150%", "175%", "200%",

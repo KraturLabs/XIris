@@ -121,6 +121,19 @@ bool look_preset(LookOptions &o, unsigned preset) {
     o.vr_edge = p.vr_edge;
     return true;
 }
+// DLSS 5's presets: tone, detail, and our broad light kept.
+static const float kDlss5Presets[3][3] = {{0.f, 0.7f, 1.f}, {0.3f, 0.7f, 0.5f}, {0.7f, 0.7f, 0.f}};
+bool look_dlss5_preset(LookOptions &o, unsigned preset) {
+    if (preset < 1 || preset > 3) return false;
+    const float *p = kDlss5Presets[preset - 1];
+    o.dlss5_tone = p[0], o.dlss5_detail = p[1], o.dlss5_keep = p[2];
+    return true;
+}
+unsigned look_dlss5_preset_of(const LookOptions &o) {
+    for (unsigned i = 0; i < 3; ++i)
+        if (o.dlss5_tone == kDlss5Presets[i][0] && o.dlss5_detail == kDlss5Presets[i][1] && o.dlss5_keep == kDlss5Presets[i][2]) return i + 1;
+    return 0;
+}
 unsigned look_preset_of(const LookOptions &o) {
     for (unsigned i = 0; i < LookPresets; ++i) {
         const LookPreset &p = kPresets[i];
@@ -193,7 +206,8 @@ void look_read_ini(LookOptions &o, const std::function<std::string(const char *k
         {"native.rt_lamps_single", "off", "on", &LookOptions::lamps_single},
         {"native.rt_lamps_models", "off", "on", &LookOptions::lamps_models},
         {"native.rt_lamps_flames", "off", "on", &LookOptions::lamps_flames},
-        {"native.rt_water", "off", "on", &LookOptions::water},
+        {"native.rt_water", "off", "on", &LookOptions::water}, {"native.dlss5", "off", "on", &LookOptions::dlss5},
+        {"native.dlss5_lights", "off", "on", &LookOptions::dlss5_lights},
         {"native.rt_lamps_plants", "off", "on", &LookOptions::lamps_plants},
         {"native.rt_lamps_crystals", "off", "on", &LookOptions::lamps_crystals},
         {"native.rt_lamps_windows", "off", "on", &LookOptions::lamps_windows},
@@ -249,6 +263,12 @@ void look_read_ini(LookOptions &o, const std::function<std::string(const char *k
         {"native.rt_ao_strength", 0, 1, &LookOptions::ao_strength}, {"native.rt_ao_radius", 0.25f, 4, &LookOptions::ao_radius},
         {"native.rt_shafts_strength", 0, 2, &LookOptions::shaft_strength}, {"native.eyes_strength", 0, 1, &LookOptions::eyes_strength},
         {"native.eyes_speed", 0.5f, 10, &LookOptions::eyes_speed},
+        {"native.dlss5_amount", 0, 2, &LookOptions::dlss5_amount}, {"native.dlss5_tone", 0, 1.5f, &LookOptions::dlss5_tone},
+        {"native.dlss5_detail", 0, 1.5f, &LookOptions::dlss5_detail}, {"native.dlss5_skin", 0, 1, &LookOptions::dlss5_skin},
+        {"native.dlss5_keep", 0, 1, &LookOptions::dlss5_keep}, {"native.dlss5_colors", 0, 1, &LookOptions::dlss5_colors},
+        {"native.dlss5_brighten", 0, 1, &LookOptions::dlss5_brighten}, {"native.dlss5_darken", 0, 1, &LookOptions::dlss5_darken},
+        {"native.dlss5_characters", 0, 1, &LookOptions::dlss5_characters}, {"native.dlss5_effects", 0, 1, &LookOptions::dlss5_effects},
+        {"native.dlss5_sky", 0, 1, &LookOptions::dlss5_sky},
     };
     for (const auto &n : numbers) {
         const std::string text = get(n.key);
@@ -344,6 +364,10 @@ bool look_apply_command(LookOptions &o, const char *line) {
         else if (is(verb, "mist")) ok = number(word, 0, 1, next.mist);   // ground mist, 0 to 1
         else if (is(verb, "traced")) ok = flag(word, "off", "on", next.traced);   // path tracing
         else if (is(verb, "water")) ok = flag(word, "off", "on", next.water);   // the game's water kept and mirrored (a trial)
+        else if (is(verb, "dlss5")) {   // DLSS 5 (a trial): off, on or toggle
+            ok = flag(word, "off", "on", next.dlss5);
+            if (ok && next.dlss5) ++next.helper_serial;   // it needs the helper: a new try after a failure too
+        }
         else if (is(verb, "preset")) {   // a quality preset: off, low, medium, high or ultra (look_preset)
             if (is(word, "off")) ok = look_preset(next, LookPresetOff);
             for (unsigned i = 0; i < LookPresets && !ok; ++i)
@@ -488,6 +512,28 @@ bool look_apply_command(LookOptions &o, const char *line) {
         ok = flag(count, "off", "on", next.lamps_single);
     } else if (n == 3 && is(verb, "lamps") && is(word, "models")) {   // ... lanterns the game leaves dark lit as their lit copies
         ok = flag(count, "off", "on", next.lamps_models);
+    } else if (n == 3 && is(verb, "dlss5")) {   // DLSS 5's dials, 0 to their tops; its look, preset and size; its two switches
+        static const char *looks[] = {"default", "natural", "cinematic"}, *presets[] = {"faithful", "balanced", "strong"},
+                          *sizes[] = {"full", "high", "balanced", "performance"};
+        static const struct { const char *word; float LookOptions::*field; float top; } dials[] = {
+            {"amount", &LookOptions::dlss5_amount, 2}, {"tone", &LookOptions::dlss5_tone, 1.5f}, {"detail", &LookOptions::dlss5_detail, 1.5f},
+            {"skin", &LookOptions::dlss5_skin, 1}, {"keep", &LookOptions::dlss5_keep, 1}, {"colors", &LookOptions::dlss5_colors, 1},
+            {"brighten", &LookOptions::dlss5_brighten, 1}, {"darken", &LookOptions::dlss5_darken, 1},
+            {"characters", &LookOptions::dlss5_characters, 1}, {"effects", &LookOptions::dlss5_effects, 1}, {"sky", &LookOptions::dlss5_sky, 1}};
+        if (is(word, "look")) {
+            for (uint32_t i = 0; i < 3; ++i)
+                if (is(count, looks[i])) { next.dlss5_look = i; ok = true; }
+        } else if (is(word, "preset")) {
+            for (uint32_t i = 0; i < 3; ++i)
+                if (is(count, presets[i])) ok = look_dlss5_preset(next, i + 1);
+        } else if (is(word, "size")) {
+            for (uint32_t i = 0; i < 4; ++i)
+                if (is(count, sizes[i])) { next.dlss5_size = i; ok = true; }
+        } else if (is(word, "lights")) ok = flag(count, "off", "on", next.dlss5_lights);
+        else if (is(word, "compare")) ok = flag(count, "off", "on", next.dlss5_compare);
+        else
+            for (const auto &dial : dials)
+                if (is(word, dial.word)) ok = number(count, 0, dial.top, next.*dial.field);
     } else if (n == 3 && is(verb, "lamps") && is(word, "flames")) {   // ... every flame and lamp lit from its own picture (a trial)
         ok = flag(count, "off", "on", next.lamps_flames);
     } else if (n == 3 && is(verb, "lamps") && is(word, "plants")) {   // ... glowing plants and mushrooms are lamps too
@@ -885,6 +931,10 @@ std::string look_describe(const LookOptions &o) {
         std::snprintf(fps, sizeof fps, ", frame generation %ux%s", unsigned(o.framegen) + 1, by[o.framegen_by < Upscalers ? o.framegen_by : 0]);
         s += fps;
     }
+    if (o.dlss5) {
+        std::snprintf(fps, sizeof fps, ", DLSS 5 (a trial; %.0f %%)", 100 * o.dlss5_amount);
+        s += fps;
+    }
     s += o.game_shadows ? ", the game's character shadows on" : ", the game's character shadows off";
     s += o.detail ? ", full detail at every distance" : ", the game's detail levels";
     return s;
@@ -1053,12 +1103,17 @@ std::string look_values(const LookOptions &o) {
     snprintf(effects, sizeof effects, "effect_light=%u\neffect_mine=%u\neffect_players=%u\neffect_others=%u\nability_light=%.3f\nskill_light=%.3f\n"
              "monster_light=%.3f\npet_light=%.3f\nitem_light=%.3f\ncraft_light=%.3f\n", o.effect_light, o.effect_mine, o.effect_players,
              o.effect_others, o.ability_light, o.skill_light, o.monster_light, o.pet_light, o.item_light, o.craft_light);
-    char maps[640];   // (the held time of day added: room to spare)
+    char maps[1200];   // (the held time of day and DLSS 5 added: room to spare)
     snprintf(maps, sizeof maps, "material_maps=%.3f\nmaterial_check=%u\nfps_limit=%u\nfps_background=%u\ncutscene_speed=%u\nframegen=%u\nvr_spacewarp=%u\n"
-             "preset=%u\npreset_keys=%s\nupscaler=%u\nframegen_by=%u\ntraced_regen=%u\nsun_stage=%u\nsun_hour=%.3f\nsun_run=%u\nsun_day_minutes=%.3f\nsun_maps=%u\nlamps_flames=%u\nwater=%u\n",
+             "preset=%u\npreset_keys=%s\nupscaler=%u\nframegen_by=%u\ntraced_regen=%u\nsun_stage=%u\nsun_hour=%.3f\nsun_run=%u\nsun_day_minutes=%.3f\nsun_maps=%u\nlamps_flames=%u\nwater=%u\n"
+             "dlss5=%u\ndlss5_amount=%.3f\ndlss5_tone=%.3f\ndlss5_detail=%.3f\ndlss5_skin=%.3f\ndlss5_look=%u\n"
+             "dlss5_preset=%u\ndlss5_size=%u\ndlss5_keep=%.3f\ndlss5_colors=%.3f\ndlss5_lights=%u\ndlss5_brighten=%.3f\ndlss5_darken=%.3f\n"
+             "dlss5_characters=%.3f\ndlss5_effects=%.3f\ndlss5_sky=%.3f\ndlss5_compare=%u\n",
              o.material_maps, o.material_check, o.fps_limit, o.fps_background, o.cutscene_speed, o.framegen, o.vr_spacewarp,
              look_preset_of(o), look_preset_keys(), o.upscaler, o.framegen_by, o.traced_regen, o.sun_stage, o.sun_hour, o.sun_run, o.sun_day_minutes,
-             o.sun_maps, o.lamps_flames, o.water);
+             o.sun_maps, o.lamps_flames, o.water, o.dlss5, o.dlss5_amount, o.dlss5_tone, o.dlss5_detail, o.dlss5_skin, o.dlss5_look,
+             look_dlss5_preset_of(o), o.dlss5_size, o.dlss5_keep, o.dlss5_colors, o.dlss5_lights, o.dlss5_brighten, o.dlss5_darken,
+             o.dlss5_characters, o.dlss5_effects, o.dlss5_sky, o.dlss5_compare);
     std::string on, off;   // what the chosen diagnostics check holds (the panel's Diagnostics tab says so)
     look_check_holds(o, on, off);
     return std::string(s) + more + effects + maps + "check_on=" + on + "\ncheck_off=" + off + "\n";
