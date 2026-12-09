@@ -79,6 +79,7 @@ See [Settings](docs/SETTINGS.md) for more details.
 ## Requirements
 
 - Windows 10 or 11 and a Direct3D 12-compatible graphics card. Windows 10 should work but has not been tested.
+- Or Linux with Proton: see [XIris on Linux](docs/LINUX.md).
 - [Ashita v4](https://www.ashitaxi.com/) or [Windower 4](https://www.windower.net/). Windower support is newer and less extensively tested.
 - DirectX Raytracing Tier 1.1 support for the full enhanced lighting. Without it, sun and moon shadows come from shadow maps; GI, AO, ray-traced lamps and path tracing need ray tracing. Not required for playing with the original lighting.
 - A compatible NVIDIA graphics card for DLSS and NVIDIA Frame Generation. AMD FSR and FSR Frame Generation run on any Direct3D 12 graphics card, and path tracing runs with either.
@@ -137,6 +138,7 @@ To uninstall, close the game, remove `d3d8.dll`, `shader-cache.bin`, the `xiris`
 
 - [Settings](docs/SETTINGS.md)
 - [How it works](docs/HOW-IT-WORKS.md)
+- [XIris on Linux](docs/LINUX.md)
 - [Building from source](docs/BUILDING.md)
 - [Changelog](CHANGELOG.md)
 - [Report an issue](https://github.com/KraturLabs/XIris/issues)
