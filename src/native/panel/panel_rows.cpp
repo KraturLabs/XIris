@@ -100,6 +100,12 @@ const std::unordered_map<std::string, Form> &commands() {
         { "dlss5", cmd_switch("dlss5") }, { "dlss5_look", cmd("dlss5 look", word(0, { "default", "natural", "cinematic" }, "default")) },
         { "dlss5_amount", cmd_number("dlss5 amount") }, { "dlss5_tone", cmd_number("dlss5 tone") },
         { "dlss5_detail", cmd_number("dlss5 detail") }, { "dlss5_skin", cmd_number("dlss5 skin") },
+        { "dlss5_preset", cmd("dlss5 preset", word(1, { "faithful", "balanced", "strong" }, "balanced")) },
+        { "dlss5_size", cmd("dlss5 size", word(0, { "full", "high", "balanced", "performance" }, "full")) },
+        { "dlss5_keep", cmd_number("dlss5 keep") }, { "dlss5_colors", cmd_number("dlss5 colors") }, { "dlss5_lights", cmd_switch("dlss5 lights") },
+        { "dlss5_brighten", cmd_number("dlss5 brighten") }, { "dlss5_darken", cmd_number("dlss5 darken") },
+        { "dlss5_characters", cmd_number("dlss5 characters") }, { "dlss5_effects", cmd_number("dlss5 effects") },
+        { "dlss5_sky", cmd_number("dlss5 sky") }, { "dlss5_compare", cmd_switch("dlss5 compare") },
         { "lamp_strength", cmd_number("lamps strength") }, { "lamp_reach", cmd_number("lamps reach") }, { "lamp_size", cmd_number("lamps size") },
         { "lamps_far", cmd_number("lamps far") },
         { "spell_light", cmd_number("lamps spells") }, { "spell_reach", cmd_number("lamps spellreach") }, { "weapon_light", cmd_number("lamps weapons") }, { "spell_most", cmd_number("lamps spellmost") }, { "halos", cmd_number("lamps halos") },
@@ -554,6 +560,10 @@ std::vector<Row> experimental(const C &c) {
             : !c.on("dlss5") ? "" : c.is("state_dlss5", "on") ? "Active." : c.is("state_dlss5", "making") ? "Starting (a few seconds the first time)."
             : c.is("state_dlss5", "waiting") ? "Waiting for your character to enter the world."
             : c.is("state_dlss5", "stalled") ? "Paused: its last frame was refused; the plain picture until it recovers." : ""),
+        choice("dlss5_preset", "DLSS 5 Preset", { { 1, "Faithful" }, { 2, "Balanced" }, { 3, "Strong" } }, "Sets Light and Color, Detail and Keep XIris's Lighting together. Faithful: XIris's own light and colors stay, and DLSS 5 adds detail only. Balanced: a little of its own light. Strong: its own light and color. Custom: one of the three changed since.")
+            .none("Custom").off(nr_off).vr_why("Not in VR").any_card(),
+        choice("dlss5_size", "DLSS 5 Quality", { { 0, "Full" }, { 1, "High" }, { 2, "Balanced" }, { 3, "Performance" } }, "The size DLSS 5 works at: the whole picture, or 75%, 67% or 50% of it each way. Smaller is faster, and the detail it adds is softer. XIris's own picture stays sharp.")
+            .off(nr_off).vr_why("Not in VR").any_card(),
         choice("dlss5_look", "DLSS 5 Look", { { 0, "Default" }, { 1, "Natural" }, { 2, "Cinematic" } }, "NVIDIA's three looks. Which one "
             "suits a place differs: try them.").off(nr_off).vr_why("Not in VR").any_card(),
         slider("dlss5_amount", "DLSS 5 Amount", 0, 100, PCT, 100, "How far the picture goes from XIris's own toward DLSS 5's. "
@@ -564,6 +574,17 @@ std::vector<Row> experimental(const C &c) {
             "surfaces.").off(nr_off).step(5).vr_why("Not in VR").any_card(),
         slider("dlss5_skin", "DLSS 5 Faces and Skin", 0, 100, PCT, 100, "Its added detail on skin. Above 0% it roughens the "
             "game's faces and darkens their eyes. 0%: faces as the game draws them.").off(nr_off).step(5).vr_why("Not in VR").any_card(),
+        slider("dlss5_keep", "Keep XIris's Lighting", 0, 100, PCT, 100, "How much of XIris's own light and shadow is kept where DLSS 5 would change it over wide areas: shadows it would lighten, lamp light it would dim. Its fine detail stays. 0%: DLSS 5's own light.").off(nr_off).step(5).vr_why("Not in VR").any_card(),
+        slider("dlss5_colors", "DLSS 5 Colors", 0, 100, PCT, 100, "How much of its color change is taken. 0%: XIris's colors, at DLSS 5's brightness.").off(nr_off).step(5).vr_why("Not in VR").any_card(),
+        slider("dlss5_brighten", "Max Brightening", 0, 100, PCT, 100, "How much brighter DLSS 5 may make any spot. 100%: no limit. 0%: never brighter than XIris's picture.").off(nr_off).step(5).vr_why("Not in VR").any_card(),
+        slider("dlss5_darken", "Max Darkening", 0, 100, PCT, 100, "How much darker DLSS 5 may make any spot. 100%: no limit. 0%: never darker than XIris's picture.").off(nr_off).step(5).vr_why("Not in VR").any_card(),
+        slider("dlss5_characters", "DLSS 5 on Characters", 0, 100, PCT, 100, "How much of its change characters take. 0%: characters as XIris draws them. Needs XIris's lighting on (any Lighting but Off).")
+            .off(nr_off || !c.on("sun")).step(5).vr_why("Not in VR").any_card(),
+        slider("dlss5_effects", "DLSS 5 on Spells and Effects", 0, 100, PCT, 100, "How much of its change the game's spells, glows and particles take. Needs Reduce Particle Ghosting (Upscaling tab).")
+            .off(nr_off || !c.on("dlss_effects")).step(5).vr_why("Not in VR").any_card(),
+        slider("dlss5_sky", "DLSS 5 on the Sky", 0, 100, PCT, 100, "How much of its change the sky takes. Lower: a calmer sky.").off(nr_off).step(5).vr_why("Not in VR").any_card(),
+        toggle("dlss5_lights", "Keep Bright Lights", "Flames, glows and the bright cores of spells stay as XIris draws them.").off(nr_off).vr_why("Not in VR").any_card(),
+        toggle("dlss5_compare", "Compare: Left Half Without DLSS 5", "A check: the left half of the picture is shown without DLSS 5. Not remembered.").off(nr_off).check().vr_why("Not in VR").any_card(),
     };
 }
 
@@ -791,7 +812,9 @@ const std::unordered_map<std::string, std::vector<Section>> &layouts() {
         { "experimental", {
             { "Lamps", { "lamps_flames" }, "Trials of new features, off at first. They may change or go away." },
             { "Water", { "water" }, nullptr },
-            { "DLSS 5", { "dlss5", ">dlss5_look", ">dlss5_amount", ">dlss5_tone", ">dlss5_detail", ">dlss5_skin" }, nullptr } } },
+            { "DLSS 5", { "dlss5", ">dlss5_preset", ">dlss5_size", ">dlss5_look", ">dlss5_amount", ">dlss5_tone", ">dlss5_detail", ">dlss5_skin",
+                          ">dlss5_keep", ">dlss5_colors", ">dlss5_brighten", ">dlss5_darken", ">dlss5_characters", ">dlss5_effects", ">dlss5_sky",
+                          ">dlss5_lights", ">dlss5_compare" }, nullptr } } },
         { "checks", {
             { "Views", { "@checks", "view", "traced_view", "ao_view", "lamps_balls", "material_check" }, nullptr },
             { "Time of Day", { "sun_stage", ">sun_hour", "sun_run", ">sun_day_minutes" }, nullptr },
@@ -1004,7 +1027,8 @@ const std::vector<std::string> &order() {
         "traced_surfaces", "traced_screen", "traced_water", "traced_regen", "material_maps", "ao", "shaft_strength", "shafts",
         "glows_still", "glows", "lamp_halos", "sun_own",
         "sun_strength", "sun_darkness", "sun_characters_shade", "sun", "upscaler", "dlss", "vr_dlss", "vr_edge", "vr_spacewarp", "framegen_by",
-        "framegen", "dlss5_look", "dlss5_amount", "dlss5_tone", "dlss5_detail", "dlss5_skin", "dlss5", "show_fps", "panel_size" };
+        "framegen", "dlss5_preset", "dlss5_size", "dlss5_look", "dlss5_amount", "dlss5_tone", "dlss5_detail", "dlss5_skin", "dlss5_keep", "dlss5_colors",
+        "dlss5_lights", "dlss5_brighten", "dlss5_darken", "dlss5_characters", "dlss5_effects", "dlss5_sky", "dlss5", "show_fps", "panel_size" };
     return list;
 }
 bool remembered(const std::string &key) { return std::find(order().begin(), order().end(), key) != order().end(); }

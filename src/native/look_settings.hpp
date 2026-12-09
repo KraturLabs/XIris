@@ -390,6 +390,18 @@ struct LookOptions {
     // 2 cinematic.
     uint32_t dlss5 = 0, dlss5_look = 0;
     float dlss5_amount = 1.f, dlss5_tone = 0.3f, dlss5_detail = 0.7f, dlss5_skin = 0.f;
+    // ... and how its change is mixed onto our picture by the helper's own pass. `dlss5_keep`: our own broad light kept, 0 to
+    // 1 (its change of brightness over wide areas is taken back out: our shadows and lamp light stay as we lit them, its
+    // fine detail stays too); `dlss5_colors`: its colours, 0 (ours kept, at its brightness) to 1; `dlss5_brighten` and
+    // `dlss5_darken`: how far any spot may get brighter or darker, 0 (not at all) to 1 (no limit; look_dlss5_limit);
+    // `dlss5_lights`: near-white lights (flames, glows, spells' cores) stay ours; `dlss5_characters`, `dlss5_effects`,
+    // `dlss5_sky`: the share of its change that characters (told only where our own lighting draws), the game's effects
+    // (DLSS's effects mask) and the sky take, 0 to 1; `dlss5_size`: the size its model works at, 0 the picture's, 1 three
+    // quarters of it each way, 2 two thirds, 3 a half (faster; its detail softer); `dlss5_compare`: a check, the left half
+    // of the picture without it. Its presets (look_dlss5_preset) set tone, detail and keep together.
+    uint32_t dlss5_lights = 1, dlss5_size = 0, dlss5_compare = 0;
+    float dlss5_keep = 0.5f, dlss5_colors = 1.f, dlss5_brighten = 1.f, dlss5_darken = 1.f;
+    float dlss5_characters = 1.f, dlss5_effects = 0.5f, dlss5_sky = 0.5f;
     uint32_t view = 0;          // what the window shows: 0 the picture, else a check view (LookView)
     uint32_t stats_frames = 0, stats_serial = 0;   // "stats N": the motion error per kind over the next N frames, logged
     uint32_t helper_serial = 0; // +1 on every "helper on|mark" (a new try after a failure, even with no change of value)
@@ -420,7 +432,10 @@ inline bool LookOptions::operator==(const LookOptions &o) const {
         && game_light == o.game_light && scenery_paint == o.scenery_paint && characters_ambient == o.characters_ambient
         && paint_shade == o.paint_shade && air_fog == o.air_fog && gear_shine == o.gear_shine && traced_dome == o.traced_dome && traced_regen == o.traced_regen && streaks == o.streaks && halos == o.halos
         && vsync == o.vsync && fps_limit == o.fps_limit && fps_background == o.fps_background && cutscene_speed == o.cutscene_speed && framegen == o.framegen && framegen_by == o.framegen_by && dlss5 == o.dlss5 && dlss5_look == o.dlss5_look && dlss5_amount == o.dlss5_amount
-        && dlss5_tone == o.dlss5_tone && dlss5_detail == o.dlss5_detail && dlss5_skin == o.dlss5_skin && game_shadows == o.game_shadows && detail == o.detail && aniso == o.aniso && sun_tilt == o.sun_tilt && sharpen == o.sharpen && cel == o.cel && cel_outline == o.cel_outline && cel_width == o.cel_width && cel_detail == o.cel_detail && cel_fade == o.cel_fade && cel_shade == o.cel_shade && cel_tones == o.cel_tones && night == o.night && bodies_pixel == o.bodies_pixel && dlss_effects == o.dlss_effects && mist == o.mist
+        && dlss5_tone == o.dlss5_tone && dlss5_detail == o.dlss5_detail && dlss5_skin == o.dlss5_skin && dlss5_lights == o.dlss5_lights
+        && dlss5_size == o.dlss5_size && dlss5_compare == o.dlss5_compare && dlss5_keep == o.dlss5_keep && dlss5_colors == o.dlss5_colors
+        && dlss5_brighten == o.dlss5_brighten && dlss5_darken == o.dlss5_darken && dlss5_characters == o.dlss5_characters
+        && dlss5_effects == o.dlss5_effects && dlss5_sky == o.dlss5_sky && game_shadows == o.game_shadows && detail == o.detail && aniso == o.aniso && sun_tilt == o.sun_tilt && sharpen == o.sharpen && cel == o.cel && cel_outline == o.cel_outline && cel_width == o.cel_width && cel_detail == o.cel_detail && cel_fade == o.cel_fade && cel_shade == o.cel_shade && cel_tones == o.cel_tones && night == o.night && bodies_pixel == o.bodies_pixel && dlss_effects == o.dlss_effects && mist == o.mist
         && traced == o.traced && traced_bounces == o.traced_bounces && traced_characters == o.traced_characters && traced_view == o.traced_view
         && traced_lamps == o.traced_lamps && traced_preset == o.traced_preset && spell_light == o.spell_light && spell_reach == o.spell_reach && weapon_light == o.weapon_light && spell_most == o.spell_most
         && traced_shine == o.traced_shine && traced_rough == o.traced_rough && traced_surfaces == o.traced_surfaces && traced_screen == o.traced_screen && traced_water == o.traced_water
@@ -663,6 +678,14 @@ bool look_parse_world(const char *text, uint32_t &world);     // "game", "screen
 LookOptions look_start();
 // Quality presets 1 to 4 (Low, Medium, High, Ultra; `preset low` and so on): what costs the graphics card most, nothing of
 // DLSS, path tracing's switch or the look's dials; and 5, Off (`preset off`, the start): the game's own lighting.
+// DLSS 5's limits as the helper takes them: the most a spot's brightness may be multiplied (or divided) by, from the
+// setting's 0 (not at all: 1) to 1 (no limit).
+inline float look_dlss5_limit(float setting) { return setting >= 1.f ? 1e6f : 1.f + 3.f * setting * setting; }
+// DLSS 5's presets: 1 faithful (our own light and colours kept: tone 0, our broad light kept whole), 2 balanced (NVIDIA's
+// own starts, half of our broad light kept), 3 strong (tone and detail 0.7, its own light). look_dlss5_preset sets one
+// (false: no such preset); look_dlss5_preset_of: the one the options match, 0 when none (custom).
+bool look_dlss5_preset(LookOptions &o, unsigned preset);
+unsigned look_dlss5_preset_of(const LookOptions &o);
 // look_preset_of: the preset the options match, also while the sun is off (what it comes back with), 0 when none (custom).
 constexpr unsigned LookPresets = 4, LookPresetOff = 5;
 bool look_preset(LookOptions &o, unsigned preset);

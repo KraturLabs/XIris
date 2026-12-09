@@ -77,6 +77,14 @@ constexpr uint32_t GenerationRegen = 1u << 14;
 // makes its feature for the result's size before it acknowledges the generation (Control::nr_state says how that went;
 // a change publishes new pictures). Each hand-off then says whether it runs (Slot::nr).
 constexpr uint32_t GenerationNr = 1u << 15;
+// Bits 16 and 17 (with bit 15): the size DLSS 5's model works at, 0 the result's own, 1 three quarters of it each way, 2 two
+// thirds, 3 a half (its change is then laid on our full-size picture; a change publishes new pictures).
+constexpr uint32_t GenerationNrSizeShift = 16, GenerationNrSize = 3u << GenerationNrSizeShift;
+inline void nr_model_size(const Generation &g, uint32_t &width, uint32_t &height) {
+    static const uint32_t parts[4][2] = {{1, 1}, {3, 4}, {2, 3}, {1, 2}};
+    const uint32_t *part = parts[(g.before & GenerationNrSize) >> GenerationNrSizeShift];
+    width = (g.result_width * part[0] / part[1] + 1) & ~1u, height = (g.result_height * part[0] / part[1] + 1) & ~1u;   // (even)
+}
 inline uint32_t generation_upscaler(const Generation &g) { return g.before & GenerationFsr ? UpscalerFsr : UpscalerDlss; }
 constexpr unsigned max_between = 3;   // made frames between two at most (4x)
 // Frame generation's "do not show the made frames" ("<mapping>-fgskip", version 41, a shared buffer made with the link):
@@ -358,6 +366,14 @@ struct alignas(8) Slot {
     uint32_t nr;
     float nr_amount, nr_tone, nr_detail, nr_skin;
     uint32_t nr_look;
+    // ... and our own mix of its change onto our picture (look_role.cpp's kNrShader). `nr_colours`: how much of its colour
+    // change is taken, 0 (our colours at its brightness) to 1; `nr_brighten`, `nr_darken`: the most any spot may get
+    // brighter or darker, as a factor of ours (1: not at all; a large number: no limit); `nr_keep`: how much of its broad
+    // change of brightness is taken back out, 0 to 1 (our own shadows and lamp light kept, its fine detail left);
+    // `nr_characters`, `nr_effects`, `nr_sky`: the share of its change that characters, the game's effects and the sky
+    // take, 0 to 1; `nr_flags`: bit 0 near-white lights kept as ours, bit 1 the compare view (the left half ours).
+    float nr_colours, nr_brighten, nr_darken, nr_keep, nr_characters, nr_effects, nr_sky;
+    uint32_t nr_flags;
     // (The renderer copies a slot only up to its last body in use: nothing follows the bodies.)
     Lamp lamp[max_lamps];
     Body body[max_bodies];
@@ -441,8 +457,8 @@ static_assert(offsetof(Slot, sr) == 312 && offsetof(Slot, sun_strength) == 344 &
               offsetof(Slot, sun_turned) == 380 && offsetof(Slot, sun_own) == 384 && offsetof(Slot, bounce) == 388 &&
               offsetof(Slot, bounce_first) == 396 && offsetof(Slot, bounce_fill) == 468 && offsetof(Slot, bounce_view) == 476 && offsetof(Slot, eye) == 480 &&
               offsetof(Slot, lamp_count) == 496 && offsetof(Slot, lamp_direct) == 504 && offsetof(Slot, ao_strength) == 512 && offsetof(Slot, shaft_strength) == 528 && offsetof(Slot, bounce_middle) == 544 && offsetof(Slot, right) == 560 && sizeof(Slot::Eye) == 296 &&
-              offsetof(Slot, lamp_kinds) == 856 && offsetof(Slot, edge) == 992 && offsetof(Slot, traced) == 1000 && offsetof(Slot, mist) == 1064 && offsetof(Slot, sky_rings) == 1080 && offsetof(Slot, halos) == 1216 && offsetof(Slot, water) == 1224 && offsetof(Slot, nr) == 1556 && offsetof(Slot, lamp) == 1580 &&
-              sizeof(Lamp) == 32 && offsetof(Slot, body) == 17964 && sizeof(Slot) == 21040,
+              offsetof(Slot, lamp_kinds) == 856 && offsetof(Slot, edge) == 992 && offsetof(Slot, traced) == 1000 && offsetof(Slot, mist) == 1064 && offsetof(Slot, sky_rings) == 1080 && offsetof(Slot, halos) == 1216 && offsetof(Slot, water) == 1224 && offsetof(Slot, nr) == 1556 && offsetof(Slot, nr_colours) == 1580 && offsetof(Slot, lamp) == 1612 &&
+              sizeof(Lamp) == 32 && offsetof(Slot, body) == 17996 && sizeof(Slot) == 21072,
               "the slot's layout is part of the ABI");
 static_assert(offsetof(Control, sr_state) == 64 && offsetof(Control, link_serial) == 88 && offsetof(Control, generation) == 96 &&
               offsetof(Control, published) == 144, "the control block's layout is part of the ABI");

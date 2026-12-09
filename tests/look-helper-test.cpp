@@ -235,24 +235,28 @@ struct Trips {
     }
     // Motion for every pixel of the picture (half floats, in its pixels; zeros as made), written once.
     void motion(uint16_t mx, uint16_t my) {
-        const UINT mp = (width * 4 + 255) & ~255u;
+        const uint16_t v[2] = {mx, my};
+        fill(tex.motion.Get(), DXGI_FORMAT_R16G16_FLOAT, v, 4);
+    }
+    // One value for every pixel of a picture of the drawn size (its pixels `size` bytes each), written once.
+    void fill(ID3D12Resource *into, DXGI_FORMAT format, const void *value, unsigned size) {
+        const UINT mp = (width * size + 255) & ~255u;
         ComPtr<ID3D12Resource> u = buffer(gpu.dev.Get(), D3D12_HEAP_TYPE_UPLOAD, UINT64(mp) * height);
         uint8_t *p = nullptr;
         u->Map(0, nullptr, reinterpret_cast<void **>(&p));
-        const uint16_t v[2] = {mx, my};
         for (uint32_t y = 0; y < height; ++y)
             for (uint32_t x = 0; x < width; ++x)
-                std::memcpy(p + y * mp + x * 4, v, 4);
+                std::memcpy(p + y * mp + x * size, value, size);
         u->Unmap(0, nullptr);
         D3D12_PLACED_SUBRESOURCE_FOOTPRINT fp{};
-        fp.Footprint = {DXGI_FORMAT_R16G16_FLOAT, width, height, 1, mp};
+        fp.Footprint = {format, width, height, 1, mp};
         ID3D12GraphicsCommandList *a = gpu.open();
-        barrier(a, tex.motion.Get(), D3D12_RESOURCE_STATE_COMMON, D3D12_RESOURCE_STATE_COPY_DEST);
+        barrier(a, into, D3D12_RESOURCE_STATE_COMMON, D3D12_RESOURCE_STATE_COPY_DEST);
         D3D12_TEXTURE_COPY_LOCATION src{u.Get(), D3D12_TEXTURE_COPY_TYPE_PLACED_FOOTPRINT};
         src.PlacedFootprint = fp;
-        D3D12_TEXTURE_COPY_LOCATION dst{tex.motion.Get(), D3D12_TEXTURE_COPY_TYPE_SUBRESOURCE_INDEX};
+        D3D12_TEXTURE_COPY_LOCATION dst{into, D3D12_TEXTURE_COPY_TYPE_SUBRESOURCE_INDEX};
         a->CopyTextureRegion(&dst, 0, 0, 0, &src, nullptr);
-        barrier(a, tex.motion.Get(), D3D12_RESOURCE_STATE_COPY_DEST, D3D12_RESOURCE_STATE_COMMON);
+        barrier(a, into, D3D12_RESOURCE_STATE_COPY_DEST, D3D12_RESOURCE_STATE_COMMON);
         gpu.wait(gpu.submit());
     }
     // One frame: list A (the pattern into colour in), the hand-off, list B (the result to a readback buffer).
@@ -286,7 +290,9 @@ struct Trips {
         }
         slot.generation = tex.generation;
         if (nr)   // DLSS 5 this frame, at NVIDIA's own starts with skin detail at 0 (the renderer's)
-            slot.nr = 1, slot.nr_amount = 1.f, slot.nr_tone = 0.3f, slot.nr_detail = 0.7f, slot.nr_skin = 0.f, slot.nr_look = 0;
+            slot.nr = 1, slot.nr_amount = 1.f, slot.nr_tone = 0.3f, slot.nr_detail = 0.7f, slot.nr_skin = 0.f, slot.nr_look = 0,
+            slot.nr_colours = nr_colours, slot.nr_brighten = slot.nr_darken = nr_limit, slot.nr_keep = 0.5f, slot.nr_characters = 1.f,
+            slot.nr_effects = nr_effects, slot.nr_sky = nr_sky, slot.nr_flags = nr_flags;
         slot.render_width = width, slot.output_width = rwidth;
         slot.render_height = height, slot.output_height = rheight;
         if (between) {   // frame generation this frame, with a still camera: no view turn, a perspective of 60 degrees
@@ -344,6 +350,7 @@ struct Trips {
                 if (ngx) {
                     const int e = std::abs(int(got[0]) - want[0]) + std::abs(int(got[1]) - want[1]) + std::abs(int(got[2]) - want[2]);
                     changed += e > 6;
+                    ngx_left += e > 6 && x * 2 < rwidth;
                     change += e;
                 } else if (std::memcmp(got, want, 4)) {
                     printf("  pixel (%u, %u) of frame %u: got %u %u %u %u, want %u %u %u %u\n", x, y, frame_seed[i], got[0],
@@ -371,6 +378,10 @@ struct Trips {
     uint32_t sr = 0, frame_sr[kRing]{};   // DLSS for the next frames
     uint32_t between = 0;                 // frame generation's made frames a job for the next frames (the generation has them)
     uint32_t nr = 0;                      // DLSS 5 for the next frames (the generation was made for it)
+    uint32_t nr_flags = 1;                // ... its mix: near-white lights kept (1), the compare view (2)
+    float nr_limit = 1e6f, nr_colours = 1.f;   // ... no limit on brighter or darker, its colours whole (the renderer's starts)
+    float nr_effects = 0.5f, nr_sky = 0.5f;    // ... the share of its change the game's effects and the sky take
+    size_t ngx_left = 0;                  // of ngx_changed, those in the left half of the picture
     // Frame generation's `index`th made frame as it is now (all frames done): its mean colour, 0 to 765 a pixel.
     bool read_between(double &mean, unsigned index = 0) {
         ID3D12Resource *made = tex.made(index);
@@ -4538,6 +4549,53 @@ int wmain(int argc, wchar_t **argv) {
         check(trips.ngx_changed > 0, "dlss5: it changed the picture");
         link.nr_status(state, result);
         check(state == look::PartReady, "dlss5: every evaluate taken");
+        // Our own mix of its change. The compare view: the left half stays our picture, the right half changes.
+        trips.nr_flags = 3, trips.ngx_changed = trips.ngx_left = 0;
+        for (uint32_t f = 19; f <= 22 && all; ++f)
+            all = trips.frame(f, look::ModeCopy);
+        check(trips.drain() && all && trips.ngx_changed > 0 && trips.ngx_left == 0, "dlss5: the compare view keeps the left half ours");
+        printf("dlss5: the compare view: %zu pixels changed over 4 frames, %zu of them in the left half\n", trips.ngx_changed, trips.ngx_left);
+        // No spot brighter or darker, and our colours: our picture (within a step of rounding).
+        trips.nr_flags = 1, trips.nr_limit = 1.f, trips.nr_colours = 0.f, trips.ngx_changed = 0;
+        for (uint32_t f = 23; f <= 26 && all; ++f)
+            all = trips.frame(f, look::ModeCopy);
+        check(trips.drain() && all && trips.ngx_changed == 0, "dlss5: with no change of brightness or colour allowed, our picture");
+        // The share each kind of pixel takes. A picture that is all sky (nothing wrote the depth) with the sky's share at 0:
+        // our picture. The same for a picture all effects (the mask full) with the effects' share at 0.
+        trips.nr_limit = 1e6f, trips.nr_colours = 1.f;
+        const float far_depth = 1.f, near_depth = 0.f;
+        const uint8_t full_mask = 255, empty_mask = 0;
+        trips.fill(trips.tex.depth.Get(), DXGI_FORMAT_R32_FLOAT, &far_depth, 4);
+        trips.nr_sky = 0.f;
+        for (uint32_t f = 27; f <= 30 && all; ++f)
+            all = trips.frame(f, look::ModeCopy);
+        check(trips.drain() && all && trips.ngx_changed == 0, "dlss5: the sky's share at 0, a picture all sky stays ours");
+        trips.nr_sky = 1.f;
+        for (uint32_t f = 31; f <= 34 && all; ++f)
+            all = trips.frame(f, look::ModeCopy);
+        check(trips.drain() && all && trips.ngx_changed > 0, "dlss5: the sky's share whole, it changes");
+        trips.fill(trips.tex.depth.Get(), DXGI_FORMAT_R32_FLOAT, &near_depth, 4);
+        if (trips.tex.effects) {
+            trips.fill(trips.tex.effects.Get(), DXGI_FORMAT_R8_UNORM, &full_mask, 1);
+            trips.nr_effects = 0.f, trips.ngx_changed = 0;
+            for (uint32_t f = 35; f <= 38 && all; ++f)
+                all = trips.frame(f, look::ModeCopy);
+            check(trips.drain() && all && trips.ngx_changed == 0, "dlss5: the effects' share at 0, a picture all effects stays ours");
+            trips.fill(trips.tex.effects.Get(), DXGI_FORMAT_R8_UNORM, &empty_mask, 1);
+            trips.nr_effects = 0.5f;
+        }
+        trips.nr_sky = 0.5f;
+        // Its model at half the size each way: made at 640 x 360, its change laid on the full-size picture.
+        trips.ngx_changed = 0, trips.ngx_mean_max = 0;
+        check(trips.generation(1280, 720, 0, 0, 0, look::GenerationNr | 3u << look::GenerationNrSizeShift), "dlss5: pictures at half size acknowledged");
+        link.nr_status(state, result);
+        check(state == look::PartReady, "dlss5: made again at half size");
+        for (uint32_t f = 39; f <= 46 && all; ++f)
+            all = trips.frame(f, look::ModeCopy);
+        check(trips.drain() && all && trips.ngx_changed > 0, "dlss5: 8 frames through it at half size, each changed and still the input's picture");
+        printf("dlss5: at half size %zu pixels changed over 8 frames, the largest mean change %.1f of 765\n", trips.ngx_changed, trips.ngx_mean_max);
+        link.nr_status(state, result);
+        check(state == look::PartReady, "dlss5: every evaluate taken at half size");
         trips.nr = 0;
         check(trips.generation(1280, 720), "dlss5: pictures that do not ask for it acknowledged");
         link.nr_status(state, result);

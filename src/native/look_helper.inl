@@ -2100,7 +2100,7 @@ void helper_frame_end(const LookOptions &want) {
     if (want.framegen_by==UpscalerFsr) made=1;   // (AMD's makes one frame between two)
     const uint32_t key=traced_key | (want.view==ViewBetween || framegen_on(want) ? look::GenerationBetween |
         (made-1)<<look::GenerationBetweenShift | (want.framegen_by==UpscalerFsr ? look::GenerationBetweenFsr : 0u) : 0u) |
-        (dlss5_on(want) ? look::GenerationNr : 0u);   // (DLSS 5 is made with the pictures too)
+        (dlss5_on(want) ? look::GenerationNr | (want.dlss5_size&3u)<<look::GenerationNrSizeShift : 0u);   // (DLSS 5 is made with the pictures too, at its size)
     if (helper_tex_.generation && helper_size_[0]==w && helper_size_[1]==h && helper_result_[0]==rw && helper_result_[1]==rh &&
         helper_sr_mode_==mode && helper_format_==d.Format && !helper_sr_retry_ && helper_sr_published_==helper_sr_armed_ &&
         helper_traced_key_==key && helper_upscaler_==want.upscaler) return;
@@ -2428,6 +2428,10 @@ void helper_round_trip() {
         slot.nr=dlss5_on(look_used_) && look_used_.dlss5_amount>0 && !look_used_.view && (helper_traced_key_&look::GenerationNr) ? 1u : 0u;
         slot.nr_amount=look_used_.dlss5_amount; slot.nr_tone=look_used_.dlss5_tone; slot.nr_detail=look_used_.dlss5_detail;
         slot.nr_skin=look_used_.dlss5_skin; slot.nr_look=look_used_.dlss5_look;
+        slot.nr_colours=look_used_.dlss5_colors; slot.nr_keep=look_used_.dlss5_keep;
+        slot.nr_brighten=look_dlss5_limit(look_used_.dlss5_brighten); slot.nr_darken=look_dlss5_limit(look_used_.dlss5_darken);
+        slot.nr_characters=look_used_.dlss5_characters; slot.nr_effects=look_used_.dlss5_effects; slot.nr_sky=look_used_.dlss5_sky;
+        slot.nr_flags=(look_used_.dlss5_lights ? 1u : 0u) | (look_used_.dlss5_compare ? 2u : 0u);
         if (slot.sun && look_used_.sun_characters) look_bodies_frame(slot);   // this frame's bodies cast too
         else sun_body_pool_.idle(r_.frame);   // none cast: what was kept for kSunBodyKeepFrames goes
         if (look_used_.sun && sun_light_frame_==r_.frame) {   // (otherwise look_sun_frame said why)

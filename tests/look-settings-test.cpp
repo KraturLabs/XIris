@@ -856,6 +856,38 @@ int main() {
             }
             CHECK(look_apply_command(n, "off") && n.dlss5 == 1 && look_effective(n).dlss5 == 0);
         }
+        // ... and how its change is mixed onto our picture: half of our own broad light kept, its colours whole, no limits,
+        // near-white lights ours, characters whole and effects and sky by half, at the full size; the Balanced preset.
+        {
+            const LookOptions z{};
+            CHECK(z.dlss5_keep == 0.5f && z.dlss5_colors == 1.f && z.dlss5_brighten == 1.f && z.dlss5_darken == 1.f && z.dlss5_lights == 1 &&
+                  z.dlss5_characters == 1.f && z.dlss5_effects == 0.5f && z.dlss5_sky == 0.5f && z.dlss5_size == 0 && z.dlss5_compare == 0 &&
+                  look_dlss5_preset_of(z) == 2 &&
+                  look_values(z).find("\ndlss5_preset=2\ndlss5_size=0\ndlss5_keep=0.500\ndlss5_colors=1.000\ndlss5_lights=1\ndlss5_brighten=1.000\n"
+                                      "dlss5_darken=1.000\ndlss5_characters=1.000\ndlss5_effects=0.500\ndlss5_sky=0.500\ndlss5_compare=0\n") != npos);
+            LookOptions n = z;
+            CHECK(look_apply_command(n, "dlss5 preset faithful") && n.dlss5_tone == 0.f && n.dlss5_detail == 0.7f && n.dlss5_keep == 1.f &&
+                  look_dlss5_preset_of(n) == 1 && look_apply_command(n, "dlss5 preset strong") && n.dlss5_tone == 0.7f && n.dlss5_keep == 0.f &&
+                  look_dlss5_preset_of(n) == 3 && look_values(n).find("\ndlss5_preset=3\n") != npos);
+            CHECK(look_apply_command(n, "dlss5 keep 0.25") && n.dlss5_keep == 0.25f && look_dlss5_preset_of(n) == 0 &&   // (custom)
+                  look_values(n).find("\ndlss5_preset=0\n") != npos && look_apply_command(n, "dlss5 preset balanced") && look_dlss5_preset_of(n) == 2);
+            CHECK(look_apply_command(n, "dlss5 colors 0") && n.dlss5_colors == 0.f && look_apply_command(n, "dlss5 brighten 0.5") &&
+                  n.dlss5_brighten == 0.5f && look_apply_command(n, "dlss5 darken 0") && n.dlss5_darken == 0.f &&
+                  look_apply_command(n, "dlss5 characters 0") && n.dlss5_characters == 0.f && look_apply_command(n, "dlss5 effects 1") &&
+                  n.dlss5_effects == 1.f && look_apply_command(n, "dlss5 sky 0.2") && n.dlss5_sky == 0.2f &&
+                  look_apply_command(n, "dlss5 lights off") && n.dlss5_lights == 0 && look_apply_command(n, "dlss5 compare on") && n.dlss5_compare == 1);
+            for (uint32_t i = 0; i < 4; ++i) {
+                static const char *sizes[] = {"dlss5 size full", "dlss5 size high", "dlss5 size balanced", "dlss5 size performance"};
+                LookOptions before = n;
+                CHECK(look_apply_command(n, sizes[i]) && n.dlss5_size == i && (i == before.dlss5_size || !(n == before)));
+            }
+            // The limits as the helper takes them: none at 100 %, not at all at 0 %, 1.75 times at 50 %.
+            CHECK(look_dlss5_limit(0.f) == 1.f && look_dlss5_limit(1.f) > 1e5f && look_dlss5_limit(0.5f) == 1.75f);
+            for (auto bad : {"dlss5 preset", "dlss5 preset custom", "dlss5 size", "dlss5 size ultra", "dlss5 keep 2", "dlss5 colors -1",
+                             "dlss5 brighten", "dlss5 lights maybe", "dlss5 compare", "dlss5 sky 1.5"}) {
+                LookOptions before = n; CHECK(!look_apply_command(n, bad) && n == before);
+            }
+        }
         // Flame-first lamps, a trial: off at first and from XIris's start; with lamps as our own lights only.
         CHECK(LookOptions{}.lamps_flames == 0 && look_start().lamps_flames == 0 && look_values(LookOptions{}).find("\nlamps_flames=0\n") != npos);
         {
