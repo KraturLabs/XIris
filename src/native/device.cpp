@@ -1373,7 +1373,8 @@ namespace xi12::native
 		// 0x60): a ring of copies around the body and a solid backing behind it. Ours is scaled to the screen, the copies
 		// crisp (body_glow.hpp, glow_pass.cpp).
 		bool draw_actor_faded(const scene::Material &material, const std::vector<ActorPartDraw> &parts, ActorLightTint tint,
-			uint32_t game_device, const ActorView &view, uint8_t alpha, const ActorEnvironment *environment_transform, const ActorAura *aura, const ActorMaterialEffects *effects=nullptr)
+			uint32_t game_device, const ActorView &view, uint8_t alpha, const ActorEnvironment *environment_transform, const ActorAura *aura, const ActorMaterialEffects *effects=nullptr,
+			bool over_light=false)
 		{
 			ActorMaterialEffects current=effects?*effects:ActorMaterialEffects{};
 #ifdef XI12_SCENE_DEBUG
@@ -1382,6 +1383,11 @@ namespace xi12::native
 #endif
 			if(effects && !capture_actor_refraction(view,current))return false;
 			const auto &target = view.target;
+			// An Invisible body (issue 98) goes over the finished light: drawn against a copy of the world's depth, writing
+			// neither that depth nor the sun's pictures (what is behind it is lit as if it were not there), and laid into the
+			// names layer, which the window pass lays over the helper's picture. Elsewhere (the look off, the eyes, an aura)
+			// the fading path below as before.
+			const bool over = over_light && !aura && over_light_depth(target);
 			auto &fade = fade_targets_[uint64_t(target.width) << 32 | target.height];
 			if (!fade && FAILED(CreateTexture(target.width, target.height, 1, D3DUSAGE_RENDERTARGET, D3DFMT_A8R8G8B8, D3DPOOL_DEFAULT, &fade)))
 				return false;
@@ -1405,6 +1411,7 @@ namespace xi12::native
 			r_.ensure_open();
 			r_.transition(image.res, image.state, D3D12_RESOURCE_STATE_RENDER_TARGET);
 			SceneryTarget offscreen = target;
+			if (over) offscreen.dsv = invisible_depth_.dsv_handle(this);
 			offscreen.rtv = image.rtv_handle(this, 0);
 			offscreen.color = image.res->GetDesc().Format;
 			const float clear[4]{0, 0, 0, 0};
@@ -1417,8 +1424,10 @@ namespace xi12::native
 			// below, an opaque pass: by its alpha it went dark close to the camera, where the game fades a body out.
 			const float old_fade = sun_body_fade_;
 			sun_body_fade_ = aura ? 1.f : (std::min)(1.f, 2.f * float(alpha) / 255.f);
+			sun_body_off_ = over;
 			const bool body_drawn = draw_actor(material, parts, tint, game_device, true, environment_transform, &body,effects?&current:nullptr);
 			sun_body_fade_ = old_fade;
+			sun_body_off_ = false;
 			if (!body_drawn)
 				return false;
 			if (aura) {
@@ -1462,13 +1471,47 @@ namespace xi12::native
 			rs_[D3DRS_ALPHAFUNC] = D3DCMP_GREATER; rs_[D3DRS_ALPHAREF] = 0; rs_[D3DRS_ALPHABLENDENABLE] = TRUE;
 			stage[D3DTSS_COLOROP] = stage[D3DTSS_ALPHAOP] = D3DTOP_MODULATE2X;
 			stage[D3DTSS_MAGFILTER] = stage[D3DTSS_MINFILTER] = D3DTEXF_POINT;
-			const bool drawn = quad(target, fade.Get(), 0, 0, float(target.width), float(target.height), DWORD(alpha) << 24 | 0x808080u);
+			if (over) {   // premultiplied into the names layer (its pass lays it over that way), stretched to its size
+				rs_[D3DRS_SRCBLEND] = D3DBLEND_ONE;
+				auto &premultiply = tss_[1];
+				premultiply[D3DTSS_COLOROP] = D3DTOP_MODULATE;
+				premultiply[D3DTSS_COLORARG1] = D3DTA_CURRENT; premultiply[D3DTSS_COLORARG2] = D3DTA_CURRENT | D3DTA_ALPHAREPLICATE;
+				premultiply[D3DTSS_ALPHAOP] = D3DTOP_SELECTARG1; premultiply[D3DTSS_ALPHAARG1] = D3DTA_CURRENT;
+				premultiply[D3DTSS_RESULTARG] = D3DTA_CURRENT;
+				tss_[2][D3DTSS_COLOROP] = tss_[2][D3DTSS_ALPHAOP] = D3DTOP_DISABLE;
+				if (names_target_.width != target.width || names_target_.height != target.height)
+					stage[D3DTSS_MAGFILTER] = stage[D3DTSS_MINFILTER] = D3DTEXF_LINEAR;
+			}
+			const SceneryTarget &onto = over ? names_target_ : target;
+			const bool drawn = quad(onto, fade.Get(), 0, 0, float(onto.width), float(onto.height), DWORD(alpha) << 24 | 0x808080u);
 			memcpy(rs_, render, sizeof render);
 			memcpy(tss_, stages, sizeof stages);
 			vs_ = old_vs; ps_ = old_ps; memcpy(tex_, old_textures, sizeof old_textures); vp_ = old_vp;
 			independent_view_target_ = old_target;
 			invalidate_owned_state();
 			return drawn;
+		}
+		// For an Invisible body over the finished light (draw_actor_faded): the names layer open and invisible_depth_ a copy of
+		// the world's depth, ready to be drawn against. False: not here (the look off, names in the world picture, an eye,
+		// another depth); the body then takes the ordinary fading path.
+		Image invisible_depth_;
+		bool over_light_depth(const SceneryTarget &target)
+		{
+			if (target.view_id || stereo_.mode || !look_used_.look || !look_used_.names_after || !world_depth_ || !world_depth_->res ||
+				world_depth_->format != D3DFMT_D24S8 || world_depth_->dsv_handle(this).ptr != target.dsv.ptr ||
+				world_depth_->real_width() != target.width || world_depth_->real_height() != target.height || !begin_names_layer(false))
+				return false;
+			if ((invisible_depth_.width != target.width || invisible_depth_.height != target.height || !invisible_depth_.res) &&
+				(invisible_depth_.destroy(this), !invisible_depth_.create(this, target.width, target.height, 1, 1, D3DUSAGE_DEPTHSTENCIL, D3DFMT_D24S8, D3DPOOL_DEFAULT, false)))
+				return false;
+			flush_ui();
+			r_.ensure_open();
+			r_.transition(world_depth_->res, world_depth_->state, D3D12_RESOURCE_STATE_COPY_SOURCE);
+			r_.transition(invisible_depth_.res, invisible_depth_.state, D3D12_RESOURCE_STATE_COPY_DEST);
+			r_.list->CopyResource(invisible_depth_.res, world_depth_->res);
+			r_.transition(invisible_depth_.res, invisible_depth_.state, D3D12_RESOURCE_STATE_DEPTH_WRITE);
+			r_.transition(world_depth_->res, world_depth_->state, D3D12_RESOURCE_STATE_DEPTH_WRITE);
+			return true;
 		}
 		// A glowing body's picture laid over the view with its glow behind it (body_glow.hpp): `body` the picture it was drawn
 		// into, `whole` that with its thin holes filled (the copies'), `shrunk` that made smaller (the solid backing's).
@@ -6603,9 +6646,9 @@ namespace xi12::native
 		return d->draw_actor(material, parts, tint, game_device, write_depth, environment_transform, view,effects);
 	}
 
-	bool draw_actor_faded(Device *d, const scene::Material &material, const std::vector<ActorPartDraw> &parts, ActorLightTint tint, uint32_t game_device, const ActorView &view, uint8_t alpha, const ActorEnvironment *environment_transform, const ActorAura *aura, const ActorMaterialEffects *effects)
+	bool draw_actor_faded(Device *d, const scene::Material &material, const std::vector<ActorPartDraw> &parts, ActorLightTint tint, uint32_t game_device, const ActorView &view, uint8_t alpha, const ActorEnvironment *environment_transform, const ActorAura *aura, const ActorMaterialEffects *effects, bool over_light)
 	{
-		return d->draw_actor_faded(material, parts, tint, game_device, view, alpha, environment_transform, aura,effects);
+		return d->draw_actor_faded(material, parts, tint, game_device, view, alpha, environment_transform, aura,effects,over_light);
 	}
 	void invalidate_actor_pipeline(Device *d) { d->invalidate_actor_pipeline(); }
 

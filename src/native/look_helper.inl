@@ -1739,7 +1739,7 @@ uintptr_t body_scope_actor_=0;   // the body the game's model draw is drawing (s
 // the world picture's or its fading copy's (sun_body_view_); the body's sun copies by light slot (-1: none set, a draw
 // of the game's own, whose copies come from the lights it set); on a fading body's offscreen pass twice its alpha byte
 // over 255: the game's quad lays the body over the picture by that times the body's own alpha (1: not fading).
-bool sun_body_main_=false, sun_body_view_=false;
+bool sun_body_main_=false, sun_body_view_=false, sun_body_off_=false;   // off: an Invisible body over the light (draw_actor_faded)
 int64_t sun_body_mask_=-1;
 float sun_body_fade_=1.f;
 float pscommon_fade_=0.f;        // the fade the bound pixel constants carry (aref.y; 0: none)
@@ -1886,7 +1886,7 @@ uint32_t sun_body_draw(const VertexDecl &decl,bool translated) {
     UINT w=0,h=0;
     const LookSunTargets &into=independent_view_target_ ? sun_targets_for(*independent_view_target_) : sun_targets_;
     if (const SceneryTarget *view=independent_view_target_) {   // our body: the main view's target or its fading copy, or an eye's
-        if (!sun_body_view_ || view==&names_target_ || (view->view_id && !eye)) return 0;
+        if (!sun_body_view_ || sun_body_off_ || view==&names_target_ || (view->view_id && !eye)) return 0;
         w=view->width; h=view->height;
     } else {   // the game's own draw of a body, into the world picture and its depth
         if (!rt_ || rt_!=scenery_->reference.Get() || !ds_ || !world_depth_ || ds_->img!=world_depth_) return 0;

@@ -733,7 +733,7 @@ uint32_t scene_draw_actor_debug=0;
 #endif
 bool ActorHandoff::scene_draw(Device *device, const scene::Material &material,
     const std::vector<ActorPartDraw> &parts, const ActorView &view, uint8_t alpha, const ActorEnvironment *environment_transform,
-    uint32_t actor) {
+    uint32_t actor, bool over_light) {
     // The game's body draw (CXiSkeletonActor_DrawModel) takes the offscreen path for a fading body and for any body
     // with an aura (its flag at 0x1002B943 in the local client), whatever its alpha.
     const auto aura = scene_aura(actor);
@@ -751,7 +751,7 @@ bool ActorHandoff::scene_draw(Device *device, const scene::Material &material,
 #endif
     if (alpha < 128 || aura.definition)
         return draw_actor_faded(device, material, parts, reinterpret_cast<ActorLightTint>(actor_render.light_tint),
-            appearance_word(actor_render.device), lit, alpha, environment_transform, aura.definition ? &aura : nullptr,special);
+            appearance_word(actor_render.device), lit, alpha, environment_transform, aura.definition ? &aura : nullptr,special,over_light);
     return draw_actor(device, material, parts, reinterpret_cast<ActorLightTint>(actor_render.light_tint),
         appearance_word(actor_render.device), true, environment_transform, &lit,special);
 }
