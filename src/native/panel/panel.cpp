@@ -748,21 +748,34 @@ void copy_row(ULONGLONG now) {
     if (ImGui::Button((std::string(tr("Share")) + "##xiris_share").c_str())) ImGui::SetClipboardText(to_code(saved, 3).c_str());
     help(tr("Puts a settings code for your look on the clipboard, to post for others. Frame rate, upscaling, DLSS, frame generation and VR settings are left out."));
     ImGui::SameLine();
+    // Import reads the clipboard only when Paste is pressed, keeps only the code's own settings (never other text that was
+    // copied), and shows them before anything changes.
+    static std::string pasted;
     static bool no_code = false;
-    if (ImGui::Button((std::string(tr("Import")) + "##xiris_import").c_str())) no_code = false, ImGui::OpenPopup("##xiris_import");
-    help(tr("Takes a settings code someone posted: copy it, then press Import. Your frame rate, upscaling, DLSS, frame generation and VR settings are kept."));
+    if (ImGui::Button((std::string(tr("Import")) + "##xiris_import").c_str())) pasted.clear(), no_code = false, ImGui::OpenPopup("##xiris_import");
+    help(tr("Takes a settings code someone posted: copy it, press Import, then Paste. Your frame rate, upscaling, DLSS, frame generation and VR settings are kept."));
     footer_end();
     if (ImGui::BeginPopup("##xiris_import")) {
-        if (no_code) {
-            ImGui::TextUnformatted(tr("No XIris settings code on the clipboard."));
-        } else {
-            ImGui::Text(tr("Replace %s's settings with the code on the clipboard?"), character.c_str());
-            if (ImGui::Button((std::string(tr("Import Settings")) + "##xiris_import").c_str())) {
+        if (pasted.empty()) {
+            ImGui::TextUnformatted(no_code ? tr("No XIris settings code on the clipboard.") : tr("Copy a settings code, then press Paste."));
+            if (ImGui::Button((std::string(tr("Paste")) + "##xiris_import").c_str())) {
                 const char *clip = ImGui::GetClipboardText();
-                if (import_code(clip ? clip : "")) ImGui::CloseCurrentPopup(); else no_code = true;
+                const std::string lines = from_code(clip ? clip : "");
+                pasted.clear(), no_code = lines.empty();
+                if (!no_code) {
+                    pasted = "XIris:" + lines;
+                    std::replace(pasted.begin(), pasted.end(), '\n', ';');
+                    pasted.pop_back();   // (the last line's)
+                }
             }
-            ImGui::SameLine();
+        } else {
+            ImGui::PushTextWrapPos(ImGui::GetFontSize() * 30);
+            ImGui::TextUnformatted(pasted.c_str());
+            ImGui::PopTextWrapPos();
+            ImGui::Text(tr("Replace %s's settings with this code?"), character.c_str());
+            if (ImGui::Button((std::string(tr("Apply")) + "##xiris_import").c_str())) { import_code(pasted); ImGui::CloseCurrentPopup(); }
         }
+        ImGui::SameLine();
         if (ImGui::Button((std::string(tr("Cancel")) + "##xiris_import").c_str())) ImGui::CloseCurrentPopup();
         ImGui::EndPopup();
     }
