@@ -1,5 +1,6 @@
 #pragma once
 #include "native.hpp"
+#include "xiris_outline_api.h"
 #include "../scene/protocol.hpp"
 #include <array>
 #include <DirectXMath.h>
@@ -20,6 +21,7 @@ struct ActorView {
     const DirectX::XMFLOAT4X4 &view, &projection;
     uint32_t lamp_lights = 0;   // bit i: the material's light i came from a lamp (its lamp key; L4a's sun copies skip it)
     bool glows = false;         // the body carries a glow (an aura definition): it keeps light of its own (LookOptions::glow_light)
+    XIrisActorOutline outline{};
 };
 struct ActorPass {
     IDirect3DBaseTexture8 *texture;

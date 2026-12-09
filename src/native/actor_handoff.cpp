@@ -738,7 +738,7 @@ bool ActorHandoff::scene_draw(Device *device, const scene::Material &material,
     // with an aura (its flag at 0x1002B943 in the local client), whatever its alpha.
     const auto aura = scene_aura(actor);
     const auto holder = actor ? appearance_word(actor + 0x714) : 0;
-    const ActorView lit{view.target, view.view, view.projection, view.lamp_lights, holder && appearance_word(holder)};
+    const ActorView lit{view.target, view.view, view.projection, view.lamp_lights, holder && appearance_word(holder), view.outline};
     ActorMaterialEffects effects;const ActorMaterialEffects *special=nullptr;
     if(actor_material_layout.enabled && actor) {
         if(!actor_material_layout.discover(actor))return false;
@@ -749,7 +749,7 @@ bool ActorHandoff::scene_draw(Device *device, const scene::Material &material,
     scene_draw_actor_debug=actor;
     struct Clear{~Clear(){scene_draw_actor_debug=0;}} clear_debug_actor;
 #endif
-    if (alpha < 128 || aura.definition)
+    if (alpha < 128 || aura.definition || view.outline.actor)
         return draw_actor_faded(device, material, parts, reinterpret_cast<ActorLightTint>(actor_render.light_tint),
             appearance_word(actor_render.device), lit, alpha, environment_transform, aura.definition ? &aura : nullptr,special);
     return draw_actor(device, material, parts, reinterpret_cast<ActorLightTint>(actor_render.light_tint),

@@ -3,6 +3,7 @@
 // smaller, then its glow and the body itself laid over the view.
 // The caller transitions the resources and restores the device's own bindings afterwards.
 #include "body_glow.hpp"
+#include "xiris_outline_api.h"
 #include "native.hpp"
 #include <DirectXMath.h>
 #include <vector>
@@ -12,6 +13,10 @@ namespace xi12::native {
 class GlowPass {
 public:
     bool ready(Renderer &r, DXGI_FORMAT format);   // for a view of this format; built on first use, false when it could not be
+    bool outline_ready(Renderer &r, DXGI_FORMAT format);
+    void outline(D3D12_CPU_DESCRIPTOR_HANDLE target, DXGI_FORMAT format, UINT width, UINT height,
+                 D3D12_CPU_DESCRIPTOR_HANDLE body, ID3D12Resource *depth, DXGI_FORMAT depth_format,
+                 const DirectX::XMFLOAT4X4 &projection, const XIrisActorOutline &style, uint8_t alpha);
     // `body` (the body's picture, colour and alpha, 0 where it is not) with the thin holes filled that what is nearer in the
     // view's `depth` leaves in it (grass before its legs) into `target`, the view's size (null `depth`: as it is).
     void fill(D3D12_CPU_DESCRIPTOR_HANDLE target, UINT width, UINT height, D3D12_CPU_DESCRIPTOR_HANDLE body, ID3D12Resource *depth,
@@ -35,6 +40,7 @@ private:
               ID3D12Resource *depth, DXGI_FORMAT depth_format, unsigned slice, const Constants &constants);
     Renderer *r_ = nullptr;
     bool failed_ = false;
+    bool outline_failed_ = false;
     UINT depth_srv_ = UINT_MAX;
     Microsoft::WRL::ComPtr<ID3D12RootSignature> root_;
     struct Pipeline { const char *entry; DXGI_FORMAT format; bool term; Microsoft::WRL::ComPtr<ID3D12PipelineState> state; };
