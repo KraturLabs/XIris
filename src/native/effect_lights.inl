@@ -35,7 +35,9 @@
 // more than one card) or how much it covers (effect_light_cover), whichever is more, so an effect of a few large pieces
 // (Aero, Water: a twentieth of Fire's light by triangles alone) lights too, and one of many small sparks (Fire, Bio)
 // keeps its light.
-struct EffectLightTables { uintptr_t clone=0, task=0, ground=0, ended=0; };   // (ended: CMoTask, a finished script's pieces' owner)
+// (ended: CMoTask, a finished script's pieces' owner: by its name once one is seen, effect_class_named; the client's name
+// for it is not unique enough for effect_class_table)
+struct EffectLightTables { uintptr_t clone=0, task=0, ground=0, ended=0; };
 static inline EffectLightTables effect_light_tables{};
 // A class's table in the client, by its name: the name, the one descriptor that points to it, that descriptor's accessor
 // (mov eax, descriptor; ret), and the one table whose first entry is that accessor. 0: a step is missing or not unique.
@@ -77,12 +79,10 @@ static void discover_effect_lights(const ClientText &t) {
     const auto walk=t.find("8D 44 24 14 8D 4C 24 20 50 51 8D 4C 24 18 E8 ?? ?? ?? ?? 8B 13 8B CB FF 52 3C 50 8B CB E8");
     const auto walker=walk ? t.branch(walk+14) : 0;
     const bool painter=walker && t.matches(walk-0xf9,"83 EC 28 53 8B D9 8B 83 04 01 00 00 85 C0 0F 84") && t.matches(walker+0x1c,"68 00 00 20 41");
-    effect_light_tables={effect_class_table(t,"CMoGeneratorClone"),effect_class_table(t,"CMoSchedularTask"),painter ? walk-0xf9 : 0,
-                         effect_class_table(t,"CMoTask")};
+    effect_light_tables={effect_class_table(t,"CMoGeneratorClone"),effect_class_table(t,"CMoSchedularTask"),painter ? walk-0xf9 : 0};
     if(effect_light_tables.clone && effect_light_tables.task && effect_light_tables.ground)
-        log("native: effect light: the game's generator copies, action scripts and ground painter found (tables +0x%x, +0x%x, draw +0x%x); "
-            "finished scripts' pieces %s",unsigned(effect_light_tables.clone-t.start),unsigned(effect_light_tables.task-t.start),
-            unsigned(effect_light_tables.ground-t.start),effect_light_tables.ended ? "found" : "not found (they go dark when their script ends)");
+        log("native: effect light: the game's generator copies, action scripts and ground painter found (tables +0x%x, +0x%x, draw +0x%x)",
+            unsigned(effect_light_tables.clone-t.start),unsigned(effect_light_tables.task-t.start),unsigned(effect_light_tables.ground-t.start));
     else {
         log("native: effect light unavailable: %s",effect_light_tables.clone && effect_light_tables.task ? "the game's ground painter was not found" : "the game's effect classes were not found by name");
         effect_light_tables={};
@@ -121,9 +121,29 @@ static bool effect_seen(uintptr_t element,EffectSeen &s) {
             s.status=status!=0;
             s.action=record ? *reinterpret_cast<const uint32_t *>(record+0x0c) : 0;
             s.actors[0]=*reinterpret_cast<const uintptr_t *>(owner+0x40); s.actors[1]=*reinterpret_cast<const uintptr_t *>(owner+0x44);
-        } else s.ended=owner_class && owner_class==effect_light_tables.ended;
+        } else if(owner_class) {
+            if(!effect_light_tables.ended && effect_class_named(owner_class,"CMoTask")) {
+                effect_light_tables.ended=owner_class;
+                log("native: effect light: finished scripts' pieces found (their owner's table %p)",reinterpret_cast<void *>(owner_class));
+            }
+            s.ended=owner_class==effect_light_tables.ended;
+        }
         return true;
     } __except(EXCEPTION_EXECUTE_HANDLER) { return false; }
+}
+// Whether a class's table is the one with this name: its first entry the accessor (mov eax, descriptor; ret), the
+// descriptor's first words the name's (as effect_class_table finds them, the other way round).
+static bool effect_class_named(uintptr_t table,const char *name) {
+    __try {
+        const auto accessor=*reinterpret_cast<const uintptr_t *>(table);
+        if(*reinterpret_cast<const uint8_t *>(accessor)!=0xb8 || *reinterpret_cast<const uint8_t *>(accessor+5)!=0xc3) return false;
+        const auto descriptor=*reinterpret_cast<const uintptr_t *>(accessor+1);
+        for(int i=0;i<4;++i) {
+            const auto *p=*reinterpret_cast<const char *const *>(descriptor+4*i);
+            if(p && p[0]=='C' && !strcmp(p,name)) return true;
+        }
+    } __except(EXCEPTION_EXECUTE_HANDLER) {}
+    return false;
 }
 // An actor's entity index (actor +0x70 -> entity +0x74), UINT32_MAX: none or unreadable.
 static uint32_t effect_actor_index(uintptr_t actor) {
@@ -226,7 +246,7 @@ EffectLightNow effect_light_enter(uintptr_t element) {
         group=effect_group(s.action,s.chain,s.links,glow,!s.action && (pet(s.actors[0]) || pet(s.actors[1])));
         who=effect_who_of(s.actors[0]);
         if(group==EffectGlows) effect_light_source_=s.script;
-        if(group && s.file && effect_light_tables.ended) {
+        if(group && s.file) {
             if(effect_leftovers_.size()>=512)   // (the long gone, now and then)
                 for(auto i=effect_leftovers_.begin(); i!=effect_leftovers_.end();) i=r_.frame-i->second.frame>=600 ? effect_leftovers_.erase(i) : std::next(i);
             effect_leftovers_[s.file]={group,uint32_t(who),r_.frame};
