@@ -57,13 +57,29 @@ SamplerState bounce_linear : register(s5);
 // The zone's water (water.z): from above, its level over each unit square of the world (1e30: none; +y is down). What
 // lies under the level is under water: it keeps the colours the game paints there (the game's own water: the darkness
 // on Windurst's pond beds), and path tracing's water mirror lies over it. y: a higher water over the square (WaterMap::
-// upper: its level and the height down to which a point belongs to it, 64ths of a unit, low and high; 0 none).
+// upper: its level and the height down to which a point belongs to it, 64ths of a unit, low and high; 0 none). On a
+// square with no water, y is the shore instead (WaterMap::shore, shore_far): the nearest water's level in 64ths of a unit,
+// low, and how many squares away, high (0: none near).
 Texture2D<uint2> water_map : register(t38);
 float water_level(float3 at) {
  const float2 cell=floor(at.xz-water.xy);
  if(water.z<=0 || any(cell<0) || any(cell>=water_size.xy)) return 1e30;
  const uint2 w=water_map.Load(int3(cell,0));
+ if(!(asfloat(w.x)<1e29)) return 1e30;
  return w.y && at.y<float(asint(w.y)>>16)/64 ? float(asint(w.y<<16)>>16)/64 : asfloat(w.x);
+}
+// How much of the painted shade Baked Shading leaves by the water (1 all of it): under the water's level and up to .3
+// over it all (the shore's corners are painted with the bed's), none from a unit over it; and by distance, all within 8
+// squares of the water, none from 16 (WaterMap::kShore). Smooth both ways: a rule that stopped where the water's squares
+// stopped was a straight line on Valkurm's beach.
+float water_keep(float3 at) {
+ const float2 cell=floor(at.xz-water.xy);
+ if(water.z<=0 || any(cell<0) || any(cell>=water_size.xy)) return 0;
+ const uint2 w=water_map.Load(int3(cell,0));
+ const bool water=asfloat(w.x)<1e29;
+ if(!water && !w.y) return 0;
+ const float level=water ? water_level(at) : float(asint(w.y<<16)>>16)/64, far=water ? 0 : float(w.y>>16);
+ return saturate((1-(level-at.y))/.7)*saturate((16-far)/8);   // (+y is down: level-at.y is the height over the water)
 }
 float water_deep(float3 view_at) {   // how far under the water's level a point lies (0: not under it)
  const float3 at=mul(float4(view_at,1),view_to_world).xyz;
@@ -231,9 +247,9 @@ OwnVertex vs_own(Input i) {
  // darker than the game's neutral grey is brightened toward it, its hue kept; a brighter one (a glowing piece) is left
  // as it is. (The stream's order is blue, green, red: vs_main turns it.) look_bounce.hlsl's rays do the same.
  // Under the zone's water the painted shade stays whole, whatever the dial: there it is the game's painted water (at
- // none of it Windurst's ponds were bare beds). Within .3 over the level too: the shore's corners are painted with the bed's.
+ // none of it Windurst's ponds were bare beds), and by the shore, fading with height and distance (water_keep).
  float lift=own_view.z;
- [branch] if(water.z>0) { const float3 at=mul(float4(mul(float4(i.p,1),world_to_view).xyz,1),view_to_world).xyz; if(at.y>water_level(at)-.3) lift=0; }
+ [branch] if(water.z>0) lift*=1-water_keep(mul(float4(mul(float4(i.p,1),world_to_view).xyz,1),view_to_world).xyz);
  if(lift>0) { const float l=2*dot(i.color.xyz,float3(.114,.587,.299)); if(l<1) i.color.xyz*=1+lift*(1/max(l,.05)-1); }
  OwnVertex o; o.v=vs_main(i);
  o.at=float4(mul(float4(i.p,1),world_to_view).xyz,o.v.p.w);   // the view-space point; the clip w
@@ -891,11 +907,14 @@ bool SceneryRenderer::render(const SceneRegistry &scene,const SceneryTarget &tar
     }
     // The zone's water (with our own light, where the zone has a water map): its map as a texture, made anew when the
     // zone's changes (before the pass's state is set: a large upload may end the command list).
-    // Our own water's: two 32 bits a unit square (the level's bits, and the upper water's). The game's sea sheets': the
+    // Our own water's: two 32 bits a unit square (the level's bits, and the upper water's or, off the water, the shore's). The game's sea sheets': the
     // height of each 4 units' square (WaterSheets).
     const WaterMap &map=scene.water_map; const WaterSheets &sheets=scene.water_sheets;
     const bool wet=sun_own_ && water_on_ && !map.empty() && map_upload(water_tex_,scene.water_generation,map.width,map.height,DXGI_FORMAT_R32G32_UINT,[&](uint32_t *row,UINT y) {
-        for(size_t x=0,i=size_t(y)*map.width;x<size_t(map.width);++x,++i) { memcpy(row+2*x,&map.level[i],4); row[2*x+1]=map.upper.empty() ? 0 : map.upper[i]; }
+        for(size_t x=0,i=size_t(y)*map.width;x<size_t(map.width);++x,++i) {
+            memcpy(row+2*x,&map.level[i],4);
+            row[2*x+1]=map.level[i]!=WaterMap::kNone ? (map.upper.empty() ? 0 : map.upper[i]) : water_shore_packed(map,i);
+        }
     });
     const bool seas=wet && !sheets.empty() && map_upload(sheets_tex_,scene.water_sheets_generation,sheets.width,sheets.height,DXGI_FORMAT_R32_FLOAT,[&](uint32_t *row,UINT y) {
         memcpy(row,&sheets.level[size_t(y)*sheets.width],size_t(sheets.width)*4);

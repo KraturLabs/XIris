@@ -24,6 +24,13 @@ struct WaterMap {
     std::vector<uint32_t> upper;
     unsigned stacked = 0;
     std::vector<float> marked;   // the levels its faces gave (0 among them where a face gave none)
+    // Near the water (kShore squares round it, the map's margin): the level of the nearest water and how many squares
+    // away it is (0 on the water itself; kNone and 255 beyond). Baked Shading keeps the paint by it, fading by height and
+    // by distance (scenery_renderer.cpp): a rule that ended with the water's own squares drew a straight line on Valkurm's
+    // beach (its wet sand marked, the dry sand beside it at the level) and left Bibiki's cyan bed beside the marking glaring.
+    static constexpr int kShore = 16;
+    std::vector<float> shore;
+    std::vector<uint8_t> shore_far;
     bool empty() const { return level.empty(); }
     float at(float x, float z) const {
         const float cx = std::floor(x - origin_x), cz = std::floor(z - origin_z);
@@ -58,8 +65,8 @@ inline WaterMap water_map_build(const std::vector<SceneViewWater> &faces, int li
             low_x = (std::min)(low_x, p->x), high_x = (std::max)(high_x, p->x), low_z = (std::min)(low_z, p->z), high_z = (std::max)(high_z, p->z);
         }
     if (faces.empty()) return map;
-    map.origin_x = std::floor(low_x) - 2, map.origin_z = std::floor(low_z) - 2;
-    const float wide = std::ceil(high_x) + 3 - map.origin_x, deep = std::ceil(high_z) + 3 - map.origin_z;
+    map.origin_x = std::floor(low_x) - 2 - WaterMap::kShore, map.origin_z = std::floor(low_z) - 2 - WaterMap::kShore;
+    const float wide = std::ceil(high_x) + 3 + WaterMap::kShore - map.origin_x, deep = std::ceil(high_z) + 3 + WaterMap::kShore - map.origin_z;
     if (!(wide >= 1 && deep >= 1 && wide <= float(limit) && deep <= float(limit))) return map;
     map.width = int(wide), map.height = int(deep);
     map.level.assign(size_t(map.width) * map.height, WaterMap::kNone);
@@ -162,7 +169,35 @@ inline WaterMap water_map_build(const std::vector<SceneViewWater> &faces, int li
     }
     for (size_t i = 0; i < map.level.size(); ++i)
         if (level_less(i)) map.level[i] = 0.f;
+    // The shore: outward from every square of water, the eight ways round, kShore squares at most.
+    map.shore = map.level;
+    map.shore_far.assign(map.level.size(), 255);
+    front.clear();
+    for (size_t i = 0; i < map.level.size(); ++i)
+        if (map.level[i] != WaterMap::kNone) map.shore_far[i] = 0, front.push_back(uint32_t(i));
+    for (size_t at = 0; at < front.size(); ++at) {
+        const uint32_t i = front[at];
+        if (map.shore_far[i] >= WaterMap::kShore) continue;
+        const int x = int(i % uint32_t(map.width)), z = int(i / uint32_t(map.width));
+        for (int dz = -1; dz <= 1; ++dz)
+            for (int dx = -1; dx <= 1; ++dx) {
+                const int nx = x + dx, nz = z + dz;
+                if (nx < 0 || nz < 0 || nx >= map.width || nz >= map.height) continue;
+                const size_t n = size_t(nz) * map.width + nx;
+                if (map.shore_far[n] != 255) continue;
+                map.shore_far[n] = uint8_t(map.shore_far[i] + 1), map.shore[n] = map.shore[i];
+                front.push_back(uint32_t(n));
+            }
+    }
     return map;
+}
+
+// A square's shore as the scenery's shader reads it off the water: the nearest water's level in 64ths of a unit, low 16
+// bits, and how many squares away, high (0: no water near).
+// shortcut: a shore level past 511 units either way counts as none near; widen the packing if one appears.
+inline uint32_t water_shore_packed(const WaterMap &map, size_t i) {
+    if (map.shore.empty() || map.shore_far[i] == 255 || !(std::fabs(map.shore[i]) <= 511)) return 0;
+    return uint32_t(uint16_t(int16_t(std::lround(map.shore[i] * 64)))) | uint32_t(map.shore_far[i]) << 16;
 }
 
 // The sea the game draws past the water it marks (Kazham's beyond its docks: its sea sheets lie on over a plane of mud at

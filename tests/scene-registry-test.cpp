@@ -78,10 +78,20 @@ int main(int argc,char **argv) {
         const auto square=[](float level) { return std::vector<SceneViewWater>{{{0,3,0},{10,3,0},{0,3,10},level},{{10,3,0},{10,3,10},{0,3,10},level}}; };
         auto faces=square(0.f);
         WaterMap map=water_map_build(faces);
-        CHECK(!map.empty() && map.faces==2 && map.levels==1 && map.origin_x==-2.f && map.origin_z==-2.f);
+        CHECK(!map.empty() && map.faces==2 && map.levels==1 && map.origin_x==-18.f && map.origin_z==-18.f);
         CHECK(map.at(5,5)==0.f && map.at(0.5f,9.5f)==0.f);                       // over the water
         CHECK(map.at(-0.5f,5)==0.f && map.at(11.5f,5)==0.f && map.at(5,-1.5f)==0.f);   // the squares within a unit of its edge
         CHECK(map.at(12.5f,5)==WaterMap::kNone && map.at(5,12.5f)==WaterMap::kNone && map.at(-2.5f,5)==WaterMap::kNone && map.at(500,5)==WaterMap::kNone);   // farther: none
+        {   // The shore: the nearest water's level and how far, kShore squares round it; none beyond.
+            const auto far_at=[&](float x,float z) { return map.shore_far[size_t(std::floor(z-map.origin_z))*map.width+size_t(std::floor(x-map.origin_x))]; };
+            const auto shore_at=[&](float x,float z) { return map.shore[size_t(std::floor(z-map.origin_z))*map.width+size_t(std::floor(x-map.origin_x))]; };
+            CHECK(far_at(5,5)==0 && shore_at(5,5)==0.f && far_at(12.5f,5)==1 && shore_at(12.5f,5)==0.f);
+            CHECK(far_at(20.5f,5)==9 && far_at(20.5f,20.5f)==9 && far_at(27.5f,5)==16 && shore_at(27.5f,5)==0.f);
+            CHECK(far_at(28.5f,5)==255 && shore_at(28.5f,5)==WaterMap::kNone && map.at(20.5f,5)==WaterMap::kNone);   // (the shore is not water)
+            const size_t i=size_t(std::floor(5-map.origin_z))*map.width+size_t(std::floor(20.5f-map.origin_x));
+            CHECK(water_shore_packed(map,i)==(9u<<16) && water_shore_packed(map,i+8)==0);   // (level 0, 9 away; none past 16)
+            map.shore[i]=-2.5f; CHECK(water_shore_packed(map,i)==((9u<<16)|uint16_t(-160)));
+        }
         for(const auto &f:square(5.f)) faces.push_back(f);                        // two levels over one place: the lower water's (+y is down)
         map=water_map_build(faces);
         CHECK(map.levels==2 && map.at(5,5)==5.f);

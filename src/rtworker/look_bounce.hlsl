@@ -859,19 +859,33 @@ float3 truth_sky(float3 way) {
 }
 // Path tracing's remembered sky (Water (Trial)): the sky as the game drew it, by its direction from the eye, 128 ways
 // round and 32 from the horizon up, each cell its colour and the zone it was seen in (cave.y's stamp; another zone's, or
-// none, is not taken), eased toward each frame's sky pixels there. A mirror ray whose sky is off the picture takes it:
-// looking down at the water, the rays' own sky (the meters' one colour by the dome's rings) was a yellow-green sheen.
+// none, is not taken), eased slowly toward each frame's sky pixels there (their average, not the last cloud or blue that
+// fell in it). A mirror ray whose sky is off the picture takes it, blended between the four cells round its direction:
+// looking down at the water, the rays' own sky (the meters' one colour by the dome's rings) was a yellow-green sheen, and
+// read cell by cell the memory drew long streaks across the sea, fanning out from the horizon (Kazham's pier).
 // shortcut: by zone only, never aged: a part of the sky not seen since the hour or weather turned keeps its old colour
 // until it is seen again. Age it by the hand-off number if that shows.
 RWStructuredBuffer<uint4> sky_memory : register(u1, space4);
-uint sky_cell(float3 way) {   // (+y is down)
-    const float e = asin(saturate(-way.y)) * (2 / 3.14159265), a = atan2(way.z, way.x) * (0.5 / 3.14159265) + 0.5;
-    return min(uint(e * 32), 31) * 128 + min(uint(a * 128), 127);
+float2 sky_place(float3 way) {   // (+y is down) the cells' units: round, up
+    return float2(atan2(way.z, way.x) * (0.5 / 3.14159265) + 0.5, asin(saturate(-way.y)) * (2 / 3.14159265)) * float2(128, 32);
 }
-bool sky_remembered(float3 way, out float3 colour) {
-    const uint4 c = sky_memory[sky_cell(way)];
+uint sky_cell(float3 way) { const float2 f = sky_place(way); return min(uint(f.y), 31) * 128 + min(uint(f.x), 127); }
+bool sky_cell_remembered(uint i, out float3 colour) {
+    const uint4 c = sky_memory[i];
     colour = asfloat(c.xyz);
     return c.w == asuint(cave.y) && c.w && all(colour >= 0);   // (0: no stamp, the true picture's)
+}
+bool sky_remembered(float3 way, out float3 colour) {   // blended between the four cells round `way` (round wraps)
+    const float2 f = sky_place(way) - 0.5, b = floor(f), t = f - b;
+    float4 sum = 0;
+    for (uint k = 0; k < 4; ++k) {
+        const int2 c = int2(b) + int2(k & 1, k >> 1);
+        const float w = ((k & 1) ? t.x : 1 - t.x) * ((k >> 1) ? t.y : 1 - t.y);
+        float3 cell;
+        if (w > 0 && sky_cell_remembered(uint(clamp(c.y, 0, 31)) * 128 + uint(c.x & 127), cell)) sum += float4(cell, 1) * w;
+    }
+    colour = sum.rgb / max(sum.w, 1e-6);
+    return sum.w > 0;
 }
 void sky_remember(uint2 px) {   // a pixel of the sky (nothing drew depth there), as the game drew it
     const float3 way = normalize(point_at(int2(px), 1) - inverse_view[3].xyz);
@@ -879,7 +893,7 @@ void sky_remember(uint2 px) {   // a pixel of the sky (nothing drew depth there)
     const float3 now = truth_base(px);
     const uint i = sky_cell(way);
     float3 was;
-    sky_memory[i] = uint4(asuint(sky_remembered(way, was) ? lerp(was, now, 0.1) : now), asuint(cave.y));
+    sky_memory[i] = uint4(asuint(sky_cell_remembered(i, was) ? lerp(was, now, 0.02) : now), asuint(cave.y));
 }
 // Under the game's own sea beyond the water it marks (our scenery's depth code odd there, scenery_renderer.cpp), the
 // mirror lies over the game's own picture of that sea, fog and light as it drew them: our bed's own colour showed through
@@ -1073,7 +1087,7 @@ bool truth_pixel(uint2 px, inout uint rng, uint bounces, bool cached, out float3
         r = normalize(lerp(r, truth_cosine(r, rng), rough * rough));
         if (dot(r, up) <= 0) r = reflect(r, up);
         const float3 seen = truth_seen(sheet + up * 0.03, r, rng, far, 2 * size.w / projection.y, length(from - sheet));
-        const float mirror = water_set.y * lerp(0.2, 0.8, pow(1 - saturate(dot(up, back)), 5));
+        const float mirror = water_set.y * lerp(0.1, 0.5, pow(1 - saturate(dot(up, back)), 5));
         colour = lerp(truth_base(px), seen, mirror);
         albedo = 0.5 * (1 - mirror);
         normal = up;
@@ -1311,9 +1325,10 @@ bool truth_pixel(uint2 px, inout uint rng, uint bounces, bool cached, out float3
     float3 seen = 0;
     // Water over this pixel (truth_water): what the game draws of the water stays (its plane, and its moving water laid
     // back over this picture with the effects); a mirror ray off the water's level is laid over the pixel's own surface
-    // by how flat the look is: a fifth of the dial straight down, four fifths at a grazing look (real water gives a
-    // fiftieth straight down, which the game's camera, looking down from behind, would hardly ever show), never more, so
-    // that moving water does not turn to glass.
+    // by how flat the look is: a tenth of the dial straight down, half at a grazing look (real water gives a fiftieth
+    // straight down, which the game's camera, looking down from behind, would hardly ever show), never more: at four
+    // fifths the sky's reflection covered the game's own colour (Valkurm's turquoise sea went pale grey-blue, its fish
+    // faded), and moving water must not turn to glass.
     if (wet) {
         const float3 up = float3(0, -1, 0);
         rough = 0.08;
@@ -1321,7 +1336,7 @@ bool truth_pixel(uint2 px, inout uint rng, uint bounces, bool cached, out float3
         r = normalize(lerp(r, truth_cosine(r, rng), rough * rough));
         if (dot(r, up) <= 0) r = reflect(r, up);
         seen = truth_seen(water_at + up * 0.03, r, rng, far, 2 * size.w / projection.y, length(eye - water_at), closed);
-        mirror = water_set.y * shallow * lerp(0.2, 0.8, pow(1 - saturate(dot(up, toward)), 5));
+        mirror = water_set.y * shallow * lerp(0.1, 0.5, pow(1 - saturate(dot(up, toward)), 5));
     }
     if (shiny) {
         rough = shine_rough;
