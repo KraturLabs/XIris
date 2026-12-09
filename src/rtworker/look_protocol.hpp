@@ -13,7 +13,7 @@
 #include <windows.h>
 
 namespace xi12::look {
-constexpr uint32_t magic = 0x4B4F4F4C, version = 48;   // 32: the effects mask; 33: the true picture; 34: path tracing; 35: each area's fog; 36: the air, the painted colours' dial; 37: the sky's rings; 38: which surfaces mirror, lamp halos, still water; 39: path tracing and streaks in the eyes; 40: frame generation; 41: its answer on a fence of its own ("<mapping>-between"); 42: FSR; 43: FSR frame generation; 44: AMD's Ray Regeneration; 45: sun capabilities; 46: a cave's light; 48: no shared fences under Wine (cpu_fences, look_relay.hpp)   // 'LOOK'; the parked ray role's block has its own magic
+constexpr uint32_t magic = 0x4B4F4F4C, version = 49;   // 32: the effects mask; 33: the true picture; 34: path tracing; 35: each area's fog; 36: the air, the painted colours' dial; 37: the sky's rings; 38: which surfaces mirror, lamp halos, still water; 39: path tracing and streaks in the eyes; 40: frame generation; 41: its answer on a fence of its own ("<mapping>-between"); 42: FSR; 43: FSR frame generation; 44: AMD's Ray Regeneration; 45: sun capabilities; 46: a cave's light; 48: no shared fences under Wine (cpu_fences, look_relay.hpp); 49: DLSS 5   // 'LOOK'; the parked ray role's block has its own magic
 enum : LONG { Starting = 0, Ready = 1, Failed = 2, Stopped = 3 };
 constexpr DWORD exit_other_version = 4;   // the helper's exit code when this block is another XIris version's
 constexpr DWORD exit_dll_missing = 6;     // ... when one of its graphics DLLs could not be loaded (main.cpp; xiris-helper.log names it)
@@ -73,6 +73,10 @@ constexpr uint32_t GenerationBetweenFsr = 1u << 13;
 // Bit 14 (version 44, with bit 1 and bit 12): path tracing's grain is removed by AMD's FSR Ray Regeneration where AMD's
 // loader has it for this card (Control::regen_state says), else by our own grain remover (a change publishes new pictures).
 constexpr uint32_t GenerationRegen = 1u << 14;
+// Bit 15 (version 49, flat only): DLSS 5 (NVIDIA's neural rendering, a trial) is wanted on these pictures, so the helper
+// makes its feature for the result's size before it acknowledges the generation (Control::nr_state says how that went;
+// a change publishes new pictures). Each hand-off then says whether it runs (Slot::nr).
+constexpr uint32_t GenerationNr = 1u << 15;
 inline uint32_t generation_upscaler(const Generation &g) { return g.before & GenerationFsr ? UpscalerFsr : UpscalerDlss; }
 constexpr unsigned max_between = 3;   // made frames between two at most (4x)
 // Frame generation's "do not show the made frames" ("<mapping>-fgskip", version 41, a shared buffer made with the link):
@@ -347,6 +351,14 @@ struct alignas(8) Slot {
     // marker), 0 the sun and moon to 1, between while the weather blends one into the other. Every spot counts that much
     // closed in for the game's own light made ours (ounce_fill, Cave Brightness), whether the meters see sky or not.
     float cave;
+    // DLSS 5 (49; flat only, on a generation made for it): 1 runs it on the finished result, after the upscaler and the
+    // final pass, before frame generation reads it. `nr_amount`: how far from our picture toward its own, above 0 to 1;
+    // `nr_tone`, `nr_detail`: how far it may change brightness and colour, and fine shading and surface detail, 0 to 1;
+    // `nr_skin`: its detail on skin alone, 0 to 1; `nr_look`: its look, 0, 1 or 2.
+    uint32_t nr;
+    float nr_amount, nr_tone, nr_detail, nr_skin;
+    uint32_t nr_look;
+    // (The renderer copies a slot only up to its last body in use: nothing follows the bodies.)
     Lamp lamp[max_lamps];
     Body body[max_bodies];
 };
@@ -416,6 +428,10 @@ struct alignas(8) Control {
     // inputs (renderer), done and fgdone (helper).
     volatile LONG cpu_fences;
     volatile LONG64 relay_inputs, relay_done, relay_between;
+    // DLSS 5 (helper, version 49): PartOff until asked for, PartReady (made for the current pictures, its last evaluate
+    // taken), PartStalled (made, NVIDIA refused the last evaluate: our picture meanwhile), PartFailed (nr_result says
+    // why: NVIDIA's result, or no memory).
+    volatile LONG nr_state, nr_result;
 };
 enum SunFeature : unsigned { SunRays = 1, SunMaps = 2, SunSoft = 4, RayShafts = 8, MapShafts = 16 };
 constexpr uint64_t bodies_refused_all = ~0ull;
@@ -425,8 +441,8 @@ static_assert(offsetof(Slot, sr) == 312 && offsetof(Slot, sun_strength) == 344 &
               offsetof(Slot, sun_turned) == 380 && offsetof(Slot, sun_own) == 384 && offsetof(Slot, bounce) == 388 &&
               offsetof(Slot, bounce_first) == 396 && offsetof(Slot, bounce_fill) == 468 && offsetof(Slot, bounce_view) == 476 && offsetof(Slot, eye) == 480 &&
               offsetof(Slot, lamp_count) == 496 && offsetof(Slot, lamp_direct) == 504 && offsetof(Slot, ao_strength) == 512 && offsetof(Slot, shaft_strength) == 528 && offsetof(Slot, bounce_middle) == 544 && offsetof(Slot, right) == 560 && sizeof(Slot::Eye) == 296 &&
-              offsetof(Slot, lamp_kinds) == 856 && offsetof(Slot, edge) == 992 && offsetof(Slot, traced) == 1000 && offsetof(Slot, mist) == 1064 && offsetof(Slot, sky_rings) == 1080 && offsetof(Slot, halos) == 1216 && offsetof(Slot, water) == 1224 && offsetof(Slot, lamp) == 1556 &&
-              sizeof(Lamp) == 32 && offsetof(Slot, body) == 17940 && sizeof(Slot) == 21016,
+              offsetof(Slot, lamp_kinds) == 856 && offsetof(Slot, edge) == 992 && offsetof(Slot, traced) == 1000 && offsetof(Slot, mist) == 1064 && offsetof(Slot, sky_rings) == 1080 && offsetof(Slot, halos) == 1216 && offsetof(Slot, water) == 1224 && offsetof(Slot, nr) == 1556 && offsetof(Slot, lamp) == 1580 &&
+              sizeof(Lamp) == 32 && offsetof(Slot, body) == 17964 && sizeof(Slot) == 21040,
               "the slot's layout is part of the ABI");
 static_assert(offsetof(Control, sr_state) == 64 && offsetof(Control, link_serial) == 88 && offsetof(Control, generation) == 96 &&
               offsetof(Control, published) == 144, "the control block's layout is part of the ABI");
@@ -436,7 +452,8 @@ static_assert(offsetof(Control, sun_passes) == 208 && offsetof(Control, sun_body
               offsetof(Control, bounce_passes) == 424 && offsetof(Control, lamp_state) == 432 && offsetof(Control, traced_state) == 440 &&
               offsetof(Control, between_state) == 448 && offsetof(Control, between_most) == 456 && offsetof(Control, slots) == 464 &&
               offsetof(Control, sun_features) == 464 + slot_count * sizeof(Slot) && offsetof(Control, cpu_fences) == 468 + slot_count * sizeof(Slot) &&
-              offsetof(Control, relay_inputs) == 472 + slot_count * sizeof(Slot) && sizeof(Control) == 496 + slot_count * sizeof(Slot), "the control block's layout is part of the ABI");
+              offsetof(Control, relay_inputs) == 472 + slot_count * sizeof(Slot) && offsetof(Control, nr_state) == 496 + slot_count * sizeof(Slot) &&
+              sizeof(Control) == 504 + slot_count * sizeof(Slot), "the control block's layout is part of the ABI");
 
 inline uint64_t read64(const volatile LONG64 &v) { return uint64_t(InterlockedCompareExchange64(const_cast<volatile LONG64 *>(&v), 0, 0)); }
 inline void write64(volatile LONG64 &v, uint64_t value) { InterlockedExchange64(&v, LONG64(value)); }

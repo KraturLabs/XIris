@@ -590,6 +590,11 @@ void LookLink::between_status(long &state, unsigned &result) const {
     result = control_ ? unsigned(InterlockedCompareExchange(&control_->between_result, 0, 0)) : 0;
 }
 
+void LookLink::nr_status(long &state, unsigned &result) const {
+    state = control_ ? InterlockedCompareExchange(&control_->nr_state, 0, 0) : look::PartOff;
+    result = control_ ? unsigned(InterlockedCompareExchange(&control_->nr_result, 0, 0)) : 0;
+}
+
 void LookLink::sun_status(long &state, unsigned &result, unsigned &casters, unsigned &assets) const {
     state = control_ ? InterlockedCompareExchange(&control_->sun_state, 0, 0) : look::PartOff;
     result = control_ ? unsigned(InterlockedCompareExchange(&control_->sun_result, 0, 0)) : 0;

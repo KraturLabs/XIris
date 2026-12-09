@@ -14,6 +14,7 @@
 #include "look_sr.hpp"
 #include "look_rr.hpp"
 #include "look_fg.hpp"
+#include "look_nr.hpp"
 #endif
 #ifdef XI12_FFX
 #include "look_fsr.hpp"
@@ -309,6 +310,7 @@ struct Opened {   // one generation's textures, as this process sees them
     Generation desc{};
     ComPtr<ID3D12Resource> colour, motion, depth, result;
     ComPtr<ID3D12Resource> sr_out;   // DLSS's output at the result size (ours alone), home state shader resource
+    ComPtr<ID3D12Resource> nr_in;    // DLSS 5's input, the finished result's copy (ours alone; null: not asked for), home state shader resource
     ComPtr<ID3D12Resource> sun_term, sun_depth, sun_surface;   // the sun pass's inputs (shared, when the generation has them)
     ComPtr<ID3D12Resource> sun_lamps;                          // ... and the lamp pass's (null: no lamps of our own on these)
     ComPtr<ID3D12Resource> effects;   // DLSS's effects mask (shared, flat; null: none), its bias-current-colour mask
@@ -436,6 +438,13 @@ class Helper {
     ComPtr<ID3D12GraphicsCommandList2> fg_list_[kRing];
     bool between_take(Opened &g, const Slot &slot, unsigned r);
     void between_job();
+    // DLSS 5 (look_nr.hpp; the flat view), made when a generation asks for it (GenerationNr): each hand-off that asks
+    // (Slot::nr) has it run on the finished result, after the upscaler and the final pass, before frame generation reads it.
+    Nr nr_;
+    bool nr_missed_ = true;   // the last job did not run it: its history starts afresh at the next evaluate
+    bool nr_done_ = false;    // this job's list holds its evaluate (record's retry, should the list not close)
+    void open_nr(const Generation &g);
+    void nr_job(ID3D12GraphicsCommandList2 *list, Opened &g, const Slot &slot);
 #endif
     ComPtr<ID3D12Fence> between_done_;   // Signal(fgdone, n) after each job's evaluates (or at once after done without)
     ComPtr<ID3D12Resource> fg_skip_;     // NVIDIA's "do not show the made frames" (look::fg_skip_bytes; null: none)
@@ -665,7 +674,7 @@ bool Helper::ngx_up() {
 // from clean.
 void Helper::ngx_idle_down() {
 #ifdef XI12_NGX
-    if (!sr_[0].started() && !sr_[1].started() && !rr_[0].started() && !rr_[1].started() && !fg_.started() && ngx_.started())
+    if (!sr_[0].started() && !sr_[1].started() && !rr_[0].started() && !rr_[1].started() && !fg_.started() && !nr_.started() && ngx_.started())
         ngx_.shutdown(dev_.Get());
 #endif
 }
@@ -754,6 +763,90 @@ void Helper::open_sr(const Generation &g, unsigned view) {
         fflush(log_);
     }
 }
+
+#ifdef XI12_NGX
+// DLSS 5 for a flat generation that asks for it: its feature made for the result's size (or made again for another) on
+// its own list, finished before any evaluate, as the upscaler's is. A failure leaves our picture until the next
+// generation that asks for it (Control::nr_state tells the renderer).
+void Helper::open_nr(const Generation &g) {
+    constexpr unsigned network = 2;   // October 2026's (the first one changes faces more, at twice the time)
+    const auto failed = [&](unsigned result) {
+        InterlockedExchange(&c_->nr_result, LONG(result));
+        InterlockedExchange(&c_->nr_state, PartFailed);
+    };
+    if (nr_.fits(g.result_width, g.result_height, network) && InterlockedCompareExchange(&c_->nr_state, 0, 0) == PartReady)
+        return;
+    if (!ngx_up())
+        return failed(ngx_.result());
+    if (!nr_.started() && !nr_.start(ngx_)) {
+        const unsigned result = nr_.result();
+        nr_.shutdown();
+        ngx_idle_down();
+        return failed(result);
+    }
+    if (nr_.ready()) {   // made for another size (or before a failure): it goes once our queue is past it
+        if (!wait_own(fence_value_))
+            return;
+        nr_.release();
+    }
+    const unsigned r = ring_++ % kRing;
+    if (!wait_own(ring_value_[r]))
+        return;
+    collect(r);
+    alloc_[r]->Reset();
+    list_[r]->Reset(alloc_[r].Get(), nullptr);
+    const bool made = nr_.create(list_[r].Get(), g.result_width, g.result_height, network);
+    const HRESULT closed = list_[r]->Close();
+    if (!made || FAILED(closed)) {   // nothing of the creation runs: a failed or unclosable list is never executed
+        const unsigned result = made ? unsigned(closed) : nr_.result();
+        nr_.release();
+        return failed(result);
+    }
+    ID3D12CommandList *lists[] = {list_[r].Get()};
+    queue_->ExecuteCommandLists(1, lists);
+    ring_value_[r] = ++fence_value_;
+    queue_->Signal(fence_.Get(), fence_value_);
+    timed_[r] = false;
+    wait_own(fence_value_);
+    nr_missed_ = true;
+    InterlockedExchange(&c_->nr_result, LONG(nr_.result()));
+    InterlockedExchange(&c_->nr_state, PartReady);
+    if (log())
+        fprintf(log_, "nr: DLSS 5 made at %ux%u, network %u\n", g.result_width, g.result_height, network), fflush(log_);
+}
+
+// DLSS 5 on the flat view's finished result, when the hand-off asks: the result copied to its input, its picture written
+// back onto the result. A refused evaluate leaves the result as it was (our picture); the next frame tries again.
+// (shortcut: a whole copy of the result each frame; the final pass could write the input itself if the copy ever shows.)
+void Helper::nr_job(ID3D12GraphicsCommandList2 *list, Opened &g, const Slot &slot) {
+    if (!slot.nr || !g.nr_in || !nr_.ready() || nr_.width() != g.desc.result_width || nr_.height() != g.desc.result_height) {
+        nr_missed_ = true;
+        return;
+    }
+    D3D12_RESOURCE_BARRIER t[2]{};
+    t[0].Type = t[1].Type = D3D12_RESOURCE_BARRIER_TYPE_TRANSITION;
+    t[0].Transition = {g.result.Get(), D3D12_RESOURCE_BARRIER_ALL_SUBRESOURCES, D3D12_RESOURCE_STATE_UNORDERED_ACCESS, D3D12_RESOURCE_STATE_COPY_SOURCE};
+    t[1].Transition = {g.nr_in.Get(), D3D12_RESOURCE_BARRIER_ALL_SUBRESOURCES, D3D12_RESOURCE_STATE_NON_PIXEL_SHADER_RESOURCE, D3D12_RESOURCE_STATE_COPY_DEST};
+    list->ResourceBarrier(2, t);
+    list->CopyResource(g.nr_in.Get(), g.result.Get());
+    std::swap(t[0].Transition.StateBefore, t[0].Transition.StateAfter);
+    std::swap(t[1].Transition.StateBefore, t[1].Transition.StateAfter);
+    list->ResourceBarrier(2, t);
+    NrControls c;
+    c.intensity = slot.nr_amount, c.tone = slot.nr_tone, c.structure = slot.nr_detail, c.skin = slot.nr_skin, c.style = slot.nr_look;
+    const bool done = nr_.evaluate(list, g.nr_in.Get(), g.motion.Get(), g.depth.Get(), g.result.Get(), nullptr, g.desc.render_width,
+                                   g.desc.render_height, slot.reset != 0 || nr_missed_, c);
+    nr_missed_ = !done;
+    nr_done_ = done;
+    const LONG state = done ? PartReady : PartStalled;
+    if (InterlockedExchange(&c_->nr_state, state) != state) {   // one line in the helper's log at each change
+        InterlockedExchange(&c_->nr_result, LONG(nr_.result()));
+        if (log())
+            fprintf(log_, done ? "nr: DLSS 5 in use (0x%08X)\n" : "nr: DLSS 5 refused an evaluate; our picture meanwhile (0x%08X)\n",
+                    nr_.result()), fflush(log_);
+    }
+}
+#endif
 
 // Ray Reconstruction for a generation whose job asks for traced light: made (or made again for another size or mode) on
 // its own list, finished before any evaluate, the first time such a job comes (a pause of a moment, once). A failure
@@ -2966,6 +3059,16 @@ HRESULT Helper::open_generation(const Generation &g, Opened &out, unsigned view)
         if (FAILED(sr_hr))
             out.sr_out.Reset();
     }
+#ifdef XI12_NGX
+    if (SUCCEEDED(hr) && (g.before & GenerationNr) && !view && g.views != 2) {   // DLSS 5's input: the result's copy
+        D3D12_RESOURCE_DESC d = out.result->GetDesc();
+        d.Flags = D3D12_RESOURCE_FLAG_NONE;
+        const D3D12_HEAP_PROPERTIES heap{D3D12_HEAP_TYPE_DEFAULT};
+        if (FAILED(dev_->CreateCommittedResource(&heap, D3D12_HEAP_FLAG_NONE, &d, D3D12_RESOURCE_STATE_NON_PIXEL_SHADER_RESOURCE, nullptr,
+                                                 IID_PPV_ARGS(&out.nr_in))))
+            out.nr_in.Reset();   // (no memory for it: no DLSS 5 here, reported below)
+    }
+#endif
 #ifdef XI12_SUN
     // A whole texture's view, and one of this view's slice of the sun pass's inputs (their programs read Texture2DArray).
     const auto plain_view = [](DXGI_FORMAT format) {
@@ -3269,6 +3372,25 @@ HRESULT Helper::open_generation(const Generation &g, Opened &out, unsigned view)
         }
     }
 #ifdef XI12_NGX
+    // DLSS 5 asked for on these pictures: made for them now, before the generation is acknowledged; not asked for: its
+    // feature goes (its video memory with it).
+    if (SUCCEEDED(hr) && !view) {
+        if (out.nr_in)
+            open_nr(g);
+        else if ((g.before & GenerationNr) && g.views != 2) {   // no memory for its input: our picture, reported
+            InterlockedExchange(&c_->nr_result, LONG(E_OUTOFMEMORY));
+            InterlockedExchange(&c_->nr_state, PartFailed);
+        } else if (nr_.ready()) {
+            if (!wait_own(fence_value_))
+                return E_ABORT;
+            nr_.release();
+            nr_missed_ = true;
+            InterlockedExchange(&c_->nr_state, PartOff);
+            if (log())
+                fprintf(log_, "nr: DLSS 5 let go (not asked for on these pictures)\n"), fflush(log_);
+        } else
+            InterlockedExchange(&c_->nr_state, PartOff);
+    }
     // Path tracing wanted on these pictures (Generation::before): Ray Reconstruction made for them now (each view its own),
     // before the generation is acknowledged; not wanted: its feature goes (its video memory with it).
     if (SUCCEEDED(hr) && view < 2) {
@@ -3526,6 +3648,9 @@ bool Helper::record(Opened &g, const Slot *slot, uint32_t width, uint32_t height
     bounce_done = slot && slot->bounce && bounce_pass(list, *slot, r);
 #endif
     bool sr_wanted = false, sr_done = false, viewed = false, sun_done = false;
+#ifdef XI12_NGX
+    nr_done_ = false;
+#endif
     view_job(list, g, slot, width, height, r, bounce_done, true, sr_wanted, sr_done, viewed, sun_done);
     bool right_sr_wanted = false, right_sr_done = false, right_viewed = false, right_sun_done = false;
     if (right) {   // the right eye: the same slot with its own camera and what was filled for it
@@ -3568,17 +3693,29 @@ bool Helper::record(Opened &g, const Slot *slot, uint32_t width, uint32_t height
 #ifdef XI12_NGX
         fg_job_.count = 0;   // (no evaluate after a job that did not run: the skip buffer says so)
 #endif
-        if (sr_done || right_sr_done) {   // NVIDIA's evaluate left the list unusable: this job again as the copy, next ring slot
+#ifdef XI12_NGX
+        const bool nr_done = nr_done_;
+        nr_missed_ = nr_missed_ || nr_done;
+#else
+        const bool nr_done = false;
+#endif
+        if (sr_done || right_sr_done || nr_done) {   // NVIDIA's evaluate left the list unusable: this job again as the copy, next ring slot
             sr_missed_[0] = sr_missed_[0] || sr_wanted;
             sr_missed_[1] = sr_missed_[1] || right_sr_wanted;
-            sr_frame(false, unsigned(closed));
+            if (sr_done || right_sr_done)
+                sr_frame(false, unsigned(closed));
 #ifdef XI12_NGX
             fg_missed_ = true;
+            if (nr_done) {   // (whichever evaluate spoiled the list, DLSS 5's did not run: the next frame tries it again)
+                InterlockedExchange(&c_->nr_result, LONG(closed));
+                InterlockedExchange(&c_->nr_state, PartStalled);
+            }
 #endif
             Slot copy = *slot;
             copy.mode = ModeCopy;
             copy.sr = 0;
             copy.between = 0;
+            copy.nr = 0;
             return record(g, &copy, width, height, timed);
         }
         return false;
@@ -3749,6 +3886,10 @@ void Helper::view_job(ID3D12GraphicsCommandList2 *list, Opened &g, const Slot *s
             eye_now_ = eye_state_ = -1;   // switched on again, the eye starts where the picture is
             eye_measured_[r] = false;
         }
+#ifdef XI12_NGX
+        if (slot && !v && !viewed)   // DLSS 5 on DLSS's own result
+            nr_job(list, g, *slot);
+#endif
         return;
     }
     // With DLSS this frame the base picture is its output, at the result size.
@@ -3793,6 +3934,10 @@ void Helper::view_job(ID3D12GraphicsCommandList2 *list, Opened &g, const Slot *s
         list->Dispatch((out_w + 7) / 8, (out_h + 7) / 8, 1);
         ended(eye + EyeFinal);   // (stamped after the next barrier: the right eye's first, or the job's end)
     }
+#ifdef XI12_NGX
+    if (slot && !v && !viewed)   // DLSS 5 on the finished result (never on a check view)
+        nr_job(list, g, *slot);
+#endif
 }
 
 // Our own queue's work: waited for in slices, so the owner's end is still seen. A stop does not cut it short: the
@@ -4151,6 +4296,7 @@ int Helper::run() {
     rr_[0].shutdown();
     rr_[1].shutdown();
     fg_.shutdown();
+    nr_.shutdown();
 #ifdef XI12_FFX
     fsr_fg_.shutdown();
 #endif

@@ -833,6 +833,29 @@ int main() {
         // said where lamps are placed or added and it differs from the start.
         CHECK(LookOptions{}.lamps_plants == 0 && LookOptions{}.lamps_crystals == 1 && LookOptions{}.lamps_windows == 1);
         CHECK(look_values(LookOptions{}).find("\nlamps_plants=0\nlamps_crystals=1\nlamps_windows=1\n") != npos);
+        // DLSS 5, a trial: off at first and from XIris's start, its dials at NVIDIA's own starts with skin detail at 0 (above
+        // it, it roughens the game's faces); it brings the helper and the motion picture, and goes with the master.
+        CHECK(LookOptions{}.dlss5 == 0 && look_start().dlss5 == 0 && LookOptions{}.dlss5_amount == 1.f && LookOptions{}.dlss5_tone == 0.3f &&
+              LookOptions{}.dlss5_detail == 0.7f && LookOptions{}.dlss5_skin == 0.f && LookOptions{}.dlss5_look == 0 &&
+              look_values(LookOptions{}).find("\ndlss5=0\ndlss5_amount=1.000\ndlss5_tone=0.300\ndlss5_detail=0.700\ndlss5_skin=0.000\ndlss5_look=0\n") != npos);
+        {
+            LookOptions n = s;
+            n.helper = 0, n.dlss = 0, n.sun = 0, n.framegen = 0, n.eyes = 0, n.view = 0;
+            const uint32_t serial = n.helper_serial;
+            CHECK(look_apply_command(n, "dlss5 on") && n.dlss5 == 1 && n.helper_serial == serial + 1 && look_effective(n).helper && look_effective(n).motion &&
+                  look_describe(n).find("DLSS 5 (a trial; 100 %)") != npos && look_values(n).find("\ndlss5=1\n") != npos);
+            CHECK(look_apply_command(n, "dlss5 amount 0.5") && n.dlss5_amount == 0.5f && look_apply_command(n, "dlss5 tone 1") && n.dlss5_tone == 1.f &&
+                  look_apply_command(n, "dlss5 detail 0") && n.dlss5_detail == 0.f && look_apply_command(n, "dlss5 skin 0.25") && n.dlss5_skin == 0.25f &&
+                  look_apply_command(n, "dlss5 look cinematic") && n.dlss5_look == 2 && look_apply_command(n, "dlss5 look natural") && n.dlss5_look == 1 &&
+                  look_values(n).find("\ndlss5=1\ndlss5_amount=0.500\ndlss5_tone=1.000\ndlss5_detail=0.000\ndlss5_skin=0.250\ndlss5_look=1\n") != npos);
+            LookOptions other = n;
+            CHECK(look_apply_command(other, "dlss5 skin 0") && !(other == n) && look_apply_command(other, "dlss5 toggle") && other.dlss5 == 0);
+            for (auto bad : {"dlss5", "dlss5 maybe", "dlss5 amount", "dlss5 amount 1.5", "dlss5 tone 2", "dlss5 detail -1", "dlss5 skin 1.1",
+                             "dlss5 look", "dlss5 look 3", "dlss5 strength 1"}) {
+                LookOptions before = n; CHECK(!look_apply_command(n, bad) && n == before);
+            }
+            CHECK(look_apply_command(n, "off") && n.dlss5 == 1 && look_effective(n).dlss5 == 0);
+        }
         // Flame-first lamps, a trial: off at first and from XIris's start; with lamps as our own lights only.
         CHECK(LookOptions{}.lamps_flames == 0 && look_start().lamps_flames == 0 && look_values(LookOptions{}).find("\nlamps_flames=0\n") != npos);
         {

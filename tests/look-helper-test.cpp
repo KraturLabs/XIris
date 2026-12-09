@@ -285,6 +285,8 @@ struct Trips {
             slot.jitter[1] = halton(seed % 32 + 1, 3) - 0.5f;
         }
         slot.generation = tex.generation;
+        if (nr)   // DLSS 5 this frame, at NVIDIA's own starts with skin detail at 0 (the renderer's)
+            slot.nr = 1, slot.nr_amount = 1.f, slot.nr_tone = 0.3f, slot.nr_detail = 0.7f, slot.nr_skin = 0.f, slot.nr_look = 0;
         slot.render_width = width, slot.output_width = rwidth;
         slot.render_height = height, slot.output_height = rheight;
         if (between) {   // frame generation this frame, with a still camera: no view turn, a perspective of 60 degrees
@@ -311,7 +313,7 @@ struct Trips {
         frame_value[i] = gpu.submit();
         frame_seed[i] = seed;
         frame_mode[i] = mode;
-        frame_sr[i] = sr;
+        frame_sr[i] = sr || nr;   // (either changes the picture: compared as a changed picture still the input's)
         frame_handed[i] = handed;
         return handed == expect_handed;
     }
@@ -368,6 +370,7 @@ struct Trips {
     bool ngx_expected = true;
     uint32_t sr = 0, frame_sr[kRing]{};   // DLSS for the next frames
     uint32_t between = 0;                 // frame generation's made frames a job for the next frames (the generation has them)
+    uint32_t nr = 0;                      // DLSS 5 for the next frames (the generation was made for it)
     // Frame generation's `index`th made frame as it is now (all frames done): its mean colour, 0 to 765 a pixel.
     bool read_between(double &mean, unsigned index = 0) {
         ID3D12Resource *made = tex.made(index);
@@ -4510,6 +4513,41 @@ int wmain(int argc, wchar_t **argv) {
     } else
         printf("fsr fg: not tested (AMD's frame generation DLL is not beside the helper)\n");
 
+    // DLSS 5 (only with --nvidia, and only where NVIDIA's nvngx_dlssnr.dll is in that folder: it is in none of NVIDIA's SDKs,
+    // so a developer adds it by hand): made before its pictures are acknowledged; 6 frames that do not ask for it are the
+    // exact copy; 12 that do are changed pictures still the input's, every evaluate taken; pictures that do not ask let it go.
+    if (!g_nvidia_dir.empty() && GetFileAttributesW((g_nvidia_dir + L"\\nvngx_dlssnr.dll").c_str()) != INVALID_FILE_ATTRIBUTES) {
+        check(link.start(gpu.dev.Get(), gpu.fence.Get(), g_exe, g_debug, g_nvidia_dir) && wait_ready(link, 15000), "dlss5: helper Ready");
+        Trips trips(gpu, link);
+        const double t0 = now_ms();
+        check(trips.generation(1280, 720, 0, 0, 0, look::GenerationNr), "dlss5: pictures acknowledged, DLSS 5 made first");
+        long state = 0;
+        unsigned result = 0;
+        link.nr_status(state, result);
+        printf("dlss5: made in %.0f ms, state %ld, result 0x%08X\n", now_ms() - t0, state, result);
+        check(state == look::PartReady, "dlss5: the helper made DLSS 5");
+        bool all = true;
+        for (uint32_t f = 1; f <= 6 && all; ++f)
+            all = trips.frame(f, look::ModeCopy);
+        check(trips.drain() && all && trips.ngx_changed == 0, "dlss5: 6 frames that do not ask for it, each result the exact copy");
+        trips.nr = 1;
+        for (uint32_t f = 7; f <= 18 && all; ++f)
+            all = trips.frame(f, look::ModeCopy);
+        check(trips.drain() && all, "dlss5: 12 frames through it, each still the input's picture");
+        printf("dlss5: %zu pixels changed over 12 frames, the largest mean change %.1f of 765\n", trips.ngx_changed, trips.ngx_mean_max);
+        check(trips.ngx_changed > 0, "dlss5: it changed the picture");
+        link.nr_status(state, result);
+        check(state == look::PartReady, "dlss5: every evaluate taken");
+        trips.nr = 0;
+        check(trips.generation(1280, 720), "dlss5: pictures that do not ask for it acknowledged");
+        link.nr_status(state, result);
+        check(state == look::PartOff, "dlss5: let go with pictures that do not ask for it");
+        gpu.wait(gpu.value);
+        link.poll();
+        link.stop();
+        check(link.state() == LookLink::Off, "dlss5: stopped");
+    } else if (!g_nvidia_dir.empty())
+        printf("dlss5: left out (no nvngx_dlssnr.dll in the NVIDIA folder)\n");
     // A folder without NVIDIA's DLL (only with --nvidia, the run that has DLSS): DLSS fails, the frames get the exact copy,
     // and a second try (a new generation, as the renderer publishes when it is asked for again) fails the same way
     // without harm.
@@ -4532,6 +4570,18 @@ int wmain(int argc, wchar_t **argv) {
                 all = none.frame(f, look::ModeCopy);
             check(none.drain() && all, "no DLL: the frames are the exact copy");
         }
+        // ... and DLSS 5 the same way: asked for where NVIDIA's file is not, it fails and its frames are the exact copy.
+        none.sr = 0, none.nr = 1;
+        check(none.generation(320, 180, 0, 0, 0, look::GenerationNr), "no DLL: DLSS 5's pictures acknowledged");
+        long nr_state = 0;
+        unsigned nr_result = 0;
+        link.nr_status(nr_state, nr_result);
+        printf("no DLL: DLSS 5 state %ld, result 0x%08X\n", nr_state, nr_result);
+        check(nr_state == look::PartFailed, "no DLL: DLSS 5 failed");
+        bool plain = true;
+        for (uint32_t f = 1; f <= 6 && plain; ++f)
+            plain = none.frame(f, look::ModeCopy);
+        check(none.drain() && plain, "no DLL: DLSS 5's frames are the exact copy");
         gpu.wait(gpu.value);
         link.poll();
         link.stop();

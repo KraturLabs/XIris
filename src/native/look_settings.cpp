@@ -193,7 +193,7 @@ void look_read_ini(LookOptions &o, const std::function<std::string(const char *k
         {"native.rt_lamps_single", "off", "on", &LookOptions::lamps_single},
         {"native.rt_lamps_models", "off", "on", &LookOptions::lamps_models},
         {"native.rt_lamps_flames", "off", "on", &LookOptions::lamps_flames},
-        {"native.rt_water", "off", "on", &LookOptions::water},
+        {"native.rt_water", "off", "on", &LookOptions::water}, {"native.dlss5", "off", "on", &LookOptions::dlss5},
         {"native.rt_lamps_plants", "off", "on", &LookOptions::lamps_plants},
         {"native.rt_lamps_crystals", "off", "on", &LookOptions::lamps_crystals},
         {"native.rt_lamps_windows", "off", "on", &LookOptions::lamps_windows},
@@ -244,6 +244,8 @@ void look_read_ini(LookOptions &o, const std::function<std::string(const char *k
         {"native.rt_ao_strength", 0, 1, &LookOptions::ao_strength}, {"native.rt_ao_radius", 0.25f, 4, &LookOptions::ao_radius},
         {"native.rt_shafts_strength", 0, 2, &LookOptions::shaft_strength}, {"native.eyes_strength", 0, 1, &LookOptions::eyes_strength},
         {"native.eyes_speed", 0.5f, 10, &LookOptions::eyes_speed},
+        {"native.dlss5_amount", 0, 1, &LookOptions::dlss5_amount}, {"native.dlss5_tone", 0, 1, &LookOptions::dlss5_tone},
+        {"native.dlss5_detail", 0, 1, &LookOptions::dlss5_detail}, {"native.dlss5_skin", 0, 1, &LookOptions::dlss5_skin},
     };
     for (const auto &n : numbers) {
         const std::string text = get(n.key);
@@ -339,6 +341,10 @@ bool look_apply_command(LookOptions &o, const char *line) {
         else if (is(verb, "mist")) ok = number(word, 0, 1, next.mist);   // ground mist, 0 to 1
         else if (is(verb, "traced")) ok = flag(word, "off", "on", next.traced);   // path tracing
         else if (is(verb, "water")) ok = flag(word, "off", "on", next.water);   // the game's water kept and mirrored (a trial)
+        else if (is(verb, "dlss5")) {   // DLSS 5 (a trial): off, on or toggle
+            ok = flag(word, "off", "on", next.dlss5);
+            if (ok && next.dlss5) ++next.helper_serial;   // it needs the helper: a new try after a failure too
+        }
         else if (is(verb, "preset")) {   // a quality preset: off, low, medium, high or ultra (look_preset)
             if (is(word, "off")) ok = look_preset(next, LookPresetOff);
             for (unsigned i = 0; i < LookPresets && !ok; ++i)
@@ -483,6 +489,14 @@ bool look_apply_command(LookOptions &o, const char *line) {
         ok = flag(count, "off", "on", next.lamps_single);
     } else if (n == 3 && is(verb, "lamps") && is(word, "models")) {   // ... lanterns the game leaves dark lit as their lit copies
         ok = flag(count, "off", "on", next.lamps_models);
+    } else if (n == 3 && is(verb, "dlss5")) {   // DLSS 5's dials, 0 to 1 each, and its look
+        static const char *looks[] = {"default", "natural", "cinematic"};
+        if (is(word, "look")) {
+            for (uint32_t i = 0; i < 3; ++i)
+                if (is(count, looks[i])) { next.dlss5_look = i; ok = true; }
+        } else
+            ok = is(word, "amount") ? number(count, 0, 1, next.dlss5_amount) : is(word, "tone") ? number(count, 0, 1, next.dlss5_tone) :
+                 is(word, "detail") ? number(count, 0, 1, next.dlss5_detail) : is(word, "skin") && number(count, 0, 1, next.dlss5_skin);
     } else if (n == 3 && is(verb, "lamps") && is(word, "flames")) {   // ... every flame and lamp lit from its own picture (a trial)
         ok = flag(count, "off", "on", next.lamps_flames);
     } else if (n == 3 && is(verb, "lamps") && is(word, "plants")) {   // ... glowing plants and mushrooms are lamps too
@@ -869,6 +883,10 @@ std::string look_describe(const LookOptions &o) {
         std::snprintf(fps, sizeof fps, ", frame generation %ux%s", unsigned(o.framegen) + 1, by[o.framegen_by < Upscalers ? o.framegen_by : 0]);
         s += fps;
     }
+    if (o.dlss5) {
+        std::snprintf(fps, sizeof fps, ", DLSS 5 (a trial; %.0f %%)", 100 * o.dlss5_amount);
+        s += fps;
+    }
     s += o.game_shadows ? ", the game's character shadows on" : ", the game's character shadows off";
     s += o.detail ? ", full detail at every distance" : ", the game's detail levels";
     return s;
@@ -1033,12 +1051,13 @@ std::string look_values(const LookOptions &o) {
              o.traced, o.traced_bounces, o.traced_characters, o.traced_view, o.traced_lamps, o.traced_preset, o.spell_light, o.spell_reach, o.weapon_light, o.spell_most,
              o.traced_shine, o.traced_rough, o.traced_sky, o.paint_shade, o.air_fog, o.gear_shine, o.traced_dome,
              o.traced_surfaces, o.streaks, o.traced_screen, o.halos, o.traced_water, o.lamps_far, o.cel, o.cel_outline, o.cel_width, o.cel_detail, o.cel_fade, o.cel_shade, o.cel_tones);
-    char maps[640];   // (the held time of day added: room to spare)
+    char maps[800];   // (the held time of day and DLSS 5 added: room to spare)
     snprintf(maps, sizeof maps, "material_maps=%.3f\nmaterial_check=%u\nfps_limit=%u\nfps_background=%u\ncutscene_speed=%u\nframegen=%u\nvr_spacewarp=%u\n"
-             "preset=%u\npreset_keys=%s\nupscaler=%u\nframegen_by=%u\ntraced_regen=%u\nsun_stage=%u\nsun_hour=%.3f\nsun_run=%u\nsun_day_minutes=%.3f\nsun_maps=%u\nlamps_flames=%u\nwater=%u\n",
+             "preset=%u\npreset_keys=%s\nupscaler=%u\nframegen_by=%u\ntraced_regen=%u\nsun_stage=%u\nsun_hour=%.3f\nsun_run=%u\nsun_day_minutes=%.3f\nsun_maps=%u\nlamps_flames=%u\nwater=%u\n"
+             "dlss5=%u\ndlss5_amount=%.3f\ndlss5_tone=%.3f\ndlss5_detail=%.3f\ndlss5_skin=%.3f\ndlss5_look=%u\n",
              o.material_maps, o.material_check, o.fps_limit, o.fps_background, o.cutscene_speed, o.framegen, o.vr_spacewarp,
              look_preset_of(o), look_preset_keys(), o.upscaler, o.framegen_by, o.traced_regen, o.sun_stage, o.sun_hour, o.sun_run, o.sun_day_minutes,
-             o.sun_maps, o.lamps_flames, o.water);
+             o.sun_maps, o.lamps_flames, o.water, o.dlss5, o.dlss5_amount, o.dlss5_tone, o.dlss5_detail, o.dlss5_skin, o.dlss5_look);
     std::string on, off;   // what the chosen diagnostics check holds (the panel's Diagnostics tab says so)
     look_check_holds(o, on, off);
     return std::string(s) + more + maps + "check_on=" + on + "\ncheck_off=" + off + "\n";
