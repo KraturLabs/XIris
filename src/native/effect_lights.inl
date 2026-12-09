@@ -24,7 +24,8 @@
 // and its corners' own colours (where the game's effects carry their hue). A spell's draws within 1.5 units become one
 // light, where they were drawn: the effect lights from its source, on every body's size; a glow's draws become one light
 // with each other only (its script), so characters side by side keep their own (effect_light_list.hpp). At most
-// kEffectLightsMost a frame, the nearest the camera. A light's strength follows the square root
+// kEffectLightsMost a frame (the hand-off's whole lamp list; a test of 254 lights at once cost no more than 64, within
+// the PC's noise, December 9, 2026), the nearest the camera. A light's strength follows the square root
 // of what was drawn there, a median spell as strong as before (the spell census of December 5, 2026: the drawn weight
 // follows how bright an effect looks). It is handed over with the frame's lamps and torches, so it shadows as they
 // do. What a draw adds to that strength: its opacity times its triangles (a burst of many sprites
@@ -138,7 +139,7 @@ static bool effect_ground_painted(uintptr_t element) {
 }
 static bool effect_kind_lights(uint32_t kind) { return kind==3 || kind==4 || kind==6 || kind==11 || kind==13; }
 static constexpr uint32_t kEffectGlow=100;   // (a light's kind for a weapon's glow: no action's)
-static constexpr size_t kEffectLightsMost=64;
+static constexpr size_t kEffectLightsMost=look::max_lamps;
 
 std::vector<EffectLight> effect_lights_;          // this frame's, merged
 uint64_t effect_lights_frame_=UINT64_MAX;
