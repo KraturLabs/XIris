@@ -984,6 +984,33 @@ const std::vector<std::string> &order() {
 }
 bool remembered(const std::string &key) { return std::find(order().begin(), order().end(), key) != order().end(); }
 bool local(const std::string &key) { return key == "show_fps" || key == "panel_size"; }   // the FPS counter (/xiris fps), the panel's size
+bool shared(const std::string &key) {
+    static const std::vector<std::string> own = { "vsync", "fps_limit", "fps_background", "upscaler", "dlss", "dlss_effects",
+        "vr_dlss", "vr_edge", "vr_spacewarp", "framegen_by", "framegen" };
+    return remembered(key) && !local(key) && std::find(own.begin(), own.end(), key) == own.end();
+}
+std::string to_code(const std::unordered_map<std::string, std::string> &saved, int format) {
+    std::string s = "XIris:format=" + std::to_string(format);
+    for (const auto &k : order())
+        if (auto it = saved.find(k); it != saved.end() && shared(k)) s += ";" + k + "=" + it->second;
+    return s;
+}
+std::string from_code(const std::string &code) {
+    std::string s;
+    for (char c : code) if (!std::isspace(static_cast<unsigned char>(c))) s += c;
+    const size_t at = s.find("XIris:");
+    if (at == std::string::npos) return {};
+    std::string out;
+    for (size_t i = at + 6; i < s.size();) {
+        size_t end = s.find(';', i);
+        if (end == std::string::npos) end = s.size();
+        const std::string part = s.substr(i, end - i);
+        const size_t eq = part.find('=');
+        if (eq != std::string::npos && (part.compare(0, eq, "format") == 0 || shared(part.substr(0, eq)))) out += part + "\n";
+        i = end + 1;
+    }
+    return out.rfind("format=", 0) == 0 ? out : std::string();
+}
 std::string local_start(const std::string &key) { return key == "panel_size" ? "100" : "0"; }
 
 const Headset *headset(const std::string &key) {
