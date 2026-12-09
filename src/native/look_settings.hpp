@@ -285,9 +285,10 @@ struct LookOptions {
     // Characters lit by the sun and moon per pixel, with the sun on (a character's directional lights in its pixel shader;
     // lamps, ambient and bounce light stay per vertex): smooth light across a low-polygon body. Off: per vertex, the game's.
     uint32_t bodies_pixel = 0;
-    // Path tracing, with our own light, bounce light and lamps as our own lights (the flat screen only): every pixel of our
-    // scenery, characters, trees and fences sends random rays each frame (the sun or moon, lamps and torches, one bounce
-    // that ends in the light meters, the open sky), and NVIDIA's Ray Reconstruction removes the grain in DLSS's place. Off:
+    // Path tracing, with our own light, bounce light and lamps as our own lights (in the headset for each eye): every pixel
+    // of our scenery, characters, trees and fences sends random rays each frame (the sun or moon, lamps and torches, one
+    // bounce that ends in the light meters, the open sky), and NVIDIA's Ray Reconstruction removes the grain in DLSS's
+    // place (with FSR, our own grain remover before it: look_clean.hlsl). Off:
     // today's light (the sun, lamp, contact shading and soft edges' passes). `traced_bounces` 1 to 3: how many bounces are
     // traced before the meters' light is read (1 the least grain).
     uint32_t traced = 0, traced_bounces = 1;
@@ -327,10 +328,6 @@ struct LookOptions {
     // ... the sky by direction, for the traced rays (0: one colour, as the light meters see it; to 1): toward the horizon
     // the hue of the game's haze (its fog colour), overhead what keeps a level floor's light as it was.
     float traced_sky = 1.f;
-    // ... `traced_dlss`: DLSS's mode while path tracing is on (LookDlss; 0, an older choice: the same as `dlss`, or Quality
-    // with it off). Ray Reconstruction costs far more at full size than DLSS does (7.7 ms against 1.1 ms at 5 120 x 2 160,
-    // 3.8 ms at Quality), so path tracing has a mode of its own, as the headset does: it never waits for the Upscaling tab.
-    uint32_t traced_dlss = 0;
     // Light from the game's effects, with lamps as our own lights (effect_lights.inl): a spell, a job ability, a weapon
     // skill, a monster's or a pet's move lights what is around it, with shadows, in the frame it shows. `spell_light` its
     // strength (0: none; to 3); `spell_reach` how far it carries, in units (3 to 15). (Values kept from an earlier RTX
@@ -413,7 +410,7 @@ inline bool LookOptions::operator==(const LookOptions &o) const {
         && vsync == o.vsync && fps_limit == o.fps_limit && fps_background == o.fps_background && cutscene_speed == o.cutscene_speed && framegen == o.framegen && framegen_by == o.framegen_by && game_shadows == o.game_shadows && detail == o.detail && aniso == o.aniso && sun_tilt == o.sun_tilt && sharpen == o.sharpen && cel == o.cel && cel_outline == o.cel_outline && cel_width == o.cel_width && cel_detail == o.cel_detail && cel_fade == o.cel_fade && cel_shade == o.cel_shade && cel_tones == o.cel_tones && night == o.night && bodies_pixel == o.bodies_pixel && dlss_effects == o.dlss_effects && mist == o.mist
         && traced == o.traced && traced_bounces == o.traced_bounces && traced_characters == o.traced_characters && traced_view == o.traced_view
         && traced_lamps == o.traced_lamps && traced_preset == o.traced_preset && spell_light == o.spell_light && spell_reach == o.spell_reach
-        && traced_shine == o.traced_shine && traced_rough == o.traced_rough && traced_dlss == o.traced_dlss && traced_surfaces == o.traced_surfaces && traced_screen == o.traced_screen && traced_water == o.traced_water
+        && traced_shine == o.traced_shine && traced_rough == o.traced_rough && traced_surfaces == o.traced_surfaces && traced_screen == o.traced_screen && traced_water == o.traced_water
         && material_maps == o.material_maps && material_check == o.material_check
         && traced_sky == o.traced_sky;
 }
@@ -577,14 +574,14 @@ inline LookOptions look_effective(const LookOptions &o) {
 // The lamps' strength as the helper is told it: 0 there means "no lamps of ours" (the game's lamp light comes back on
 // characters), so Lamp Intensity at 0 % goes as a hair above it: our lamps stay, dark.
 inline float look_lamp_direct(float strength) { return strength > 0.f ? strength : 1e-4f; }
-// Path tracing's own DLSS mode (flat) where path tracing will run with it, also with the Upscaling tab off; else 0.
+// The upscaling mode path tracing runs at (flat) where it will run: the Upscaling tab's, Quality with that off (an ini;
+// commands never leave it off with path tracing chosen, look_apply_command); else 0.
 inline uint32_t look_traced_dlss(const LookOptions &o) {
     LookOptions t = o;
-    look_hold_for_check(t);   // (a check that holds path tracing on: its own mode too)
+    look_hold_for_check(t);   // (a check that holds path tracing on: a mode too)
     if (!t.look || !t.traced) return 0;
-    const uint32_t mode = t.traced_dlss && t.traced_dlss < DlssModes ? t.traced_dlss : t.dlss ? t.dlss : uint32_t(DlssQuality);
-    t.dlss = mode;
-    return look_effective(t).traced ? mode : 0;
+    if (!t.dlss) t.dlss = DlssQuality;
+    return look_effective(t).traced ? t.dlss : 0;
 }
 // What path tracing asked for still lacks (look_effective's gate), by the panel's names: "needs A, B", or empty.
 inline std::string look_traced_needs(const LookOptions &o, bool headset) {

@@ -665,6 +665,7 @@ void look_bounce_frame(const SceneRegistry &scene,const ZoneLight &light,bool ow
         }();
         const bool closed=look_used_.lamps_enclosed && !sun_fixed_kept_;
         b.closed_edge=closed ? closed_edge : 0.f; b.closed_light=look_used_.cave_light;
+        b.relief=look_used_.traced!=0;
         // Its check view: violet where no sky is seen, by the rule's edge or, with the game's own light made ours, the
         // edge at which that light (Cave Brightness) fades out.
         b.closed_view=look_used_.view!=ViewClosed ? 0.f : closed ? closed_edge : look_used_.bounce_ours ? look_fill_edge() : 0.f;
@@ -2154,10 +2155,10 @@ void helper_slot_light(look::Slot &slot) {
     if (scenery_) scenery_->color.fog_table(slot.traced_fog);       // (... and each area's own)
     // Path tracing (flat, and in the headset each eye), and what the true picture shares with it: the picture before
     // effects, the painted colours' check and the least light (minimum brightness).
-    // Not where the zone's own fixed light is kept as the game draws it (sun_fixed_kept_: only without GI, which path
-    // tracing needs anyway).
-    // Nor under the check view of where no sky is seen, which tints today's picture.
-    slot.traced=look_used_.traced && look_used_.view!=ViewClosed && helper_tex_.before!=nullptr && !sun_fixed_kept_ ? 1u : 0u;
+    // (A zone's fixed light is never kept as the game draws it under path tracing: sun_fixed_kept_ needs the game's light
+    // not made ours, which path tracing forces on.) Not under the check view of where no sky is seen, which tints today's
+    // picture.
+    slot.traced=look_used_.traced && look_used_.view!=ViewClosed && helper_tex_.before!=nullptr ? 1u : 0u;
     slot.paint_out=slot.sun_own ? 1.f-look_used_.paint_shade : 0.f;   // (the rays read the painted colours as the picture draws them)
     slot.traced_flags=(helper_tex_.before!=nullptr && effects_before_frame_==r_.frame ? uint32_t(look::TracedBefore) : 0u) |
                       (look_used_.traced_surfaces ? uint32_t(look::TracedSurfaces) : 0u) |
@@ -2169,7 +2170,7 @@ void helper_slot_light(look::Slot &slot) {
     for (int i=0;i<3;++i) slot.traced_least[i]=bounce_least_[i];
     slot.traced_set[look::TracedBounce]=look_used_.bounce_strength; slot.traced_set[look::TracedBounces]=float(look_used_.traced_bounces);
     slot.traced_set[look::TracedView]=float(look_used_.traced_view); slot.traced_set[look::TracedCharacters]=look_used_.traced_characters;
-    slot.traced_set[look::TracedLamps]=float(look_used_.traced_lamps); slot.traced_set[look::TracedPreset]=float(look_used_.traced_preset);
+    slot.traced_set[look::TracedLamps]=float(look_used_.traced_lamps);   // (Ray Reconstruction's model goes with the key: traced_key)
     slot.traced_set[look::TracedShine]=look_used_.traced_shine; slot.traced_set[look::TracedRough]=look_used_.traced_rough;
     if ((slot.ao_strength>0)!=ao_said_) {
         ao_said_=!ao_said_;
@@ -2348,7 +2349,15 @@ void effects_mask_pass() {
         D3D12_RESOURCE_STATES colour=D3D12_RESOURCE_STATE_COMMON;
         r_.transition(effects_before_texture(),colour,D3D12_RESOURCE_STATE_PIXEL_SHADER_RESOURCE);
         r_.transition(world_picture_->res,world_picture_->state,D3D12_RESOURCE_STATE_PIXEL_SHADER_RESOURCE);
-        drawn=look_passes_.mask(rtv,helper_size_[0],helper_size_[1],r_.srv_cpu.at(world_picture_->srv),r_.srv_cpu.at(effects_before_srv_),4.f);
+        // (the world's depth, where it can be read: no mask on the sky)
+        const bool depth=world_depth_ && world_depth_->res && format_info(world_depth_->format).dxgi==DXGI_FORMAT_R24G8_TYPELESS;
+        D3D12_CPU_DESCRIPTOR_HANDLE depth_view{};
+        if (depth) {
+            r_.transition(world_depth_->res,world_depth_->state,D3D12_RESOURCE_STATE_PIXEL_SHADER_RESOURCE);
+            depth_view=r_.srv_cpu.at(world_depth_->srv);
+        }
+        drawn=look_passes_.mask(rtv,helper_size_[0],helper_size_[1],r_.srv_cpu.at(world_picture_->srv),r_.srv_cpu.at(effects_before_srv_),4.f,
+            depth ? &depth_view : nullptr,depth ? world_depth_->real_width() : 0,depth ? world_depth_->real_height() : 0);
         r_.transition(effects_before_texture(),colour,D3D12_RESOURCE_STATE_COMMON);
         invalidate_owned_state();
     }
@@ -2917,7 +2926,6 @@ std::string look_values_state(const LookOptions &want) const {
     const std::string needs=look_traced_needs(asked,headset);   // (gated off: only what it still lacks)
     const char *traced=!want.look || !look_.traced ? "off" : traced_frame_+1==r_.frame ? "on" :
         !want.traced ? (needs.empty() ? "starting" : needs.c_str()) :
-        sun_fixed_kept_ ? "not in caves and indoor zones that keep the game's light" :
         want.view && want.view!=ViewBounce ? "a diagnostic view is shown" : "starting";
     char s[2048];
     snprintf(s,sizeof s,"state_look=%s\nstate_look_reason=%s\nstate_helper=%s\nstate_dlss=%s\nstate_dlss_code=0x%08X\n"

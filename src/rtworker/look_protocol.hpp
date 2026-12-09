@@ -170,7 +170,6 @@ enum : uint32_t { TracedBounce = 0,      // the dial on light that reaches a pix
                   TracedView,            // a check view of the traced light (TracedViewOff ...), through the grain remover too
                   TracedCharacters,      // the dial on the light characters take (the game lights them brighter than the world)
                   TracedLamps,           // how many lamps a pixel picks at random (0: a ray to every lamp in reach)
-                  TracedPreset,          // Ray Reconstruction's model: 0 NVIDIA's default, 1 D, 2 E, 3 F
                   TracedShine,           // surface shine on our scenery (0: matte; to 1): a mirror ray, by this share
                   TracedRough,           // ... and its roughness (0.05 a mirror, 1 as matte)
                   TracedDials = 8 };

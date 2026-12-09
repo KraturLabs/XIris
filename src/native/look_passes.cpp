@@ -288,9 +288,13 @@ float4 ps_window(float4 pos : SV_Position) : SV_Target {
     return c;
 }
 // DLSS's effects mask: where the finished world picture (src) differs from the picture before the game's first effect
-// (layer), by its largest channel less a step of 8 bits, times the gain (`sharp`).
+// (layer), by its largest channel less a step of 8 bits, times the gain (`sharp`). None where nothing wrote the depth
+// (world_depth, where depth_size says there is one): that is the sky, which the game draws after its first effect, so
+// all of it counted as an effect, and FSR, which holds its history back under the mask, flickered at every edge
+// against the sky (far trees' leaves, a tower's outline).
 float ps_mask(float4 pos : SV_Position) : SV_Target {
     const int2 p = int2(pos.xy);
+    if (depth_size.x > 0 && world_depth.Load(int3(min(int2(floor(pos.xy * depth_size / dst_size)), int2(depth_size) - 1), 0)) >= 1) return 0;
     const float3 d = abs(src.Load(int3(p, 0)).rgb - layer.Load(int3(p, 0)).rgb);
     return saturate((max(d.r, max(d.g, d.b)) - 0.01) * sharp);
 }
@@ -516,11 +520,13 @@ void LookPasses::bind(UINT width, UINT height, D3D12_CPU_DESCRIPTOR_HANDLE first
 }
 
 bool LookPasses::mask(D3D12_CPU_DESCRIPTOR_HANDLE target, UINT width, UINT height, D3D12_CPU_DESCRIPTOR_HANDLE after,
-                      D3D12_CPU_DESCRIPTOR_HANDLE before, float gain) {
+                      D3D12_CPU_DESCRIPTOR_HANDLE before, float gain, const D3D12_CPU_DESCRIPTOR_HANDLE *depth, UINT depth_width,
+                      UINT depth_height) {
     if (!mask_pso_) return false;
-    const float c[kConstants]{float(width), float(height), float(width), float(height), gain, 0, 0, 0, 1, 1, 1};
+    const float c[kConstants]{float(width), float(height), float(width), float(height), gain, 0, 0, 0, 1, 1, 1, 0, 0, 0,
+                              depth ? float(depth_width) : 0.f, depth ? float(depth_height) : 0.f};   // (depth_size)
     r_->list->OMSetRenderTargets(1, &target, FALSE, nullptr);
-    bind(width, height, after, before, c);
+    bind(width, height, after, before, c, nullptr, nullptr, depth);
     r_->list->SetPipelineState(mask_pso_.Get());
     r_->list->DrawInstanced(3, 1, 0, 0);
     return true;

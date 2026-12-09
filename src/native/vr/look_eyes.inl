@@ -625,7 +625,15 @@ void eyes_effects_mask() {
             D3D12_RESOURCE_STATES before=D3D12_RESOURCE_STATE_COMMON, colour=D3D12_RESOURCE_STATE_COMMON;
             r_.transition(sets[i]->before.Get(),before,D3D12_RESOURCE_STATE_PIXEL_SHADER_RESOURCE);
             r_.transition(sets[i]->colour.Get(),colour,D3D12_RESOURCE_STATE_PIXEL_SHADER_RESOURCE);
-            drawn=look_passes_.mask(rtv,helper_size_[0],helper_size_[1],r_.srv_cpu.at(eye_colour_srv_[i]),r_.srv_cpu.at(eye_effects_before_srv_[i]),4.f);
+            // (the eye's own depth copy, taken with its colour: no mask on the sky)
+            const bool depth=eye_depth_copy_[i] && eye_depth_srv_[i]!=UINT_MAX;
+            D3D12_CPU_DESCRIPTOR_HANDLE depth_view{};
+            if (depth) {
+                r_.transition(eye_depth_copy_[i].Get(),eye_depth_state_[i],D3D12_RESOURCE_STATE_PIXEL_SHADER_RESOURCE|D3D12_RESOURCE_STATE_NON_PIXEL_SHADER_RESOURCE);
+                depth_view=r_.srv_cpu.at(eye_depth_srv_[i]);
+            }
+            drawn=look_passes_.mask(rtv,helper_size_[0],helper_size_[1],r_.srv_cpu.at(eye_colour_srv_[i]),r_.srv_cpu.at(eye_effects_before_srv_[i]),4.f,
+                depth ? &depth_view : nullptr,depth ? stereo_.width : 0,depth ? stereo_.height : 0);
             r_.transition(sets[i]->colour.Get(),colour,D3D12_RESOURCE_STATE_COMMON);
             r_.transition(sets[i]->before.Get(),before,D3D12_RESOURCE_STATE_COMMON);
         }
