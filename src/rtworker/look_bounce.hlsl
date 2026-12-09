@@ -1057,9 +1057,9 @@ bool truth_pixel(uint2 px, inout uint rng, uint bounces, bool cached, out float3
     // (the picture's "glowing bodies' own light") stays as the picture lit it, the rest is traced (a glowing
     // body's light of its own: without it Carbuncle went near black at dusk under path tracing).
     const float glowing = character && top < 254 && top >= 128 ? (top - 128) / 125.0 : 0;
-    // A newly selected target's flash (its top byte 1 + 63 times how much brighter the game's flash makes its light, as
-    // GI shows it): the picture has none, so a mirror never shows it; its light is made that much brighter, below.
-    const float flash = character && top >= 1 && top < 128 ? (top - 1) / 63.0 : 0;
+    // A newly selected target's flash (its strength in 255ths in the normal's bits 2 to 5 and 17 to 20: pipeline.cpp):
+    // the picture has none, so a mirror never shows it; it is made that much brighter (0 to 8) at the end, below.
+    const float flash = marked ? (((l.y >> 2) & 15) | (((l.y >> 17) & 15) << 4)) * (8 / 255.0) : 0;
     // (a character's, a tree's or a fence's pixel, marked: the lamp surface's, as they are never layered)
     const float3 own = 2 * (!marked && (traced_job.x & 256) ? view_paint[uint3(px, 0)].rgb : float3(l.x & 255, (l.x >> 8) & 255, (l.x >> 16) & 255) / 255);
     const float keep = character ? 1 : top / 255.0;   // the share of the surface's own light the fog leaves (a character's: in its colour)
@@ -1261,8 +1261,6 @@ bool truth_pixel(uint2 px, inout uint rng, uint bounces, bool cached, out float3
     // character by a copy of the sun about 1.3 times the world's, so the dial's 1 keeps it as bright as today's picture.
     const float body = character ? asfloat(traced_job.z) : 1;
     if (character) light *= 1.3 * body;
-    // (the flash: as much brighter as the game's makes GI's light, in white, as the game pulls its flat light toward grey)
-    if (flash > 0 && !traced_job.y) light += flash * dot(light, float3(0.2126, 0.7152, 0.0722));
     float mirror = 0;
     float3 seen = 0;
     // Water over this pixel (truth_water): what the game draws of the water stays (its plane, and its moving water laid
@@ -1321,6 +1319,16 @@ bool truth_pixel(uint2 px, inout uint rng, uint bounces, bool cached, out float3
     if (own_water) { albedo = lerp(0.5, 0.5 * own, keep) * (1 - mirror); specular = mirror; }
     mirror_light = float4(seen, (own_water ? mirror : mirror * keep) * (traced_job.y ? 1 : (1 - inside) * (1 - glowing)));
     if (wet && (traced_job.x & 512)) mirrored = mirror_light.a * seen;
+    // The target's flash: its light from all round (not the sun's) that much brighter, the added light white, as the game
+    // pulls its flat light toward grey (on its own colour: the texture keeps its hue); the colour the grain remover
+    // divides by goes up with it, so the flash is not smoothed over frames as light is (it lagged on the way up and fell
+    // at once).
+    if (flash > 0 && !traced_job.y) {
+        const float3 w = float3(0.2126, 0.7152, 0.0722);
+        const float up = flash * dot(max(colour - sunlit * (1 - mirror) * body, 0), w) / max(dot(colour, w), 1e-4);
+        colour += up * dot(colour, w) * own / max(dot(own, w), 1e-4);
+        albedo *= 1 + up;
+    }
     normal = n;
     return true;
 }
