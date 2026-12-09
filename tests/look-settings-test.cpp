@@ -850,7 +850,7 @@ int main() {
                   look_values(n).find("\ndlss5=1\ndlss5_amount=0.500\ndlss5_tone=1.000\ndlss5_detail=0.000\ndlss5_skin=0.250\ndlss5_look=1\n") != npos);
             LookOptions other = n;
             CHECK(look_apply_command(other, "dlss5 skin 0") && !(other == n) && look_apply_command(other, "dlss5 toggle") && other.dlss5 == 0);
-            for (auto bad : {"dlss5", "dlss5 maybe", "dlss5 amount", "dlss5 amount 1.5", "dlss5 tone 2", "dlss5 detail -1", "dlss5 skin 1.1",
+            for (auto bad : {"dlss5", "dlss5 maybe", "dlss5 amount", "dlss5 amount 2.5", "dlss5 tone 2", "dlss5 detail -1", "dlss5 skin 1.1",
                              "dlss5 look", "dlss5 look 3", "dlss5 strength 1"}) {
                 LookOptions before = n; CHECK(!look_apply_command(n, bad) && n == before);
             }
@@ -881,6 +881,11 @@ int main() {
                 LookOptions before = n;
                 CHECK(look_apply_command(n, sizes[i]) && n.dlss5_size == i && (i == before.dlss5_size || !(n == before)));
             }
+            // Amount goes to 200 % and the two NVIDIA dials to 150 % (past NVIDIA's own range); the others stop at 100 %.
+            CHECK(look_apply_command(n, "dlss5 amount 2") && n.dlss5_amount == 2.f &&
+                  look_apply_command(n, "dlss5 tone 1.5") && n.dlss5_tone == 1.5f && look_apply_command(n, "dlss5 detail 1.5") &&
+                  n.dlss5_detail == 1.5f && !look_apply_command(n, "dlss5 detail 1.6") && !look_apply_command(n, "dlss5 keep 1.5") &&
+                  !look_apply_command(n, "dlss5 characters 2") && look_apply_command(n, "dlss5 amount 1"));
             // The limits as the helper takes them: none at 100 %, not at all at 0 %, 1.75 times at 50 %.
             CHECK(look_dlss5_limit(0.f) == 1.f && look_dlss5_limit(1.f) > 1e5f && look_dlss5_limit(0.5f) == 1.75f);
             for (auto bad : {"dlss5 preset", "dlss5 preset custom", "dlss5 size", "dlss5 size ultra", "dlss5 keep 2", "dlss5 colors -1",

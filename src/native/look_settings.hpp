@@ -383,9 +383,10 @@ struct LookOptions {
     // DLSS 5 (NVIDIA's neural rendering in the helper, a trial; flat only): the finished world picture, after the upscaler
     // and before frame generation and the interface, redone by NVIDIA's model. NVIDIA's file for it (nvngx_dlssnr.dll) is
     // in none of its SDKs and XIris does not ship it: a player who has it puts it where nvngx_dlss.dll is.
-    // `dlss5_amount`: how far from our picture toward its own, 0 (ours, and nothing runs) to 1; `dlss5_tone` and
-    // `dlss5_detail`: how far it may change brightness and colour, and fine shading and surface detail, 0 to 1 (the
-    // starts are NVIDIA's own in its RTX Remix); `dlss5_skin`: its detail on skin alone, 0 to 1 (0 at first: above it,
+    // `dlss5_amount`: how far from our picture toward its own, 0 (ours, and nothing runs) to 2 (past 1: past its own
+    // picture, on all but characters, and only with our own lighting on, which tells them); `dlss5_tone` and
+    // `dlss5_detail`: how far it may change brightness and colour, and fine shading and surface detail, 0 to 1.5 (the
+    // starts are NVIDIA's own in its RTX Remix; past 1 is past NVIDIA's own range); `dlss5_skin`: its detail on skin alone, 0 to 1 (0 at first: above it,
     // it roughens the game's small painted faces and darkens their eyes); `dlss5_look`: its look, 0 default, 1 natural,
     // 2 cinematic.
     uint32_t dlss5 = 0, dlss5_look = 0;

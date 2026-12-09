@@ -234,6 +234,10 @@ int main() {
         for (const char *k : { "dlss5", "dlss5_look", "dlss5_amount", "dlss5_tone", "dlss5_detail", "dlss5_skin", "dlss5_size", "dlss5_keep",
                                "dlss5_colors", "dlss5_lights", "dlss5_brighten", "dlss5_darken", "dlss5_characters", "dlss5_effects", "dlss5_sky" })
             CHECK(has("experimental", v, k) && !has("dlss", v, k) && remembered(k));
+        // Amount reaches 200 % and NVIDIA's two dials 150 % (past NVIDIA's own range); Faces and Skin stops at 100 %.
+        CHECK(find(rows("experimental", v), "dlss5_amount").hi == 200 && find(rows("experimental", v), "dlss5_tone").hi == 150 &&
+              find(rows("experimental", v), "dlss5_detail").hi == 150 && find(rows("experimental", v), "dlss5_skin").hi == 100 &&
+              command("dlss5_amount", "2") == "dlss5 amount 2.000");
         // ... its preset (remembered before the three dials it sets, which then say what they were) and the compare view (a check) too.
         CHECK(has("experimental", v, "dlss5_preset") && remembered("dlss5_preset") && has("experimental", v, "dlss5_compare") &&
               !remembered("dlss5_compare") && find(rows("experimental", v), "dlss5_compare").check);

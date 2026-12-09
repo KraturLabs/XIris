@@ -290,7 +290,7 @@ struct Trips {
         }
         slot.generation = tex.generation;
         if (nr)   // DLSS 5 this frame, at NVIDIA's own starts with skin detail at 0 (the renderer's)
-            slot.nr = 1, slot.nr_amount = 1.f, slot.nr_tone = 0.3f, slot.nr_detail = 0.7f, slot.nr_skin = 0.f, slot.nr_look = 0,
+            slot.nr = 1, slot.nr_amount = nr_amount, slot.nr_tone = 0.3f, slot.nr_detail = 0.7f, slot.nr_skin = 0.f, slot.nr_look = 0,
             slot.nr_colours = nr_colours, slot.nr_brighten = slot.nr_darken = nr_limit, slot.nr_keep = 0.5f, slot.nr_characters = 1.f,
             slot.nr_effects = nr_effects, slot.nr_sky = nr_sky, slot.nr_flags = nr_flags;
         slot.render_width = width, slot.output_width = rwidth;
@@ -381,6 +381,7 @@ struct Trips {
     uint32_t nr_flags = 1;                // ... its mix: near-white lights kept (1), the compare view (2)
     float nr_limit = 1e6f, nr_colours = 1.f;   // ... no limit on brighter or darker, its colours whole (the renderer's starts)
     float nr_effects = 0.5f, nr_sky = 0.5f;    // ... the share of its change the game's effects and the sky take
+    float nr_amount = 1.f;                     // ... how far toward its picture (past 1: past it)
     size_t ngx_left = 0;                  // of ngx_changed, those in the left half of the picture
     // Frame generation's `index`th made frame as it is now (all frames done): its mean colour, 0 to 765 a pixel.
     bool read_between(double &mean, unsigned index = 0) {
@@ -4560,6 +4561,22 @@ int wmain(int argc, wchar_t **argv) {
         for (uint32_t f = 23; f <= 26 && all; ++f)
             all = trips.frame(f, look::ModeCopy);
         check(trips.drain() && all && trips.ngx_changed == 0, "dlss5: with no change of brightness or colour allowed, our picture");
+        // An amount past 100 %: NVIDIA's own still gets 100 % (every evaluate taken), and with no pictures that tell
+        // characters (this generation has no sun pass) nothing is laid on past its own picture: the change as at 100 %.
+        trips.nr_limit = 1e6f, trips.nr_colours = 1.f, trips.ngx_changed = 0, trips.ngx_mean_max = 0;
+        for (uint32_t f = 47; f <= 50 && all; ++f)
+            all = trips.frame(f, look::ModeCopy);
+        check(trips.drain() && all, "dlss5: 4 more frames at 100 %");
+        const double mean_whole = trips.ngx_mean_max;
+        trips.nr_amount = 2.f, trips.ngx_mean_max = 0;
+        for (uint32_t f = 51; f <= 54 && all; ++f)
+            all = trips.frame(f, look::ModeCopy);
+        const bool drained = trips.drain();
+        link.nr_status(state, result);
+        printf("dlss5: the largest mean change at 100 %% %.1f of 765, asked for 200 %% without character marks %.1f\n", mean_whole, trips.ngx_mean_max);
+        check(drained && all && state == look::PartReady && trips.ngx_mean_max > 0 && trips.ngx_mean_max < mean_whole * 1.3,
+              "dlss5: 200 % without character marks is 100 %, every evaluate taken");
+        trips.nr_amount = 1.f, trips.ngx_changed = 0;
         // The share each kind of pixel takes. A picture that is all sky (nothing wrote the depth) with the sky's share at 0:
         // our picture. The same for a picture all effects (the mask full) with the effects' share at 0.
         trips.nr_limit = 1e6f, trips.nr_colours = 1.f;

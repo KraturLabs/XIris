@@ -118,7 +118,7 @@ cbuffer job : register(b0) {
     uint render_width, render_height, flags, unused;   // flags: 1 near-white lights kept, 2 the compare view, 4 effects, 8 marked pixels
     float colours, brighten, darken, keep;
     float characters, effects_share, sky, depth_step;
-    float depth_x, depth_y, pad0, pad1;
+    float depth_x, depth_y, boost, pad1;   // boost: its change laid on this many times, on all but characters (1: as it is)
 };
 float luma(float3 c) { return dot(c, float3(0.299, 0.587, 0.114)); }
 [numthreads(8, 8, 1)]
@@ -158,14 +158,19 @@ void mix(uint3 id : SV_DispatchThreadID) {
         for (int i = -1; i <= 1; ++i)
             open += depth[clamp(at + int2(i, j) * 2, 0, last)] >= 1 ? 1.0 / 9 : 0;
     float share = lerp(1, sky, open);
+    float more = boost;   // (past its own picture: never on characters, whose faces it would grey)
     if (flags & 4) share *= lerp(1, effects_share, effects[at]);
     const float d = depth[at];
     if ((flags & 8) && d < 1) {
         const float sd = sun_depth[uint3(at, 0)];
         const float w = depth_x / (d - depth_y);
         if ((asuint(sd) >> 31) != 0 && abs(abs(sd) - d) <= 2 * depth_step && abs(asfloat(sun_surface[uint3(at, 0)].x) - w) > 0.02 * w)
+        {
             share *= characters;
+            more = 1;
+        }
     }
+    share *= more;
     float3 c = mine.rgb + change * share;
     const float y0 = max(luma(mine.rgb), 1e-4);
     // Its colours: ours at its brightness (0) to its own (1).
@@ -184,7 +189,7 @@ void mix(uint3 id : SV_DispatchThreadID) {
 struct NrJob {   // kNrShader's constants
     uint32_t width, height, model_width, model_height, render_width, render_height, flags, unused;
     float colours, brighten, darken, keep, characters, effects, sky, depth_step;
-    float depth_x, depth_y, pad[2];
+    float depth_x, depth_y, boost, pad;
 };
 constexpr unsigned kNrViews = 8, kNrWrites = 3;   // its passes' table: t0 to t7, then u0 to u2
 #endif
@@ -947,6 +952,8 @@ void Helper::nr_job(ID3D12GraphicsCommandList2 *list, Opened &g, const Slot &slo
     j.characters = slot.nr_characters, j.effects = slot.nr_effects, j.sky = slot.nr_sky;
     j.depth_step = slot.depth_step > 0 ? slot.depth_step : 1.f / 16777216.f;
     j.depth_x = slot.projection[14], j.depth_y = slot.projection[11] * slot.projection[10];
+    // An amount past 1 is ours to lay on (NVIDIA's own stops at 1), and only where characters can be told and left out.
+    j.boost = (j.flags & 8u) && slot.nr_amount > 1.f ? slot.nr_amount : 1.f;
     const auto pass = [&](unsigned which, uint32_t w, uint32_t h) {   // (NVIDIA's evaluate leaves the list's state its own: set anew each time)
         ID3D12DescriptorHeap *heaps[] = {g.nr_heap.Get()};
         list->SetDescriptorHeaps(1, heaps);
@@ -966,7 +973,7 @@ void Helper::nr_job(ID3D12GraphicsCommandList2 *list, Opened &g, const Slot &slo
         turn(g.nr_small.Get(), kWrite, kRead);
     }
     NrControls c;
-    c.intensity = slot.nr_amount, c.tone = slot.nr_tone, c.structure = slot.nr_detail, c.skin = slot.nr_skin, c.style = slot.nr_look;
+    c.intensity = slot.nr_amount < 1.f ? slot.nr_amount : 1.f, c.tone = slot.nr_tone, c.structure = slot.nr_detail, c.skin = slot.nr_skin, c.style = slot.nr_look;
     const bool done = nr_.evaluate(list, g.nr_small ? g.nr_small.Get() : g.nr_in.Get(), g.motion.Get(), g.depth.Get(), g.nr_out.Get(), nullptr,
                                    g.desc.render_width, g.desc.render_height, slot.reset != 0 || nr_missed_, c);
     if (done) {

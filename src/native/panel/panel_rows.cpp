@@ -566,12 +566,13 @@ std::vector<Row> experimental(const C &c) {
             .off(nr_off).vr_why("Not in VR").any_card(),
         choice("dlss5_look", "DLSS 5 Look", { { 0, "Default" }, { 1, "Natural" }, { 2, "Cinematic" } }, "NVIDIA's three looks. Which one "
             "suits a place differs: try them.").off(nr_off).vr_why("Not in VR").any_card(),
-        slider("dlss5_amount", "DLSS 5 Amount", 0, 100, PCT, 100, "How far the picture goes from XIris's own toward DLSS 5's. "
-            "0%: XIris's picture, and DLSS 5 does not run.").off(nr_off).step(5).vr_why("Not in VR").any_card(),
-        slider("dlss5_tone", "DLSS 5 Light and Color", 0, 100, PCT, 100, "How far it may change brightness and color. 0%: the "
-            "picture keeps its own.").off(nr_off).step(5).vr_why("Not in VR").any_card(),
-        slider("dlss5_detail", "DLSS 5 Detail", 0, 100, PCT, 100, "How far it may change fine shading and the detail of "
-            "surfaces.").off(nr_off).step(5).vr_why("Not in VR").any_card(),
+        slider("dlss5_amount", "DLSS 5 Amount", 0, 200, PCT, 100, "How far the picture goes from XIris's own toward DLSS 5's. "
+            "0%: XIris's picture, and DLSS 5 does not run. Above 100%: past DLSS 5's own picture, on everything but characters "
+            "(needs XIris's lighting on). It also strengthens what DLSS 5 gets wrong.").off(nr_off).step(5).vr_why("Not in VR").any_card(),
+        slider("dlss5_tone", "DLSS 5 Light and Color", 0, 150, PCT, 100, "How far it may change brightness and color. 0%: the "
+            "picture keeps its own. Above 100% is past NVIDIA's own range.").off(nr_off).step(5).vr_why("Not in VR").any_card(),
+        slider("dlss5_detail", "DLSS 5 Detail", 0, 150, PCT, 100, "How far it may change fine shading and the detail of "
+            "surfaces. Above 100% is past NVIDIA's own range.").off(nr_off).step(5).vr_why("Not in VR").any_card(),
         slider("dlss5_skin", "DLSS 5 Faces and Skin", 0, 100, PCT, 100, "Its added detail on skin. Above 0% it roughens the "
             "game's faces and darkens their eyes. 0%: faces as the game draws them.").off(nr_off).step(5).vr_why("Not in VR").any_card(),
         slider("dlss5_keep", "Keep XIris's Lighting", 0, 100, PCT, 100, "How much of XIris's own light and shadow is kept where DLSS 5 would change it over wide areas: shadows it would lighten, lamp light it would dim. Its fine detail stays. 0%: DLSS 5's own light.").off(nr_off).step(5).vr_why("Not in VR").any_card(),

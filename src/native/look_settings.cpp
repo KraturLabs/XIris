@@ -258,8 +258,8 @@ void look_read_ini(LookOptions &o, const std::function<std::string(const char *k
         {"native.rt_ao_strength", 0, 1, &LookOptions::ao_strength}, {"native.rt_ao_radius", 0.25f, 4, &LookOptions::ao_radius},
         {"native.rt_shafts_strength", 0, 2, &LookOptions::shaft_strength}, {"native.eyes_strength", 0, 1, &LookOptions::eyes_strength},
         {"native.eyes_speed", 0.5f, 10, &LookOptions::eyes_speed},
-        {"native.dlss5_amount", 0, 1, &LookOptions::dlss5_amount}, {"native.dlss5_tone", 0, 1, &LookOptions::dlss5_tone},
-        {"native.dlss5_detail", 0, 1, &LookOptions::dlss5_detail}, {"native.dlss5_skin", 0, 1, &LookOptions::dlss5_skin},
+        {"native.dlss5_amount", 0, 2, &LookOptions::dlss5_amount}, {"native.dlss5_tone", 0, 1.5f, &LookOptions::dlss5_tone},
+        {"native.dlss5_detail", 0, 1.5f, &LookOptions::dlss5_detail}, {"native.dlss5_skin", 0, 1, &LookOptions::dlss5_skin},
         {"native.dlss5_keep", 0, 1, &LookOptions::dlss5_keep}, {"native.dlss5_colors", 0, 1, &LookOptions::dlss5_colors},
         {"native.dlss5_brighten", 0, 1, &LookOptions::dlss5_brighten}, {"native.dlss5_darken", 0, 1, &LookOptions::dlss5_darken},
         {"native.dlss5_characters", 0, 1, &LookOptions::dlss5_characters}, {"native.dlss5_effects", 0, 1, &LookOptions::dlss5_effects},
@@ -507,14 +507,14 @@ bool look_apply_command(LookOptions &o, const char *line) {
         ok = flag(count, "off", "on", next.lamps_single);
     } else if (n == 3 && is(verb, "lamps") && is(word, "models")) {   // ... lanterns the game leaves dark lit as their lit copies
         ok = flag(count, "off", "on", next.lamps_models);
-    } else if (n == 3 && is(verb, "dlss5")) {   // DLSS 5's dials, 0 to 1 each; its look, preset and size; its two switches
+    } else if (n == 3 && is(verb, "dlss5")) {   // DLSS 5's dials, 0 to their tops; its look, preset and size; its two switches
         static const char *looks[] = {"default", "natural", "cinematic"}, *presets[] = {"faithful", "balanced", "strong"},
                           *sizes[] = {"full", "high", "balanced", "performance"};
-        static const struct { const char *word; float LookOptions::*field; } dials[] = {
-            {"amount", &LookOptions::dlss5_amount}, {"tone", &LookOptions::dlss5_tone}, {"detail", &LookOptions::dlss5_detail},
-            {"skin", &LookOptions::dlss5_skin}, {"keep", &LookOptions::dlss5_keep}, {"colors", &LookOptions::dlss5_colors},
-            {"brighten", &LookOptions::dlss5_brighten}, {"darken", &LookOptions::dlss5_darken}, {"characters", &LookOptions::dlss5_characters},
-            {"effects", &LookOptions::dlss5_effects}, {"sky", &LookOptions::dlss5_sky}};
+        static const struct { const char *word; float LookOptions::*field; float top; } dials[] = {
+            {"amount", &LookOptions::dlss5_amount, 2}, {"tone", &LookOptions::dlss5_tone, 1.5f}, {"detail", &LookOptions::dlss5_detail, 1.5f},
+            {"skin", &LookOptions::dlss5_skin, 1}, {"keep", &LookOptions::dlss5_keep, 1}, {"colors", &LookOptions::dlss5_colors, 1},
+            {"brighten", &LookOptions::dlss5_brighten, 1}, {"darken", &LookOptions::dlss5_darken, 1},
+            {"characters", &LookOptions::dlss5_characters, 1}, {"effects", &LookOptions::dlss5_effects, 1}, {"sky", &LookOptions::dlss5_sky, 1}};
         if (is(word, "look")) {
             for (uint32_t i = 0; i < 3; ++i)
                 if (is(count, looks[i])) { next.dlss5_look = i; ok = true; }
@@ -528,7 +528,7 @@ bool look_apply_command(LookOptions &o, const char *line) {
         else if (is(word, "compare")) ok = flag(count, "off", "on", next.dlss5_compare);
         else
             for (const auto &dial : dials)
-                if (is(word, dial.word)) ok = number(count, 0, 1, next.*dial.field);
+                if (is(word, dial.word)) ok = number(count, 0, dial.top, next.*dial.field);
     } else if (n == 3 && is(verb, "lamps") && is(word, "flames")) {   // ... every flame and lamp lit from its own picture (a trial)
         ok = flag(count, "off", "on", next.lamps_flames);
     } else if (n == 3 && is(verb, "lamps") && is(word, "plants")) {   // ... glowing plants and mushrooms are lamps too

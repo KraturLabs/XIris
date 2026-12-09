@@ -360,8 +360,10 @@ struct alignas(8) Slot {
     // closed in for the game's own light made ours (ounce_fill, Cave Brightness), whether the meters see sky or not.
     float cave;
     // DLSS 5 (49; flat only, on a generation made for it): 1 runs it on the finished result, after the upscaler and the
-    // final pass, before frame generation reads it. `nr_amount`: how far from our picture toward its own, above 0 to 1;
-    // `nr_tone`, `nr_detail`: how far it may change brightness and colour, and fine shading and surface detail, 0 to 1;
+    // final pass, before frame generation reads it. `nr_amount`: how far from our picture toward its own, above 0 to 2 (past
+    // 1: past its own picture, laid on by our mix on all but characters, and only where the sun's pictures tell them);
+    // `nr_tone`, `nr_detail`: how far it may change brightness and colour, and fine shading and surface detail, 0 to 1.5
+    // (past 1 is past NVIDIA's own range; past 1.5 its model was not dependable);
     // `nr_skin`: its detail on skin alone, 0 to 1; `nr_look`: its look, 0, 1 or 2.
     uint32_t nr;
     float nr_amount, nr_tone, nr_detail, nr_skin;
