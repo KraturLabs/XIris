@@ -429,9 +429,12 @@ OwnOut ps_sun_own(OwnVertex o) {
  r.lamps=uint2(q.x|(q.y<<8)|(q.z<<16)|(uint(saturate(v.fog)*255+.5)<<24),relief_marked(fog_marked(oct16(rn)),v.view_at,sn,rn,n));
  // (where it is a target: a ground layer blends it by its alpha, and leaves the alpha under it. A solid piece's alpha
  // (water.w) says how deep under the zone's water it lies, 0 for dry, as the root of its 64th, 254 255ths at most:
- // path tracing's water mirror goes by it, look_bounce.hlsl; 2 255ths at least. 1: the game's own picture of the sea,
- // above: no mirror on it, nor on the wake the game lays over it. 1 255th: a picture of the water's surface.)
- r.paint=float4(saturate(own_colour),water.w>.5 ? (deep<-1.5 ? 1./255 : deep<0 ? 1 : deep>0 ? clamp(sqrt(saturate(deep/64)),2./255,254./255) : 0) : r.color.a);
+ // path tracing's water mirror goes by it, look_bounce.hlsl; 2 255ths at least where it rounds to any. 1: the game's own
+ // picture of the sea, above: no mirror on it, nor on the wake the game lays over it. 1 255th: a picture of the water's
+ // surface. (Sand lying at the level itself, Buburimu's beach, is dry: rounding its depth of a few millionths of a unit
+ // up flipped it wet and dry from frame to frame.)
+ const float code=sqrt(saturate(deep/64));
+ r.paint=float4(saturate(own_colour),water.w>.5 ? (deep<-1.5 ? 1./255 : deep<0 ? 1 : code*255>=.5 ? clamp(code,2./255,254./255) : 0) : r.color.a);
  return r;
 }
 // A cut-out (a tree, a fence) under our own light: ps_sun, and beside it its own card as our scenery writes its surface
