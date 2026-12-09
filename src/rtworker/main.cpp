@@ -2,6 +2,9 @@
 // (look_role.cpp) on it; any other block is refused.
 #include "look_protocol.hpp"
 #include "look_role.hpp"
+#ifdef XI12_NR_PROBE
+#include "look_nr.hpp"
+#endif
 
 #include <cstring>
 #include <vector>
@@ -101,6 +104,10 @@ bool load_dlls() {
 }
 
 int wmain(int argc, wchar_t **argv) {
+#ifdef XI12_NR_PROBE
+    if (argc >= 2 && !wcscmp(argv[1], L"--nr-probe"))   // DLSS 5 on one saved picture, without the game (look_nr.hpp)
+        return load_dlls() ? xi12::look::nr_probe(argc, argv) : xi12::look::exit_dll_missing;
+#endif
     if (argc != 2 && argc != 3)   // the mapping's name, and the folder of NVIDIA's DLL
         return 1;
     if (!load_dlls())

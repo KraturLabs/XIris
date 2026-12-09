@@ -115,12 +115,20 @@ endif()
 # repository. Without it the helper builds without DLSS (it then reports DLSS unavailable and copies).
 set(XIRIS_DLSS_SDK "${CMAKE_CURRENT_SOURCE_DIR}/../../third_party/dlss" CACHE PATH "NVIDIA DLSS SDK (NGX headers and static library)")
 if(EXISTS "${XIRIS_DLSS_SDK}/include/nvsdk_ngx.h")
-  target_sources(xiris-helper PRIVATE look_ngx.cpp look_ngx.hpp look_sr.cpp look_sr.hpp look_rr.cpp look_rr.hpp look_fg.cpp look_fg.hpp)
+  target_sources(xiris-helper PRIVATE look_ngx.cpp look_ngx.hpp look_sr.cpp look_sr.hpp look_rr.cpp look_rr.hpp look_fg.cpp look_fg.hpp
+    look_nr.cpp look_nr.hpp)   # (DLSS 5, a trial: NVIDIA's nvngx_dlssnr.dll is in none of its SDKs and is never shipped)
   target_include_directories(xiris-helper PRIVATE "${XIRIS_DLSS_SDK}/include")
   target_compile_definitions(xiris-helper PRIVATE XI12_NGX=1)
   target_link_libraries(xiris-helper PRIVATE
     "$<IF:$<CONFIG:Debug>,${XIRIS_DLSS_SDK}/lib/Windows_x86_64/x64/nvsdk_ngx_s_dbg.lib,${XIRIS_DLSS_SDK}/lib/Windows_x86_64/x64/nvsdk_ngx_s.lib>")
   message(STATUS "xiris-helper: DLSS on (NGX SDK ${XIRIS_DLSS_SDK})")
+  # DLSS 5 on a saved picture (xiris-helper.exe --nr-probe, look_nr_probe.cpp): a developer's tool, never in a release.
+  option(XIRIS_NR_PROBE "Build the DLSS 5 picture probe into the helper" OFF)
+  if(XIRIS_NR_PROBE)
+    target_sources(xiris-helper PRIVATE look_nr_probe.cpp)
+    target_compile_definitions(xiris-helper PRIVATE XI12_NR_PROBE=1)
+    target_link_libraries(xiris-helper PRIVATE windowscodecs ole32)
+  endif()
 else()
   message(STATUS "xiris-helper: DLSS off (no NGX SDK)")
 endif()
