@@ -45,6 +45,8 @@ cbuffer Object : register(b0) {
                     // map is there on this draw; w 1: a solid piece's own colour carries its depth under the water
  float4 water_size; // ... x, y the map's squares each way; z 1: the game's own picture of the water's surface (a sea drawn
                     // as scenery), left to the game's light; w 1: path tracing reads the relief (relief_marked)
+ float4 layer;      // a ground layer's second draw (x 1): its surface alone, where it covers the pixel, by chance in proportion
+                    // to its alpha; y: the frame's seed
 };
 Texture2D base_map : register(t0); Texture2D normal_map : register(t1);
 Texture2D mat_normal : register(t2); Texture2D mat_rm : register(t3);   // the material maps (empty views without)
@@ -434,6 +436,14 @@ OwnOut ps_sun_own(OwnVertex o) {
  // path tracing's water mirror goes by it, look_bounce.hlsl. 1: the game's own picture of the sea, above: no mirror
  // on it, nor on the wake the game lays over it.)
  r.paint=float4(saturate(own_colour),water.w>.5 ? (deep<0 ? 1 : min(sqrt(saturate(deep/64)),254./255)) : r.color.a);
+ // A ground layer's surface draw (layer.x): its finish where it covers the pixel, the ground's under it elsewhere, by
+ // chance in proportion to its alpha and anew each frame; path tracing's grain remover averages them, so the shine fades
+ // as the paint does.
+ [branch] if(layer.x>.5) {
+  uint h=(uint(o.v.p.x)*1973u)^(uint(o.v.p.y)*9277u)^(uint(layer.y)*26699u);
+  h=(h^61u)^(h>>16); h*=9u; h^=h>>4; h*=0x27d4eb2du; h^=h>>15;
+  if(r.color.a<=(h&0xFFFFu)/65536.) discard;
+ }
  return r;
 }
 // A cut-out (a tree, a fence) under our own light: ps_sun, and beside it its own card as our scenery writes its surface
@@ -468,6 +478,7 @@ struct Constants {
  XMFLOAT4 least;    // ... and the least light anywhere
  XMFLOAT4 maps;     // the material maps' strength on this draw (0: none)
  XMFLOAT4 water,water_size;   // our own water on this draw (zero otherwise)
+ XMFLOAT4 layer;              // a ground layer's surface draw (zero otherwise)
 };
 static_assert(offsetof(Constants,bounce)%16==0 && sizeof(Constants)%16==0,"the shader's Object block");
 XMFLOAT4 unpack_color(DWORD value) { return {float((value>>16)&255)/255,float((value>>8)&255)/255,float(value&255)/255,float(value>>24)/255}; }
@@ -518,7 +529,7 @@ bool SceneryRenderer::pipeline() {
     }
     return SUCCEEDED(r_->dev->CreateRootSignature(0,blob->GetBufferPointer(),blob->GetBufferSize(),IID_PPV_ARGS(&root_)));
 }
-ID3D12PipelineState *SceneryRenderer::state(DXGI_FORMAT color,DXGI_FORMAT depth,const ScenerySurface &surface,bool reverse_cull,unsigned bias,bool rigid,bool ours) {
+ID3D12PipelineState *SceneryRenderer::state(DXGI_FORMAT color,DXGI_FORMAT depth,const ScenerySurface &surface,bool reverse_cull,unsigned bias,bool rigid,bool ours,bool layer) {
     const unsigned cull=surface.two_sided ? D3D12_CULL_MODE_NONE : reverse_cull ? D3D12_CULL_MODE_FRONT : D3D12_CULL_MODE_BACK;
     const bool sun=sun_;   // the ray-traced sun's two targets beside the colour
     const bool own=sun && sun_own_;   // our own sun light: its surface as a fourth target, for every draw of the pass
@@ -526,7 +537,8 @@ ID3D12PipelineState *SceneryRenderer::state(DXGI_FORMAT color,DXGI_FORMAT depth,
     const bool lamps=own && sun_lamps_;   // lamps and torches as our own lights: the lamp surface as a fifth target
     const bool paint=lamps && sun_paint_;  // ... and the layered own colour as a sixth
     const bool wire=wireframe_;   // Ashita's /fillmode
-    const uint64_t key=unsigned(color)|(uint64_t(unsigned(depth))<<16)|(uint64_t(cull)<<32)|(uint64_t(surface.blend)<<36)|(uint64_t(bias)<<40)|(uint64_t(rigid)<<49)|(uint64_t(sun)<<50)|(uint64_t(own)<<51)|(uint64_t(ours)<<52)|(uint64_t(lamps)<<53)|(uint64_t(paint)<<54)|(uint64_t(wire)<<55);
+    layer=layer && ours && surface.blend && !rigid;   // a ground layer's surface draw: the surface target alone
+    const uint64_t key=unsigned(color)|(uint64_t(unsigned(depth))<<16)|(uint64_t(cull)<<32)|(uint64_t(surface.blend)<<36)|(uint64_t(bias)<<40)|(uint64_t(rigid)<<49)|(uint64_t(sun)<<50)|(uint64_t(own)<<51)|(uint64_t(ours)<<52)|(uint64_t(lamps)<<53)|(uint64_t(paint)<<54)|(uint64_t(wire)<<55)|(uint64_t(layer)<<56);
     auto found=pipelines_.find(key); if(found!=pipelines_.end()) return found->second.Get();
     D3D12_GRAPHICS_PIPELINE_STATE_DESC p{};
     p.pRootSignature=root_.Get(); p.VS={vs_->GetBufferPointer(),vs_->GetBufferSize()}; p.PS={ps_->GetBufferPointer(),ps_->GetBufferSize()};
@@ -577,6 +589,11 @@ ID3D12PipelineState *SceneryRenderer::state(DXGI_FORMAT color,DXGI_FORMAT depth,
                 }
             }
         }
+    }
+    if(layer) {   // a ground layer's surface draw: its face and finish alone (the solid piece's depth kept), never blended (the
+                  // shader leaves the pixels it does not cover)
+        p.BlendState.IndependentBlendEnable=TRUE;
+        for(unsigned i=0;i<p.NumRenderTargets;++i) { p.BlendState.RenderTarget[i].BlendEnable=FALSE; p.BlendState.RenderTarget[i].RenderTargetWriteMask=i==3 ? D3D12_COLOR_WRITE_ENABLE_GREEN : 0; }
     }
     ComPtr<ID3D12PipelineState> result;
     // A failure is kept as well, and said once: every draw with this key would ask for it again, every frame.
@@ -930,7 +947,7 @@ bool SceneryRenderer::render(const SceneRegistry &scene,const SceneryTarget &tar
         // (the check: 1 green, maps; 2 red, the pack has none for this texture; 0 not looked up)
         const float check=!material_check_ || !maps || !mappable(o,s) ? 0.f : mapped ? 1.f :
                           static_cast<Texture8 *>(s.texture.Get())->img.material_state==1 ? 2.f : 0.f;
-        const bool labels=material_labels_ && mappable(o,s) && !s.blend && !s.water && !s.water_sheet;
+        const bool labels=material_labels_ && mappable(o,s) && !(s.blend && rigid) && !s.water && !s.water_sheet;
         // In the class view 3 means unassigned, 4 and up select the class colour.
         // A contributing pack retains its roughness and its existing green check; the label still gives the kind.
         const bool pack_finish=mapped && material_strength_>0;
@@ -1136,6 +1153,21 @@ bool SceneryRenderer::render(const SceneRegistry &scene,const SceneryTarget &tar
         if(draw.pose>=b.positions.size()) {complete=false;continue;}
         const D3D12_VERTEX_BUFFER_VIEW streams[]{b.positions[draw.pose],b.attributes};
         r_->list->IASetVertexBuffers(0,2,streams); r_->list->IASetIndexBuffer(&b.indices); r_->list->DrawIndexedInstanced(b.count,1,0,0,0);
+        // A ground layer with a material of its own (a label, a finish grid or material maps) under our own light: again,
+        // its surface alone (Constants::layer), so path tracing's shine takes the layer's material where the layer shows,
+        // not the solid piece's under it. (A layer without one, and the sky's and the effects' layers, are left as before.)
+        if(labels && s.blend && !rigid && sun_ && sun_own_ && (s.label.kind || s.label.roughness || tile || mapped)) {
+            if(auto *surface_pso=state(target.color,target.depth,s,o.reverse_cull,bias,rigid,true,true)) {
+                c.layer={1,float(r_->frame%65536),0,0};
+                const auto again=r_->upload(sizeof c,256);
+                if(again.cpu) {
+                    memcpy(again.cpu,&c,sizeof c);
+                    if(surface_pso!=bound_pso) {r_->list->SetPipelineState(surface_pso); bound_pso=surface_pso;}
+                    r_->list->SetGraphicsRootConstantBufferView(0,again.gpu);
+                    r_->list->DrawIndexedInstanced(b.count,1,0,0,0);
+                }
+            }
+        }
         // Surfaces that write depth; see-through ones (no depth) keep the motion of what is behind them.
         if(motion_ && (o.family==SceneFamily::Fixed || o.family==SceneFamily::Transport || o.moving || b.positions.size()>1) && (!s.blend || rigid))
             record_motion(o,draw,b,bias,textures[0]);
