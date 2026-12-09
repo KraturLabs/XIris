@@ -278,6 +278,10 @@ Spell & Ability Lighting=魔法与战技动态光照
 Spells, job abilities, weapon skills and monster moves light what is around them, with shadows, while they show. 0%: none.=魔法、职业技能、武器战技和怪物技能在释放时照亮周围并投射阴影。0% 为关闭。
 Spell Light Range=魔法光照半径
 How far a spell's light carries.=魔法与技能动态光的照射距离。
+Weapon Glow Lighting=武器光环动态光照
+The glow of a Relic, Mythic or Empyrean weapon lights what is around its wielder, in the glow's own color, each character's its own. 0%: none.=遗物、神话和帝皇武器的光环以其自身颜色照亮持有者周围，每个角色各自独立。0% 为关闭。
+Most Spell & Glow Lights=魔法与光环光源上限
+The most spell, ability and weapon glow lights at once; past it the farthest from the camera go dark first. Lower it if big fights slow your card down.=同时显示的魔法、技能和武器光环光源的上限；超出时距离镜头最远的先熄灭。大规模战斗中显卡吃力时可调低。
 Light Halos=灯光空气光晕
 A soft glow in the air around each lamp, stronger in ground mist.=每盏灯具周围空气中的柔和光晕，在地面薄雾中效果更明显。
 
