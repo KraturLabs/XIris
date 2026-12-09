@@ -50,6 +50,7 @@ class LookBodies {
     Control *c_ = nullptr;
     // The pool: the one opened (its serial), and the last serial that could not be opened (never tried again).
     ComPtr<ID3D12Resource> pool_;
+    ComPtr<ID3D12Resource> mirror_;   // under Wine, what was opened: pool_ is then our own copy of it (mirror.hpp)
     uint64_t serial_ = 0, failed_serial_ = 0;
     UINT64 pool_size_ = 0;
     // The bottom structure's arena and the scratch of its build, shared by the jobs (one at a time on the queue).
