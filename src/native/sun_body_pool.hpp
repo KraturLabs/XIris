@@ -51,6 +51,10 @@ class SunBodyPool {
     void reset_stats() { stats_ = {}; ledger_.reset_stats(); }
     uint32_t used() const { return ledger_.used(); }
     size_t records() const { return ledger_.records(); }
+    // The last frame's slot bodies, in the slot's order: each one's actor and where it stands (an effect's light passes
+    // its own character's body: effect_lights.inl).
+    struct Cast { uintptr_t actor; DirectX::XMFLOAT3 at; };
+    const std::vector<Cast> &cast() const { return cast_; }
 
   private:
     struct Sink;
@@ -67,6 +71,7 @@ class SunBodyPool {
     bool failed_ = false;              // none for this link: it could not be made, or the helper could not open it
     SunBodyLedger ledger_;
     std::vector<SunBodySource> sources_;   // this frame's, cleared at the cut (nothing of them kept past it)
+    std::vector<Cast> cast_;
     std::vector<SunBodyIn> ins_;
     std::vector<SunBodyPart> parts_;
     std::vector<SunBodyPass> passes_;

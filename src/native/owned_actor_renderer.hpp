@@ -116,6 +116,7 @@ struct OwnedActorBodyLedger {
 // from another frame), its parts and their passes.
 struct SunBodySource {
     uint64_t key = 0, generation = 0;               // its scene record
+    uintptr_t actor = 0;                            // the game's actor it is the body of
     DirectX::XMFLOAT3 position{};                   // where it stands (the record's placement)
     uint8_t alpha = 128;                            // the colour alpha its draw took, out of 128 (owned_actor_alpha)
     ID3D12Resource *buffer = nullptr;               // the buffer its positions were drawn from

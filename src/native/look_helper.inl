@@ -1687,7 +1687,7 @@ void look_lamps_frame(bool own) {
 // in the meters alike.
 void look_lamps_slot(look::Slot &slot) {
     slot.lamp_count=0;
-    memset(slot.lamp_kinds,0,sizeof slot.lamp_kinds); slot.lamp_show=0; slot.lamp_body=0;
+    memset(slot.lamp_kinds,0,sizeof slot.lamp_kinds); memset(slot.lamp_own,255,sizeof slot.lamp_own); slot.lamp_show=0; slot.lamp_body=0;
     slot.lamp_marked=slot.lamp_direct>0 && lamps_marked_ && frame_lamps_frame_==r_.frame;
     if ((slot.lamp_gain>0 || slot.lamp_direct>0) && frame_lamps_frame_==r_.frame) {
         for (uint32_t i=0;i<frame_lamp_count_;++i) {
@@ -2422,7 +2422,7 @@ void helper_round_trip() {
         if (const unsigned most=r_.look_link.between_most(); most && made>most) made=most;
         slot.between=(look_used_.view==ViewBetween || (presenter_.running() && !look_used_.view)) && helper_tex_.between ? made : 0u;
         framegen_count_=slot.between;
-        if (slot.sun && look_used_.sun_characters) look_bodies_frame(slot);   // this frame's bodies cast too
+        if (slot.sun && look_used_.sun_characters) look_bodies_frame(slot),effect_lights_own(slot);   // this frame's bodies cast too (an effect's light passes its own)
         else sun_body_pool_.idle(r_.frame);   // none cast: what was kept for kSunBodyKeepFrames goes
         if (look_used_.sun && sun_light_frame_==r_.frame) {   // (otherwise look_sun_frame said why)
             sun_frames_+=slot.sun;
