@@ -43,7 +43,8 @@ public:
                 UINT world_width, UINT world_height, const D3D12_CPU_DESCRIPTOR_HANDLE *names, bool sharp,
                 const float *tint = nullptr, float sharpen = 0.f,   // sharpen: after DLSS, 0 to 1 (1:1 only)
                 const D3D12_CPU_DESCRIPTOR_HANDLE *layers = nullptr, const MovedNames *moved = nullptr,
-                const Outline *outline = nullptr);
+                const Outline *outline = nullptr,
+                const D3D12_CPU_DESCRIPTOR_HANDLE *body = nullptr);   // an Invisible body's layer: laid over, what is under it frosted
     // DLSS's effects mask into `target` (R8): where `after` differs from `before` (both the world picture's size), times `gain`;
     // none where `depth` (the world's, of the size given; null: not asked) holds nothing: the sky.
     bool mask(D3D12_CPU_DESCRIPTOR_HANDLE target, UINT width, UINT height, D3D12_CPU_DESCRIPTOR_HANDLE after,
@@ -64,7 +65,8 @@ private:
               const D3D12_CPU_DESCRIPTOR_HANDLE *kind = nullptr,   // t5: the kind picture (else nothing bound there)
               const D3D12_CPU_DESCRIPTOR_HANDLE *motion = nullptr,  // t6: the motion picture (else nothing bound there)
               const D3D12_CPU_DESCRIPTOR_HANDLE *ink = nullptr,     // t7: Cel Shading's lines
-              const D3D12_CPU_DESCRIPTOR_HANDLE *before = nullptr); // t8: their history
+              const D3D12_CPU_DESCRIPTOR_HANDLE *before = nullptr,  // t8: their history
+              const D3D12_CPU_DESCRIPTOR_HANDLE *body = nullptr);   // t9: an Invisible body's layer (the window pass)
     // Cel Shading's own pictures: a render target, or (writes) a compute pass's; each with a view to read it.
     struct Picture { Microsoft::WRL::ComPtr<ID3D12Resource> res; D3D12_RESOURCE_STATES state = D3D12_RESOURCE_STATE_COMMON;
                      UINT srv = UINT_MAX, view = UINT_MAX, width = 0, height = 0; bool writes = false; };
