@@ -97,11 +97,10 @@ struct Placed { uint32_t tags[8]; unsigned levels; uint32_t shown; bool sheet; D
 // with the folder each is in: what a placed picture shows is looked up among them by its four-character name.
 constexpr uint8_t kTexture=0x20,kModel=0x2e;
 struct Painted { uintptr_t at; uint32_t tag; uint8_t kind; uintptr_t folder; };
-unsigned read_file(uintptr_t root,uint32_t stream,uintptr_t *generators,unsigned generator_room,unsigned &generator_count,
+unsigned read_file(Reader &readable,uintptr_t root,uint32_t stream,uintptr_t *generators,unsigned generator_room,unsigned &generator_count,
                    Placed *out,unsigned room,unsigned &resources,bool &sound,Painted *painted,unsigned painted_room,unsigned &painted_count) {
     unsigned count=0;generator_count=0;resources=0;sound=true;painted_count=0;
     __try {
-        Reader readable;
         for(uintptr_t p=root;p;) {
             if(++resources>400000 || !readable(p,0x30)) { sound=false;break; }
             const auto kind=uint8_t(rd<uint32_t>(p+kKind)&127);
@@ -130,9 +129,8 @@ unsigned read_file(uintptr_t root,uint32_t stream,uintptr_t *generators,unsigned
     return count;
 }
 // Copies `n` bytes the game holds; false where they cannot be read (no C++ objects in here).
-bool copy_out(uintptr_t from,void *to,size_t n) {
+bool copy_out(Reader &readable,uintptr_t from,void *to,size_t n) {
     __try {
-        Reader readable;
         if(!n || !readable(from,n)) return false;
         memcpy(to,reinterpret_cast<const void *>(from),n);
         return true;
@@ -142,20 +140,20 @@ using TextureName=std::array<char,16>;
 // What a resource named by a placed picture is painted as: a texture by its own name; a model by every name of the
 // file's textures its data holds (each 16 characters, on a four-byte boundary, as the zone's model data has them),
 // a plant before a crystal before a window. `named`: a name was read.
-LampGlow painted_as(const Painted &r,const std::vector<TextureName> &textures,bool &named) {
+LampGlow painted_as(Reader &readable,const Painted &r,const std::vector<TextureName> &textures,bool &named) {
     named=false;
     if(r.kind==kTexture) {
         char n[16];
-        if(!copy_out(r.at+0x31,n,16)) return GlowLamp;
+        if(!copy_out(readable,r.at+0x31,n,16)) return GlowLamp;
         named=true;
         return glow_of_texture(n);
     }
     uint32_t flags=0;
-    if(!copy_out(r.at+kKind,&flags,4)) return GlowLamp;
+    if(!copy_out(readable,r.at+kKind,&flags,4)) return GlowLamp;
     const size_t size=size_t((flags>>7)&0x7FFFF)*16;
     if(size<=16+16 || size>(1u<<22)) return GlowLamp;
     std::vector<char> data(size-16);
-    if(!copy_out(r.at+0x30,data.data(),data.size())) return GlowLamp;
+    if(!copy_out(readable,r.at+0x30,data.data(),data.size())) return GlowLamp;
     LampGlow best=GlowLamp;
     const auto rank=[](LampGlow g) { return g==GlowPlant ? 3 : g==GlowCrystal ? 2 : g==GlowWindow ? 1 : 0; };
     for(size_t at=0;at+16<=data.size();at+=4) {
@@ -549,7 +547,8 @@ void LampRegistry::walk(File &file) {
     file.walked=true;
     std::vector<uintptr_t> generators(32768);std::vector<Placed> pictures(16384);std::vector<Painted> painted(32768);
     unsigned generator_count=0,resources=0,painted_count=0;bool sound=false;
-    const unsigned count=read_file(file.root,layout_.stream,generators.data(),unsigned(generators.size()),generator_count,
+    Reader readable;   // one for the whole walk: a file's resources share a few regions
+    const unsigned count=read_file(readable,file.root,layout_.stream,generators.data(),unsigned(generators.size()),generator_count,
                                    pictures.data(),unsigned(pictures.size()),resources,sound,painted.data(),unsigned(painted.size()),painted_count);
     file.generators.insert(generators.begin(),generators.begin()+generator_count);
     unsigned lights=0,missed=0;
@@ -565,7 +564,7 @@ void LampRegistry::walk(File &file) {
     // What each kind of placed picture is painted as: the resource of the name it shows, of its kind (a sheet a texture, a
     // flat picture a model, else the other), in its own folder where there is one.
     std::vector<TextureName> textures;
-    for(unsigned i=0;i<painted_count;++i) if(painted[i].kind==kTexture) { TextureName n;if(copy_out(painted[i].at+0x31,n.data(),16)) textures.push_back(n); }
+    for(unsigned i=0;i<painted_count;++i) if(painted[i].kind==kTexture) { TextureName n;if(copy_out(readable,painted[i].at+0x31,n.data(),16)) textures.push_back(n); }
     std::sort(textures.begin(),textures.end());
     textures.erase(std::unique(textures.begin(),textures.end()),textures.end());
     std::unordered_map<uint64_t,uint8_t> glows;   // by what it shows, sheet or flat, and its folder
@@ -584,7 +583,7 @@ void LampRegistry::walk(File &file) {
                 if(score>best) { best=score;pick=&r; }
             }
             bool named=false;
-            if(pick) g->second=uint8_t(painted_as(*pick,textures,named));
+            if(pick) g->second=uint8_t(painted_as(readable,*pick,textures,named));
             named ? ++kinds_named : ++kinds_unnamed;
         }
         glow_of[i]=g->second;
