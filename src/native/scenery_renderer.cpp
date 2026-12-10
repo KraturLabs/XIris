@@ -200,13 +200,14 @@ Vertex vs_main(Input v) {
 // its pixels the card can test depth before shading.
 // `own_bump`: a bump piece's normal in the game's tangent frame from the material maps (w 1; ps_sun_own), in place of the
 // game's own bump map (w 0). `lit_n`: the normal the meters are asked with, bent by the piece's relief (ps_sun_own's
-// rn; 0: the smooth one).
-float4 shade(Vertex v,float visibility,out float3 shadowed,float3 added,bool cutout,float4 own_bump,float3 lit_n) {
+// rn; 0: the smooth one). `met_light`: the meters' light as read here (0: not read), for relief_marked.
+float4 shade(Vertex v,float visibility,out float3 shadowed,float3 added,bool cutout,float4 own_bump,float3 lit_n,out float3 met_light) {
  // A surface with no texture shows its painted colour, as Direct3D passes the colour on through a stage with none bound
  // (device.cpp's rule): half white against the doubling below (2*texel.rgb); its alpha stays whole, as before.
  float4 texel=(material.x<.5 && material.z<.5) ? float4(.5,.5,.5,1) : base_map.Sample(sampler0,v.uv);
  float3 face=cross(ddy(v.view_at),ddx(v.view_at)),swap=0,alone=0;   // (the slopes outside the branch)
  float inside=0,no_sky=0;
+ met_light=0;
  [branch] if(bounce.x>.5) {
   face=dot(face,face)>0 ? normalize(face) : -normalize(v.view_at);
   if(dot(face,v.view_at)>0) face=-face;
@@ -215,6 +216,7 @@ float4 shade(Vertex v,float visibility,out float3 shadowed,float3 added,bool cut
   float sky;
   const float4 met=bounce_read(mul(float4(v.view_at,1),view_to_world).xyz,normalize(mul(float4(n,0),view_to_world).xyz),
                                normalize(mul(float4(face,0),view_to_world).xyz),sky);
+  met_light=met.rgb;
   alone=met.rgb*bounce.y;
   swap=(max(alone,max(met.a*bounce.z*ambient.rgb,least.rgb))-met.a*ambient.rgb)*v.color.rgb;
   if(closed.x>0) inside=bounce_closed(met,sky,closed.x);
@@ -243,8 +245,8 @@ float4 shade(Vertex v,float visibility,out float3 shadowed,float3 added,bool cut
  return color;
 }
 float4 ps_main(Vertex v):SV_Target {
- float3 shadowed;
- return shade(v,1,shadowed,0,true,0,0);
+ float3 shadowed,met;
+ return shade(v,1,shadowed,0,true,0,0,met);
 }
 )" R"(
 // The ray-traced sun: today's colour in full light, and beside it the
@@ -256,8 +258,8 @@ float4 ps_main(Vertex v):SV_Target {
 // while trees and fences cast (half_pixel.w): the helper traces those pixels from their own point.
 struct SunOut { float4 color:SV_Target0; float4 term:SV_Target1; float depth:SV_Target2; };
 SunOut ps_sun(Vertex v) {
- SunOut o; float3 shadowed;
- o.color=shade(v,1,shadowed,v.add,true,0,0);   // a cut-out that adds our light: its smooth share (v.add), traced from its point
+ SunOut o; float3 shadowed,met;
+ o.color=shade(v,1,shadowed,v.add,true,0,0,met);   // a cut-out that adds our light: its smooth share (v.add), traced from its point
  o.term=float4(shadow_flags.y>.5 || own_view.w>.5 ? max(o.color.rgb-shadowed,0) : 0,o.color.a);
  o.depth=v.p.z+half_pixel.z;
  if(half_pixel.w>.5) o.depth=-o.depth;
@@ -321,15 +323,16 @@ uint fog_marked(uint n) { const uint i=uint(closed.z+.5); return (n&0xFFFEFFFCu)
 // over theirs at the smooth one (0.5 to 2), in the normal's bits 2 to 5 and 17 to 20 (a 4 096th of its range), as
 // 128 + 127 log2 of it (128 where nothing bends the normal or no meters are read). Path tracing hands it to the grain
 // remover with the surface's colour, so the bump map's shading is kept as the texture is: traced, it came only as
-// grain, which the grain remover smoothed away (Fei'Yin's rock). View space in; `face` the true face.
-uint relief_marked(uint n,float3 at,float3 sn,float3 rn,float3 face) {
+// grain, which the grain remover smoothed away (Fei'Yin's rock). View space in; `face` the true face. `lit`: the meters'
+// light at the bent normal, which shade() has read already (the same point, face and normal: not read again).
+uint relief_marked(uint n,float3 at,float3 sn,float3 rn,float3 face,float3 lit) {
  if(water_size.w<.5) return n;
  uint q=128;
  [branch] if(bounce.x>.5 && any(rn!=sn)) {
   const float3 p=mul(float4(at,1),view_to_world).xyz,f=normalize(mul(float4(face,0),view_to_world).xyz);
   const float3 w=float3(.2126,.7152,.0722);
   const float s=dot(bounce_read(p,normalize(mul(float4(sn,0),view_to_world).xyz),f).rgb,w);
-  const float r=dot(bounce_read(p,normalize(mul(float4(dot(rn,face)<0 ? face : rn,0),view_to_world).xyz),f).rgb,w);
+  const float r=dot(lit,w);
   if(s>1e-4 && r>1e-4) q=uint(clamp(round(128+127*log2(r/s)),1,255));
  }
  return (n&0xFFE1FFC3u)|((q&15)<<2)|((q>>4)<<17);
@@ -452,7 +455,7 @@ OwnOut ps_sun_own(OwnVertex o) {
    added=v.color.rgb*own_color.rgb*saturate(dot(m,tl*2-1))*soft;
   } else added=own_view.y>.5 ? v.color.rgb*own_color.rgb*max(fndl,0) : v.add*soft*relief;
  }
- OwnOut r; float3 shadowed; r.color=shade(v,visibility,shadowed,added,false,float4(m,bump && mapped ? 1 : 0),rn);   // (never a cut-out: state() picks it for alpha_mode != 1 only)
+ OwnOut r; float3 shadowed,met_rn; r.color=shade(v,visibility,shadowed,added,false,float4(m,bump && mapped ? 1 : 0),rn,met_rn);   // (never a cut-out: state() picks it for alpha_mode != 1 only)
  r.term=float4(receives || adds ? max(r.color.rgb-shadowed,0) : 0,r.color.a);
  [branch] if(own_view.x>.5) {   // sun only: our light alone (no ambient, other light or lamps), fogged toward black
   float4 texel=(!bump && material.z<.5) ? float4(.5,.5,.5,1) : base_map.Sample(sampler0,v.uv);
@@ -497,7 +500,7 @@ OwnOut ps_sun_own(OwnVertex o) {
  if(water_size.z>1.5) deep=-2;
  else if(water_size.z>.5 && deep<.05) { own_colour=0; deep=-1; }
  const uint3 q=uint3(saturate(own_colour)*255+.5);
- r.lamps=uint2(q.x|(q.y<<8)|(q.z<<16)|(uint(saturate(v.fog)*255+.5)<<24),relief_marked(fog_marked(oct16(rn)),v.view_at,sn,rn,n));
+ r.lamps=uint2(q.x|(q.y<<8)|(q.z<<16)|(uint(saturate(v.fog)*255+.5)<<24),relief_marked(fog_marked(oct16(rn)),v.view_at,sn,rn,n,met_rn));
  // (where it is a target: a ground layer blends it by its alpha, and leaves the alpha under it. A solid piece's alpha
  // (water.w) says how deep under the zone's water it lies, 0 for dry, as the root of its 64th, 253 255ths at most:
  // path tracing's water mirror goes by it, look_bounce.hlsl; 2 255ths at least where it rounds to any. 1: the game's own
@@ -1249,6 +1252,9 @@ bool SceneryRenderer::render(const SceneRegistry &scene,const SceneryTarget &tar
         if(labels && s.blend && !rigid && sun_ && sun_own_ && (s.label.kind || s.label.roughness || tile || mapped)) {
             if(auto *surface_pso=state(target.color,target.depth,s,o.reverse_cull,bias,rigid,true,true)) {
                 c.layer={1,float(r_->frame%65536),0,0};
+                // All it writes is the true face, the finish and (by its alpha) which pixels: none of them takes the
+                // meters' light or the water, so this draw skips those reads.
+                c.bounce.x=0; c.water.z=0; c.water_size.w=0;
                 const auto again=r_->upload(sizeof c,256);
                 if(again.cpu) {
                     memcpy(again.cpu,&c,sizeof c);

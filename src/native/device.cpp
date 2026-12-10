@@ -790,31 +790,9 @@ namespace xi12::native
 			frame_limit.in_world = environment_installed_ && environment_.light() && environment_.light()->player;
 			long frame_player = -1;   // the local player's entity index (smooth motion's cutscene stall help) and entity (cutscenes)
 			uintptr_t frame_entity = 0;
-			if (environment_installed_ && environment_.players().user_handle) {
-				const auto &p = environment_.players();
-				const auto *entries = reinterpret_cast<const uintptr_t *>(p.entries);
-				const auto valid = [&](uint32_t index, uint32_t id) {
-					const auto entity = index < p.limit ? entries[index] : 0;
-					return entity && *reinterpret_cast<const uint32_t *>(entity + p.entity_id) == id &&
-						(*reinterpret_cast<const uint32_t *>(entity + p.entity_flags) & p.valid_bit);
-				};
-				// Your character: in the world the control handle names it (the user handle a stale one), but a talk or a
-				// cutscene hands that handle to the event's NPC; so it is taken only outside events and only as a player
-				// character, and found again by its server id (kept across zones) when its index changes.
-				if (!GameTime::in_event())
-					for (const auto handle : {p.user_handle, p.control_handle}) {
-						const auto id = *reinterpret_cast<const uint32_t *>(handle + p.handle_id);
-						const auto index = *reinterpret_cast<const uint32_t *>(handle + p.handle_index);
-						if (id && GameTime::player_index(index) && valid(index, id)) { player_id_ = id; player_index_ = index; break; }
-					}
-				if (player_id_ && !valid(player_index_, player_id_))
-					for (uint32_t i = 0; i < p.limit; ++i)
-						if (GameTime::player_index(i) && valid(i, player_id_)) { player_index_ = i; break; }
-				if (player_id_ && valid(player_index_, player_id_)) {
-					frame_player = long(player_index_);
-					frame_entity = entries[player_index_];
-				}
-			}
+			uint32_t player_index = 0;
+			if (environment_installed_ && (frame_entity = environment_.local_entity(&player_index)))
+				frame_player = long(player_index);
 			invisible_step(frame_entity);
 			look_frame_end();
 			hitch_frame_end(r_.frame - 1, r_.frame_times.get());   // (present counted the frame on)
@@ -6320,7 +6298,6 @@ namespace xi12::native
 		VrPad vr_pad_;
 		PadSearch pad_search_;
 		GameTime game_time_;
-		uint32_t player_id_ = 0, player_index_ = 0;   // your character as last named outside an event (Present)
 		// Your character's Invisible (invisible_step): its body, the frame the game last drew it (and that draw's colour)
 		// and the frame XIris drew it in the game's place; while Invisible, the frame and time its body was first missed.
 		struct {

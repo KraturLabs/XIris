@@ -288,6 +288,7 @@ uint64_t sun_missing_frame_=0; LONGLONG sun_missing_tick_=0;   // the frame (and
 uint64_t sun_rays_seen_[3]{}, sun_rays_link_=0;   // the helper's sun passes, rays and cut-out candidates at the last log line
 uint64_t sun_scene_frame_=0;   // the scene frame they were sent for (the helper traces each picture with its own)
 uint64_t sun_link_=0;          // the link (helper) the transport serves: a new one starts it afresh
+uint64_t sun_opened_link_=0;   // the link whose first pictures the helper has opened (until then the game's light stays)
 const char *sun_why_="";       // why the last frame had no sun pass (one log line at each change)
 uint64_t sun_frames_=0, sun_logged_frame_=0;
 // Our own sun light where look_sun_frame last decided it: SunOwnOff (not asked for), SunOwnOn (in use), or refused
@@ -2310,7 +2311,7 @@ void helper_after_hand_off(const look::Slot &slot) {
 int effect_scope_=0;                                   // inside the game's effect dispatch (effect_order_dispatch)
 // Path tracing and the true picture (version 34) light every pixel of ours themselves, so what the game's effects added
 // is laid over their light: the picture before effects goes to the generation's own "before" texture (where it has one;
-// else into the colour, as before), and a frame without effects takes its copy at the hand-off.
+// else into the colour, as before). A frame without effects takes no copy: its colour is that picture.
 uint64_t effects_before_frame_=0, effects_seen_frame_=0, effects_views_generation_=0;
 UINT effects_before_srv_=UINT_MAX, effects_rtv_=UINT_MAX;
 uint32_t effects_masked_=0, effects_handoffs_=0;   // hand-offs with a mask drawn, of all, since the last line
@@ -2517,7 +2518,7 @@ void helper_round_trip() {
         flush_ui();
         r_.ensure_open();
         if (r_.frame_times) r_.frame_times->gpu_mark(r_.list,FrameTimes::HandoffBegin);
-        if (look_traced_wanted()) look_effects_before(false);   // (no effect this frame: the picture as it is now)
+        // (Path tracing, no effect this frame: no copy into "before"; the colour is the picture, look::TracedBefore unset.)
         effects_mask_pass();   // (before the colour is overwritten: it holds the picture before the effects)
         r_.transition(world_picture_->res,world_picture_->state,D3D12_RESOURCE_STATE_COPY_SOURCE);
         D3D12_RESOURCE_STATES colour=D3D12_RESOURCE_STATE_COMMON;
@@ -3370,6 +3371,14 @@ bool look_sun_frame(const SceneRegistry &scene,const DirectX::XMFLOAT3 &eye,cons
         sun_light_view_[0]=d.x*v._11+d.y*v._21+d.z*v._31;
         sun_light_view_[1]=d.x*v._12+d.y*v._22+d.z*v._32;
         sun_light_view_[2]=d.x*v._13+d.y*v._23+d.z*v._33;
+    }
+    // A helper's first pictures: it opens them after it says it is ready, and NVIDIA's own start with them takes
+    // seconds. Nothing of ours can come back before that, so the game's own light stays until then: our scenery drawn
+    // for our light with no light yet was a dull picture between the two. (The casters above are sent meanwhile; later
+    // pictures of the same helper, a new size or DLSS mode, open in a fraction of a second and are not waited for.)
+    if (sun_opened_link_!=link.serial()) {
+        if (!link.acknowledged(helper_tex_.generation)) { sun_state("waiting for the helper to open its first pictures"); return false; }
+        sun_opened_link_=link.serial();
     }
     into.init(r_,into.slices());   // (VR's eyes: two slices)
     // Our own light needs its shaders (they fail on their own, keeping today's sun) and its surface picture.

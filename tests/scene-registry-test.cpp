@@ -18,6 +18,7 @@
 #include "effect_coordinates.hpp"
 #include "vr_cursor_discovery.hpp"
 #include "lamps.hpp"
+#include "memory_reader.hpp"
 #include "material_maps.hpp"
 #include "xi.hpp"
 #include <cstdio>
@@ -71,6 +72,51 @@ void *map_image(const char *path) {
     return memory;
 }
 int main(int argc,char **argv) {
+    {   // The lamp registry's reader (memory_reader.hpp): a stretch of memory is kept whole, so a read that runs
+        // downward through it, as a data file's list of resources does, asks Windows a few times, not once a page; the
+        // answers are what asking every time gives.
+        const size_t page=4096;
+        auto *block=static_cast<uint8_t *>(VirtualAlloc(nullptr,16*page,MEM_RESERVE|MEM_COMMIT,PAGE_READWRITE));
+        CHECK(block!=nullptr);
+        const auto at=[&](unsigned n) { return reinterpret_cast<uintptr_t>(block)+n*page; };
+        unsigned asked=0;
+        {   // one stretch, read from its last page down to its first
+            MemoryReader reader;reader.asked=&asked;
+            for(int n=15;n>=0;--n) CHECK(reader(at(unsigned(n))+8,48));
+            CHECK(asked==2);                                    // the asked page, then the allocation from its start
+            CHECK(reader(at(15)+page-48,48) && !reader(at(15)+page-48,49) && asked==2);   // up to the stretch's end, not past it
+        }
+        DWORD old=0;
+        CHECK(VirtualProtect(block+8*page,page,PAGE_NOACCESS,&old));   // now three stretches: pages 0-7, 8, 9-15
+        {
+            MemoryReader reader;reader.asked=&asked;asked=0;
+            CHECK(reader(at(15)+8,48) && asked==4);             // the asked page, then the three stretches up to its own
+            for(int n=14;n>=9;--n) CHECK(reader(at(unsigned(n))+8,48));
+            CHECK(asked==4);
+            CHECK(!reader(at(8)+8,48) && asked==5);             // the page no one may read
+            CHECK(!reader(at(9)-8,48));                         // a read that starts in it
+            CHECK(!reader(at(8)-8,48) && asked==8);             // a read that runs into it (its own stretch found: two questions)
+            for(int n=7;n>=0;--n) CHECK(reader(at(unsigned(n))+8,48));
+            CHECK(reader(at(8)-48,48) && asked==8);             // pages 0-7 known whole by then
+            CHECK(!reader(0,48) && asked==8);                   // no pointer: no question
+        }
+        CHECK(VirtualProtect(block+8*page,page,PAGE_READWRITE,&old));
+        for(unsigned n=0;n<16;n+=2) CHECK(VirtualProtect(block+n*page,page,PAGE_READONLY,&old));   // sixteen stretches
+        {   // more stretches than are worth walking: that allocation's pages are kept as Windows answers, as before
+            MemoryReader reader;reader.asked=&asked;asked=0;
+            auto *wide=static_cast<uint8_t *>(VirtualAlloc(nullptr,40*page,MEM_RESERVE|MEM_COMMIT,PAGE_READWRITE));
+            CHECK(wide!=nullptr);
+            for(unsigned n=0;n<40;n+=2) CHECK(VirtualProtect(wide+n*page,page,PAGE_READONLY,&old));   // forty stretches
+            const auto wide_at=[&](unsigned n) { return reinterpret_cast<uintptr_t>(wide)+n*page; };
+            CHECK(reader(wide_at(39)+8,48) && asked==1+MemoryReader::kMostStretches);   // walked, then given up
+            CHECK(reader(wide_at(37)+8,48) && asked==2+MemoryReader::kMostStretches);   // one question a page from then on
+            CHECK(reader(wide_at(39)+8,48) && asked==2+MemoryReader::kMostStretches);   // (what was answered is kept)
+            CHECK(reader(at(15)+8,48) && asked==2+MemoryReader::kMostStretches+1+15);   // another allocation: the fifteen stretches below its page
+            VirtualFree(wide,0,MEM_RELEASE);
+        }
+        VirtualFree(block,0,MEM_RELEASE);
+        { MemoryReader reader;reader.asked=&asked;asked=0;CHECK(!reader(at(3)+8,48) && asked==1); }   // memory the game has freed
+    }
     {   // The zone's water: an object's level from its flags word, the map from above, its boxes.
         CHECK(scene_view_water_level(0)==0.f && scene_view_water_level(0xFC00003Fu)==0.f);   // (the bits beside the level)
         CHECK(scene_view_water_level((uint32_t(1997)&0xFFFFFu)<<6)==1997.f/256 && scene_view_water_level((uint32_t(-512)&0xFFFFFu)<<6)==-2.f);
