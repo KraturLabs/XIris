@@ -34,6 +34,10 @@ class LookLink {
         // over it by their alpha, as their colours blend. The lamp surface cannot blend. A slice per view, as the sun
         // pictures (the right eye's set holds the same texture).
         Microsoft::WRL::ComPtr<ID3D12Resource> paint;
+        // Path tracing, with the paint (version 51): the game's sky round the eye, six faces of look::sky_face pixels (a
+        // cube's, D3D's order) in the colour's format, render targets: the sky draws the game makes each frame drawn again
+        // into each (Device::sky_cube_draws). One for both views (the right eye's set holds the same texture).
+        Microsoft::WRL::ComPtr<ID3D12Resource> sky;
         // Frame generation (version 40), flat, when the generation asks (Generation::before's bit 8): the helper's made
         // frame, the result's size and format, unordered access (null: none).
         Microsoft::WRL::ComPtr<ID3D12Resource> between;

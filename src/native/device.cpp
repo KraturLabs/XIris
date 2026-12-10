@@ -3904,6 +3904,8 @@ namespace xi12::native
 		HRESULT STDMETHODCALLTYPE DrawPrimitive(D3DPRIMITIVETYPE type, UINT start, UINT prims) override
 		{
 			if (flame_copy_draws([&] { DrawPrimitive(type, start, prims); })) return D3D_OK;
+			if (sky_cube_draws([&] { DrawPrimitive(type, start, prims); }, stream_vertices(start, index_count(type, prims)), streams_[0].stride,
+			                   index_count(type, prims))) return D3D_OK;
 #ifdef XI12_SCENE_DEBUG
 			env_audit_native(prims);
 #endif
@@ -3958,6 +3960,8 @@ namespace xi12::native
 		HRESULT STDMETHODCALLTYPE DrawIndexedPrimitive(D3DPRIMITIVETYPE type, UINT min_vertex, UINT vertices, UINT start, UINT prims) override
 		{
 			if (flame_copy_draws([&] { DrawIndexedPrimitive(type, min_vertex, vertices, start, prims); })) return D3D_OK;
+			if (sky_cube_draws([&] { DrawIndexedPrimitive(type, min_vertex, vertices, start, prims); }, stream_vertices(UINT(base_vertex_) + min_vertex, vertices),
+			                   streams_[0].stride, vertices)) return D3D_OK;
 #ifdef XI12_SCENE_DEBUG
 			env_audit_native(prims);
 #endif
@@ -4007,6 +4011,7 @@ namespace xi12::native
 		HRESULT STDMETHODCALLTYPE DrawPrimitiveUP(D3DPRIMITIVETYPE type, UINT prims, const void *data, UINT stride) override
 		{
 			if (flame_copy_draws([&] { DrawPrimitiveUP(type, prims, data, stride); })) return D3D_OK;
+			if (sky_cube_draws([&] { DrawPrimitiveUP(type, prims, data, stride); }, static_cast<const uint8_t *>(data), stride, index_count(type, prims))) return D3D_OK;
 #ifdef XI12_SCENE_DEBUG
 			env_audit_native(prims);
 #endif
@@ -4054,6 +4059,8 @@ namespace xi12::native
 			D3DFORMAT ifmt, const void *data, UINT stride) override
 		{
 			if (flame_copy_draws([&] { DrawIndexedPrimitiveUP(type, min_index, num_vertices, prims, idx, ifmt, data, stride); })) return D3D_OK;
+			if (sky_cube_draws([&] { DrawIndexedPrimitiveUP(type, min_index, num_vertices, prims, idx, ifmt, data, stride); },
+			                   data ? static_cast<const uint8_t *>(data) + size_t(min_index) * stride : nullptr, stride, num_vertices)) return D3D_OK;
 #ifdef XI12_SCENE_DEBUG
 			env_audit_native(prims);
 #endif

@@ -13,7 +13,7 @@
 #include <windows.h>
 
 namespace xi12::look {
-constexpr uint32_t magic = 0x4B4F4F4C, version = 50;   // 32: the effects mask; 33: the true picture; 34: path tracing; 35: each area's fog; 36: the air, the painted colours' dial; 37: the sky's rings; 38: which surfaces mirror, lamp halos, still water; 39: path tracing and streaks in the eyes; 40: frame generation; 41: its answer on a fence of its own ("<mapping>-between"); 42: FSR; 43: FSR frame generation; 44: AMD's Ray Regeneration; 45: sun capabilities; 46: a cave's light; 48: no shared fences under Wine (cpu_fences, look_relay.hpp); 49: DLSS 5; 50: each lamp's own body (lamp_own)   // 'LOOK'; the parked ray role's block has its own magic
+constexpr uint32_t magic = 0x4B4F4F4C, version = 51;   // 32: the effects mask; 33: the true picture; 34: path tracing; 35: each area's fog; 36: the air, the painted colours' dial; 37: the sky's rings; 38: which surfaces mirror, lamp halos, still water; 39: path tracing and streaks in the eyes; 40: frame generation; 41: its answer on a fence of its own ("<mapping>-between"); 42: FSR; 43: FSR frame generation; 44: AMD's Ray Regeneration; 45: sun capabilities; 46: a cave's light; 48: no shared fences under Wine (cpu_fences, look_relay.hpp); 49: DLSS 5; 50: each lamp's own body (lamp_own); 51: the game's sky round the eye   // 'LOOK'; the parked ray role's block has its own magic
 enum : LONG { Starting = 0, Ready = 1, Failed = 2, Stopped = 3 };
 constexpr DWORD exit_other_version = 4;   // the helper's exit code when this block is another XIris version's
 constexpr DWORD exit_dll_missing = 6;     // ... when one of its graphics DLLs could not be loaded (main.cpp; xiris-helper.log names it)
@@ -86,6 +86,9 @@ inline void nr_model_size(const Generation &g, uint32_t &width, uint32_t &height
     width = (g.result_width * part[0] / part[1] + 1) & ~1u, height = (g.result_height * part[0] / part[1] + 1) & ~1u;   // (even)
 }
 inline uint32_t generation_upscaler(const Generation &g) { return g.before & GenerationFsr ? UpscalerFsr : UpscalerDlss; }
+// The game's sky round the eye (version 51, path tracing's, with the paint: "sky"): six faces of this many pixels square,
+// a cube's in D3D's order, in the colour's format; Slot::traced_flags' TracedSkyRound says it holds this frame's sky.
+constexpr unsigned sky_face = 256;
 constexpr unsigned max_between = 3;   // made frames between two at most (4x)
 // Frame generation's "do not show the made frames" ("<mapping>-fgskip", version 41, a shared buffer made with the link):
 // the helper clears its first byte before each job's evaluates and NVIDIA sets it (OutputDisableInterpolation); then
@@ -177,6 +180,7 @@ enum : uint32_t { TracedBefore = 1,      // the generation's "before" picture is
                   TracedWaterDepth = 32,  // (47) XIris's own water: the alpha of each pixel's own colour (the generation's paint)
                                           // says how deep under the zone's water our scenery lies there, 0 for dry, as
                                           // the root of its 64th; the water's mirror (Slot::water) lies on it
+                  TracedSkyRound = 64,    // (48) the generation's "sky" holds the sky the game drew this frame, every way
                   TracedSkyShift = 8, TracedClosedShift = 16 };
 enum : uint32_t { TracedBounce = 0,      // the dial on light that reaches a pixel by a bounce (bounce light's strength)
                   TracedBounces,         // 1: the first bounce ends in the light meters; 2, 3: that many bounces traced through

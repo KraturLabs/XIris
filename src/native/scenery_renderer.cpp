@@ -100,14 +100,26 @@ float water_deep(float3 view_at) {   // how far under the water's level a point 
  return deep;
 }
 // The sea the game draws past the water it marks (water_sheets, WaterSheets: the height of its sheet over each 4 units'
-// square, 1e30 none): whether a point lies under such a sheet, or within 2 hundredths over it (Kazham's mud lies 0.02
-// under its sea's sheet).
+// square, 1e30 none): how much of the four squares round a point (by nearness to their middles) have a sheet, and how
+// far over the highest of those sheets the point lies (+y is down; under it: below 0). A point under such a sheet, or
+// within 2 hundredths over it (Kazham's mud lies 0.02 under its sea's sheet), where over half the squares round it have
+// one, is the sea's.
 Texture2D<float> sea_sheets : register(t39);
-bool under_sea_sheet(float3 view_at) {
+float sea_sheet_near(float3 view_at, out float over) {
  const float3 at=mul(float4(view_at,1),view_to_world).xyz;
- const float2 cell=floor((at.xz-water_sheets.xy)/4);
- if(water_sheets.z<=0 || any(cell<0) || any(cell>=water_sheets.zw)) return false;
- return at.y>sea_sheets.Load(int3(cell,0))-.02;
+ over=1e30;
+ if(water_sheets.z<=0) return 0;
+ const float2 c=(at.xz-water_sheets.xy)/4-.5, c0=floor(c), f=c-c0;
+ float share=0,level=1e30;
+ [unroll] for(int i=0;i<4;++i) {
+  const int2 cell=int2(c0)+int2(i&1,i>>1);
+  if(any(cell<0) || any(cell>=int2(water_sheets.zw))) continue;
+  const float l=sea_sheets.Load(int3(cell,0));
+  if(l>1e29) continue;
+  share+=(i&1 ? f.x : 1-f.x)*(i>>1 ? f.y : 1-f.y); level=min(level,l);
+ }
+ over=level-at.y;
+ return share;
 }
 )"
 #include "look_bounce_read.inc"
@@ -358,7 +370,16 @@ OwnOut ps_sun_own(OwnVertex o) {
  // The zone's water over this pixel: how deep under it this point lies (0: dry).
  float deep=0;
  bool sea=false;   // under the game's own sea beyond the water it marks: its surface whole, the game's picture of it under the mirror, at any depth (a bed a hair under the level came in only partly, a straight line at the marked water's edge; the deeper bed by the pier showed its own colour, and the step between them was a line across the sea: Kazham)
- [branch] if(water.z>0) { deep=water_deep(v.view_at); sea=under_sea_sheet(v.view_at); }
+ // The marked water by the sea takes the depth that gives the sea's whole mirror (look_bounce.hlsl: all of it from 0.4
+ // deep) as it nears the sea, over half a square from its squares and a fifth of a unit of height over its sheet: where
+ // Valkurm's beach slopes under its sea's sheet, and where the sheet's squares end by the mangroves, the beach's shallow
+ // water (a sixth of the mirror) met the sea's (all of it) in a line.
+ [branch] if(water.z>0) {
+  deep=water_deep(v.view_at);
+  float over; const float share=sea_sheet_near(v.view_at,over);
+  sea=share>.5 && over<.02;
+  if(!sea && deep>0) deep=max(deep,.4*saturate(2*share)*(1-smoothstep(.02,.22,over)));
+ }
  // It receives the light where the game's own light here is the zone's (plain: either directional light; bump: its one).
  const bool receives=shadow_flags.y>.5 && (shadow_flags.z>.5 || (!bump && shadow_flags.w>.5));
  const float3 cs=diffuse.rgb*shadow_flags.z+diffuse2.rgb*shadow_flags.w;   // the game's celestial colour (tinted)
