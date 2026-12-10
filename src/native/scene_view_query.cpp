@@ -171,7 +171,9 @@ const char *discover_scene_view_layout(ClientText text,SceneViewLayout &out) {
        l.pool_list_count_field+4!=rd<uint8_t>(list_init+8)) return "view distance / camera / pool field relationships unresolved";
     out=l; return nullptr;
 }
-bool scene_view_native_members(uintptr_t list,uintptr_t pool,uint32_t count,uint32_t stride,std::vector<uint8_t> &out) {
+namespace {
+// `readable`: the snapshot's own region cache, or the uncached question for the inspection build's one-off compare.
+template<class Readable> bool native_members(Readable &&readable,uintptr_t list,uintptr_t pool,uint32_t count,uint32_t stride,std::vector<uint8_t> &out) {
     if(!stride) return false;
     std::vector<uint8_t> members(count,list?0:1);
     if(list) {
@@ -185,6 +187,10 @@ bool scene_view_native_members(uintptr_t list,uintptr_t pool,uint32_t count,uint
         }
     }
     out=std::move(members);return true;
+}
+}
+bool scene_view_native_members(uintptr_t list,uintptr_t pool,uint32_t count,uint32_t stride,std::vector<uint8_t> &out) {
+    return native_members(readable,list,pool,count,stride,out);
 }
 bool scene_view_snapshot(uintptr_t owner,const SceneViewLayout &l,uintptr_t pool,uint32_t count,uint32_t stride,SceneViewGrid &out,const char **why) {
     const auto fail=[why](const char *reason) { if(why) *why=reason; return false; };
@@ -234,7 +240,7 @@ bool scene_view_snapshot(uintptr_t owner,const SceneViewLayout &l,uintptr_t pool
                             const auto list_index=lists.insert(native_list,uint32_t(next.lists.size()+1));
                             if(list_index.second) {
                                 SceneViewList list;list.source=native_list;
-                                if(!scene_view_native_members(native_list,pool,count,stride,list.members)) return fail("a camera list outside the placement pool");
+                                if(!native_members([&](uintptr_t a,size_t n) { return memory.contains(a,n); },native_list,pool,count,stride,list.members)) return fail("a camera list outside the placement pool");
                                 next.lists.push_back(std::move(list));
                             }
                             c.list=list_index.first;

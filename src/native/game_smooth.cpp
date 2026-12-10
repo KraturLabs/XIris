@@ -10,6 +10,7 @@
 // `n` = ceil(s / 1.05) times by `sig` = s / n, and its per-60th easing factor k becomes 1 - (1 - k)^sig. "Native" is the
 // game's default 30 frames a second, 2 60ths a frame: counters and pulses the game counts per frame keep native's cadence.
 #include "game_smooth.hpp"
+#include "guarded_read.hpp"
 #include "game.hpp"
 #include <windows.h>
 #include <algorithm>
@@ -249,11 +250,6 @@ float event_move_step(EventPace &p, double s, double move) {
 }
 struct EventClock { uintptr_t runner = 0; uint32_t frame = 0; uint64_t seen = 0; uint16_t cursor = 0; float pos[3] = {}; int32_t stalls = 0; float value = 0; };
 EventClock g_event_clocks[64];
-bool readable(uintptr_t a, size_t n) {
-    MEMORY_BASIC_INFORMATION m;
-    return a && VirtualQuery(reinterpret_cast<const void *>(a), &m, sizeof m) && m.State == MEM_COMMIT &&
-           !(m.Protect & (PAGE_NOACCESS | PAGE_GUARD)) && a + n <= uintptr_t(m.BaseAddress) + m.RegionSize;
-}
 float event_move_value(uintptr_t runner) {
     const float base = g_event_step;
     if (!(base > 0) || !runner) return base;
@@ -267,9 +263,10 @@ float event_move_value(uintptr_t runner) {
     uint16_t cursor = 0, index = 0;
     uintptr_t actor = 0;
     float pos[3] = {};
-    const bool ok = readable(runner, 0x264) && (std::memcpy(&cursor, reinterpret_cast<const void *>(runner + 0x256), 2),
-        std::memcpy(&index, reinterpret_cast<const void *>(runner + 2), 2), actor = u32(runner + 0x260), actor) &&
-        readable(actor + 0x140, sizeof pos) && (std::memcpy(pos, reinterpret_cast<const void *>(actor + 0x140), sizeof pos), true);
+    uint8_t head[0x264];   // the runner up to its actor
+    const bool ok = read_guarded(runner, head, sizeof head) && (std::memcpy(&cursor, head + 0x256, 2),
+        std::memcpy(&index, head + 2, 2), std::memcpy(&actor, head + 0x260, sizeof actor), actor) &&
+        read_guarded(actor + 0x140, pos, sizeof pos);
     if (!clock) {
         clock = empty ? empty : stale;
         if (!clock) return base;
@@ -433,7 +430,8 @@ int32_t __cdecl wind_gust_step(uintptr_t env) {
 enum : uint8_t { W, S, N, Reset, EntArrive, EntDec, EntRot, Trail, EventMoveKind, NativeReal, EventTimer, MoveS, EffectsKind };
 float gravity_step(uintptr_t actor) {   // your character's gravity, every frame; arms the ground sweep's reach
     const float s = g_move_real ? float(g_frame.s) : float(g_frame.w);
-    const bool grounded = actor > 0x10000 && readable(actor + 0xF4, 4) && *reinterpret_cast<const float *>(actor + 0xF4) == 0;
+    float fall = 1;
+    const bool grounded = read_guarded(actor + 0xF4, &fall, 4) && fall == 0;
     g_ground_reach = (g_move_real && grounded && s > 0 && s < float(kNative)) ? float(kNative) / s : 1.f;
     return s;
 }
