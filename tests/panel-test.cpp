@@ -341,13 +341,16 @@ int main() {
     CHECK(std::filesystem::is_directory(characters));
     // Nothing shows and nothing is sent before anyone logs in.
     CHECK(frame() == nullptr && sent.empty());
+    CHECK(!character_applied());   // (the look is XIris's start look until someone has)
     // A change before login applies, and is not the character's. At login: the start values first (so that change is
     // gone, as it is at the next start), then only what is not so already (sharpen 0.5 is; the renderer reports 0.500),
     // never what is not a setting.
     CHECK(command("cel on") == 1);
     write(characters / L"Zulu.txt", "dlss=2\nsharpen=0.5\nbogus=1\nworld=abc\n");
     CHECK(command("character Zulu") == 1);
+    CHECK(!character_applied());   // (named, their settings not sent yet)
     CHECK(frame() == nullptr);
+    CHECK(character_applied());
     CHECK(sent == (std::vector<std::string>{ "cel on", "defaults", command("dlss", "2") }));
     // A name that cannot be a file's is refused.
     CHECK(command("character ../Zulu") == 0 && command("character ") == 0);

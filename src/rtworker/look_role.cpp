@@ -4497,6 +4497,12 @@ int Helper::run() {
     }
     InterlockedIncrement(&c_->heartbeat);
     InterlockedExchange(&c_->state, Ready);
+    {   // Started with the game, ahead of the look that will use DLSS (LookLink::nvidia_early): NVIDIA's own start now,
+        // while nobody waits for it. Not when pictures are already published: their opening starts it, as ever.
+        wchar_t early[4]{};
+        if (GetEnvironmentVariableW(L"XI12_NGX_EARLY", early, 4) == 1 && early[0] == L'1' && !read64(c_->published) && ngx_up() && log())
+            fprintf(log_, "ngx: started ahead of the first pictures\n"), fflush(log_);
+    }
     const HANDLE waits[2] = {wake_, owner_};
     int code = 0;
     for (;;) {

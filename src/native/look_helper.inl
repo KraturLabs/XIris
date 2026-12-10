@@ -221,6 +221,14 @@ uint32_t helper_upscaler_=UpscalerDlss;         // ... and the upscaler it names
 uint32_t helper_framegen_by_=UpscalerDlss;      // ... and who makes its frame generation's frames (DLSS or FSR)
 DXGI_FORMAT helper_format_=DXGI_FORMAT_UNKNOWN;
 uint32_t helper_serial_=0;                      // the last "helper on|mark" acted on
+// The helper started with the game (helper_start_note.hpp; native.helper_with_game = 0: never): the note as read at the
+// first frame and as last written, the look's answer waiting to be written once it has stood for a second, and whether
+// this game's helper was started ahead of any look that wants it.
+HelperStartNote helper_note_, helper_note_next_;
+bool helper_note_read_=false;
+unsigned helper_note_frames_=0;
+bool helper_wanted_once_=false, helper_ahead_=false, helper_ahead_tried_=false;
+unsigned helper_ahead_unwanted_=0;              // frames a logged-in character's look has not wanted a helper started ahead
 bool helper_rearm_=false;                       // a new try asked for after a failure
 unsigned helper_auto_tries_=0;                  // new tries made unasked since the last one asked for (three at most)
 ULONGLONG helper_dead_since_=0;                 // when the helper was first seen stopped (GetTickCount64; 0: it is not)
@@ -2044,11 +2052,45 @@ void helper_frame_end(const LookOptions &want) {
             log("native: look helper: a new try");
         }
     }
-    if (want.helper && link.state()==LookLink::Off) {
+    // A character's look arrives only at login. Where the last game here used the helper (helper-start.txt) it is
+    // started now, with the game, and NVIDIA's own part with it: both are then over before the character is in the
+    // world, and the light comes on with the first frames there instead of seconds later.
+    if (!helper_note_read_) { helper_note_read_=true; helper_note_=helper_note_next_=read_helper_start_note(helper_note_file()); }
+    if (want.helper) helper_wanted_once_=true;
+    static const bool with_game=cfg_int("native.helper_with_game",1)!=0;
+    const bool ahead=with_game && helper_note_.helper && !want.helper && !helper_wanted_once_ && !helper_ahead_tried_;
+    if ((want.helper || ahead) && link.state()==LookLink::Off) {
         static const unsigned debug=cfg_int("d3d12_debug")?1u:0u;
+        link.nvidia_early(ahead && helper_note_.nvidia);
+        if (ahead) {
+            helper_ahead_=helper_ahead_tried_=true;
+            log("native: look helper: started with the game, ahead of the look (the last game here used it%s: helper-start.txt)",
+                helper_note_.nvidia ? ", and NVIDIA's part" : "");
+        }
         link.start(r_.dev,r_.own_fence(),helper_dir()+L"\\xiris-helper.exe",debug,nvidia_dir());
     }
     if (link.state()!=LookLink::Off) link.poll();
+    // Started ahead, and the character now logged in does not want it (two seconds of frames with their settings in): it
+    // goes, without a wait (nothing was ever handed to it), so nobody holds its video memory for nothing. A look that
+    // wants it later starts it as before.
+    if (helper_ahead_ && !helper_wanted_once_) {
+        helper_ahead_unwanted_=panel::character_applied() ? helper_ahead_unwanted_+1 : 0;
+        if (helper_ahead_unwanted_>=120) {
+            helper_ahead_=false;
+            log("native: look helper: started ahead, but this character's look does not use it: stopped");
+            link.stop(0);
+            helper_sr_logged_=helper_sun_logged_=helper_between_logged_=look::PartOff;
+        }
+    }
+    // The note for the next game: what a look that is known to be the player's wants (one that wants the helper, or a
+    // logged-in character's; before login and after a logout the start look says nothing), once it has stood a second.
+    if (want.helper || panel::character_applied()) {
+        const HelperStartNote now{want.helper,want.helper && helper_nvidia_wanted(want)};
+        if (!(now==helper_note_next_)) { helper_note_next_=now; helper_note_frames_=0; }
+        else if (helper_note_frames_<60 && ++helper_note_frames_==60 && !(now==helper_note_)) {
+            if (write_helper_start_note(helper_note_file(),now)) helper_note_=now;
+        }
+    }
     if (link.state()!=LookLink::Off) {   // one log line when the helper's DLSS or sun state changes
         long state; unsigned result;
         link.sr_status(state,result);
@@ -2885,6 +2927,12 @@ bool dlss5_on(const LookOptions &want) const {
     if (!dlss5_world_) dlss5_world_=environment_installed_ && environment_.light() && environment_.light()->player;
     return want.dlss5 && dlss5_world_ && !(stereo_.mode || stereo_.producer.configured()) && !*dlss5_why();
 }
+// NVIDIA's part of the helper as this look wants it: DLSS (Ray Reconstruction comes with it), its frame generation,
+// DLSS 5. For helper-start.txt: a wrong yes costs an unseen start of it at the title screen, a wrong no the 2 s at login.
+bool helper_nvidia_wanted(const LookOptions &want) const {
+    return (want.dlss && want.upscaler!=UpscalerFsr) || (framegen_on(want) && want.framegen_by!=UpscalerFsr) || want.dlss5;
+}
+static std::wstring helper_note_file() { return dll_dir()+L"\\helper-start.txt"; }
 // Frame generation's makers, the same way. NVIDIA's cannot run here: DLSS cannot (dlss_impossible), NVIDIA's frame
 // generation file is missing, or NGX would not start it this session (no frame generation on this card: an RTX 40 or newer
 // makes it; told by a failure before NGX said how many frames it makes, kept for the session).
@@ -3561,6 +3609,8 @@ bool look_sun_frame(const SceneRegistry &scene,const DirectX::XMFLOAT3 &eye,cons
     return true;
 }
 void helper_teardown() {   // after the renderer's wait_idle
+    // (Started ahead and never wanted, with no logged-in character to say so: not started ahead next time.)
+    if (helper_ahead_ && !helper_wanted_once_ && write_helper_start_note(helper_note_file(),{})) helper_note_={};
     if (helper_frames_) log("native: look helper: %llu frames wanted it, %llu handed off",static_cast<unsigned long long>(helper_frames_),
         static_cast<unsigned long long>(helper_handoffs_));
     helper_drop();

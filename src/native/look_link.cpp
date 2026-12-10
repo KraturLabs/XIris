@@ -194,11 +194,13 @@ bool LookLink::start(ID3D12Device *dev, ID3D12Fence *own, const std::wstring &ex
         // The helper's alone: copied into its environment, then cleared (no later child of the game inherits it).
         SetEnvironmentVariableW(L"XI12_LOOK_TIMES", times_ ? L"1" : nullptr);
         SetEnvironmentVariableW(L"XI12_FSR_FG", fsr_framegen_.empty() ? nullptr : fsr_framegen_.c_str());
+        SetEnvironmentVariableW(L"XI12_NGX_EARLY", nvidia_early_ ? L"1" : nullptr);
         const BOOL created = CreateProcessW(exe.c_str(), command.data(), nullptr, nullptr, FALSE, CREATE_NO_WINDOW | CREATE_SUSPENDED,
                                             nullptr, nullptr, &startup, &process);
         const DWORD error = GetLastError();
         SetEnvironmentVariableW(L"XI12_LOOK_TIMES", nullptr);
         SetEnvironmentVariableW(L"XI12_FSR_FG", nullptr);
+        SetEnvironmentVariableW(L"XI12_NGX_EARLY", nullptr);
         if (!created) {
             hr = HRESULT_FROM_WIN32(error);
             missing_ = error == ERROR_FILE_NOT_FOUND || error == ERROR_PATH_NOT_FOUND;
@@ -671,14 +673,14 @@ void LookLink::test_hold(bool hold) {
         InterlockedExchange(&control_->test_hold, hold ? 1 : 0);
 }
 
-void LookLink::stop() {
+void LookLink::stop(DWORD wait_ms) {
     if (state_ == Off)
         return;
     if (state_ != Dead && control_ && process_ && WaitForSingleObject(process_, 0) == WAIT_TIMEOUT) {
         InterlockedExchange(&control_->stop, 1);
         SetEvent(wake_);
         DWORD code = STILL_ACTIVE;
-        if (WaitForSingleObject(process_, 1000) == WAIT_OBJECT_0)
+        if (WaitForSingleObject(process_, wait_ms) == WAIT_OBJECT_0)
             GetExitCodeProcess(process_, &code);
         uint64_t jobs;
         double mean, max;
