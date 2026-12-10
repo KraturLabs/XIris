@@ -74,6 +74,7 @@ static std::vector<std::string> pages() {
     std::vector<std::string> list = { "top" };
     for (const xi12::panel::Tab &t : xi12::panel::tabs()) if (t.word != "lighting") list.push_back(t.word);
     for (const xi12::panel::Tab &t : xi12::panel::subtabs()) list.push_back(t.word);
+    list.push_back("effect_lights");   // (Effect Lighting's own window)
     return list;
 }
 static ImDrawData *frame() {
@@ -287,6 +288,26 @@ int main() {
         CHECK(has("experimental", v, "water") && !has("surfaces", v, "water") && command("water", "1") == "water on" &&
               command("water", "0") == "water off" && remembered("water"));
         CHECK(has("light", v, "bounce_lamp_strength") && find(rows("light", v), "bounce_lamp_strength").indent == 0);
+        // Effect Lighting: its switch and the button to its window on the Light tab; each group's strength, whose effects
+        // light, its range and most lights in the window, greyed with the switch off.
+        {
+            const Values v = { { "ready", "1" }, { "sun", "1" }, { "sun_own", "1" }, { "state_rt", "yes" }, { "lamps_own", "1" },
+                               { "effect_light", "1" } };
+            CHECK(has("light", v, "effect_light") && !has("light", v, "spell_light") && !has("light", v, "spell_most"));
+            std::string opened;
+            for (const Row &r : rows("light", v))
+                if (r.kind == Kind::Button && r.act) r.act([&](const std::string &k, const std::string &x) { opened += k + "=" + x; }, [](const std::string &) {});
+            CHECK(opened == "effect_window=1");
+            Values fx_off = v;
+            fx_off["effect_light"] = "0";
+            for (const char *k : { "spell_light", "ability_light", "skill_light", "monster_light", "pet_light", "item_light", "craft_light",
+                                   "weapon_light", "effect_mine", "effect_players", "effect_others", "spell_reach", "spell_most" }) {
+                CHECK(has("effect_lights", v, k) && !find(rows("effect_lights", v), k).off && find(rows("effect_lights", fx_off), k).off);
+                CHECK(remembered(k) && !command(k, "1").empty());
+            }
+            CHECK(command("effect_light", "0") == "lamps effects off" && command("ability_light", "0.5") == "lamps abilities 0.500" &&
+                  command("effect_others", "0") == "lamps fromothers off");
+        }
         // Enhanced Sun & Moon Lighting: a switch under shadow maps alone, on under ray tracing whatever was saved (nothing
         // greyed for it there); Shadow Strength only under shadow maps with it off.
         CHECK(!has("light", v, "sun_own") && !has("light", v, "sun_strength"));
@@ -367,6 +388,20 @@ int main() {
     CHECK(command("character Juno") == 1);
     frame();
     CHECK(sent == (std::vector<std::string>{ "defaults", command("bounce_lamp_strength", "0") }));
+    // Spell & Ability Lighting saved before Effect Lighting's groups (format 3) stays the strength of each group it covered;
+    // Weapon Glow Lighting stays its own. From format 4 Spells is Spells alone.
+    write(characters / L"Juno.txt", "format=3\nspell_light=0.5\nweapon_light=2\n");
+    command("character Zulu"), frame(), sent.clear();
+    CHECK(command("character Juno") == 1);
+    frame();
+    CHECK(sent == (std::vector<std::string>{ "defaults", command("spell_light", "0.5"), command("ability_light", "0.5"),
+        command("skill_light", "0.5"), command("monster_light", "0.5"), command("pet_light", "0.5"), command("craft_light", "0.5"),
+        command("weapon_light", "2") }));
+    write(characters / L"Juno.txt", "format=4\nspell_light=0.5\n");
+    command("character Zulu"), frame(), sent.clear();
+    CHECK(command("character Juno") == 1);
+    frame();
+    CHECK(sent == (std::vector<std::string>{ "defaults", command("spell_light", "0.5") }));
     // Another character: the start values first, then theirs.
     sent.clear();
     write(characters / L"Yuki.txt", "aniso=4\n");
@@ -404,9 +439,9 @@ int main() {
     sent.clear();
     CHECK(command("fps") == 1);
     CHECK(frame() != nullptr);
-    CHECK(read(characters / L"Yuki.txt") == "format=3\naniso=4\nshow_fps=1\n" && sent.empty());
+    CHECK(read(characters / L"Yuki.txt") == "format=4\naniso=4\nshow_fps=1\n" && sent.empty());
     command("fps");
-    CHECK(frame() == nullptr && read(characters / L"Yuki.txt") == "format=3\naniso=4\nshow_fps=0\n");
+    CHECK(frame() == nullptr && read(characters / L"Yuki.txt") == "format=4\naniso=4\nshow_fps=0\n");
     // Settings from the chat (issue 80): sent as their rows send them and kept for the character, the panel left shut. A
     // tab's word alone still opens the panel on it; anything else after a setting's word is no setting.
     sent.clear();
@@ -431,7 +466,7 @@ int main() {
     CHECK(restarted("Yuki", { "preset high", "preset off" }) && renderer["sun"] == "0" && renderer["lamps_far"] == "3");
     CHECK(restarted("Yuki", { "preset low", "preset off", "preset ultra" }) && renderer["sun"] == "1" && renderer["lamps_far"] == "5");
     CHECK(command("character Vega") == 1);   // (no settings yet: Off alone leaves the start values under it)
-    CHECK(restarted("Vega", { "preset off" }) && read(characters / L"Vega.txt") == "format=3\ntraced=0\nsun=0\n" && renderer["lamps_far"] == "2");
+    CHECK(restarted("Vega", { "preset off" }) && read(characters / L"Vega.txt") == "format=4\ntraced=0\nsun=0\n" && renderer["lamps_far"] == "2");
     // Path tracing from the chat is the Lighting choice's: the sun on, shadow maps off, path tracing on.
     sent.clear();
     CHECK(command("pt on") == 1);
