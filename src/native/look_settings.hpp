@@ -382,7 +382,7 @@ struct LookOptions {
     // `hdr_peak` nits (0: the screen's own, as Windows has it; else 200 to 10000), the sun's or moon's share on lit surfaces
     // at `hdr_sun` times and the open sky at `hdr_sky` times (1 to 3; 1: as the game draws them).
     uint32_t hdr = 0;
-    float hdr_white = 0.f, hdr_peak = 0.f, hdr_sun = 1.5f, hdr_sky = 1.5f;
+    float hdr_white = 200.f, hdr_peak = 0.f, hdr_sun = 1.5f, hdr_sky = 1.5f;
     // The frame limit, XIris's own (game_time.cpp; outside the master switch as vsync): 0 off, 1 the screen (with vsync the
     // screen holds it; else a little under its refresh), or 20 to 1000 frames a second; and behind other windows (0 as in
     // front, else 5 to 1000). Out of the world the game is never run faster than 60.

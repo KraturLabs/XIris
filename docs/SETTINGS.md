@@ -67,6 +67,7 @@ greyed with Lighting Off, and keeps its level under it.
 | Upscaling | Upscaler: Automatic (DLSS where it runs, else FSR), NVIDIA DLSS or AMD FSR; its modes: Off (at first start), DLAA (FSR: Native AA), Quality, Balanced, Performance; Reduce Particle Ghosting; Frame Generation and its Frame Generator: NVIDIA's (2x on RTX 40 and newer, 3x and 4x on RTX 50, with NVIDIA Reflex on while it runs) or AMD's FSR (2x, on any card). Without G-Sync the frames shown follow the screen's refresh, so frame generation holds the game at the refresh divided by 2, 3 or 4 (82.5 FPS at 2x on a 165 Hz screen), whatever Max FPS says |
 | Effects | Volumetric lighting, ground mist, weather-based fog, god rays; the game's distant glows and lamp glow cards; Cel Shading (off at start): inked outlines with their strength, width, detail lines and distance, and flat shading with its number of tones |
 | Diagnostics | Every diagnostic view (the light's parts, GI's probes, where no sky is seen, the shadow check, motion and depth, generated frames), light sources, material map coverage, and switches for comparing. Each turns on what it needs while it shows and puts it back after; they reset at every start |
+| Experimental | Trials, off at first: Flame-First Lamps, Water, DLSS 5, and HDR (while Windows' HDR is on for the screen: menus, chat and names at Brightness (Paper White), 200 nits at first start or Windows' own SDR content brightness; Peak Brightness; Sunlight and Sky Brightness) |
 | VR | XIris VR's headset: VR DLSS, lens edge optimization, Spacewarp, VR render scale, the menu panel, names and the camera. Greyed when you play flat |
 
 With XIris Graphics on, the lighting chosen determines which settings can run. Ray Tracing and Path Tracing always run
@@ -115,7 +116,7 @@ XIris needs no settings file. For problem solving, a text file `xiris.ini` besid
 | `backend` | `d3d12` (default), `native` | `native` hands the game Windows' own Direct3D 8, to compare. |
 | `native.vsync` | `0` (default), `1` | Vertical sync from the first frame. |
 | `native.hdr` | `0` (default), `1` | HDR output from the first frame, while Windows' HDR is on for the screen. |
-| `native.hdr_white` | `0` (default: Windows' own), or 80 to 480 | HDR's Paper White in nits: where the game's white goes. |
+| `native.hdr_white` | `200` (default), `0` for Windows' own, or 80 to 480 | HDR's Brightness (Paper White) in nits: where the game's white goes. |
 | `native.hdr_peak` | `0` (default: the screen's own), or 200 to 10000 | HDR's Peak Brightness in nits: the most XIris lighting's highlights reach. |
 | `native.hdr_sun` | `1` to `3` (default `1.5`) | HDR's Sunlight Brightness: sunlit and moonlit surfaces at this many times the game's light, shadows as they are (`1`: as the game draws it). With XIris lighting. |
 | `native.hdr_sky` | `1` to `3` (default `1.5`) | HDR's Sky Brightness: the open sky at this many times the game's (`1`: as the game draws it). With XIris lighting. |

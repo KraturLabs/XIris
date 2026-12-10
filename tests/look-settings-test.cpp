@@ -1592,10 +1592,10 @@ int main() {
         }, [](const std::string &) {});
         CHECK(read.aniso == 1 && read.sharpen == 0.25f && read.sun_tilt == 10.f && read.ao_bodies == 1);
     }
-    {   // HDR output: off at start and outside the master; its switch, Paper White's range (0: Windows' own, else 80 to
-        // 480 nits), the values list, the description and the ini keys.
+    {   // HDR output: off at start and outside the master; its switch, Paper White's range (200 nits at start; 0: Windows'
+        // own, else 80 to 480 nits), the values list, the description and the ini keys.
         const LookOptions start = look_start();
-        CHECK(start.hdr == 0 && start.hdr_white == 0.f && start.hdr_peak == 0.f && start.hdr_sun == 1.5f && start.hdr_sky == 1.5f &&
+        CHECK(start.hdr == 0 && start.hdr_white == 200.f && start.hdr_peak == 0.f && start.hdr_sun == 1.5f && start.hdr_sky == 1.5f &&
               LookOptions{}.hdr == 0);
         LookOptions w = start;
         CHECK(look_apply_command(w, "hdr on") && w.hdr == 1 && look_apply_command(w, "hdr white 250") && w.hdr_white == 250.f);

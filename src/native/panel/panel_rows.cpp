@@ -231,22 +231,6 @@ std::vector<Row> display(const C &c) {
     return {
         toggle("vsync", "V-Sync", "Waits for the screen's refresh, so the picture never tears. Usually on with G-Sync; "
             "Max FPS still sets the rate.").vr_why("In VR: the headset sets the pace"),
-        toggle("hdr", "HDR", "Sends the picture as HDR when Windows' HDR is on for this screen (Settings > System > Display). "
-            "Menus, chat and names stay at Paper White, as on an ordinary screen. XIris lighting (sun, lamps, path tracing) and the "
-            "game's spells, fires and glows can shine brighter, up to Peak Brightness."),
-        state(c.is("state_hdr", "sdr screen") ? "Windows' HDR is off for this screen: the picture stays as before."
-            : c.is("state_hdr", "failed") ? "This screen refused HDR: the picture stays as before." : ""),
-        choice("hdr_white", "Paper White", { { 0, "Windows' Setting" }, { 100, "100 nits" }, { 150, "150 nits" }, { 200, "200 nits" },
-            { 250, "250 nits" }, { 300, "300 nits" }, { 400, "400 nits" } }, "How bright white is: menus, chat and the game's own "
-            "whites. Windows' Setting follows the SDR content brightness slider in Windows' HDR settings.").indent(1).off(!c.on("hdr")),
-        choice("hdr_peak", "Peak Brightness", { { 0, "Screen's Own" }, { 400, "400 nits" }, { 600, "600 nits" }, { 800, "800 nits" },
-            { 1000, "1000 nits" }, { 1500, "1500 nits" }, { 2000, "2000 nits" } }, "How bright the world's brightest light may get: "
-            "sunlit stone, lamps, the sun's glare. Screen's Own uses the peak your screen reports to Windows; set it lower if "
-            "highlights look harsh, higher if they look clipped.").indent(1).off(!c.on("hdr")),
-        slider("hdr_sun", "Sunlight Brightness", 100, 300, PCT, 100, "How bright sunlit and moonlit surfaces get in HDR, against the "
-            "game's own. Shadows stay as they are. 100%: as the game draws it.").indent(1).off(!c.on("hdr")),
-        slider("hdr_sky", "Sky Brightness", 100, 300, PCT, 100, "How bright the sky gets in HDR, against the game's own. "
-            "100%: as the game draws it.").indent(1).off(!c.on("hdr")),
         choice("fps_limit", "Max FPS", { { 0, "Unlimited" }, { 1, "Match Display" }, { 30, "30" }, { 60, "60" }, { 90, "90" },
             { 120, "120" }, { 144, "144" }, { 165, "165" }, { 240, "240" }, { 360, "360" } }, std::string("Caps the frame rate; the game "
             "keeps its normal speed at any rate. Match Display: the refresh rate with V-Sync, a little under it without "
@@ -624,6 +608,24 @@ std::vector<Row> experimental(const C &c) {
         slider("dlss5_sky", "DLSS 5 on the Sky", 0, 100, PCT, 100, "How much of its change the sky takes. Lower: a calmer sky.").off(nr_off).step(5).vr_why("Not in VR").any_card(),
         toggle("dlss5_lights", "Keep Bright Lights", "Flames, glows and the bright cores of spells stay as XIris draws them.").off(nr_off).vr_why("Not in VR").any_card(),
         toggle("dlss5_compare", "Compare: Left Half Without DLSS 5", "A check: the left half of the picture is shown without DLSS 5. Not remembered.").off(nr_off).check().vr_why("Not in VR").any_card(),
+        // HDR: any card, any lighting, and with XIris graphics off too (rows() greys none of it for those).
+        toggle("hdr", "HDR (Trial)", "Not finished. Sends the picture as HDR when Windows' HDR is on for this screen (Settings > "
+            "System > Display). Menus, chat and names stay at Brightness (Paper White). XIris lighting (sun, lamps, path tracing) "
+            "and the game's spells, fires and glows can shine brighter, up to Peak Brightness. Off: the picture as before.").any_card(),
+        state(c.is("state_hdr", "sdr screen") ? "Windows' HDR is off for this screen: the picture stays as before."
+            : c.is("state_hdr", "failed") ? "This screen refused HDR: the picture stays as before." : ""),
+        choice("hdr_white", "Brightness (Paper White)", { { 0, "Windows' Setting" }, { 100, "100 nits" }, { 150, "150 nits" },
+            { 200, "200 nits" }, { 250, "250 nits" }, { 300, "300 nits" }, { 400, "400 nits" } }, "How bright the whole picture is: "
+            "the game's whites, menus and chat. Sunlight, the sky, lamps and spells can shine brighter, up to Peak Brightness. "
+            "Windows' Setting follows the SDR content brightness slider in Windows' HDR settings instead.").indent(1).off(!c.on("hdr")).any_card(),
+        choice("hdr_peak", "Peak Brightness", { { 0, "Screen's Own" }, { 400, "400 nits" }, { 600, "600 nits" }, { 800, "800 nits" },
+            { 1000, "1000 nits" }, { 1500, "1500 nits" }, { 2000, "2000 nits" } }, "How bright the world's brightest light may get: "
+            "sunlit stone, lamps, the sun's glare. Screen's Own uses the peak your screen reports to Windows; set it lower if "
+            "highlights look harsh, higher if they look clipped.").indent(1).off(!c.on("hdr")).any_card(),
+        slider("hdr_sun", "Sunlight Brightness", 100, 300, PCT, 100, "How bright sunlit and moonlit surfaces get in HDR, against the "
+            "game's own. Shadows stay as they are. 100%: as the game draws it.").indent(1).off(!c.on("hdr")).any_card(),
+        slider("hdr_sky", "Sky Brightness", 100, 300, PCT, 100, "How bright the sky gets in HDR, against the game's own. "
+            "100%: as the game draws it.").indent(1).off(!c.on("hdr")).any_card(),
     };
 }
 
@@ -846,7 +848,6 @@ const std::unordered_map<std::string, std::vector<Section>> &layouts() {
             { "Path Tracing", { "traced_bounces", "traced_lamps", "traced_preset", "traced_regen" }, nullptr } } },
         { "display", {
             { "Screen", { "vsync", "show_fps", "fps_limit", ">fps_background", "world", "sharpen", "detail", "aniso", "cutscene_speed" }, nullptr },
-            { "HDR", { "hdr", ">hdr_white", ">hdr_peak", ">hdr_sun", ">hdr_sky" }, nullptr },
             { "Panel", { "panel_size", "panel_lang" }, nullptr } } },
         { "dlss", {
             { "Upscaling", { "upscaler", "dlss", "dlss_effects" }, nullptr },
@@ -860,7 +861,8 @@ const std::unordered_map<std::string, std::vector<Section>> &layouts() {
             { "Water", { "water" }, nullptr },
             { "DLSS 5", { "dlss5", ">dlss5_preset", ">dlss5_size", ">dlss5_look", ">dlss5_amount", ">dlss5_tone", ">dlss5_detail", ">dlss5_skin",
                           ">dlss5_keep", ">dlss5_colors", ">dlss5_brighten", ">dlss5_darken", ">dlss5_characters", ">dlss5_effects", ">dlss5_sky",
-                          ">dlss5_lights", ">dlss5_compare" }, nullptr } } },
+                          ">dlss5_lights", ">dlss5_compare" }, nullptr },
+            { "HDR", { "hdr", ">hdr_white", ">hdr_peak", ">hdr_sun", ">hdr_sky" }, nullptr } } },
         { "checks", {
             { "Views", { "@checks", "view", "traced_view", "ao_view", "lamps_balls", "material_check" }, nullptr },
             { "Time of Day", { "sun_stage", ">sun_hour", "sun_run", ">sun_day_minutes" }, nullptr },
@@ -1030,7 +1032,8 @@ std::vector<Row> rows(const std::string &tab, const Values &v) {
         const bool soft = r.key == "sun_soft" || r.key == "sun_size";
         const bool missing = features && ((soft && !(features & look::SunSoft))
             || (air && !(features & (maps ? look::MapShafts : look::RayShafts))));
-        const bool graphics_off = c.is("look", "0") && (from == "sun" || needs_own || from == "effects");
+        const bool hdr = r.key.rfind("hdr", 0) == 0;   // (HDR works with XIris graphics off too)
+        const bool graphics_off = c.is("look", "0") && !hdr && (from == "sun" || needs_own || from == "effects");
         const bool away = from == "vr" && !c.vr;   // (the VR tab outside the headset: shown, greyed)
         r.off = r.off || graphics_off || missing || (unavailable && from == "sun") || ((maps || unavailable) && needs_rays(r, from)) ||
             (needs_own && !r.any_card && (!lit || unavailable)) ||
