@@ -202,7 +202,9 @@ Vertex vs_main(Input v) {
 // game's own bump map (w 0). `lit_n`: the normal the meters are asked with, bent by the piece's relief (ps_sun_own's
 // rn; 0: the smooth one).
 float4 shade(Vertex v,float visibility,out float3 shadowed,float3 added,bool cutout,float4 own_bump,float3 lit_n) {
- float4 texel=(material.x<.5 && material.z<.5) ? float4(0,0,0,1) : base_map.Sample(sampler0,v.uv);
+ // A surface with no texture shows its painted colour, as Direct3D passes the colour on through a stage with none bound
+ // (device.cpp's rule): half white against the doubling below (2*texel.rgb); its alpha stays whole, as before.
+ float4 texel=(material.x<.5 && material.z<.5) ? float4(.5,.5,.5,1) : base_map.Sample(sampler0,v.uv);
  float3 face=cross(ddy(v.view_at),ddx(v.view_at)),swap=0,alone=0;   // (the slopes outside the branch)
  float inside=0,no_sky=0;
  [branch] if(bounce.x>.5) {
@@ -453,7 +455,7 @@ OwnOut ps_sun_own(OwnVertex o) {
  OwnOut r; float3 shadowed; r.color=shade(v,visibility,shadowed,added,false,float4(m,bump && mapped ? 1 : 0),rn);   // (never a cut-out: state() picks it for alpha_mode != 1 only)
  r.term=float4(receives || adds ? max(r.color.rgb-shadowed,0) : 0,r.color.a);
  [branch] if(own_view.x>.5) {   // sun only: our light alone (no ambient, other light or lamps), fogged toward black
-  float4 texel=(!bump && material.z<.5) ? float4(0,0,0,1) : base_map.Sample(sampler0,v.uv);
+  float4 texel=(!bump && material.z<.5) ? float4(.5,.5,.5,1) : base_map.Sample(sampler0,v.uv);
   const float3 alone=adds ? saturate(added) : !receives ? 0 : bump ? v.direct*saturate(dot(m,v.tangent_light*2-1))*visibility :
                      own_view.y>.5 ? saturate(v.color.rgb*cs*max(fndl,0)) : saturate(o.sun)*soft*relief;
   r.term.rgb=saturate(v.fog)*saturate(2*texel.rgb*alone);
@@ -472,7 +474,7 @@ OwnOut ps_sun_own(OwnVertex o) {
  // pixel by: the surface's own colour (its texture times its painted colour, half of what a light of 1 shows), the
  // fog's share, and the piece's smooth normal turned to the side the camera sees (sn), bent by the material maps or the
 // game's own bump map (rn).
- float3 own_colour=((!bump && material.z<.5) ? float3(0,0,0) : base_map.Sample(sampler0,v.uv).rgb)*v.color.rgb;
+ float3 own_colour=((!bump && material.z<.5) ? float3(.5,.5,.5) : base_map.Sample(sampler0,v.uv).rgb)*v.color.rgb;
  // The material maps' check: green where this texture has maps, red where the pack has none for it, over the picture and
  // over the own colour path tracing lights.
  if(maps.y>=3) {
@@ -530,7 +532,7 @@ CutOut ps_sun_cut(Vertex v) {
  card=dot(card,card)>0 ? normalize(card) : -normalize(v.view_at);
  if(dot(card,v.view_at)>0) card=-card;
  o.surface=uint2(asuint(v.clip_w),oct16(card));
- const float3 own_colour=((material.x<.5 && material.z<.5) ? float3(0,0,0) : base_map.Sample(sampler0,v.uv).rgb)*v.color.rgb;
+ const float3 own_colour=((material.x<.5 && material.z<.5) ? float3(.5,.5,.5) : base_map.Sample(sampler0,v.uv).rgb)*v.color.rgb;
  const uint3 q=uint3(saturate(own_colour)*255+.5);
  const float3 n=dot(v.view_n,v.view_n)>0 ? normalize(v.view_n) : float3(0,0,-1);
  // (the normal's bits 4 to 7 and 20 to 23 left clear: path tracing reads a target's flash there on every marked pixel,

@@ -72,8 +72,8 @@ struct ScenerySurface {
     MaterialLabel label;
     bool blend = false, two_sided = false, bump = false;
     // The water's surface (path tracing's water mirrors): a surface with no picture of its own, level at one height, in
-    // a model the game names as water (scenery_water_name). It is not seen in the picture (the water you see is the
-    // game's effect over the lake bed); it says where the water's surface is. `height`: that height; `box`: its extent on
+    // a model the game names as water (scenery_water_name), painted the water's colour (the
+    // sea in Mhaura and Selbina; under the game's effects in Bastok Markets); it says where the water's surface is. `height`: that height; `box`: its extent on
     // the ground (min x, min z, max x, max z); both in the model's own space.
     bool water = false;
     float height = 0, box[4]{};
