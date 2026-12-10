@@ -53,7 +53,7 @@ const uint8_t *replay_corners() {
     if (!replay_vertices_ || !replay_stride_) return nullptr;
     const size_t n=replay_type_==D3DPT_TRIANGLELIST ? size_t(replay_prims_)*3 : size_t(replay_prims_)+2,size=n*replay_stride_;
     if (size>sizeof replay_corners_) return nullptr;   // (no step's: a step's draws have 6 corners)
-    for (size_t k=0;k<size;k+=16) upload_read(replay_vertices_+k,replay_corners_+k,unsigned((std::min)(size-k,size_t(16))));
+    upload_copy(replay_vertices_,replay_corners_,size);
     return replay_corners_;
 }
 void replay_miss(const char *what) {

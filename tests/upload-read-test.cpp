@@ -27,6 +27,18 @@ int main() {
             std::memcpy(want, end, size);
             CHECK(std::memcmp(got, want, size) == 0);
         }
+    // upload_copy: every offset and a run of sizes up to a few lines, from a page's start and up to its unreadable end
+    for (unsigned at = 0; at < 64; ++at)
+        for (unsigned size = 0; size <= 300; size += (size < 70 ? 1 : 23)) {
+            uint8_t got[320]{}, want[320]{};
+            xi12::native::upload_copy(pages + at, got, size);
+            std::memcpy(want, pages + at, size);
+            CHECK(std::memcmp(got, want, size) == 0);
+            const uint8_t *end = pages + 4096 - size - at;
+            xi12::native::upload_copy(end, got, size);
+            std::memcpy(want, end, size);
+            CHECK(std::memcmp(got, want, size) == 0);
+        }
     std::printf("upload read: %s (streaming loads %s)\n", failed ? "FAILED" : "ok", xi12::native::streaming_loads() ? "used" : "not available");
     VirtualFree(pages, 0, MEM_RELEASE);
     return failed;
