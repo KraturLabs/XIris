@@ -3,6 +3,7 @@
 #include <algorithm>
 #include <cmath>
 #include <cstdint>
+#include <utility>
 #include <vector>
 
 // The zone's water from above: over each unit square of the world, the level of the water there. Made once a zone from
@@ -17,17 +18,29 @@ struct WaterMap {
     std::vector<float> level;               // row by row
     unsigned faces = 0, levels = 0;         // what it was made from: water faces, and how many different levels
     unsigned taken = 0;                     // squares whose faces gave no level, given the level of the water beside them
+    // Where one water runs over another (Bastok Markets' upper canal over the lower): the upper water's level, and the
+    // height down to which a point belongs to it (its bed and half a unit), each in 64ths of a unit as a signed 16 bits,
+    // low and high (0: one water only). Empty in a zone with none; `stacked` such squares.
+    std::vector<uint32_t> upper;
+    unsigned stacked = 0;
     bool empty() const { return level.empty(); }
     float at(float x, float z) const {
         const float cx = std::floor(x - origin_x), cz = std::floor(z - origin_z);
         if (level.empty() || cx < 0 || cz < 0 || cx >= float(width) || cz >= float(height)) return kNone;
         return level[size_t(cz) * width + size_t(cx)];
     }
+    float at(float x, float y, float z) const {   // the level over a point at height y (as the scenery's shader reads it)
+        const float lower = at(x, z);
+        if (lower == kNone || upper.empty()) return lower;
+        const uint32_t u = upper[size_t(std::floor(z - origin_z)) * width + size_t(std::floor(x - origin_x))];
+        return u && y < float(int16_t(u >> 16)) / 64 ? float(int16_t(u & 0xFFFF)) / 64 : lower;
+    }
 };
 
 // Each face over the squares it covers and those within a unit of it (corners of the square and of the squares
 // round it, tried against the face from above). Two levels over one square: the lower water's, so the higher one's bank
-// is not taken for its bed. Nothing where the faces span more than `limit` units either way (not a zone's water).
+// is not taken for its bed; and where the higher one lies more than a unit over it, the higher one's too, for what lies
+// no deeper than its bed (`upper`). Nothing where the faces span more than `limit` units either way (not a zone's water).
 // A level of 0 is also what an object says when it gives none (Valkurm's outer sea, 3.9 under its level-0 pieces: its
 // tint a hard line along the coast; Buburimu's, 20 under them; in Bastok Markets the lower canal's). So each body of
 // such squares (joined edge to edge) takes the level of the water it touches, the nearest first: entered where its bed
@@ -50,16 +63,18 @@ inline WaterMap water_map_build(const std::vector<SceneViewWater> &faces, int li
     map.width = int(wide), map.height = int(deep);
     map.level.assign(size_t(map.width) * map.height, WaterMap::kNone);
     std::vector<float> seen, unset(map.level.size(), WaterMap::kNone);   // (unset: a level-0 face's shallowest corner)
+    std::vector<float> high(map.level.size(), WaterMap::kNone), high_bed(map.level.size(), -WaterMap::kNone);   // the highest water's level and bed
     static constexpr float offsets[5]{-1.f, 0.f, 0.5f, 1.f, 2.f};
     for (const auto &f : faces) {
         const float ax = f.a.x - map.origin_x, az = f.a.z - map.origin_z, bx = f.b.x - map.origin_x, bz = f.b.z - map.origin_z,
                     cx = f.c.x - map.origin_x, cz = f.c.z - map.origin_z;
         const float d = (bz - cz) * (ax - cx) + (cx - bx) * (az - cz);
         if (std::fabs(d) < 1e-9f) continue;   // seen edge on from above
-        const auto inside = [&](float x, float z) {
-            const float u = ((bz - cz) * (x - cx) + (cx - bx) * (z - cz)) / d, v = ((cz - az) * (x - cx) + (ax - cx) * (z - cz)) / d;
-            return u >= -0.02f && v >= -0.02f && u + v <= 1.02f;
+        const auto uv = [&](float x, float z) {
+            return std::pair{((bz - cz) * (x - cx) + (cx - bx) * (z - cz)) / d, ((cz - az) * (x - cx) + (ax - cx) * (z - cz)) / d};
         };
+        const auto inside = [&](float x, float z) { const auto [u, v] = uv(x, z); return u >= -0.02f && v >= -0.02f && u + v <= 1.02f; };
+        const float low_y = (std::min)({f.a.y, f.b.y, f.c.y}), high_y = (std::max)({f.a.y, f.b.y, f.c.y});
         const int x0 = (std::max)(0, int(std::floor((std::min)({ax, bx, cx}))) - 2), x1 = (std::min)(map.width - 1, int(std::floor((std::max)({ax, bx, cx}))) + 1);
         const int z0 = (std::max)(0, int(std::floor((std::min)({az, bz, cz}))) - 2), z1 = (std::min)(map.height - 1, int(std::floor((std::max)({az, bz, cz}))) + 1);
         bool used = false;
@@ -77,12 +92,26 @@ inline WaterMap water_map_build(const std::vector<SceneViewWater> &faces, int li
                 }
                 float &level = map.level[size_t(z) * map.width + x];
                 level = level == WaterMap::kNone ? f.level : (std::max)(level, f.level);
+                const size_t i = size_t(z) * map.width + x;
+                const auto [u, v] = uv(float(x) + 0.5f, float(z) + 0.5f);   // the bed under the square's middle
+                const float bed = std::clamp(u * f.a.y + v * f.b.y + (1 - u - v) * f.c.y, low_y, high_y);
+                if (f.level < high[i]) high[i] = f.level, high_bed[i] = bed;
+                else if (f.level == high[i]) high_bed[i] = (std::max)(high_bed[i], bed);
             }
         if (!used) continue;
         ++map.faces;
         if (std::find(seen.begin(), seen.end(), f.level) == seen.end() && seen.size() < 4096) seen.push_back(f.level);
     }
     map.levels = unsigned(seen.size());
+    // shortcut: levels and beds past 511 units either way keep the lower water alone; widen the packing if one appears.
+    for (size_t i = 0; i < map.level.size(); ++i) {
+        const float split = high_bed[i] + 0.5f;
+        if (map.level[i] == WaterMap::kNone || !(high[i] < map.level[i] - 1) || std::fabs(high[i]) > 511 || std::fabs(split) > 511) continue;
+        if (map.upper.empty()) map.upper.assign(map.level.size(), 0);
+        map.upper[i] = uint32_t(uint16_t(int16_t(std::lround(high[i] * 64)))) | uint32_t(uint16_t(int16_t(std::lround(split * 64)))) << 16;
+        ++map.stacked;
+    }
+    high.clear(), high.shrink_to_fit(), high_bed.clear(), high_bed.shrink_to_fit();
     // The bodies of squares without a level of their own, and each one's shallowest bed.
     std::vector<uint32_t> body(map.level.size(), UINT32_MAX), front;
     std::vector<uint8_t> own, entered;   // a body: has a shore of its own at 0; has taken a level
