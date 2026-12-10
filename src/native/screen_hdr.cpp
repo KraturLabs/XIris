@@ -31,7 +31,8 @@ float sdr_white(const wchar_t *device) {
 // and the PQ curve (SMPTE ST 2084, 1 = 10 000 nits). `white`: paper white / 10 000.
 const char kShader[] = R"(
 // white, peak: paper white and the screen's brightest over 10000 nits; world: an HDR world at t1 (else 0), whose light is
-// shown where the picture is that world as the game copied it (times `tint`): the game drew nothing over it there.
+// shown where the picture is that world as the game copied it (cut at white, then times `tint`, which a fade lowers): the
+// game drew nothing over it there.
 cbuffer C : register(b0) { float3 tint; float white; float peak; float world_on; };   // (a float3 starts a 16-byte row)
 Texture2D<float4> picture : register(t0);
 Texture2D<float4> world : register(t1);
@@ -44,8 +45,8 @@ float4 ps_main(float4 pos : SV_Position) : SV_Target {
     float3 v = saturate(picture.Load(p).rgb);
     bool lit = false;
     if (world_on > 0) {   // (the copy rounds twice to 8 bits: within 1.5 steps is the same)
-        const float3 h = max(world.Load(p).rgb * tint, 0);
-        if (all(abs(saturate(h) - v) < 1.5 / 255)) { v = h; lit = true; }
+        const float3 h = max(world.Load(p).rgb, 0);
+        if (all(abs(saturate(saturate(h) * tint) - v) < 1.5 / 255)) { v = h * tint; lit = true; }
     }
     const float3x3 to2020 = {0.627404, 0.329283, 0.043313, 0.069097, 0.919540, 0.011362, 0.016391, 0.088013, 0.895595};
     float3 l = max(mul(to2020, pow(v, 2.2)) * white, 0);
