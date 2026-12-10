@@ -13,7 +13,7 @@ struct ReplayCopy {
     Image *picture=nullptr;
     float alpha=0;           // the texture factor's alpha (the picture's alpha)
     float fog=1, fog_colour[3]{};   // its fog (one factor: a screen-pixel draw's depth is its w), 1 none
-    ReplayVertex quad[6]{};  // its triangles in the picture's real pixels (a run's copies all the same)
+    ReplayVertex quad[6]{};  // its triangles in the picture's real pixels
 };
 struct ReplayStep {
     ReplayCopy copy;
@@ -27,6 +27,7 @@ struct ReplayStep {
 std::vector<ReplayStep> replay_steps_;
 ReplayCopy replay_copy_;     // the last copy, while held without its fan
 bool replay_copy_held_=false, replay_took_=false, replay_failed_=false;
+bool replay_mixed_=false;    // a held copy filled other texels of the picture than the one before it
 std::map<std::string,uint64_t> replay_why_;   // the draws that looked like a step and were not, by reason
 uint64_t replay_runs_=0, replay_steps_n_=0, replay_most_=0, replay_still_=0, replay_lost_=0;
 Microsoft::WRL::ComPtr<ID3D12RootSignature> replay_root_;
@@ -221,8 +222,10 @@ bool replay_take(bool into) {
     if (into && image_of(tex_[0])==world_picture_) {
         ReplayCopy c;
         if (const char *why=replay_copy(replay_corners(),c)) { replay_miss(why); replay_flush(); return false; }
-        // a run's copies all cover the same texels (outside them the picture keeps what it held before the run)
-        if (replay_held() && (c.picture!=replay_copy_.picture || memcmp(c.quad,replay_copy_.quad,sizeof c.quad))) replay_flush();
+        // A run binds one picture. Its copies may fill other parts of it (each song particle fills its own); the steps are
+        // drawn in the game's order all the same.
+        if (replay_held() && c.picture!=replay_copy_.picture) replay_flush();
+        if (replay_held()) for (UINT k=0;k<6 && !replay_mixed_;++k) replay_mixed_=memcmp(c.quad[k].pos,replay_copy_.quad[k].pos,sizeof c.quad[k].pos)!=0;
         if (!replay_held() && !replay_prepare(c.picture)) { replay_failed_=true; log("native: spell distortion: its passes could not be made; the game's draws instead"); return false; }
         replay_copy_=c; replay_copy_held_=true;
         return true;
@@ -444,14 +447,16 @@ void replay_flush() {
     std::vector<ReplayStep> steps; steps.swap(replay_steps_);
     replay_steps_.reserve(steps.capacity());
     bool dangling=replay_copy_held_;
-    replay_copy_held_=false;
+    const bool mixed=replay_mixed_;
+    replay_copy_held_=false; replay_mixed_=false;
     Image *w=world_picture_;
     if (!w || !w->res || !world_depth_ || !world_depth_->res) { replay_lost_+=steps.size(); return; }
     r_.ensure_open();
     ++replay_runs_; replay_steps_n_+=steps.size(); replay_most_=(std::max)(replay_most_,uint64_t(steps.size()));
-    // The steps that blend nothing go: their copies only fill the picture, which the next step's copy fills again. When the
-    // last is one, its copy is the run's dangling copy (unless a copy is held after it already, which follows it).
-    if (!steps.empty()) {
+    // The steps that blend nothing go, when every copy of the run fills the same texels: their copies only fill the
+    // picture, which the next step's copy fills again. When the last is one, its copy is the run's dangling copy (unless a
+    // copy is held after it already, which follows it).
+    if (!steps.empty() && !mixed) {
         if (steps.back().still && !dangling) { replay_copy_=steps.back().copy; dangling=true; }
         const size_t before=steps.size();
         steps.erase(std::remove_if(steps.begin(),steps.end(),[](const ReplayStep &x){ return x.still; }),steps.end());
