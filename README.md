@@ -35,12 +35,13 @@ Open the settings panel with `/xiris` in Ashita or `//xiris` in Windower. Under 
 - **Sun and moon shadows.** Buildings, foliage, fences and on-screen characters cast shadows that follow the time of day. Choose crisp or soft edges. Graphics cards without ray tracing use shadow maps automatically.
 - **Global illumination (GI):** Light bounces off walls and ground, brightens shaded areas and carries the colors of nearby surfaces. Skylight adds natural ambient lighting.
 - **Ray-traced lamps:** Lamps, lanterns and torches illuminate their surroundings and cast shadows instead of shining through walls. Missing lamp lights are restored, and glowing crystals, including Home Points, Waypoints, Ethereal Ingresses and Veridical Confluxes, can give off light in their own colour. Existing window lights are supported too.
-- **Spell and ability lighting:** Spells, job abilities, weapon skills and monster attacks cast colored light and shadows on nearby surfaces. This feature works, but is still being refined to look more natural.
+- **Effect Lighting:** Spells, job abilities, weapon skills, monster attacks, pets, items, crafting and glowing weapons cast colored light and shadows on nearby surfaces. A window of its own sets each kind's strength and whose effects give light (yours, other players', monsters' and NPCs'). This feature works, but is still being refined to look more natural.
 - **Ambient occlusion (AO):** Adds subtle shading where surfaces meet, such as corners, underneath objects and around character equipment.
 - **Day and night lighting:** Smooth sunrises and sunsets, moving shadows and adjustable nighttime darkness, while lamps retain their light.
 - **Atmospheric effects:** Volumetric lighting (light shafts), god rays, optional ground mist, weather-based fog and light halos.
 - **Extended light-effect draw distance:** Keeps lantern flames, glows and their fixtures visible farther away, rather than disappearing partway across a room or street.
-- **Scenery surface finishes.** With path-traced surface reflections enabled and shine set by the surface, XIris uses a built-in material table for identified opaque scenery. The game’s original bump maps still provide surface detail. A contributing material pack supplies its own roughness. On reviewed mixed textures, a built-in 32 × 32 grid gives each part its own finish. XIris matches the grid to the loaded artwork, including supported NextHD repaints. Cells without an assignment use the ordinary scenery rule. The standard table targets stock textures. For NextHD, copy the supplied `material-labels-NextHD.bin` over `material-labels.bin` beside `d3d8.dll` before starting the game. Restore the standard table from the download when switching back to stock.
+- **Scenery surface finishes.** With path-traced surface reflections enabled and shine set by the surface, XIris uses a built-in material table for identified opaque scenery. The game’s original bump maps still provide surface detail. A contributing material pack supplies its own roughness. On reviewed mixed textures, a built-in 32 × 32 grid gives each part its own finish. XIris matches the grid to the loaded artwork, including supported NextHD repaints. Cells without an assignment, and scenery the table does not name, stay matte. The standard table targets stock textures. For NextHD, copy the supplied `material-labels-NextHD.bin` over `material-labels.bin` beside `d3d8.dll` before starting the game. Restore the standard table from the download when switching back to stock.
+- **Shiny gear.** With path-traced surface reflections enabled, armour and helmets that the game makes shiny mirror their surroundings, tinted by the metal's own colour. Reflection Strength sets how much. Other clothing stays matte.
 - **Material map support:** Normal and roughness maps give surfaces such as stone, sand and wood more detail in how they respond to light and reflections. Material maps work with enhanced lighting, with or without path tracing. XIris doesn't include material maps yet: for now, you provide your own.
 
 Caves have their own brightness setting, Cave Brightness. XIris reads the game's own marker for which zones are caves, and path tracing runs in them too.
@@ -65,6 +66,7 @@ XIris supports both NVIDIA DLSS and AMD FSR. By default it uses DLSS where your 
 - **Upscaling:** Quality, Balanced and Performance modes render the world at a lower resolution and reconstruct it at full size to improve performance. FSR works on any Direct3D 12 graphics card, including NVIDIA, AMD and Intel.
 - **Frame Generation:** Creates additional frames between rendered frames. NVIDIA's supports 2x on the 40-series and newer, and 3x and 4x on the 50-series, with NVIDIA Reflex enabled to reduce latency. AMD's FSR Frame Generation supports 2x on any graphics card, so older NVIDIA cards and AMD and Intel cards can use frame generation too. The upscaler and the frame generator are chosen separately.
 - **Reduced particle ghosting:** Helps prevent moving spells, glows and particles from leaving trails. Not used while Ray Reconstruction is removing path tracing's grain.
+- **DLSS 5 (Trial):** On the Experimental tab, off by default. NVIDIA's DLSS 5 redoes the light and surfaces of the finished picture, after upscaling and before Frame Generation. XIris does not include NVIDIA's file for it, `nvngx_dlssnr.dll`, because NVIDIA has not released DLSS 5 to developers outside its partners. If you have that file, put it in the `xiris` folder beside `nvngx_dlss.dll` and restart the game. It needs an RTX 50 card. Without the file the switch is greyed and says why. Faces and Skin starts at 0 %, because DLSS 5's added skin detail does not suit the game's faces. XIris mixes DLSS 5's change onto its own picture, so you choose how much of it to take: a Preset (Faithful, Balanced, Strong), Keep XIris's Lighting (shadows and lamp light stay as XIris lit them), its colors, limits on brightening and darkening, how much characters, spells and the sky take, and DLSS 5 Quality (it works on a smaller picture, which is faster). Compare shows the left half of the picture without it. For those who want more, Amount goes to 200 % and Light and Color and Detail to 150 %, past NVIDIA's own ranges: above 100 % Amount works on everything but characters and needs XIris's lighting on, and it also strengthens what DLSS 5 gets wrong.
 
 Names and menus remain crisp because they are drawn separately from the reconstructed world. Upscaling and Frame Generation are off by default.
 
@@ -79,6 +81,7 @@ See [Settings](docs/SETTINGS.md) for more details.
 ## Requirements
 
 - Windows 10 or 11 and a Direct3D 12-compatible graphics card. Windows 10 should work but has not been tested.
+- Or Linux with Proton: see [XIris on Linux](docs/LINUX.md).
 - [Ashita v4](https://www.ashitaxi.com/) or [Windower 4](https://www.windower.net/). Windower support is newer and less extensively tested.
 - DirectX Raytracing Tier 1.1 support for the full enhanced lighting. Without it, sun and moon shadows come from shadow maps; GI, AO, ray-traced lamps and path tracing need ray tracing. Not required for playing with the original lighting.
 - A compatible NVIDIA graphics card for DLSS and NVIDIA Frame Generation. AMD FSR and FSR Frame Generation run on any Direct3D 12 graphics card, and path tracing runs with either.
@@ -137,6 +140,7 @@ To uninstall, close the game, remove `d3d8.dll`, `shader-cache.bin`, the `xiris`
 
 - [Settings](docs/SETTINGS.md)
 - [How it works](docs/HOW-IT-WORKS.md)
+- [XIris on Linux](docs/LINUX.md)
 - [Building from source](docs/BUILDING.md)
 - [Changelog](CHANGELOG.md)
 - [Report an issue](https://github.com/KraturLabs/XIris/issues)

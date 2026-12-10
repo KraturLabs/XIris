@@ -135,17 +135,25 @@ void one_upscaling_mode(Saved &s, double traced_dlss) {
     const bool pt = num(s, "traced") != 0 && (!has("sun") || num(s, "sun") != 0) && num(s, "sun_maps") == 0;
     if (pt && traced_dlss >= 1 && traced_dlss <= 4) s["dlss"] = text(traced_dlss);
 }
-bool read_into(const std::wstring &path, Saved &into) {
-    FILE *f = _wfopen(path.c_str(), L"r");
-    if (!f) return false;
-    char line[512];
+// A file from before Effect Lighting's groups (format 3 or older): Spell & Ability Lighting (spell_light) was the strength
+// of every effect but weapon glows, so each group it covered keeps it.
+void effect_groups(Saved &s) {
+    if (const auto it = s.find("spell_light"); it != s.end())
+        for (const char *k : { "ability_light", "skill_light", "monster_light", "pet_light", "craft_light" }) s.emplace(k, it->second);
+}
+// Settings as key=value lines (a file's, or a settings code's), into `into`: only remembered keys with numbers.
+void read_text(const std::string &lines, Saved &into) {
     int format = 1;
     bool lamps_gi_off = false;   // the switch Lamps & Torches in GI, now Lamp GI Intensity's 0 %
     double traced_dlss = 0;      // path tracing's own upscaling mode, before format 3
-    while (fgets(line, sizeof line, f)) {
-        const char *eq = std::strchr(line, '=');
-        if (!eq) continue;
-        std::string key(line, size_t(eq - line)), v(eq + 1);
+    for (size_t at = 0; at < lines.size();) {
+        size_t end = lines.find('\n', at);
+        if (end == std::string::npos) end = lines.size();
+        const std::string line = lines.substr(at, end - at);
+        at = end + 1;
+        const size_t eq = line.find('=');
+        if (eq == std::string::npos) continue;
+        std::string key = line.substr(0, eq), v = line.substr(eq + 1);
         v.resize(std::strcspn(v.c_str(), " \t\r\n"));
         double n;
         if (key == "format" && number(v, n)) { format = int(n); continue; }
@@ -156,10 +164,19 @@ bool read_into(const std::wstring &path, Saved &into) {
         if (key == "traced_dlss" && number(v, n)) traced_dlss = n;
         if (remembered(key) && number(v, n)) into[key] = v;
     }
-    fclose(f);
     if (lamps_gi_off) into["bounce_lamp_strength"] = "0";
     if (format < 2) from_older(into);
     if (format < 3) one_upscaling_mode(into, traced_dlss);
+    if (format < 4) effect_groups(into);
+}
+bool read_into(const std::wstring &path, Saved &into) {
+    FILE *f = _wfopen(path.c_str(), L"r");
+    if (!f) return false;
+    std::string body;
+    char b[4096];
+    for (size_t n; (n = fread(b, 1, sizeof b, f)) > 0;) body.append(b, n);
+    fclose(f);
+    read_text(body, into);
     return true;
 }
 void write_saved() {
@@ -168,7 +185,7 @@ void write_saved() {
     FILE *f = _wfopen(aside.c_str(), L"w");
     save_failed = !f;   // said in the panel
     if (!f) return;
-    fprintf(f, "format=3\n");   // (read_into: what an older file meant)
+    fprintf(f, "format=4\n");   // (read_into: what an older file meant)
     for (const auto &k : order())
         if (auto it = saved.find(k); it != saved.end()) fprintf(f, "%s=%s\n", k.c_str(), it->second.c_str());
     // written aside, then put in place: a game stopped halfway never leaves half a file
@@ -182,7 +199,9 @@ void load_saved(const std::string &name) {
 }
 
 // A change: sent at once; remembered unless it is a check or a slider still being dragged (remembered when let go).
+bool effects_open = false;   // Effect Lighting's own window (effects_window)
 void set(const std::string &key, const std::string &v, bool keep = true) {
+    if (key == "effect_window") { effects_open = true; return; }   // (its button on the Lighting tab)
     if (key == "panel_lang") {
         set_panel_lang(int(std::strtod(v.c_str(), nullptr)), true);
         values[key] = text(panel_lang_setting());
@@ -267,13 +286,25 @@ const std::vector<std::string> &others(ULONGLONG now) {
     std::sort(others_list.begin(), others_list.end());
     return others_list;
 }
-void copy_settings(const std::string &name) {
-    Saved s;
-    if (!read_into(character_file(name), s)) return;
+void use_settings(Saved s) {
     saved = std::move(s);
     write_saved();
     send("defaults");
     applied = false, next_try = 0, values_at = 0;
+}
+void copy_settings(const std::string &name) {
+    Saved s;
+    if (read_into(character_file(name), s)) use_settings(std::move(s));
+}
+// A settings code from someone else: their look, with this PC's own settings (frame rate, upscaling, VR) kept.
+bool import_code(const std::string &code) {
+    const std::string lines = from_code(code);
+    if (lines.empty()) return false;
+    Saved s;
+    read_text(lines, s);
+    for (const auto &[k, v] : saved) if (!shared(k)) s[k] = v;
+    use_settings(std::move(s));
+    return true;
 }
 // The settings an older panel (an add-on's) kept in `from`: each file that is not here yet comes over, once.
 void import_from(const std::wstring &from) {
@@ -328,6 +359,8 @@ void run(const std::string &words) {
         const int l = parse_lang_word(arg);
         if (l >= 0) set("panel_lang", text(l));
         else xi12::log("native: panel: unknown language '%s' (use auto, en, zh or ja)", arg.c_str());
+    } else if (words == "effects") {   // (the Lighting tab with Effect Lighting's own window)
+        open = true, effects_open = true, select_tab = tab_of("light"), select_sub = -1, values_at = 0;
     } else if (words == "recenter") {
         send("headset recenter");
     } else if (words == "mouse-file") {
@@ -612,6 +645,7 @@ float combo_width() {
     std::vector<std::string> pages = { "top" };
     for (const Tab &t : tabs()) if (t.word != "lighting") pages.push_back(t.word);
     for (const Tab &t : subtabs()) pages.push_back(t.word);
+    pages.push_back("effect_lights");
     for (const std::string &p : pages)
         for (const Row &r : rows(p, values))
             if (r.kind == Kind::Choice) {
@@ -721,6 +755,42 @@ void copy_row(ULONGLONG now) {
     if (character.empty()) return;
     ImGui::TextDisabled(tr("Settings for %s."), character.c_str());
     footer_end();
+    // A settings code to post online, and one from someone else: through the clipboard.
+    ImGui::SameLine();
+    if (ImGui::Button((std::string(tr("Share")) + "##xiris_share").c_str())) ImGui::SetClipboardText(to_code(saved, 3).c_str());
+    help(tr("Puts a settings code for your look on the clipboard, to post for others. Frame rate, upscaling, DLSS, frame generation and VR settings are left out."));
+    ImGui::SameLine();
+    // Import reads the clipboard only when Paste is pressed, keeps only the code's own settings (never other text that was
+    // copied), and shows them before anything changes.
+    static std::string pasted;
+    static bool no_code = false;
+    if (ImGui::Button((std::string(tr("Import")) + "##xiris_import").c_str())) pasted.clear(), no_code = false, ImGui::OpenPopup("##xiris_import");
+    help(tr("Takes a settings code someone posted: copy it, press Import, then Paste. Your frame rate, upscaling, DLSS, frame generation and VR settings are kept."));
+    footer_end();
+    if (ImGui::BeginPopup("##xiris_import")) {
+        if (pasted.empty()) {
+            ImGui::TextUnformatted(no_code ? tr("No XIris settings code on the clipboard.") : tr("Copy a settings code, then press Paste."));
+            if (ImGui::Button((std::string(tr("Paste")) + "##xiris_import").c_str())) {
+                const char *clip = ImGui::GetClipboardText();
+                const std::string lines = from_code(clip ? clip : "");
+                pasted.clear(), no_code = lines.empty();
+                if (!no_code) {
+                    pasted = "XIris:" + lines;
+                    std::replace(pasted.begin(), pasted.end(), '\n', ';');
+                    pasted.pop_back();   // (the last line's)
+                }
+            }
+        } else {
+            ImGui::PushTextWrapPos(ImGui::GetFontSize() * 30);
+            ImGui::TextUnformatted(pasted.c_str());
+            ImGui::PopTextWrapPos();
+            ImGui::Text(tr("Replace %s's settings with this code?"), character.c_str());
+            if (ImGui::Button((std::string(tr("Apply")) + "##xiris_import").c_str())) { import_code(pasted); ImGui::CloseCurrentPopup(); }
+        }
+        ImGui::SameLine();
+        if (ImGui::Button((std::string(tr("Cancel")) + "##xiris_import").c_str())) ImGui::CloseCurrentPopup();
+        ImGui::EndPopup();
+    }
     const auto &list = others(now);
     if (list.empty()) return;
     if (std::find(list.begin(), list.end(), copy_from) == list.end()) copy_from = list[0];
@@ -748,6 +818,7 @@ void copy_row(ULONGLONG now) {
     }
 }
 
+ImVec2 panel_right;   // (beside the panel's right edge: where Effect Lighting's window first opens)
 void panel_window(ULONGLONG now) {
     footer_right = footer_seen, footer_seen = 0;
     ImGui::SetNextWindowSize(ImVec2(560 * scale_now, 0), ImGuiCond_FirstUseEver);
@@ -825,6 +896,8 @@ void panel_window(ULONGLONG now) {
             }
             copy_row(now);
         }
+        if (!ImGui::GetCurrentWindow()->Hidden)   // (not on its measuring frames)
+            panel_right = ImVec2(ImGui::GetWindowPos().x + ImGui::GetWindowSize().x + 8 * scale_now, ImGui::GetWindowPos().y);
     }
     ImGui::End();
 }
@@ -833,6 +906,15 @@ constexpr ImGuiWindowFlags CORNER = ImGuiWindowFlags_NoTitleBar | ImGuiWindowFla
     ImGuiWindowFlags_NoCollapse | ImGuiWindowFlags_NoFocusOnAppearing | ImGuiWindowFlags_NoNav;
 // The FPS counter (panel fps): the game's frames over each half second, and under them what reaches the eye beside them,
 // as the renderer counts it: frame generation's frames (FG) or the headset's moved pictures (SW, spacewarp).
+// Effect Lighting's own window, from its button on the Lighting tab, while the panel is open.
+void effects_window() {
+    if (panel_right.x <= 0) return;   // (until the panel has been measured: it opens beside it)
+    ImGui::SetNextWindowSize(ImVec2(460 * scale_now, 0), ImGuiCond_FirstUseEver);
+    ImGui::SetNextWindowPos(panel_right, ImGuiCond_FirstUseEver);
+    const std::string title = std::string(tr("Effect Lighting")) + "###xiris_effects";
+    if (ImGui::Begin(title.c_str(), &effects_open, ImGuiWindowFlags_AlwaysAutoResize)) draw(rows("effect_lights", values));
+    ImGui::End();
+}
 void fps_window() {
     LARGE_INTEGER t;
     QueryPerformanceCounter(&t);
@@ -924,6 +1006,7 @@ ImDrawData *frame(unsigned width, unsigned height) {
     mouse_in(width, height);
     ImGui::NewFrame();
     if (open) panel_window(now);
+    if (open && effects_open && value("ready") == "1") effects_window();
     if (fps_on) fps_window();
     else fps_since = -1;
     if (!notice.empty()) notice_window(notice);

@@ -122,9 +122,10 @@ file(READ "${CMAKE_CURRENT_SOURCE_DIR}/../rtworker/look_bounce_read.hlsli" XI12_
 set_property(DIRECTORY APPEND PROPERTY CMAKE_CONFIGURE_DEPENDS "${CMAKE_CURRENT_SOURCE_DIR}/../rtworker/look_bounce_read.hlsli")
 file(CONFIGURE OUTPUT "${CMAKE_CURRENT_BINARY_DIR}/generated/look_bounce_read.inc" CONTENT "R\"xi12hlsl(${XI12_BOUNCE_READ})xi12hlsl\"\n" @ONLY)
 target_include_directories(d3d8to9 PRIVATE "${CMAKE_CURRENT_BINARY_DIR}/generated")
-# The motion picture's programs and our characters' skinning are compiled here with the Windows SDK's fxc and embedded:
-# Wine's own compiler cannot compile them (the statistics' buffer atomics, the skinning's doubles), and fxc makes the
-# same code Windows' d3dcompiler_47 makes at run time. The flags match the ones these programs had at run time.
+# The motion picture's programs, our characters' skinning and spells' haze steps are compiled here with the Windows SDK's
+# fxc and embedded: Wine's own compiler cannot compile the first two (the statistics' buffer atomics, the skinning's
+# doubles), the haze steps then cost no compile at a spell's first cast, and fxc makes the same code Windows'
+# d3dcompiler_47 makes at run time. The flags match the ones these programs had at run time.
 file(GLOB XI12_SDK_BINS LIST_DIRECTORIES true "C:/Program Files (x86)/Windows Kits/10/bin/10.*")
 list(SORT XI12_SDK_BINS ORDER DESCENDING)
 list(TRANSFORM XI12_SDK_BINS APPEND "/x64")
@@ -136,7 +137,9 @@ set(XI12_FXC_HEADERS)
 foreach(program "look_motion vs_full vs_5_0 kMotionVsFull /O3" "look_motion ps_camera ps_5_0 kMotionPsCamera /O3"
     "look_motion vs_replay vs_5_0 kMotionVsReplay /O3" "look_motion ps_replay ps_5_0 kMotionPsReplay /O3"
     "look_motion ps_view ps_5_0 kMotionPsView /O3" "look_motion cs_stats cs_5_0 kMotionCsStats /O3"
-    "owned_actor_gpu_skin main cs_5_0 kGpuSkinCs /O3 /Ges")
+    "owned_actor_gpu_skin main cs_5_0 kGpuSkinCs /O3 /Ges"
+    "distort_replay vs_fan vs_5_0 kReplayVsFan /O3" "distort_replay vs_copy vs_5_0 kReplayVsCopy /O3"
+    "distort_replay ps_fan ps_5_0 kReplayPsFan /O3" "distort_replay ps_copy ps_5_0 kReplayPsCopy /O3")
   separate_arguments(program)
   list(POP_FRONT program file entry profile name)
   set(header "${CMAKE_CURRENT_BINARY_DIR}/generated/${name}.h")
@@ -220,10 +223,19 @@ if(XI12_SCENE_DEBUG)
   #: the logs' size limit (past 10 MB, the newest 8 MB kept in the same file), offline.
   add_executable(log-trim-tests ../../tests/log-trim-test.cpp)
   target_include_directories(log-trim-tests PRIVATE ../front)
+  #: reading upload memory with streaming loads (spell light's effect corners): the same bytes, no read past the buffer, offline.
+  add_executable(upload-read-tests ../../tests/upload-read-test.cpp)
+  target_include_directories(upload-read-tests PRIVATE ../native)
   #: the models left to the game's own drawing and the lines written when the card is lost (issue 46), offline.
   add_executable(left-models-tests ../../tests/left-models-test.cpp)
   target_include_directories(left-models-tests PRIVATE ../native)
   #: the game's clock as XIris keeps it (the tick at steady and uneven rates, a stall) and the frame limit's rate, offline.
   add_executable(game-time-tests ../../tests/game-time-test.cpp)
   target_include_directories(game-time-tests PRIVATE ../native)
+  #: light from the game's effects: a spell's pieces as one light, each character's weapon glow its own, the nearest kept.
+  add_executable(effect-lights-tests ../../tests/effect-lights-test.cpp)
+  target_include_directories(effect-lights-tests PRIVATE ../native)
+  #: which of the game's effects give light (spells and abilities, crafting by its crystal effect), offline.
+  add_executable(effect-kinds-tests ../../tests/effect-kinds-test.cpp)
+  target_include_directories(effect-kinds-tests PRIVATE ../native)
 endif()

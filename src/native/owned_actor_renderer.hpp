@@ -68,7 +68,7 @@ inline uint8_t owned_actor_alpha(uintptr_t actor) {
     return uint8_t(int(128.0*p));
 }
 inline bool owned_actor_current(const SceneRegistry &scene,const SceneObject &o) {
-    return scene.schedule_actor_pose && o.family==SceneFamily::Actor && o.actor && !o.hidden && o.native_ready &&
+    return scene.schedule_actor_pose && o.family==SceneFamily::Actor && o.actor && !scene.actor_visual_hidden(o) && o.native_ready &&
         !o.empty_interaction && !o.interaction_proxy &&
         o.owned_assets && o.owned_deformation && o.owned_assets_model && o.owned_assets_model==o.owned_pose_model &&
         o.owned_pose_tick==o.actor_ticks && o.owned_deformation->pose_tick==o.actor_ticks &&
@@ -77,7 +77,7 @@ inline bool owned_actor_current(const SceneRegistry &scene,const SceneObject &o)
 }
 // Lighting can use retained geometry after a distance or budget release.
 // Eye admission separately preserves the game's model limits by default.
-// Only an eye may admit the optional Invisible publication; lighting keeps logical hiding.
+// Only a view (main or eye) may admit an Invisible body; lighting keeps logical hiding.
 inline bool owned_actor_retained(const SceneRegistry &scene,const SceneObject &o,bool eye_view=false) {
     return scene.schedule_actor_pose && o.family==SceneFamily::Actor && !(eye_view ? scene.actor_visual_hidden(o) : o.hidden) &&
         !o.empty_interaction && !o.interaction_proxy && o.owned_assets && o.owned_deformation && o.owned_pose &&
@@ -116,6 +116,7 @@ struct OwnedActorBodyLedger {
 // from another frame), its parts and their passes.
 struct SunBodySource {
     uint64_t key = 0, generation = 0;               // its scene record
+    uintptr_t actor = 0;                            // the game's actor it is the body of
     DirectX::XMFLOAT3 position{};                   // where it stands (the record's placement)
     uint8_t alpha = 128;                            // the colour alpha its draw took, out of 128 (owned_actor_alpha)
     ID3D12Resource *buffer = nullptr;               // the buffer its positions were drawn from

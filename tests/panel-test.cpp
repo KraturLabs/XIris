@@ -74,6 +74,7 @@ static std::vector<std::string> pages() {
     std::vector<std::string> list = { "top" };
     for (const xi12::panel::Tab &t : xi12::panel::tabs()) if (t.word != "lighting") list.push_back(t.word);
     for (const xi12::panel::Tab &t : xi12::panel::subtabs()) list.push_back(t.word);
+    list.push_back("effect_lights");   // (Effect Lighting's own window)
     return list;
 }
 static ImDrawData *frame() {
@@ -97,6 +98,17 @@ int main() {
     CHECK(tab_of("sun", &sub) == 1 && sub == 0 && tab_of("ao", &sub) == 1 && sub == 1 && tab_of("display", &sub) == 0 && sub == -1);
     CHECK(local("show_fps") && remembered("show_fps") && !remembered("headset_level") && command("nothing", "1").empty());
     CHECK(headset("headset_level") && headset_line("headset_level", "1") == "level 1" && headset_actions("headset_recenter"));
+    // A settings code: the look only, never this PC's own; a post's added spaces and line breaks are dropped.
+    {
+        const std::unordered_map<std::string, std::string> s = { { "sharpen", "0.1" }, { "dlss", "3" }, { "framegen", "1" },
+            { "vsync", "1" }, { "panel_size", "120" }, { "preset", "4" } };
+        const std::string code = to_code(s, 3);
+        CHECK(code == "XIris:format=3;preset=4;sharpen=0.1");
+        CHECK(from_code("Try this: " + code.substr(0, 20) + "\r\n " + code.substr(20)) == "format=3\npreset=4\nsharpen=0.1\n");
+        CHECK(from_code("XIris:format=3;dlss=4;vsync=0;bogus=1;sharpen") == "format=3\n");
+        CHECK(from_code("format=3;preset=4").empty() && from_code("XIris:preset=4").empty() && from_code("").empty());
+        CHECK(shared("sharpen") && !shared("framegen_by") && !shared("show_fps") && !shared("headset_level"));
+    }
     for (const char *vr : { "0", "1" })
         for (const char *traced : { "0", "1" })
             for (const std::string &page : pages()) {
@@ -163,7 +175,7 @@ int main() {
         const auto noted = [](const std::vector<Row> &list, const std::string &text) {
             return std::any_of(list.begin(), list.end(), [&](const Row &r) { return r.kind == Kind::State && r.label == text; });
         };
-        CHECK(noted(rows("dlss", pt), "Upscaling is required for Path Tracing.") && !noted(rows("dlss", v), "Upscaling is required for Path Tracing."));
+        CHECK(noted(rows("dlss", pt), "DLSS or FSR is required for Path Tracing.") && !noted(rows("dlss", v), "DLSS or FSR is required for Path Tracing."));
         // Soft Shadows and its size side by side in the list; switches that follow each other two to a line.
         const std::vector<Row> shadows = rows("shadows", v);
         for (size_t i = 0; i + 1 < shadows.size(); ++i)
@@ -229,9 +241,73 @@ int main() {
             no_lamps["lamps_own"] = "0";
             CHECK(find(rows("experimental", no_lamps), "lamps_flames").off && command("lamps_flames", "1") == "lamps flames on");
         }
+        // DLSS 5, a trial: its switch and five dials on the Experimental tab, remembered, each with its command; never greyed
+        // for the lighting (any card's rule), greyed with its reason where it cannot run, its dials greyed while it is off.
+        for (const char *k : { "dlss5", "dlss5_look", "dlss5_amount", "dlss5_tone", "dlss5_detail", "dlss5_skin", "dlss5_size", "dlss5_keep",
+                               "dlss5_colors", "dlss5_lights", "dlss5_brighten", "dlss5_darken", "dlss5_characters", "dlss5_effects", "dlss5_sky" })
+            CHECK(has("experimental", v, k) && !has("dlss", v, k) && remembered(k));
+        // Amount reaches 200 % and NVIDIA's two dials 150 % (past NVIDIA's own range); Faces and Skin stops at 100 %.
+        CHECK(find(rows("experimental", v), "dlss5_amount").hi == 200 && find(rows("experimental", v), "dlss5_tone").hi == 150 &&
+              find(rows("experimental", v), "dlss5_detail").hi == 150 && find(rows("experimental", v), "dlss5_skin").hi == 100 &&
+              command("dlss5_amount", "2") == "dlss5 amount 2.000");
+        // ... its preset (remembered before the three dials it sets, which then say what they were) and the compare view (a check) too.
+        CHECK(has("experimental", v, "dlss5_preset") && remembered("dlss5_preset") && has("experimental", v, "dlss5_compare") &&
+              !remembered("dlss5_compare") && find(rows("experimental", v), "dlss5_compare").check);
+        CHECK(command("dlss5_preset", "1") == "dlss5 preset faithful" && command("dlss5_preset", "3") == "dlss5 preset strong" &&
+              command("dlss5_size", "0") == "dlss5 size full" && command("dlss5_size", "3") == "dlss5 size performance" &&
+              command("dlss5_keep", "0.5") == "dlss5 keep 0.500" && command("dlss5_colors", "1") == "dlss5 colors 1.000" &&
+              command("dlss5_lights", "0") == "dlss5 lights off" && command("dlss5_brighten", "0.25") == "dlss5 brighten 0.250" &&
+              command("dlss5_darken", "1") == "dlss5 darken 1.000" && command("dlss5_characters", "0") == "dlss5 characters 0.000" &&
+              command("dlss5_effects", "0.5") == "dlss5 effects 0.500" && command("dlss5_sky", "0.5") == "dlss5 sky 0.500" &&
+              command("dlss5_compare", "1") == "dlss5 compare on");
+        CHECK(command("dlss5", "1") == "dlss5 on" && command("dlss5", "0") == "dlss5 off" && command("dlss5_look", "2") == "dlss5 look cinematic" &&
+              command("dlss5_amount", "0.5") == "dlss5 amount 0.500" && command("dlss5_tone", "0.3") == "dlss5 tone 0.300" &&
+              command("dlss5_detail", "0.7") == "dlss5 detail 0.700" && command("dlss5_skin", "0") == "dlss5 skin 0.000");
+        {
+            Values n = v;
+            n["sun"] = "0", n["dlss5"] = "0";
+            CHECK(!find(rows("experimental", n), "dlss5").off && find(rows("experimental", n), "dlss5_skin").off);
+            n["dlss5"] = "1", n["state_dlss5"] = "on";
+            CHECK(!find(rows("experimental", n), "dlss5_skin").off && !find(rows("experimental", n), "dlss5_amount").off);
+            // The share characters take is told only where our own lighting draws; the effects' only with DLSS's effects mask.
+            n["dlss_effects"] = "0";
+            CHECK(find(rows("experimental", n), "dlss5_characters").off && find(rows("experimental", n), "dlss5_effects").off &&
+                  !find(rows("experimental", n), "dlss5_sky").off && !find(rows("experimental", n), "dlss5_keep").off);
+            n["sun"] = "1", n["dlss_effects"] = "1";
+            CHECK(!find(rows("experimental", n), "dlss5_characters").off && !find(rows("experimental", n), "dlss5_effects").off);
+            n["sun"] = "0";
+            bool active = false, why = false;
+            for (const Row &r : rows("experimental", n)) active = active || (r.kind == Kind::State && r.label == "Active.");
+            n["state_dlss5_available"] = "no", n["state_dlss5_why"] = "not an NVIDIA graphics card";
+            for (const Row &r : rows("experimental", n))
+                why = why || (r.kind == Kind::State && r.label == "DLSS 5 is unavailable: not an NVIDIA graphics card.");
+            CHECK(active && why && find(rows("experimental", n), "dlss5").off && find(rows("experimental", n), "dlss5_amount").off);
+            n["state_vr"] = "1";
+            CHECK(find(rows("experimental", n), "dlss5").off);
+        }
         CHECK(has("experimental", v, "water") && !has("surfaces", v, "water") && command("water", "1") == "water on" &&
               command("water", "0") == "water off" && remembered("water"));
         CHECK(has("light", v, "bounce_lamp_strength") && find(rows("light", v), "bounce_lamp_strength").indent == 0);
+        // Effect Lighting: its switch and the button to its window on the Light tab; each group's strength, whose effects
+        // light, its range and most lights in the window, greyed with the switch off.
+        {
+            const Values v = { { "ready", "1" }, { "sun", "1" }, { "sun_own", "1" }, { "state_rt", "yes" }, { "lamps_own", "1" },
+                               { "effect_light", "1" } };
+            CHECK(has("light", v, "effect_light") && !has("light", v, "spell_light") && !has("light", v, "spell_most"));
+            std::string opened;
+            for (const Row &r : rows("light", v))
+                if (r.kind == Kind::Button && r.act) r.act([&](const std::string &k, const std::string &x) { opened += k + "=" + x; }, [](const std::string &) {});
+            CHECK(opened == "effect_window=1");
+            Values fx_off = v;
+            fx_off["effect_light"] = "0";
+            for (const char *k : { "spell_light", "ability_light", "skill_light", "monster_light", "pet_light", "item_light", "craft_light",
+                                   "weapon_light", "effect_mine", "effect_players", "effect_others", "spell_reach", "spell_most" }) {
+                CHECK(has("effect_lights", v, k) && !find(rows("effect_lights", v), k).off && find(rows("effect_lights", fx_off), k).off);
+                CHECK(remembered(k) && !command(k, "1").empty());
+            }
+            CHECK(command("effect_light", "0") == "lamps effects off" && command("ability_light", "0.5") == "lamps abilities 0.500" &&
+                  command("effect_others", "0") == "lamps fromothers off");
+        }
         // Enhanced Sun & Moon Lighting: a switch under shadow maps alone, on under ray tracing whatever was saved (nothing
         // greyed for it there); Shadow Strength only under shadow maps with it off.
         CHECK(!has("light", v, "sun_own") && !has("light", v, "sun_strength"));
@@ -312,6 +388,20 @@ int main() {
     CHECK(command("character Juno") == 1);
     frame();
     CHECK(sent == (std::vector<std::string>{ "defaults", command("bounce_lamp_strength", "0") }));
+    // Spell & Ability Lighting saved before Effect Lighting's groups (format 3) stays the strength of each group it covered;
+    // Weapon Glow Lighting stays its own. From format 4 Spells is Spells alone.
+    write(characters / L"Juno.txt", "format=3\nspell_light=0.5\nweapon_light=2\n");
+    command("character Zulu"), frame(), sent.clear();
+    CHECK(command("character Juno") == 1);
+    frame();
+    CHECK(sent == (std::vector<std::string>{ "defaults", command("spell_light", "0.5"), command("ability_light", "0.5"),
+        command("skill_light", "0.5"), command("monster_light", "0.5"), command("pet_light", "0.5"), command("craft_light", "0.5"),
+        command("weapon_light", "2") }));
+    write(characters / L"Juno.txt", "format=4\nspell_light=0.5\n");
+    command("character Zulu"), frame(), sent.clear();
+    CHECK(command("character Juno") == 1);
+    frame();
+    CHECK(sent == (std::vector<std::string>{ "defaults", command("spell_light", "0.5") }));
     // Another character: the start values first, then theirs.
     sent.clear();
     write(characters / L"Yuki.txt", "aniso=4\n");
@@ -349,9 +439,9 @@ int main() {
     sent.clear();
     CHECK(command("fps") == 1);
     CHECK(frame() != nullptr);
-    CHECK(read(characters / L"Yuki.txt") == "format=3\naniso=4\nshow_fps=1\n" && sent.empty());
+    CHECK(read(characters / L"Yuki.txt") == "format=4\naniso=4\nshow_fps=1\n" && sent.empty());
     command("fps");
-    CHECK(frame() == nullptr && read(characters / L"Yuki.txt") == "format=3\naniso=4\nshow_fps=0\n");
+    CHECK(frame() == nullptr && read(characters / L"Yuki.txt") == "format=4\naniso=4\nshow_fps=0\n");
     // Settings from the chat (issue 80): sent as their rows send them and kept for the character, the panel left shut. A
     // tab's word alone still opens the panel on it; anything else after a setting's word is no setting.
     sent.clear();
@@ -376,7 +466,7 @@ int main() {
     CHECK(restarted("Yuki", { "preset high", "preset off" }) && renderer["sun"] == "0" && renderer["lamps_far"] == "3");
     CHECK(restarted("Yuki", { "preset low", "preset off", "preset ultra" }) && renderer["sun"] == "1" && renderer["lamps_far"] == "5");
     CHECK(command("character Vega") == 1);   // (no settings yet: Off alone leaves the start values under it)
-    CHECK(restarted("Vega", { "preset off" }) && read(characters / L"Vega.txt") == "format=3\ntraced=0\nsun=0\n" && renderer["lamps_far"] == "2");
+    CHECK(restarted("Vega", { "preset off" }) && read(characters / L"Vega.txt") == "format=4\ntraced=0\nsun=0\n" && renderer["lamps_far"] == "2");
     // Path tracing from the chat is the Lighting choice's: the sun on, shadow maps off, path tracing on.
     sent.clear();
     CHECK(command("pt on") == 1);
@@ -581,8 +671,8 @@ int main() {
     auto allow_same = [](const std::string &s, int lang) {
         if (s.empty()) return true;
         static const std::set<std::string> exact = {
-            "VR", "English", "DLAA", "NVIDIA DLSS", "AMD FSR", "NVIDIA DLSS / DLAA", "VR DLSS / DLAA", "AMD Ray Regeneration",
-            "2x", "3x", "4x", "30", "60", "90", "120", "144", "165", "240", "360",
+            "VR", "English", "DLAA", "NVIDIA DLSS", "AMD FSR", "NVIDIA DLSS / DLAA", "VR DLSS / DLAA", "AMD Ray Regeneration", "DLSS 5",
+            "2x", "3x", "4x", "30", "60", "90", "120", "144", "165", "240", "360", "64", "128", "256", "512",
             "15 FPS", "30 FPS", "60 FPS", "HDR", "100 nits", "150 nits", "200 nits", "250 nits", "300 nits", "400 nits", "600 nits", "800 nits", "1000 nits", "1500 nits", "2000 nits",
             "50%", "60%", "70%", "75%", "80%", "90%", "100%", "110%", "125%", "150%", "175%", "200%",
             "%.0f%%", "%+.0f%%", "%.1f", "%.0f"

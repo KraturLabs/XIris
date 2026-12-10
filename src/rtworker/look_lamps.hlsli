@@ -22,12 +22,18 @@ cbuffer lamp_job : register(b1) {
     uint4 lamp_kinds[LAMPS_MAX / 64];   // two bits a lamp (lamp i: word i / 16): 0 the game's light where the game has it,
                                         // 1 the game's light lit from the lamp you see, 2 a light of our own, 3 a spell's
                                         // (effect_lights.inl: spell_ball below)
+    uint4 lamp_own[LAMPS_MAX / 16];     // a byte a lamp (lamp i: word i / 4): its own body, which never blocks its light
+                                        // (the bodies' geometry number; 255: none)
     uint4 lamp_wide[LAMP_WIDE / 4];     // the wide lamps' numbers
     uint4 lamp_cells[LAMP_CELLS / 4];   // each column (x + z * columns across x): its first entry in lamp_index (bits 10
                                         // to 31) and how many (bits 0 to 9)
     uint4 lamp_index[LAMP_INDEX / 8];   // the columns' lamp numbers, 16 bits each
 };
 uint lamp_kind(uint i) { return (lamp_kinds[i / 64][(i / 16) & 3] >> (2 * (i % 16))) & 3; }
+// A lamp's own body (lamp_own), or no_body: an effect's light sits inside its caster or target, and that body alone lets it
+// through; everyone else's still blocks it.
+static const uint no_body = 0xFFFFFFFF;
+uint lamp_own_body(uint i) { const uint b = (lamp_own[i / 16][(i / 4) & 3] >> (8 * (i % 4))) & 255; return b == 255 ? no_body : b; }
 // Where a lamp's shadow rays stop, in units from its point: 1 (a lamp's own fitting stands around its flame), or half its
 // width where that is more: a crystal's light is as wide as the crystal, so nothing inside the crystal blocks it.
 float lamp_stop(uint i) { return max(1, 0.5 * lamp_colour[i].w); }

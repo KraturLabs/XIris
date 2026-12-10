@@ -8,7 +8,7 @@
 // holds two lights, and each is filtered on its own (every program runs once for each: job.step.w's bit 4): the matte
 // light, which is the traced picture less its mirror's share, divided by twice its diffuse colour (look_bounce.hlsl
 // writes it at half) and multiplied back at the end; and what its mirror ray saw (look_bounce.hlsl's trace_mirror), which
-// the surface's colour never tinted. (Both as one light, divided by the diffuse and specular colours together, kept the
+// the surface's colour does not tint (a metal's own colour is in it already). (Both as one light, divided by the diffuse and specular colours together, kept the
 // texture's pattern wherever the two lights differed, and the smoothing blurred it: with surface shine a far floor kept
 // half its detail.) A pixel not ours (the sky, water, the game's own draws, a fading character: no normal of its own) is
 // the traced picture as it is.

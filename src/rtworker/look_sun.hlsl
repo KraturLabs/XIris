@@ -346,7 +346,8 @@ float map_shadow(float3 p, float footprint, out float distance, bool leaf = fals
 }
 // The ray tests below, asked of the maps from the ray's start (TMin along it, past bodies within `body_gap`); `own`,
 // the candidates and the bodies' rays are the rays' alone.
-float blocked(RayDesc ray, float footprint, uint2 px, inout uint candidates, inout uint body_rays, float body_gap = 0, uint own = no_plant) {
+float blocked(RayDesc ray, float footprint, uint2 px, inout uint candidates, inout uint body_rays, float body_gap = 0, uint own = no_plant,
+              uint skip_body = 0xFFFFFFFF) {
     float distance;
     return map_shadow(ray.Origin + ray.Direction * max(ray.TMin, body_gap), footprint, distance);
 }
@@ -358,7 +359,7 @@ float beyond(RayDesc ray, float footprint, uint2 px, inout uint candidates, inou
     return map_shadow(ray.Origin + ray.Direction * (ray.TMin + 0.5), footprint, distance, false, map_spread());
 }
 float nearest(RayDesc ray, float footprint, uint2 px, inout uint candidates, inout uint body_rays, out float distance, float body_gap = 0,
-             uint own = no_plant, bool cutouts = true) {
+             uint own = no_plant, bool cutouts = true, uint skip_body = 0xFFFFFFFF) {
     return map_shadow(ray.Origin + ray.Direction * max(ray.TMin, body_gap), footprint, distance, false, map_spread());
 }
 #else
@@ -366,8 +367,15 @@ float nearest(RayDesc ray, float footprint, uint2 px, inout uint candidates, ino
 // (`footprint`: the receiving pixel's width across the light, which picks the caster's texture level), then, where the
 // scenery let the light through, the bodies.
 // `body_gap`: bodies nearer than this are passed (a lamp's or our own sun's ray from a character's own pixel: its own limb).
-// `own`: the plant whose cards are passed (a cut-out's own pixel with self_pass: plant_at()).
-bool blocked(RayDesc ray, float footprint, uint2 px, inout uint candidates, inout uint body_rays, float body_gap = 0, uint own = no_plant) {
+// `own`: the plant whose cards are passed (a cut-out's own pixel with self_pass: plant_at()). `skip_body`: the body that
+// lets the ray through (a lamp's own: look_lamps.hlsli's lamp_own_body; every body then a candidate, by body_blocks).
+// Body `g` blocks: not the one passed, and solid or kept by its fade against `fade`.
+bool body_blocks(uint g, float fade, uint skip_body) {
+    const uint f = fades.Load(g * 4);
+    return g != skip_body && (f >= 255 || f > fade);
+}
+bool blocked(RayDesc ray, float footprint, uint2 px, inout uint candidates, inout uint body_rays, float body_gap = 0, uint own = no_plant,
+             uint skip_body = 0xFFFFFFFF) {
     const float fade = dither(px, jitter.xy) * 255;
     bool hit = false;
     if (casters.x) {
@@ -390,9 +398,9 @@ bool blocked(RayDesc ray, float footprint, uint2 px, inout uint candidates, inou
         body_rays = 1;
         ray.TMin = max(ray.TMin, body_gap);
         RayQuery<RAY_FLAG_ACCEPT_FIRST_HIT_AND_END_SEARCH | RAY_FLAG_SKIP_PROCEDURAL_PRIMITIVES> b;
-        b.TraceRayInline(bodies, RAY_FLAG_NONE, 0xFF, ray);
+        b.TraceRayInline(bodies, skip_body != 0xFFFFFFFF ? RAY_FLAG_FORCE_NON_OPAQUE : RAY_FLAG_NONE, 0xFF, ray);
         while (b.Proceed())
-            if (b.CandidateType() == CANDIDATE_NON_OPAQUE_TRIANGLE && fades.Load(b.CandidateGeometryIndex() * 4) > fade)
+            if (b.CandidateType() == CANDIDATE_NON_OPAQUE_TRIANGLE && body_blocks(b.CandidateGeometryIndex(), fade, skip_body))
                 b.CommitNonOpaqueTriangleHit();
         hit = b.CommittedStatus() == COMMITTED_TRIANGLE_HIT;
     }
@@ -449,7 +457,7 @@ bool beyond(RayDesc ray, float footprint, uint2 px, inout uint candidates, inout
 // `body_gap`, `own`: as blocked()'s. `cutouts`: false, solid scenery only (contact shading: a blade or leaf is a card read
 // at a texture level that changes with distance and sways, so its hits came and went as the camera moved: flicker).
 bool nearest(RayDesc ray, float footprint, uint2 px, inout uint candidates, inout uint body_rays, out float distance, float body_gap = 0,
-             uint own = no_plant, bool cutouts = true) {
+             uint own = no_plant, bool cutouts = true, uint skip_body = 0xFFFFFFFF) {
     const float fade = dither(px, jitter.xy) * 255;
     bool hit = false;
     distance = 0;
@@ -473,9 +481,9 @@ bool nearest(RayDesc ray, float footprint, uint2 px, inout uint candidates, inou
         body_rays = 1;
         ray.TMin = max(ray.TMin, body_gap);
         RayQuery<RAY_FLAG_SKIP_PROCEDURAL_PRIMITIVES> b;
-        b.TraceRayInline(bodies, RAY_FLAG_NONE, 0xFF, ray);
+        b.TraceRayInline(bodies, skip_body != 0xFFFFFFFF ? RAY_FLAG_FORCE_NON_OPAQUE : RAY_FLAG_NONE, 0xFF, ray);
         while (b.Proceed())
-            if (b.CandidateType() == CANDIDATE_NON_OPAQUE_TRIANGLE && fades.Load(b.CandidateGeometryIndex() * 4) > fade)
+            if (b.CandidateType() == CANDIDATE_NON_OPAQUE_TRIANGLE && body_blocks(b.CandidateGeometryIndex(), fade, skip_body))
                 b.CommitNonOpaqueTriangleHit();
         if (b.CommittedStatus() == COMMITTED_TRIANGLE_HIT) {
             hit = true;
@@ -859,12 +867,12 @@ bool lamp_light(uint2 px, bool softly, bool trace, out float3 light, out float s
             ray.TMax = gap - stop - lift;
             if (softly) {
                 float t;
-                if (nearest(ray, footprint, px, candidates, body_rays, t, marked ? 0.25 : 0, own)) {
+                if (nearest(ray, footprint, px, candidates, body_rays, t, marked ? 0.25 : 0, own, true, lamp_own_body(i))) {
                     const float amount = (gives.r + gives.g + gives.b) * (1 - ball), from = t + lift;
                     taken += amount;
                     wide += amount * lamp_colour[i].w * from / max(gap - from, 0.05);
                 }
-            } else if (blocked(ray, footprint, px, candidates, body_rays, marked ? 0.25 : 0, own))
+            } else if (blocked(ray, footprint, px, candidates, body_rays, marked ? 0.25 : 0, own, lamp_own_body(i)))
                 gives *= ball;   // (a spell's ball keeps its share; any other light: none)
         }
         sum += gives;

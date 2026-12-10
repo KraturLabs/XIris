@@ -36,6 +36,11 @@
 #include "owned_actor_renderer.hpp"
 #include "character_eye_visibility.hpp"
 #include "lamps.hpp"
+#include "upload_read.hpp"
+#include "kReplayVsFan.h"    // (spells' haze steps: distort_replay.hlsl, compiled by fxc at build time)
+#include "kReplayVsCopy.h"
+#include "kReplayPsFan.h"
+#include "kReplayPsCopy.h"
 #ifdef XI12_SCENE_DEBUG
 #include "scene_debug_view.hpp"
 #endif
@@ -44,7 +49,9 @@
 #include "shutdown_diagnostics.hpp"
 #include "rt_service.hpp"
 #include "rt_assets.hpp"
+#include "effect_kinds.hpp"   // (which effects give light: effect_lights.inl)
 #include "rt_pack.hpp"   // (rt_texture_colour: an effect texture's mean colour, effect_lights.inl)
+#include "effect_light_list.hpp"   // (this frame's light from the game's effects, effect_lights.inl)
 #include "look_sun.hpp"
 #include "sun_bodies.hpp"
 #include "sun_body_pool.hpp"
@@ -312,7 +319,8 @@ namespace xi12::native
 			pad_search_.shutdown();
 			remove_zone_gap_guard();
 			game_time_.shutdown();
-			window_image_.Reset(); names_layer_.Reset(); names_depth_.destroy(this); proxy_depth_.destroy(this);
+			window_image_.Reset(); names_layer_.Reset(); body_layer_.Reset(); names_depth_.destroy(this); invisible_depth_.destroy(this); proxy_depth_.destroy(this);
+			replay_teardown();   // (spells' haze steps: distort_replay.inl)
 			motion_teardown();
 			vr_ui_target_.Reset();
 			vr_ui_candidate_.Reset();
@@ -440,7 +448,7 @@ namespace xi12::native
 				log("native: %s (%llu MB of address space)", memory_notice_.c_str(), m.ullTotalVirtual >> 20);
 			}
 			game_time_.init();
-            invisible_eye_body_ = cfg_inspection_int("native.vr_invisible_body",1)!=0;
+            invisible_body_ = cfg_inspection_int("native.invisible_body",1)!=0;
 			D3D12_FEATURE_DATA_FORMAT_SUPPORT fs = { DXGI_FORMAT_B4G4R4A4_UNORM };
 			has4444_ = SUCCEEDED(r_.dev->CheckFeatureSupport(D3D12_FEATURE_FORMAT_SUPPORT, &fs, sizeof(fs))) && (fs.Support1 & D3D12_FORMAT_SUPPORT1_TEXTURE2D);
 			if (!make_swap_images())
@@ -659,6 +667,7 @@ namespace xi12::native
 		HRESULT STDMETHODCALLTYPE Reset(D3DPRESENT_PARAMETERS8 *pp) override
 		{
 			shutdown_diagnostics::checkpoint("reset-entry");
+			replay_flush();   // (spells' haze steps held: distort_replay.inl)
 			flush_ui();
 			if (!pp)
 				return D3DERR_INVALIDCALL;
@@ -719,6 +728,7 @@ namespace xi12::native
 #endif
 			if (!backbuffer_)
 				return D3DERR_DEVICELOST;   // a Reset that failed
+			replay_flush();   // (spells' haze steps held: distort_replay.inl)
 			draw_panel();
 			flush_ui();
 			Image *bb = backbuffer_->img;
@@ -1378,7 +1388,8 @@ namespace xi12::native
 		// 0x60): a ring of copies around the body and a solid backing behind it. Ours is scaled to the screen, the copies
 		// crisp (body_glow.hpp, glow_pass.cpp).
 		bool draw_actor_faded(const scene::Material &material, const std::vector<ActorPartDraw> &parts, ActorLightTint tint,
-			uint32_t game_device, const ActorView &view, uint8_t alpha, const ActorEnvironment *environment_transform, const ActorAura *aura, const ActorMaterialEffects *effects=nullptr)
+			uint32_t game_device, const ActorView &view, uint8_t alpha, const ActorEnvironment *environment_transform, const ActorAura *aura, const ActorMaterialEffects *effects=nullptr,
+			bool over_light=false)
 		{
 			ActorMaterialEffects current=effects?*effects:ActorMaterialEffects{};
 #ifdef XI12_SCENE_DEBUG
@@ -1387,6 +1398,12 @@ namespace xi12::native
 #endif
 			if(effects && !capture_actor_refraction(view,current))return false;
 			const auto &target = view.target;
+			// An Invisible body (issue 98) goes over the finished light: drawn against a copy of the world's depth, writing
+			// neither that depth nor the sun's pictures (what is behind it is lit as if it were not there), and laid into its
+			// own layer, which the window pass lays over the helper's picture with the picture under it frosted (soft: a sharp
+			// shadow's edge behind it no longer cuts across it). Elsewhere (the look off, the eyes, an aura)
+			// the fading path below as before.
+			const bool over = over_light && !aura && over_light_depth(target);
 			auto &fade = fade_targets_[uint64_t(target.width) << 32 | target.height];
 			if (!fade && FAILED(CreateTexture(target.width, target.height, 1, D3DUSAGE_RENDERTARGET, D3DFMT_A8R8G8B8, D3DPOOL_DEFAULT, &fade)))
 				return false;
@@ -1410,6 +1427,8 @@ namespace xi12::native
 			r_.ensure_open();
 			r_.transition(image.res, image.state, D3D12_RESOURCE_STATE_RENDER_TARGET);
 			SceneryTarget offscreen = target;
+			// (an Invisible body without the camera shift: its layer goes on after the upscaler, which would not take it back out)
+			if (over) offscreen.dsv = invisible_depth_.dsv_handle(this), offscreen.jitter[0] = offscreen.jitter[1] = 0;
 			offscreen.rtv = image.rtv_handle(this, 0);
 			offscreen.color = image.res->GetDesc().Format;
 			const float clear[4]{0, 0, 0, 0};
@@ -1422,8 +1441,10 @@ namespace xi12::native
 			// below, an opaque pass: by its alpha it went dark close to the camera, where the game fades a body out.
 			const float old_fade = sun_body_fade_;
 			sun_body_fade_ = aura ? 1.f : (std::min)(1.f, 2.f * float(alpha) / 255.f);
+			sun_body_off_ = over;
 			const bool body_drawn = draw_actor(material, parts, tint, game_device, true, environment_transform, &body,effects?&current:nullptr);
 			sun_body_fade_ = old_fade;
+			sun_body_off_ = false;
 			if (!body_drawn)
 				return false;
 			if (aura) {
@@ -1467,13 +1488,47 @@ namespace xi12::native
 			rs_[D3DRS_ALPHAFUNC] = D3DCMP_GREATER; rs_[D3DRS_ALPHAREF] = 0; rs_[D3DRS_ALPHABLENDENABLE] = TRUE;
 			stage[D3DTSS_COLOROP] = stage[D3DTSS_ALPHAOP] = D3DTOP_MODULATE2X;
 			stage[D3DTSS_MAGFILTER] = stage[D3DTSS_MINFILTER] = D3DTEXF_POINT;
-			const bool drawn = quad(target, fade.Get(), 0, 0, float(target.width), float(target.height), DWORD(alpha) << 24 | 0x808080u);
+			if (over) {   // premultiplied into the body layer (the window pass lays it over that way), stretched to its size
+				rs_[D3DRS_SRCBLEND] = D3DBLEND_ONE;
+				auto &premultiply = tss_[1];
+				premultiply[D3DTSS_COLOROP] = D3DTOP_MODULATE;
+				premultiply[D3DTSS_COLORARG1] = D3DTA_CURRENT; premultiply[D3DTSS_COLORARG2] = D3DTA_CURRENT | D3DTA_ALPHAREPLICATE;
+				premultiply[D3DTSS_ALPHAOP] = D3DTOP_SELECTARG1; premultiply[D3DTSS_ALPHAARG1] = D3DTA_CURRENT;
+				premultiply[D3DTSS_RESULTARG] = D3DTA_CURRENT;
+				tss_[2][D3DTSS_COLOROP] = tss_[2][D3DTSS_ALPHAOP] = D3DTOP_DISABLE;
+				if (body_target_.width != target.width || body_target_.height != target.height)
+					stage[D3DTSS_MAGFILTER] = stage[D3DTSS_MINFILTER] = D3DTEXF_LINEAR;
+			}
+			const SceneryTarget &onto = over ? body_target_ : target;
+			const bool drawn = quad(onto, fade.Get(), 0, 0, float(onto.width), float(onto.height), DWORD(alpha) << 24 | 0x808080u);
 			memcpy(rs_, render, sizeof render);
 			memcpy(tss_, stages, sizeof stages);
 			vs_ = old_vs; ps_ = old_ps; memcpy(tex_, old_textures, sizeof old_textures); vp_ = old_vp;
 			independent_view_target_ = old_target;
 			invalidate_owned_state();
 			return drawn;
+		}
+		// For an Invisible body over the finished light (draw_actor_faded): the body layer open and invisible_depth_ a copy of
+		// the world's depth, ready to be drawn against. False: not here (the look off, names in the world picture, an eye,
+		// another depth); the body then takes the ordinary fading path.
+		Image invisible_depth_;
+		bool over_light_depth(const SceneryTarget &target)
+		{
+			if (target.view_id || stereo_.mode || !look_used_.look || !look_used_.names_after || !world_depth_ || !world_depth_->res ||
+				world_depth_->format != D3DFMT_D24S8 || world_depth_->dsv_handle(this).ptr != target.dsv.ptr ||
+				world_depth_->real_width() != target.width || world_depth_->real_height() != target.height || !open_body_layer())
+				return false;
+			if ((invisible_depth_.width != target.width || invisible_depth_.height != target.height || !invisible_depth_.res) &&
+				(invisible_depth_.destroy(this), !invisible_depth_.create(this, target.width, target.height, 1, 1, D3DUSAGE_DEPTHSTENCIL, D3DFMT_D24S8, D3DPOOL_DEFAULT, false)))
+				return false;
+			flush_ui();
+			r_.ensure_open();
+			r_.transition(world_depth_->res, world_depth_->state, D3D12_RESOURCE_STATE_COPY_SOURCE);
+			r_.transition(invisible_depth_.res, invisible_depth_.state, D3D12_RESOURCE_STATE_COPY_DEST);
+			r_.list->CopyResource(invisible_depth_.res, world_depth_->res);
+			r_.transition(invisible_depth_.res, invisible_depth_.state, D3D12_RESOURCE_STATE_DEPTH_WRITE);
+			r_.transition(world_depth_->res, world_depth_->state, D3D12_RESOURCE_STATE_DEPTH_WRITE);
+			return true;
 		}
 		// A glowing body's picture laid over the view with its glow behind it (body_glow.hpp): `body` the picture it was drawn
 		// into, `whole` that with its thin holes filled (the copies'), `shrunk` that made smaller (the solid backing's).
@@ -1544,12 +1599,12 @@ namespace xi12::native
 			invalidate_owned_state();
 		}
 
-        bool invisible_eye_body_enabled() const {
-            bool enabled=invisible_eye_body_;
+        bool invisible_body_enabled() const {
+            bool enabled=invisible_body_;
 #ifdef XI12_SCENE_DEBUG
             if(scenery_ && scenery_->inspection.invisible_body>=0) enabled=scenery_->inspection.invisible_body!=0;
 #endif
-            return enabled && stereo_.mode;
+            return enabled;
         }
 #ifdef XI12_SCENE_DEBUG
         void dump_observed_camera(FILE *f) const {
@@ -1563,7 +1618,7 @@ namespace xi12::native
         }
 #endif
         void begin_scene_actor_snapshot(const ZoneLight &light) {
-            if (scenery_) scenery_->registry.invisible_eye_body = invisible_eye_body_enabled();
+            if (scenery_) scenery_->registry.invisible_body = invisible_body_enabled();
             if (scenery_ && scenery_->registry.schedule_actor_pose && scenery_->snapshot_frame != r_.frame) {
                 auto &registry = scenery_->registry;
                 registry.actor_eye_consumer = stereo_.mode != 0;
@@ -2448,6 +2503,7 @@ namespace xi12::native
 #include "eye_flares.inl"
 #include "effect_dispatch.inl"
 #include "look_frame.inl"
+#include "distort_replay.inl"
 #include "look_motion.inl"
 #include "look_shift.inl"
 #include "look_helper.inl"
@@ -2568,7 +2624,7 @@ namespace xi12::native
 		}
 		void prepare_owned_snapshot(const ZoneLight &light) {
 			auto &s=*scenery_; if(!s.enabled) return;
-            s.registry.invisible_eye_body = invisible_eye_body_enabled();
+            s.registry.invisible_body = invisible_body_enabled();
             if(s.material_frame!=r_.frame) {
                 D3D12_SAMPLER_DESC samplers[2]; sampler_desc(0,samplers[0]); sampler_desc(1,samplers[1]);
                 s.color.material_state(samplers);s.material_frame=r_.frame;
@@ -2840,6 +2896,7 @@ namespace xi12::native
 #ifdef XI12_SCENE_DEBUG
 			if (dump_) fprintf(dump_, "frontbuffer read\n");
 #endif
+			replay_flush();   // (spells' haze steps held: distort_replay.inl)
 			flush_ui();
 			auto *dst = static_cast<Surface8 *>(dst8);
 			std::vector<uint8_t> pixels; UINT w = 0, h = 0;
@@ -2999,6 +3056,7 @@ namespace xi12::native
 		// ---- copies ---------------------------------------------------------------------------------------------
 		HRESULT STDMETHODCALLTYPE CopyRects(IDirect3DSurface8 *src8, const RECT *rects, UINT count, IDirect3DSurface8 *dst8, const POINT *points) override
 		{
+			replay_flush();   // (spells' haze steps held: distort_replay.inl)
 			flush_ui();
 			if (!src8 || !dst8 || src8 == dst8)
 				return D3DERR_INVALIDCALL;
@@ -3127,6 +3185,7 @@ namespace xi12::native
 
 		HRESULT STDMETHODCALLTYPE UpdateTexture(IDirect3DBaseTexture8 *src, IDirect3DBaseTexture8 *dst) override
 		{
+			replay_flush();   // (spells' haze steps held: distort_replay.inl)
 			flush_ui();
 			Image *si = image_of(src), *di = image_of(dst);
 			eyes_label_hazard(di);
@@ -3211,6 +3270,7 @@ namespace xi12::native
             if (dump_) fprintf(dump_,"clear frame %llu target %p depth %p flags %lu color %08lx z %.9g viewport %lu,%lu %lux%lu owned_frame %llu\n",
                 r_.frame,rt_,ds_,flags,color,z,vp_.X,vp_.Y,vp_.Width,vp_.Height,scenery_?scenery_->rendered_frame:UINT64_MAX);
 #endif
+			replay_flush();   // (spells' haze steps held: distort_replay.inl)
 			flush_ui();
 			if (!rt_)
 				return D3DERR_INVALIDCALL;
@@ -3869,6 +3929,8 @@ namespace xi12::native
 		HRESULT STDMETHODCALLTYPE DrawPrimitive(D3DPRIMITIVETYPE type, UINT start, UINT prims) override
 		{
 			if (flame_copy_draws([&] { DrawPrimitive(type, start, prims); })) return D3D_OK;
+			if (sky_cube_draws([&] { DrawPrimitive(type, start, prims); }, stream_vertices(start, index_count(type, prims)), streams_[0].stride,
+			                   index_count(type, prims))) return D3D_OK;
 #ifdef XI12_SCENE_DEBUG
 			env_audit_native(prims);
 #endif
@@ -3886,7 +3948,10 @@ namespace xi12::native
 #endif
 			if (suppress_scenery_color()) return D3D_OK;
 			effect_light_corners_stream(start,index_count(type,prims));   // (light from spells: its corners' colours)
-			if (!prepare(type,prims))
+			replay_stash(start,type,prims);   // (a spell's haze step: its corners for distort_replay.inl, this draw only)
+			const bool drawn=prepare(type,prims);
+			replay_vertices_=nullptr;
+			if (!drawn)
 				return D3D_OK;
 			effect_light_vertices_=nullptr;
 #ifdef XI12_SCENE_DEBUG
@@ -3923,6 +3988,8 @@ namespace xi12::native
 		HRESULT STDMETHODCALLTYPE DrawIndexedPrimitive(D3DPRIMITIVETYPE type, UINT min_vertex, UINT vertices, UINT start, UINT prims) override
 		{
 			if (flame_copy_draws([&] { DrawIndexedPrimitive(type, min_vertex, vertices, start, prims); })) return D3D_OK;
+			if (sky_cube_draws([&] { DrawIndexedPrimitive(type, min_vertex, vertices, start, prims); }, stream_vertices(UINT(base_vertex_) + min_vertex, vertices),
+			                   streams_[0].stride, vertices)) return D3D_OK;
 #ifdef XI12_SCENE_DEBUG
 			env_audit_native(prims);
 #endif
@@ -3938,7 +4005,7 @@ namespace xi12::native
             }
 #endif
 			if (suppress_scenery_color()) return D3D_OK;
-			effect_light_corners_stream(base_vertex_+min_vertex,prims+2);
+			effect_light_corners_stream(base_vertex_+min_vertex,vertices);   // (the corners its indices use, not its primitives + 2)
 			if (!prepare(type,prims))
 				return D3D_OK;
 			effect_light_vertices_=nullptr;
@@ -3972,6 +4039,7 @@ namespace xi12::native
 		HRESULT STDMETHODCALLTYPE DrawPrimitiveUP(D3DPRIMITIVETYPE type, UINT prims, const void *data, UINT stride) override
 		{
 			if (flame_copy_draws([&] { DrawPrimitiveUP(type, prims, data, stride); })) return D3D_OK;
+			if (sky_cube_draws([&] { DrawPrimitiveUP(type, prims, data, stride); }, static_cast<const uint8_t *>(data), stride, index_count(type, prims))) return D3D_OK;
 #ifdef XI12_SCENE_DEBUG
 			env_audit_native(prims);
 #endif
@@ -4019,6 +4087,8 @@ namespace xi12::native
 			D3DFORMAT ifmt, const void *data, UINT stride) override
 		{
 			if (flame_copy_draws([&] { DrawIndexedPrimitiveUP(type, min_index, num_vertices, prims, idx, ifmt, data, stride); })) return D3D_OK;
+			if (sky_cube_draws([&] { DrawIndexedPrimitiveUP(type, min_index, num_vertices, prims, idx, ifmt, data, stride); },
+			                   data ? static_cast<const uint8_t *>(data) + size_t(min_index) * stride : nullptr, stride, num_vertices)) return D3D_OK;
 #ifdef XI12_SCENE_DEBUG
 			env_audit_native(prims);
 #endif
@@ -4081,6 +4151,7 @@ namespace xi12::native
 		}
 		void flush_ui_image(Image *image)
 		{
+			replay_flush();   // (spells' haze steps held: distort_replay.inl)
 			eyes_label_hazard(image);   // (VR: the eyes' waiting labels, look_eyes.inl)
 			if (!ui_count_) return;
 			if ((rt_ && rt_->img == image) || (ds_ && ds_->img == image)) { flush_ui(); return; }
@@ -4846,6 +4917,9 @@ namespace xi12::native
 		{
 			if (!rt_ || lamp_halo_hidden_)   // (a lamp's glow card, lamp_halos off: the game ran it; nothing of it is drawn)
 				return false;
+			// (spells' haze steps held: a draw that cannot be one draws them first; the rest decide in replay_take)
+			if (replay_held() && vs_ != (D3DFVF_XYZRHW | D3DFVF_DIFFUSE | D3DFVF_TEX1) && vs_ != (D3DFVF_XYZ | D3DFVF_DIFFUSE | D3DFVF_TEX1))
+				replay_flush();
 			// DLSS's effects mask: the world picture before the frame's first effect draw (no interface pending in it)
 			if (effect_scope_ && rt_->img == world_picture_ && !independent_view_target_ && !stereo_.mode && !ui_count_)
 				look_effects_before();
@@ -4860,6 +4934,8 @@ namespace xi12::native
 				effect_crystal_note(primitive_count);   // (a glowing crystal's colour, for its light: look_helper.inl)
 			if (effect_flame_ >= 0 && !independent_view_target_ && !ui_count_ && rt_->img == world_picture_)
 				effect_flame_note();   // (a flame or lamp as the game draws it, for its light: lamps_flames)
+			if (effect_sea_ && !independent_view_target_ && !ui_count_ && rt_->img == world_picture_)
+				effect_sea_note();   // (the sea the game draws past the water it marks: effect_lights.inl)
 
 			// vertex input and shaders
 			const VertexDecl *decl = nullptr;
@@ -4956,6 +5032,7 @@ namespace xi12::native
 			sun_draw_lamps_ = sun_draw_mask_ && !sun_layer_ && lamps_marked_ && frame_lamps_frame_ == r_.frame &&
 				(independent_view_target_ ? sun_targets_for(*independent_view_target_) : sun_targets_).lamps(r_.frame);
 			look_size_game_picture();
+			if (replay_took_) return false;   // (a spell's haze step, held: drawn with its run, distort_replay.inl)
 			bind_targets(sun_draw_mask_ != 0 && !eye_layer_);   // (VR: the share goes with the copy into the eyes)
 			ID3D12GraphicsCommandList *l = r_.list;
 
@@ -5648,7 +5725,7 @@ namespace xi12::native
 			memcpy(c.mat_emissive, &material_.Emissive, 16);
 			color4(rs_[D3DRS_AMBIENT], c.global_ambient);
 			c.misc[0] = material_.Power;
-			c.body[0] = body_gain_; c.body[1] = body_own_light_; c.body[2] = 1.f; c.body[3] = body_flash_;
+			c.body[0] = body_gain_; c.body[1] = body_own_light_; c.body[2] = 1.f; c.body[3] = body_flash_ > 0 && look_used_.traced && look_used_.view != ViewClosed ? -body_flash_ : body_flash_;   // (negative: path tracing lights it)
 			int count = 0;
 			const D3DMATRIX &view = xf_[0];
 			for (size_t i = 0; i < lights_.size() && count < 8; ++i)
@@ -6394,7 +6471,7 @@ namespace xi12::native
 		ID3D12PipelineState *stereo_pso_ = nullptr, *panel_pso_ = nullptr, *framegen_layer_pso_ = nullptr;
 		bool stereo_selected_ = false, stereo_projection_dirty_ = true, vr_camera_installed_ = false;
 		bool vr_labels_installed_ = false, vr_ui_enabled_ = false;
-        bool invisible_eye_body_ = false;
+        bool invisible_body_ = false;
 		bool stereo_label_valid_ = false, stereo_label_constants_ = false, stereo_sprite_constants_ = false;
         bool name_card_on_=false;
         uint64_t name_card_serial_=0;
@@ -6622,9 +6699,9 @@ namespace xi12::native
 		return d->draw_actor(material, parts, tint, game_device, write_depth, environment_transform, view,effects);
 	}
 
-	bool draw_actor_faded(Device *d, const scene::Material &material, const std::vector<ActorPartDraw> &parts, ActorLightTint tint, uint32_t game_device, const ActorView &view, uint8_t alpha, const ActorEnvironment *environment_transform, const ActorAura *aura, const ActorMaterialEffects *effects)
+	bool draw_actor_faded(Device *d, const scene::Material &material, const std::vector<ActorPartDraw> &parts, ActorLightTint tint, uint32_t game_device, const ActorView &view, uint8_t alpha, const ActorEnvironment *environment_transform, const ActorAura *aura, const ActorMaterialEffects *effects, bool over_light)
 	{
-		return d->draw_actor_faded(material, parts, tint, game_device, view, alpha, environment_transform, aura,effects);
+		return d->draw_actor_faded(material, parts, tint, game_device, view, alpha, environment_transform, aura,effects,over_light);
 	}
 	void invalidate_actor_pipeline(Device *d) { d->invalidate_actor_pipeline(); }
 

@@ -833,6 +833,66 @@ int main() {
         // said where lamps are placed or added and it differs from the start.
         CHECK(LookOptions{}.lamps_plants == 0 && LookOptions{}.lamps_crystals == 1 && LookOptions{}.lamps_windows == 1);
         CHECK(look_values(LookOptions{}).find("\nlamps_plants=0\nlamps_crystals=1\nlamps_windows=1\n") != npos);
+        // DLSS 5, a trial: off at first and from XIris's start, its dials at NVIDIA's own starts with skin detail at 0 (above
+        // it, it roughens the game's faces); it brings the helper and the motion picture, and goes with the master.
+        CHECK(LookOptions{}.dlss5 == 0 && look_start().dlss5 == 0 && LookOptions{}.dlss5_amount == 1.f && LookOptions{}.dlss5_tone == 0.3f &&
+              LookOptions{}.dlss5_detail == 0.7f && LookOptions{}.dlss5_skin == 0.f && LookOptions{}.dlss5_look == 0 &&
+              look_values(LookOptions{}).find("\ndlss5=0\ndlss5_amount=1.000\ndlss5_tone=0.300\ndlss5_detail=0.700\ndlss5_skin=0.000\ndlss5_look=0\n") != npos);
+        {
+            LookOptions n = s;
+            n.helper = 0, n.dlss = 0, n.sun = 0, n.framegen = 0, n.eyes = 0, n.view = 0;
+            const uint32_t serial = n.helper_serial;
+            CHECK(look_apply_command(n, "dlss5 on") && n.dlss5 == 1 && n.helper_serial == serial + 1 && look_effective(n).helper && look_effective(n).motion &&
+                  look_describe(n).find("DLSS 5 (a trial; 100 %)") != npos && look_values(n).find("\ndlss5=1\n") != npos);
+            CHECK(look_apply_command(n, "dlss5 amount 0.5") && n.dlss5_amount == 0.5f && look_apply_command(n, "dlss5 tone 1") && n.dlss5_tone == 1.f &&
+                  look_apply_command(n, "dlss5 detail 0") && n.dlss5_detail == 0.f && look_apply_command(n, "dlss5 skin 0.25") && n.dlss5_skin == 0.25f &&
+                  look_apply_command(n, "dlss5 look cinematic") && n.dlss5_look == 2 && look_apply_command(n, "dlss5 look natural") && n.dlss5_look == 1 &&
+                  look_values(n).find("\ndlss5=1\ndlss5_amount=0.500\ndlss5_tone=1.000\ndlss5_detail=0.000\ndlss5_skin=0.250\ndlss5_look=1\n") != npos);
+            LookOptions other = n;
+            CHECK(look_apply_command(other, "dlss5 skin 0") && !(other == n) && look_apply_command(other, "dlss5 toggle") && other.dlss5 == 0);
+            for (auto bad : {"dlss5", "dlss5 maybe", "dlss5 amount", "dlss5 amount 2.5", "dlss5 tone 2", "dlss5 detail -1", "dlss5 skin 1.1",
+                             "dlss5 look", "dlss5 look 3", "dlss5 strength 1"}) {
+                LookOptions before = n; CHECK(!look_apply_command(n, bad) && n == before);
+            }
+            CHECK(look_apply_command(n, "off") && n.dlss5 == 1 && look_effective(n).dlss5 == 0);
+        }
+        // ... and how its change is mixed onto our picture: half of our own broad light kept, its colours whole, no limits,
+        // near-white lights ours, characters whole and effects and sky by half, at the full size; the Balanced preset.
+        {
+            const LookOptions z{};
+            CHECK(z.dlss5_keep == 0.5f && z.dlss5_colors == 1.f && z.dlss5_brighten == 1.f && z.dlss5_darken == 1.f && z.dlss5_lights == 1 &&
+                  z.dlss5_characters == 1.f && z.dlss5_effects == 0.5f && z.dlss5_sky == 0.5f && z.dlss5_size == 0 && z.dlss5_compare == 0 &&
+                  look_dlss5_preset_of(z) == 2 &&
+                  look_values(z).find("\ndlss5_preset=2\ndlss5_size=0\ndlss5_keep=0.500\ndlss5_colors=1.000\ndlss5_lights=1\ndlss5_brighten=1.000\n"
+                                      "dlss5_darken=1.000\ndlss5_characters=1.000\ndlss5_effects=0.500\ndlss5_sky=0.500\ndlss5_compare=0\n") != npos);
+            LookOptions n = z;
+            CHECK(look_apply_command(n, "dlss5 preset faithful") && n.dlss5_tone == 0.f && n.dlss5_detail == 0.7f && n.dlss5_keep == 1.f &&
+                  look_dlss5_preset_of(n) == 1 && look_apply_command(n, "dlss5 preset strong") && n.dlss5_tone == 0.7f && n.dlss5_keep == 0.f &&
+                  look_dlss5_preset_of(n) == 3 && look_values(n).find("\ndlss5_preset=3\n") != npos);
+            CHECK(look_apply_command(n, "dlss5 keep 0.25") && n.dlss5_keep == 0.25f && look_dlss5_preset_of(n) == 0 &&   // (custom)
+                  look_values(n).find("\ndlss5_preset=0\n") != npos && look_apply_command(n, "dlss5 preset balanced") && look_dlss5_preset_of(n) == 2);
+            CHECK(look_apply_command(n, "dlss5 colors 0") && n.dlss5_colors == 0.f && look_apply_command(n, "dlss5 brighten 0.5") &&
+                  n.dlss5_brighten == 0.5f && look_apply_command(n, "dlss5 darken 0") && n.dlss5_darken == 0.f &&
+                  look_apply_command(n, "dlss5 characters 0") && n.dlss5_characters == 0.f && look_apply_command(n, "dlss5 effects 1") &&
+                  n.dlss5_effects == 1.f && look_apply_command(n, "dlss5 sky 0.2") && n.dlss5_sky == 0.2f &&
+                  look_apply_command(n, "dlss5 lights off") && n.dlss5_lights == 0 && look_apply_command(n, "dlss5 compare on") && n.dlss5_compare == 1);
+            for (uint32_t i = 0; i < 4; ++i) {
+                static const char *sizes[] = {"dlss5 size full", "dlss5 size high", "dlss5 size balanced", "dlss5 size performance"};
+                LookOptions before = n;
+                CHECK(look_apply_command(n, sizes[i]) && n.dlss5_size == i && (i == before.dlss5_size || !(n == before)));
+            }
+            // Amount goes to 200 % and the two NVIDIA dials to 150 % (past NVIDIA's own range); the others stop at 100 %.
+            CHECK(look_apply_command(n, "dlss5 amount 2") && n.dlss5_amount == 2.f &&
+                  look_apply_command(n, "dlss5 tone 1.5") && n.dlss5_tone == 1.5f && look_apply_command(n, "dlss5 detail 1.5") &&
+                  n.dlss5_detail == 1.5f && !look_apply_command(n, "dlss5 detail 1.6") && !look_apply_command(n, "dlss5 keep 1.5") &&
+                  !look_apply_command(n, "dlss5 characters 2") && look_apply_command(n, "dlss5 amount 1"));
+            // The limits as the helper takes them: none at 100 %, not at all at 0 %, 1.75 times at 50 %.
+            CHECK(look_dlss5_limit(0.f) == 1.f && look_dlss5_limit(1.f) > 1e5f && look_dlss5_limit(0.5f) == 1.75f);
+            for (auto bad : {"dlss5 preset", "dlss5 preset custom", "dlss5 size", "dlss5 size ultra", "dlss5 keep 2", "dlss5 colors -1",
+                             "dlss5 brighten", "dlss5 lights maybe", "dlss5 compare", "dlss5 sky 1.5"}) {
+                LookOptions before = n; CHECK(!look_apply_command(n, bad) && n == before);
+            }
+        }
         // Flame-first lamps, a trial: off at first and from XIris's start; with lamps as our own lights only.
         CHECK(LookOptions{}.lamps_flames == 0 && look_start().lamps_flames == 0 && look_values(LookOptions{}).find("\nlamps_flames=0\n") != npos);
         {
@@ -1299,6 +1359,17 @@ int main() {
       CHECK(xi12_look_command("helper on") && look_settings_poll(cached) && cached.helper_serial == serial + 1); }
     CHECK(xi12_look_command("helper off") && look_settings_poll(cached) && cached.helper == HelperOff);
     CHECK(xi12_look_command("helper off") && !look_settings_poll(cached));
+    // Path tracing's upscaling rule (chosen with upscaling off: Quality; Off asked for: the mode kept) holds where path
+    // tracing can run. A card with shadow maps alone (the renderer's state_rt=maps, as the panel reads it) cannot run it:
+    // there choosing it sets no mode and Off stays Off, as the panel's Upscaling tab offers it.
+    CHECK(xi12_look_command("dlss off") && xi12_look_command("traced on") && look_settings_poll(cached) && cached.dlss == DlssQuality);
+    CHECK(xi12_look_command("dlss off") && !look_settings_poll(cached));   // (the mode kept: nothing changed)
+    look_settings_state("state_vr=0\nstate_rt=maps\nstate_rt_why=\n");
+    CHECK(xi12_look_command("dlss off") && look_settings_poll(cached) && cached.dlss == DlssOff && cached.traced == 1);
+    CHECK(xi12_look_command("traced off") && xi12_look_command("traced on") && look_settings_poll(cached) && cached.traced == 1 &&
+          cached.dlss == DlssOff);
+    look_settings_state("");
+    CHECK(xi12_look_command("traced off") && look_settings_poll(cached) && cached.traced == 0 && cached.dlss == DlssOff);
     look_settings_report("world picture 2560x1080, believed 4096x4096");
     CHECK(xi12_look_status(text, sizeof text) > 0 && std::string(text).find("2560x1080") != std::string::npos);
     CHECK(xi12_look_status(text, 8) > 8 && std::string(text).size() == 7);   // truncated, still terminated
@@ -1452,7 +1523,8 @@ int main() {
             const bool with_fsr = look_effective(t).traced == 1 && look_traced_needs(t, false).empty();
             t.upscaler = UpscalerAuto, t.dlss = DlssOff;
             CHECK(with && turned_on && with_fsr);
-            // Its mode: the Upscaling tab's, Quality with that off (an ini: commands never leave it off with path tracing).
+            // Its mode: the Upscaling tab's, Quality with that off (an ini, or Off chosen on a card with shadow maps alone:
+            // on a card that can ray trace commands never leave it off with path tracing).
             CHECK(look_traced_dlss(t) == DlssQuality && look_traced_needs(t, false).empty());
             t.dlss = DlssBalanced;
             CHECK(look_traced_dlss(t) == DlssBalanced);
@@ -1492,6 +1564,13 @@ int main() {
         CHECK(look_apply_command(w, "traced shine 0") && look_apply_command(w, "traced rough 0.35") && look_apply_command(w, "traced lamps 1") &&
               look_apply_command(w, "traced preset default") && look_apply_command(w, "traced view off") && look_apply_command(w, "traced characters 1") &&
               look_apply_command(w, "lamps spells 1") && look_apply_command(w, "lamps spellreach 7"));
+        // Weapon glows' light (issue 135): on at full by default, 0 to 3, reported.
+        CHECK(LookOptions{}.weapon_light == 1.f && look_apply_command(w, "lamps weapons 0.5") && w.weapon_light == 0.5f &&
+              !look_apply_command(w, "lamps weapons 4") && look_values(w).find("\nweapon_light=0.500\n") != std::string::npos &&
+              look_apply_command(w, "lamps weapons 0") && w.weapon_light == 0.f && look_apply_command(w, "lamps weapons 1"));
+        CHECK(LookOptions{}.spell_most == 512.f && look_apply_command(w, "lamps spellmost 128") && w.spell_most == 128.f &&
+              !look_apply_command(w, "lamps spellmost 32") && !look_apply_command(w, "lamps spellmost 1024") &&
+              look_values(w).find("\nspell_most=128.000\n") != std::string::npos && look_apply_command(w, "lamps spellmost 512"));
         CHECK(start.bodies_pixel == 1 && LookOptions{}.bodies_pixel == 0 && look_apply_command(w, "sun pixel off") && w.bodies_pixel == 0 &&
               look_values(w).find("\nbodies_pixel=0\n") != std::string::npos && look_apply_command(w, "sun pixel on"));
         CHECK(start.dlss_effects == 1 && LookOptions{}.dlss_effects == 0 && look_apply_command(w, "dlss effects off") && w.dlss_effects == 0 &&
@@ -1568,6 +1647,7 @@ int main() {
                 return;
             }
             if (local(key) || key == "panel_lang") return;   // (the panel's language: its own, PC-wide)
+            if (key == "effect_window") return;   // (Effect Lighting's button: opens its window, sends nothing)
             if (const auto *actions = headset_actions(key)) { for (const auto &a : *actions) bare("headset " + a); return; }
             lines.push_back({key, value, headset(key) ? "headset " + headset_line(key, value) : command(key, value)});
         };
@@ -1575,6 +1655,7 @@ int main() {
         std::vector<std::string> pages = {"top"};   // (over the tabs, each tab, and the lighting tab's own)
         for (const Tab &t : tabs()) if (t.word != "lighting") pages.push_back(t.word);
         for (const Tab &t : subtabs()) pages.push_back(t.word);
+        pages.push_back("effect_lights");   // (Effect Lighting's own window)
         for (const char *vr : {"0", "1"})
             for (const std::string lit : {"rays", "traced", "maps"})
             for (const std::string &page : pages) {
