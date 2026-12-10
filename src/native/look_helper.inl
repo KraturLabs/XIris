@@ -1739,7 +1739,7 @@ uintptr_t body_scope_actor_=0;   // the body the game's model draw is drawing (s
 // the world picture's or its fading copy's (sun_body_view_); the body's sun copies by light slot (-1: none set, a draw
 // of the game's own, whose copies come from the lights it set); on a fading body's offscreen pass twice its alpha byte
 // over 255: the game's quad lays the body over the picture by that times the body's own alpha (1: not fading).
-bool sun_body_main_=false, sun_body_view_=false;
+bool sun_body_main_=false, sun_body_view_=false, sun_body_off_=false;   // off: an Invisible body over the light (draw_actor_faded)
 int64_t sun_body_mask_=-1;
 float sun_body_fade_=1.f;
 float pscommon_fade_=0.f;        // the fade the bound pixel constants carry (aref.y; 0: none)
@@ -1886,7 +1886,7 @@ uint32_t sun_body_draw(const VertexDecl &decl,bool translated) {
     UINT w=0,h=0;
     const LookSunTargets &into=independent_view_target_ ? sun_targets_for(*independent_view_target_) : sun_targets_;
     if (const SceneryTarget *view=independent_view_target_) {   // our body: the main view's target or its fading copy, or an eye's
-        if (!sun_body_view_ || view==&names_target_ || (view->view_id && !eye)) return 0;
+        if (!sun_body_view_ || sun_body_off_ || view==&names_target_ || (view->view_id && !eye)) return 0;
         w=view->width; h=view->height;
     } else {   // the game's own draw of a body, into the world picture and its depth
         if (!rt_ || rt_!=scenery_->reference.Get() || !ds_ || !world_depth_ || ds_->img!=world_depth_) return 0;
@@ -2099,7 +2099,8 @@ void helper_frame_end(const LookOptions &want) {
     if (const unsigned most=link.between_most(); most && made>most) made=most;
     if (want.framegen_by==UpscalerFsr) made=1;   // (AMD's makes one frame between two)
     const uint32_t key=traced_key | (want.view==ViewBetween || framegen_on(want) ? look::GenerationBetween |
-        (made-1)<<look::GenerationBetweenShift | (want.framegen_by==UpscalerFsr ? look::GenerationBetweenFsr : 0u) : 0u);
+        (made-1)<<look::GenerationBetweenShift | (want.framegen_by==UpscalerFsr ? look::GenerationBetweenFsr : 0u) : 0u) |
+        (dlss5_on(want) ? look::GenerationNr | (want.dlss5_size&3u)<<look::GenerationNrSizeShift : 0u);   // (DLSS 5 is made with the pictures too, at its size)
     if (helper_tex_.generation && helper_size_[0]==w && helper_size_[1]==h && helper_result_[0]==rw && helper_result_[1]==rh &&
         helper_sr_mode_==mode && helper_format_==d.Format && !helper_sr_retry_ && helper_sr_published_==helper_sr_armed_ &&
         helper_traced_key_==key && helper_upscaler_==want.upscaler) return;
@@ -2205,7 +2206,7 @@ void helper_slot_light(look::Slot &slot) {
         for (unsigned i=0;i<sky_ring_count_;++i) { slot.sky_height[i]=rings[i].height; slot.sky_colour[i]=rings[i].colour; }
         slot.sky_rings=sky_ring_count_;
     }
-    slot.halos=look_used_.halos; slot.between=0;   // halos round lamps and torches (frame generation: the flat hand-off's own)
+    slot.halos=look_used_.halos; slot.between=0; slot.nr=0;   // halos round lamps and torches (frame generation: the flat hand-off's own)
     // Water's mirror for path tracing: the nearest sixteen pieces of the water's surface in reach of the main view.
     slot.water=0.f; slot.water_count=0;
     if (look_used_.traced && look_used_.traced_water>0.f && scenery_) {
@@ -2369,7 +2370,7 @@ void effects_mask_pass() {
     }
     r_.transition(helper_tex_.effects.Get(),mask,D3D12_RESOURCE_STATE_COMMON);
 }
-// Path tracing's sky round the eye (version 48, the generation's "sky"): each sky draw the game makes into the world
+// Path tracing's sky round the eye (version 51, the generation's "sky"): each sky draw the game makes into the world
 // picture (fixed-function, no depth writes and no fog, a view without the eye's place, every point it draws over 300 units
 // out: the dome, its clouds, the sun and moon and their glow; the sky census, December 9, 2026) drawn again, after the
 // game's own, into the six faces round the eye, so a mirror ray meets the sky as the game drew it whichever way it goes
@@ -2508,6 +2509,15 @@ void helper_round_trip() {
         if (const unsigned most=r_.look_link.between_most(); most && made>most) made=most;
         slot.between=(look_used_.view==ViewBetween || (presenter_.running() && !look_used_.view)) && helper_tex_.between ? made : 0u;
         framegen_count_=slot.between;
+        // DLSS 5 (a trial): on the finished picture where its feature was made with these pictures, never under a check
+        // view; at amount 0 nothing runs (our picture as it is).
+        slot.nr=dlss5_on(look_used_) && look_used_.dlss5_amount>0 && !look_used_.view && (helper_traced_key_&look::GenerationNr) ? 1u : 0u;
+        slot.nr_amount=look_used_.dlss5_amount; slot.nr_tone=look_used_.dlss5_tone; slot.nr_detail=look_used_.dlss5_detail;
+        slot.nr_skin=look_used_.dlss5_skin; slot.nr_look=look_used_.dlss5_look;
+        slot.nr_colours=look_used_.dlss5_colors; slot.nr_keep=look_used_.dlss5_keep;
+        slot.nr_brighten=look_dlss5_limit(look_used_.dlss5_brighten); slot.nr_darken=look_dlss5_limit(look_used_.dlss5_darken);
+        slot.nr_characters=look_used_.dlss5_characters; slot.nr_effects=look_used_.dlss5_effects; slot.nr_sky=look_used_.dlss5_sky;
+        slot.nr_flags=(look_used_.dlss5_lights ? 1u : 0u) | (look_used_.dlss5_compare ? 2u : 0u);
         if (slot.sun && look_used_.sun_characters) look_bodies_frame(slot);   // this frame's bodies cast too
         else sun_body_pool_.idle(r_.frame);   // none cast: what was kept for kSunBodyKeepFrames goes
         if (look_used_.sun && sun_light_frame_==r_.frame) {   // (otherwise look_sun_frame said why)
@@ -2695,9 +2705,11 @@ void framegen_present(Image *bb, VrProducer *producer) {
             for (unsigned j=0;moving && j<steps.count;++j) { moved.shift[j][0]=share*steps.shift[j][0]; moved.shift[j][1]=share*steps.shift[j][1]; }
             LookPasses::Outline outline{};   // (a made frame: the real frame's shapes, moved back along the motion as its picture)
             const bool outlined=cel_inputs(outline,share);
+            D3D12_CPU_DESCRIPTOR_HANDLE body_view{};
+            const D3D12_CPU_DESCRIPTOR_HANDLE *body=body_layer_view(body_view);   // (an Invisible body stays where it was)
             look_passes_.window(made.rtv_handle(this,0),w,h,r_.srv_cpu.at(between_srv[i]),helper_result_[0],helper_result_[1],
                 layer ? &names : nullptr,look_used_.resize!=0,nullptr,look_used_.sharpen,layers ? over : nullptr,moving ? &moved : nullptr,
-                outlined ? &outline : nullptr);
+                outlined ? &outline : nullptr,body);
             r_.transition(between,*between_state[i],D3D12_RESOURCE_STATE_COMMON);
             if (!layers) {   // the difference mask: the real frame's pixels wherever they differ from the window image under them
                 r_.transition(bb->res,bb->state,D3D12_RESOURCE_STATE_PIXEL_SHADER_RESOURCE);
@@ -2836,6 +2848,40 @@ uint32_t upscaler_for(uint32_t choice) const {
 // The upscaler in use cannot run here: DLSS's dlss_impossible, or AMD's files missing for FSR (the modes then do nothing).
 bool upscaler_impossible(uint32_t upscaler) const { return upscaler==UpscalerFsr ? *fsr_blocked()!=0 : dlss_impossible(); }
 static const char *upscaler_name(uint32_t upscaler) { return upscaler==UpscalerFsr ? "FSR" : "DLSS"; }
+// DLSS 5 (a trial; flat only). Why it cannot run on this machine, found before the helper tries it (read once; "" when
+// nothing stands in its way): not an NVIDIA card, or NVIDIA's file for it in neither place NGX looks. XIris does not ship
+// that file (it is in none of NVIDIA's SDKs): a player who has it puts it where nvngx_dlss.dll is.
+const char *dlss5_blocked() const {
+    static const char *why=[this] {
+        DXGI_ADAPTER_DESC1 d{};
+        if (r_.adapter && SUCCEEDED(r_.adapter->GetDesc1(&d)) && d.VendorId!=0x10DE) return "not an NVIDIA graphics card";
+        const auto has=[](const std::wstring &folder) {
+            return !folder.empty() && GetFileAttributesW((folder+L"\\nvngx_dlssnr.dll").c_str())!=INVALID_FILE_ATTRIBUTES;
+        };
+        return has(nvidia_dir()) || has(helper_dir()) ? "" :
+            "NVIDIA's DLSS 5 file (nvngx_dlssnr.dll) is not beside xiris-helper.exe; XIris does not include it";
+    }();
+    return why;
+}
+// ... or NVIDIA's NGX would not make it this session (told by the helper's failure, kept for the session, so its pictures
+// are not made again and again): NVIDIA's own file runs on the RTX 50 series only.
+mutable bool dlss5_refused_=false;
+const char *dlss5_why() const {
+    if (!dlss5_refused_) {
+        long state=look::PartOff; unsigned code=0;
+        r_.look_link.nr_status(state,code);
+        dlss5_refused_=state==look::PartFailed;
+    }
+    return *dlss5_blocked() ? dlss5_blocked() : dlss5_refused_ ?
+        "NVIDIA's DLSS 5 would not start on this graphics card (NVIDIA's file runs on the RTX 50 series)" : "";
+}
+// On: asked for, not in the headset, nothing in its way, and a character has been in the world this session (it is not
+// started at the title screen: another renderer saw a card drop out there).
+mutable bool dlss5_world_=false;
+bool dlss5_on(const LookOptions &want) const {
+    if (!dlss5_world_) dlss5_world_=environment_installed_ && environment_.light() && environment_.light()->player;
+    return want.dlss5 && dlss5_world_ && !(stereo_.mode || stereo_.producer.configured()) && !*dlss5_why();
+}
 // Frame generation's makers, the same way. NVIDIA's cannot run here: DLSS cannot (dlss_impossible), NVIDIA's frame
 // generation file is missing, or NGX would not start it this session (no frame generation on this card: an RTX 40 or newer
 // makes it; told by a failure before NGX said how many frames it makes, kept for the session).
@@ -3048,6 +3094,16 @@ std::string look_values_state(const LookOptions &want) const {
              "state_framegen_vrr=%d\nstate_framegen_by=%s\nstate_framegen_available=%s\nstate_framegen_why=%s\n",framegen,
              framegen_failed_ ? 0u : between_code,framegen_made_frame_,fsr_fg ? 1u : link.between_most(),
              presenter_.running() ? framegen_vrr_.follows : -1,fsr_fg ? "fsr" : "dlss",fg_available,fg_why);
+    // DLSS 5 (a trial): on (made, its last evaluate taken), stalled (made, NVIDIA refused the last evaluate), making, waiting
+    // (no character in the world yet this session), failed, off; whether it can run here (no, with why; yes once made).
+    long nr=look::PartOff; unsigned nr_code=0;
+    link.nr_status(nr,nr_code);
+    const char *nr_why=dlss5_why();
+    const char *dlss5=!want.dlss5 || headset ? "off" : *nr_why ? "failed" : !dlss5_on(want) ? "waiting" : nr==look::PartReady ? "on" :
+        nr==look::PartStalled ? "stalled" : "making";
+    char nr_text[420];
+    snprintf(nr_text,sizeof nr_text,"state_dlss5=%s\nstate_dlss5_code=0x%08X\nstate_dlss5_available=%s\nstate_dlss5_why=%s\n",dlss5,nr_code,
+             *nr_why ? "no" : nr==look::PartReady || nr==look::PartStalled ? "yes" : "unknown",nr_why);
     char shown[64];
     snprintf(shown,sizeof shown,"state_shown=%s\nstate_shown_fps=%.0f\n",shown_kind_,shown_fps_);
     // AMD's Ray Regeneration (path tracing with FSR, where asked for): on (made), unavailable (our own grain remover
@@ -3059,7 +3115,7 @@ std::string look_values_state(const LookOptions &want) const {
     const char *helper_why=link.state()!=LookLink::Dead ? "" : link.missing() ? "missing" : link.other_version() ? "other version" : "";
     // The held time of day: why it cannot run, else whether it does.
     const char *stage_why=!environment_installed_ ? "the zone environment is not running" : environment_.staged_unavailable();
-    return std::string(s)+fg+shown+"state_helper_why="+helper_why+"\n"+"state_regen="+regen_state+"\n"+"state_materials="+(scenery_ ? scenery_->color.material_state() : std::string("off"))+"\n"+
+    return std::string(s)+fg+nr_text+shown+"state_helper_why="+helper_why+"\n"+"state_regen="+regen_state+"\n"+"state_materials="+(scenery_ ? scenery_->color.material_state() : std::string("off"))+"\n"+
         "state_timing="+(timing_why ? "off" : "on")+"\nstate_timing_why="+(timing_why ? timing_why : "")+"\n"+
         "state_smooth="+std::to_string(GameTime::routines_on())+" of "+std::to_string(GameTime::routines_present())+"\n"+
         // (what XIris takes this zone's light to be, by whose word, and how far a weather blend between the kinds is)

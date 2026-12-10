@@ -60,6 +60,8 @@ class SunBodyPool {
     uint32_t colour(const SunBodySource &b);     // its colour as rays see it (0xRRGGBB): its textures' averages by their triangles
     std::unordered_map<const void *, uint32_t> colours_;   // a texture's average, by its image
     Microsoft::WRL::ComPtr<ID3D12Resource> pool_;
+    Microsoft::WRL::ComPtr<ID3D12Resource> mirror_;   // under Wine, what the helper opens instead (mirror.hpp)
+    std::vector<bool> rows_;                           // ... and its rows written this frame
     HANDLE handle_ = nullptr;
     uint64_t link_ = 0, serial_ = 0;   // the link it was made for, its serial (0: none)
     bool failed_ = false;              // none for this link: it could not be made, or the helper could not open it

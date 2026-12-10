@@ -57,7 +57,7 @@ cbuffer VSCommon : register(b3) {
 		const auto end = contract.find("};");
 		s << contract.substr(0, end)
 		  << "float3 shadow_pos : TEXCOORD9; float3 shade_diffuse : TEXCOORD10; float3 shade_specular : TEXCOORD11; "
-		  << (lamps ? "float4 lamp_unit : TEXCOORD12; float3 lamp_n : TEXCOORD13; " : "")
+		  << (lamps ? "float4 lamp_unit : TEXCOORD12; float4 lamp_n : TEXCOORD13;" : "")
 		  << (pixel ? "float4 pp_n : TEXCOORD14; float3 pp_p : TEXCOORD15; float4 pp_md : TEXCOORD16; float3 pp_ms : TEXCOORD17; " : "")
 		  << contract.substr(end);
 	}
@@ -470,6 +470,8 @@ cbuffer VSCommon : register(b3) {
 				s << " float3 ours = 0;\n";
 			if (pixel)
 				s << " float pp_inside = 0;\n";
+			if (lamp_surface)   // (the target flash under path tracing: how much brighter the game's flash makes this light)
+				s << " float flash_boost = 0;\n";
 			s << " int nl = (int)misc.y;\n"
 				 " [loop] for (int li = 0; li < nl; ++li) {\n"
 				 "  Light L = lights[li]; float att = 1; float3 ld;\n"
@@ -503,9 +505,11 @@ cbuffer VSCommon : register(b3) {
 				s << " { float3 wn = normalize(mul(float4(dot(N, N) > 0 ? normalize(N) : float3(0, 0, -1), 0), view_to_world).xyz);\n"
 				     "   float sky; float4 met = bounce_read(mul(float4(P, 1), view_to_world).xyz, wn, wn, sky);\n"
 				     "   float inside = closed.x > 0 ? bounce_closed(met, sky, closed.x) : 0;\n"
-				     "   float3 flat = met.a * global_ambient.rgb, game_amb = amb; amb += (lerp(max(max(met.rgb * bounce.y, least.rgb) * body.x * body.z, bounce.z * flat), flat, body.y) - flat) * (1 - inside);\n"
-				     "   amb = lerp(amb, game_amb, body.w);\n"   // (the target flash: the game's flashing flat light, by its strength)
-				  << (term ? "   dif -= inside * ours; sun_dif *= 1 - inside; sun_spe *= 1 - inside;\n" : "")
+				     "   float3 flat = met.a * global_ambient.rgb, peak = amb - global_ambient.rgb + min(1, 220.0 / 255 * body.x); amb += (lerp(max(max(met.rgb * bounce.y, least.rgb) * body.x * body.z, bounce.z * flat), flat, body.y) - flat) * (1 - inside);\n"
+				     // (the target flash, as the game pulls its flat light toward 220, times the body's light factor, by the flash's
+				     // strength; under path tracing (body.w negative) none: path tracing lights it, so mirrors never show it)
+				     "   amb = lerp(amb, peak, max(body.w, 0));\n"
+				  << (lamp_surface ? "   flash_boost = -min(body.w, 0) * max(dot(peak, 1) / max(dot(amb, 1), 1e-3) - 1, 0);\n" : "")				  << (term ? "   dif -= inside * ours; sun_dif *= 1 - inside; sun_spe *= 1 - inside;\n" : "")
 				  << (pixel ? "   pp_inside = inside;\n" : "") << " }\n";
 			if (pixel)   // the sums without the directional lights, unsaturated: the pixel shader adds them and saturates
 				s << " o.d0 = float4(me.rgb + ma.rgb * amb + md.rgb * dif, saturate(md.a));\n"
@@ -524,9 +528,10 @@ cbuffer VSCommon : register(b3) {
 			if (term)
 				s << " o.shadow_pos = 0;\n";
 			// (a body's own brightness factor, body.x, as the game gives its lights; w: the share of its light path tracing
-			// keeps as drawn: a glowing body's own light, body.y, or a target's flash, body.w)
+			// keeps as drawn, a glowing body's own light, body.y; lamp_n.w: a target's flash under path tracing, an eighth of how
+			// much brighter the game's flash makes this light, as GI shows it)
 			if (lamp_surface)
-				s << " o.lamp_unit = float4(0.25 * md.rgb * misc.z * body.x, max(body.y, body.w)); o.lamp_n = N;\n";
+				s << " o.lamp_unit = float4(0.25 * md.rgb * misc.z * body.x, body.y); o.lamp_n = float4(N, flash_boost / 8);\n";
 		}
 		else
 		{
@@ -762,9 +767,23 @@ cbuffer VSCommon : register(b3) {
 		// alpha as its colour is; and its smooth normal (view space). The top byte: 255, a fading body's (FADED) 254, by
 		// which path tracing leaves its pixels as the picture has them (what is behind shows through it), and a glowing
 		// body's 128 + 125 times the share of its light that is its own (look_bounce.hlsl keeps that share of the picture's).
+		// In the lowest 4 bits of each half of the normal: the gear's shine here, the share the game adds its reflection
+		// picture by (Device's actor passes: stage 1 adds it by the alpha stage 0 leaves; 0 to 255, 0: none), which path
+		// tracing takes as metal and mirrors, as its light cancels the game's picture (look_bounce.hlsl's truth_pixel).
+		// In the next 4 bits of each half: a target's flash under path tracing, how much brighter it makes the body, 0 to 8
+		// in 255ths (look_bounce.hlsl; the top byte stays as it was, which a pixel taken for a card reads as its fog share).
 		const bool lamp_surface = (k.stage_misc[0] & 128) != 0;
 		const bool over = k.blend && k.src == D3DBLEND_SRCALPHA && k.dst == D3DBLEND_INVSRCALPHA && k.op == D3DBLENDOP_ADD;
 		s << " return cur;\n}\n";
+		const bool gear_shine = lamp_surface && k.ff_ps[1][0] == D3DTOP_MODULATEALPHA_ADDCOLOR && k.ff_ps[1][1] == D3DTA_CURRENT;
+		if (gear_shine)
+		{
+			DrawKey first = k;
+			first.ff_ps[1][0] = D3DTOP_DISABLE;
+			s << "float ff_shine(VSOut i) {\n float4 cur = i.d0; float4 temp = 0; float4 tex;\n";
+			emit_stages(s, first);
+			s << " return cur.a;\n}\n";
+		}
 		if (lamp_surface)
 			s << "uint oct16(float3 n) {\n n /= abs(n.x) + abs(n.y) + abs(n.z);\n"
 				 " const float2 e = n.z >= 0 ? n.xy : (1 - abs(n.yx)) * float2(n.x >= 0 ? 1 : -1, n.y >= 0 ? 1 : -1);\n"
@@ -808,11 +827,13 @@ cbuffer VSCommon : register(b3) {
 			 " o.depth = -saturate(i.pos.z);\n";
 		if (lamp_surface)
 			s << " const uint3 lq = uint3(unit * 255 + .5);\n"
-				 " const float3 ln = dot(i.lamp_n, i.lamp_n) > 0 ? normalize(i.lamp_n) : float3(0, 0, -1);\n"
-				 " o.lamps = uint2(lq.x | (lq.y << 8) | (lq.z << 16) | "
+				 " const uint fq = uint(round(saturate(i.lamp_n.w) * 255)), flash_q = ((fq & 15) << 4) | ((fq >> 4) << 20);\n"
+				 " const float3 ln = dot(i.lamp_n.xyz, i.lamp_n.xyz) > 0 ? normalize(i.lamp_n.xyz) : float3(0, 0, -1);\n"
+			  << (gear_shine ? " const uint gs = uint(round(saturate(ff_shine(i)) * 255));\n" : " const uint gs = 0;\n")
+			  << " o.lamps = uint2(lq.x | (lq.y << 8) | (lq.z << 16) | "
 			  << ((k.ff_vs & FFVS_SUN_TERM_FADED) ? "0xFE000000u"
 			      : "(i.lamp_unit.w > 0 ? (128u + uint(round(saturate(i.lamp_unit.w) * 125))) << 24 : 0xFF000000u)")
-			  << ", oct16(ln));\n";
+			  << ", (oct16(ln) & 0xFF00FF00u) | (gs & 15) | ((gs >> 4) << 16) | flash_q);\n";
 		s << " return o;\n}\n";
 	}
 

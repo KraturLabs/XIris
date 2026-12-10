@@ -6,6 +6,7 @@
 // ended, the done fence is signalled from the CPU, and the link stays off until it is switched on again.
 // It needs only a D3D12 device, queue and fence, so the offline test (tests/look-helper-test.cpp) runs the same code.
 #include "../rtworker/look_protocol.hpp"
+#include "../rtworker/look_relay.hpp"
 #include "../rtworker/protocol.hpp"
 #include <d3d12.h>
 #include <wrl/client.h>
@@ -33,7 +34,7 @@ class LookLink {
         // over it by their alpha, as their colours blend. The lamp surface cannot blend. A slice per view, as the sun
         // pictures (the right eye's set holds the same texture).
         Microsoft::WRL::ComPtr<ID3D12Resource> paint;
-        // Path tracing, with the paint (version 48): the game's sky round the eye, six faces of look::sky_face pixels (a
+        // Path tracing, with the paint (version 51): the game's sky round the eye, six faces of look::sky_face pixels (a
         // cube's, D3D's order) in the colour's format, render targets: the sky draws the game makes each frame drawn again
         // into each (Device::sky_cube_draws). One for both views (the right eye's set holds the same texture).
         Microsoft::WRL::ComPtr<ID3D12Resource> sky;
@@ -111,6 +112,8 @@ class LookLink {
     void sr_status(long &state, unsigned &result) const;
     // Its frame generation's: look::PartOff / PartReady / PartFailed / PartStalled, and NVIDIA's last result code.
     void between_status(long &state, unsigned &result) const;
+    // Its DLSS 5's, the same way.
+    void nr_status(long &state, unsigned &result) const;
     // The frames between two NVIDIA allows on this card (0 until the helper first made frame generation).
     unsigned between_most() const { return control_ ? unsigned(InterlockedCompareExchange(&control_->between_most, 0, 0)) : 0; }
     // AMD's Ray Regeneration (path tracing's grain with FSR, where asked for): look::PartOff / PartReady / PartFailed.
@@ -145,6 +148,9 @@ class LookLink {
     bool lamps_ready() const;
     // The scene for the sun's rays: the scene ring (rt::Control), made with the link, served by this link's helper.
     rt::Control *scene() const { return scene_; }
+    // No fence is shared with this link's helper (under Wine, look_relay.hpp): a shape's upload goes by our own fence's
+    // value (rt::AssetSlot::ready_after), not a fence of its own.
+    bool cpu_fences() const { return cpu_fences_; }
     uint64_t serial() const { return control_ ? control_->link_serial : 0; }   // unique per link (per helper)
     // The control mapping's name, which every shared object's name starts with (look::object_name); empty while off.
     const wchar_t *mapping() const { return control_ ? name_ : L""; }
@@ -176,6 +182,9 @@ class LookLink {
     HANDLE scene_mapping_ = nullptr;
     rt::Control *scene_ = nullptr;
     Microsoft::WRL::ComPtr<ID3D12Fence> inputs_, done_, between_;   // between: Signal(between, n) after the evaluate (or with done)
+    bool cpu_fences_ = false;
+    HANDLE to_helper_ = nullptr, to_game_ = nullptr;   // the relay's events (cpu_fences_)
+    look::FenceRelay relay_;                           // (after the fences: stopped before they go)
     DWORD pid_ = 0;
     ULONGLONG started_ = 0, stall_since_ = 0, opening_since_ = 0;
     uint64_t opening_ = 0;         // a published generation not yet acknowledged, since opening_since_
