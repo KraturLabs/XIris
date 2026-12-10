@@ -112,6 +112,7 @@ D3D12_GPU_VIRTUAL_ADDRESS LookBodies::build(ID3D12GraphicsCommandList4 *list, co
                                             FILE *log) {
     if (!dev_ || r >= kRing)
         return 0;
+    std::memset(numbers_, 255, sizeof numbers_);
     const D3D12_GPU_VIRTUAL_ADDRESS top = record(list, slot, r, mapping, log);
     if (slot.bodies_pool && ++jobs_ % kLogJobs == 0 && log) {   // (only jobs whose hand-off names a pool: the switch on)
         // The builds timed so far (their times come in once each job has run), since the last line.
@@ -195,6 +196,7 @@ D3D12_GPU_VIRTUAL_ADDRESS LookBodies::record(ID3D12GraphicsCommandList4 *list, c
         g.Triangles.IndexBuffer = base + b.indices;
         g.Triangles.IndexCount = b.index_count;
         g.Triangles.IndexFormat = DXGI_FORMAT_R32_UINT;
+        numbers_[i] = uint8_t(geometry_.size());
         fades[geometry_.size()] = fade;
         fades[max_bodies + geometry_.size()] = b.fade >> 8;
         geometry_.push_back(g);

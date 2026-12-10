@@ -206,6 +206,7 @@ struct SunBodyPool::Sink {
     }
     void cast(uint32_t i, uint32_t positions, uint32_t indices, uint32_t index_count) {
         const SunBodySource &b = pool.sources_[i];
+        pool.cast_.push_back({b.actor, b.position});
         slot.body[slot.bodies++] = {uint32_t(b.key), positions, b.bytes / 12, indices, index_count,
                                     (sun_body_fade(b.alpha) & 255) | pool.colour(b) << 8};
     }
@@ -219,6 +220,7 @@ void SunBodyPool::frame(Renderer &r, LookLink &link, OwnedActorRenderer &actors,
     ++stats_.frames;
     slot.bodies_pool = 0;
     slot.bodies = slot.bodies_left = 0;
+    cast_.clear();
     if (link.serial() != link_)
         make(r, link);
     if (!failed_ && pool_ && link.bodies_refused(serial_)) {   // the helper could not open it: no work for this link

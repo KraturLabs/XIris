@@ -1414,7 +1414,8 @@ namespace xi12::native
 			r_.ensure_open();
 			r_.transition(image.res, image.state, D3D12_RESOURCE_STATE_RENDER_TARGET);
 			SceneryTarget offscreen = target;
-			if (over) offscreen.dsv = invisible_depth_.dsv_handle(this);
+			// (an Invisible body without the camera shift: its layer goes on after the upscaler, which would not take it back out)
+			if (over) offscreen.dsv = invisible_depth_.dsv_handle(this), offscreen.jitter[0] = offscreen.jitter[1] = 0;
 			offscreen.rtv = image.rtv_handle(this, 0);
 			offscreen.color = image.res->GetDesc().Format;
 			const float clear[4]{0, 0, 0, 0};

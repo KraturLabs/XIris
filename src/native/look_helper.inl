@@ -1687,7 +1687,7 @@ void look_lamps_frame(bool own) {
 // in the meters alike.
 void look_lamps_slot(look::Slot &slot) {
     slot.lamp_count=0;
-    memset(slot.lamp_kinds,0,sizeof slot.lamp_kinds); slot.lamp_show=0; slot.lamp_body=0;
+    memset(slot.lamp_kinds,0,sizeof slot.lamp_kinds); memset(slot.lamp_own,255,sizeof slot.lamp_own); slot.lamp_show=0; slot.lamp_body=0;
     slot.lamp_marked=slot.lamp_direct>0 && lamps_marked_ && frame_lamps_frame_==r_.frame;
     if ((slot.lamp_gain>0 || slot.lamp_direct>0) && frame_lamps_frame_==r_.frame) {
         for (uint32_t i=0;i<frame_lamp_count_;++i) {
@@ -2518,7 +2518,7 @@ void helper_round_trip() {
         slot.nr_brighten=look_dlss5_limit(look_used_.dlss5_brighten); slot.nr_darken=look_dlss5_limit(look_used_.dlss5_darken);
         slot.nr_characters=look_used_.dlss5_characters; slot.nr_effects=look_used_.dlss5_effects; slot.nr_sky=look_used_.dlss5_sky;
         slot.nr_flags=(look_used_.dlss5_lights ? 1u : 0u) | (look_used_.dlss5_compare ? 2u : 0u);
-        if (slot.sun && look_used_.sun_characters) look_bodies_frame(slot);   // this frame's bodies cast too
+        if (slot.sun && look_used_.sun_characters) look_bodies_frame(slot),effect_lights_own(slot);   // this frame's bodies cast too (an effect's light passes its own)
         else sun_body_pool_.idle(r_.frame);   // none cast: what was kept for kSunBodyKeepFrames goes
         if (look_used_.sun && sun_light_frame_==r_.frame) {   // (otherwise look_sun_frame said why)
             sun_frames_+=slot.sun;
