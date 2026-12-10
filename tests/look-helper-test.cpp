@@ -14,6 +14,7 @@
 #include "look_link.hpp"
 #include "../src/rtworker/look_open.hpp"
 #include "../src/rtworker/mirror.hpp"
+#include <DirectXPackedVector.h>
 #include <dxgi1_6.h>
 #include <share.h>
 #include <algorithm>
@@ -196,12 +197,12 @@ struct Trips {
     bool generation(uint32_t w, uint32_t h, uint32_t dlss = 0, uint32_t rw = 0, uint32_t rh = 0, uint32_t before = 0) {
         rw = rw ? rw : w, rh = rh ? rh : h;
         look::Generation g{};
-        g.colour_format = DXGI_FORMAT_B8G8R8A8_UNORM;
+        g.colour_format = wide ? DXGI_FORMAT_R16G16B16A16_FLOAT : DXGI_FORMAT_B8G8R8A8_UNORM;
         g.render_width = w, g.result_width = rw;
         g.render_height = h, g.result_height = rh;
-        g.result_format = DXGI_FORMAT_R8G8B8A8_UNORM;
+        g.result_format = wide ? DXGI_FORMAT_R16G16B16A16_FLOAT : DXGI_FORMAT_R8G8B8A8_UNORM;
         g.dlss = dlss;
-        g.before = before | (upscaler == look::UpscalerFsr ? look::GenerationFsr : 0u);
+        g.before = before | (upscaler == look::UpscalerFsr ? look::GenerationFsr : 0u) | (wide ? look::GenerationHdr : 0u);
         LookLink::Textures t;
         if (!link.publish(g, t))
             return false;
@@ -212,8 +213,8 @@ struct Trips {
         height = h;
         rwidth = rw;
         rheight = rh;
-        pitch = (w * 4 + 255) & ~255u;
-        rpitch = (rw * 4 + 255) & ~255u;
+        pitch = (w * px() + 255) & ~255u;
+        rpitch = (rw * px() + 255) & ~255u;
         for (unsigned i = 0; i < kRing; ++i) {
             up[i] = buffer(gpu.dev.Get(), D3D12_HEAP_TYPE_UPLOAD, UINT64(pitch) * h);
             down[i] = buffer(gpu.dev.Get(), D3D12_HEAP_TYPE_READBACK, UINT64(rpitch) * rh);
@@ -233,6 +234,10 @@ struct Trips {
         bgra[2] = uint8_t(x ^ y ^ seed);
         bgra[3] = uint8_t(x * 7 + seed * 5);
     }
+    // HDR pictures (`wide`): half floats, red green blue, the pattern's values 0 to 4 (a quarter up to white, the rest above).
+    bool wide = false;
+    unsigned px() const { return wide ? 8u : 4u; }
+    static float bright(uint8_t v) { return v * (4.f / 255.f); }
     // Motion for every pixel of the picture (half floats, in its pixels; zeros as made), written once.
     void motion(uint16_t mx, uint16_t my) {
         const uint16_t v[2] = {mx, my};
@@ -268,10 +273,17 @@ struct Trips {
         up[i]->Map(0, nullptr, reinterpret_cast<void **>(&p));
         for (uint32_t y = 0; y < height; ++y)
             for (uint32_t x = 0; x < width; ++x)
-                pixel(x, y, seed, p + y * pitch + x * 4);
+                if (wide) {
+                    uint8_t bgra[4];
+                    pixel(x, y, seed, bgra);
+                    uint16_t *h = reinterpret_cast<uint16_t *>(p + y * pitch + x * 8);
+                    for (unsigned k = 0; k < 4; ++k)
+                        h[k] = DirectX::PackedVector::XMConvertFloatToHalf(k < 3 ? bright(bgra[2 - k]) : bgra[3] / 255.f);
+                } else
+                    pixel(x, y, seed, p + y * pitch + x * 4);
         up[i]->Unmap(0, nullptr);
         D3D12_PLACED_SUBRESOURCE_FOOTPRINT fp{};
-        fp.Footprint = {DXGI_FORMAT_B8G8R8A8_UNORM, width, height, 1, pitch};
+        fp.Footprint = {wide ? DXGI_FORMAT_R16G16B16A16_FLOAT : DXGI_FORMAT_B8G8R8A8_UNORM, width, height, 1, pitch};
         ID3D12GraphicsCommandList *a = gpu.open();
         barrier(a, tex.colour.Get(), D3D12_RESOURCE_STATE_COMMON, D3D12_RESOURCE_STATE_COPY_DEST);
         D3D12_TEXTURE_COPY_LOCATION src{up[i].Get(), D3D12_TEXTURE_COPY_TYPE_PLACED_FOOTPRINT};
@@ -310,7 +322,7 @@ struct Trips {
         const bool handed = link.usable(tex.generation, why) && link.hand_off(gpu.queue.Get(), slot, gpu.value + 1);
         ID3D12GraphicsCommandList *b = gpu.open();
         barrier(b, tex.result.Get(), D3D12_RESOURCE_STATE_COMMON, D3D12_RESOURCE_STATE_COPY_SOURCE);
-        fp.Footprint = {DXGI_FORMAT_R8G8B8A8_UNORM, rwidth, rheight, 1, rpitch};
+        fp.Footprint = {wide ? DXGI_FORMAT_R16G16B16A16_FLOAT : DXGI_FORMAT_R8G8B8A8_UNORM, rwidth, rheight, 1, rpitch};
         D3D12_TEXTURE_COPY_LOCATION rsrc{tex.result.Get(), D3D12_TEXTURE_COPY_TYPE_SUBRESOURCE_INDEX};
         D3D12_TEXTURE_COPY_LOCATION rdst{down[i].Get(), D3D12_TEXTURE_COPY_TYPE_PLACED_FOOTPRINT};
         rdst.PlacedFootprint = fp;
@@ -338,8 +350,30 @@ struct Trips {
         const D3D12_RANGE range{0, SIZE_T(rpitch) * rheight};
         down[i]->Map(0, &range, reinterpret_cast<void **>(const_cast<uint8_t **>(&p)));
         bool ok = true;
+        // HDR: the result read as the picture's values (its change on the same 0 to 765 scale as the pattern's bytes), and
+        // the pixels above white counted, in and still out.
+        for (uint32_t y = 0; y < rheight && wide && ok; ++y)
+            for (uint32_t x = 0; x < rwidth && ok; ++x) {
+                uint8_t bgra[4];
+                pixel(x * width / rwidth, y * height / rheight, frame_seed[i], bgra);
+                const uint16_t *h = reinterpret_cast<const uint16_t *>(p + y * rpitch + x * 8);
+                float e = 0, in = 0, out = 0;
+                for (unsigned k = 0; k < 3; ++k) {
+                    const float want = bright(bgra[2 - k]), got = DirectX::PackedVector::XMConvertHalfToFloat(h[k]);
+                    e += std::fabs(got - want) * (255.f / 4.f);
+                    in = (std::max)(in, want), out = (std::max)(out, got);
+                }
+                if (!ngx && e > 1.5f) {
+                    printf("  pixel (%u, %u) of frame %u: off by %.1f of 765\n", x, y, frame_seed[i], e);
+                    ok = false;
+                }
+                changed += e > 6;
+                change += e;
+                bright_in += in > 1.05f;
+                bright_out += in > 1.05f && out > 1.02f;
+            }
         // A result bigger than the picture (DLSS upscaling) is compared with the picture enlarged (nearest).
-        for (uint32_t y = 0; y < rheight && ok; ++y)
+        for (uint32_t y = 0; y < rheight && ok && !wide; ++y)
             for (uint32_t x = 0; x < rwidth && ok; ++x) {
                 uint8_t bgra[4], want[4];
                 pixel(x * width / rwidth, y * height / rheight, frame_seed[i], bgra);
@@ -360,7 +394,7 @@ struct Trips {
             }
         const D3D12_RANGE none{0, 0};
         down[i]->Unmap(0, &none);
-        if (ngx) {
+        if (ngx || wide) {
             const double pixels = double(rwidth) * rheight, mean = change / pixels;
             ngx_changed += changed;
             ngx_mean_max = mean > ngx_mean_max ? mean : ngx_mean_max;
@@ -383,6 +417,7 @@ struct Trips {
     float nr_effects = 0.5f, nr_sky = 0.5f;    // ... the share of its change the game's effects and the sky take
     float nr_amount = 1.f;                     // ... how far toward its picture (past 1: past it)
     size_t ngx_left = 0;                  // of ngx_changed, those in the left half of the picture
+    size_t bright_in = 0, bright_out = 0; // (wide) pixels above white in the picture, and of them those still above it after
     // Frame generation's `index`th made frame as it is now (all frames done): its mean colour, 0 to 765 a pixel.
     bool read_between(double &mean, unsigned index = 0) {
         ID3D12Resource *made = tex.made(index);
@@ -4613,6 +4648,18 @@ int wmain(int argc, wchar_t **argv) {
         printf("dlss5: at half size %zu pixels changed over 8 frames, the largest mean change %.1f of 765\n", trips.ngx_changed, trips.ngx_mean_max);
         link.nr_status(state, result);
         check(state == look::PartReady, "dlss5: every evaluate taken at half size");
+        // HDR: the light above white goes through it (the pattern's values to 4 times white).
+        trips.wide = true, trips.ngx_changed = 0, trips.ngx_mean_max = 0;
+        check(trips.generation(1280, 720, 0, 0, 0, look::GenerationNr), "dlss5: HDR pictures acknowledged");
+        link.nr_status(state, result);
+        check(state == look::PartReady, "dlss5: made again for HDR pictures");
+        for (uint32_t f = 55; f <= 62 && all; ++f)
+            all = trips.frame(f, look::ModeCopy);
+        check(trips.drain() && all && trips.ngx_changed > 0, "dlss5: 8 HDR frames through it, each changed and still the input's picture");
+        printf("dlss5: HDR: %zu pixels changed over 8 frames, the largest mean change %.1f of 765; %zu of %zu above white still above it\n",
+               trips.ngx_changed, trips.ngx_mean_max, trips.bright_out, trips.bright_in);
+        check(trips.bright_in > 0 && trips.bright_out * 100 >= trips.bright_in * 99, "dlss5: HDR: the light above white kept above it");
+        trips.wide = false;
         trips.nr = 0;
         check(trips.generation(1280, 720), "dlss5: pictures that do not ask for it acknowledged");
         link.nr_status(state, result);

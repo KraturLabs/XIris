@@ -116,16 +116,20 @@ RWTexture2D<float> broad_out : register(u2);       // `spread`'s: an eighth of t
 SamplerState smooth : register(s0);
 cbuffer job : register(b0) {
     uint width, height, model_width, model_height;     // the result's size, the model's
-    uint render_width, render_height, flags, unused;   // flags: 1 near-white lights kept, 2 the compare view, 4 effects, 8 marked pixels
+    uint render_width, render_height, flags, unused;   // flags: 1 near-white lights kept, 2 the compare view, 4 effects, 8 marked pixels, 16 HDR
     float colours, brighten, darken, keep;
     float characters, effects_share, sky, depth_step;
     float depth_x, depth_y, boost, pad1;   // boost: its change laid on this many times, on all but characters (1: as it is)
 };
 float luma(float3 c) { return dot(c, float3(0.299, 0.587, 0.114)); }
+// HDR: DLSS 5 takes pictures 0 to 1 only. Ours squeezed under 1 for it: as on an ordinary screen up to 0.8, white at 0.9,
+// all the light above white between 0.9 and 1. `mix` works in that space and undoes it after (as NVIDIA's RTX Remix does).
+float3 squeeze(float3 c) { const float3 e = max(c - 0.8, 0); return min(c, 0.8) + 0.2 * e / (e + 0.2); }
 [numthreads(8, 8, 1)]
 void down(uint3 id : SV_DispatchThreadID) {
     if (id.x >= model_width || id.y >= model_height) return;
-    smaller[id.xy] = ours.SampleLevel(smooth, (float2(id.xy) + 0.5) / float2(model_width, model_height), 0);
+    const float4 c = ours.SampleLevel(smooth, (float2(id.xy) + 0.5) / float2(model_width, model_height), 0);
+    smaller[id.xy] = flags & 16 ? float4(squeeze(c.rgb), c.a) : c;
 }
 // The mean change of brightness over 8 x 8 of the model's pixels (16 taps, each the mean of four).
 [numthreads(8, 8, 1)]
@@ -142,11 +146,12 @@ void spread(uint3 id : SV_DispatchThreadID) {
 [numthreads(8, 8, 1)]
 void mix(uint3 id : SV_DispatchThreadID) {
     if (id.x >= width || id.y >= height) return;
-    const float4 mine = ours[id.xy];
+    const float4 hdr = ours[id.xy];
     if ((flags & 2) && id.x * 2 < width) {   // the compare view: the left half ours
-        result[id.xy] = mine;
+        result[id.xy] = hdr;
         return;
     }
+    const float4 mine = flags & 16 ? float4(squeeze(hdr.rgb), hdr.a) : hdr;
     const float2 uv = (float2(id.xy) + 0.5) / float2(width, height);
     // Its change, at its model's size, laid on our full-size picture.
     float3 change = made.SampleLevel(smooth, uv, 0).rgb - given.SampleLevel(smooth, uv, 0).rgb;
@@ -184,7 +189,10 @@ void mix(uint3 id : SV_DispatchThreadID) {
     c *= y2 / y1;
     // Near-white lights (flames, glows, spells' cores) stay ours.
     if (flags & 1) c = lerp(c, mine.rgb, smoothstep(0.9, 1, max(mine.r, max(mine.g, mine.b))));
-    result[id.xy] = float4(saturate(c), mine.a);
+    // HDR: the squeeze undone by each colour's own ratio, so where it changed nothing our light comes back exactly, and
+    // above white its change is a share of our light (a tenth brighter at most).
+    const float3 back = flags & 16 ? (hdr.rgb > 0.8 ? hdr.rgb / squeeze(hdr.rgb) : 1) : 1;
+    result[id.xy] = float4(saturate(c) * back, mine.a);
 }
 )";
 struct NrJob {   // kNrShader's constants
@@ -982,7 +990,8 @@ void Helper::nr_job(ID3D12GraphicsCommandList2 *list, Opened &g, const Slot &slo
     j.width = g.desc.result_width, j.height = g.desc.result_height, j.model_width = mw, j.model_height = mh;
     j.render_width = g.desc.render_width, j.render_height = g.desc.render_height;
     // (Characters are told only where our scenery wrote its pictures this frame: the sun pass's inputs.)
-    j.flags = (slot.nr_flags & 3u) | (g.effects ? 4u : 0u) | (slot.sun && g.sun_depth && g.sun_surface ? 8u : 0u);
+    j.flags = (slot.nr_flags & 3u) | (g.effects ? 4u : 0u) | (slot.sun && g.sun_depth && g.sun_surface ? 8u : 0u) |
+              (g.desc.before & GenerationHdr ? 16u : 0u);
     j.colours = slot.nr_colours, j.brighten = slot.nr_brighten, j.darken = slot.nr_darken, j.keep = slot.nr_keep;
     j.characters = slot.nr_characters, j.effects = slot.nr_effects, j.sky = slot.nr_sky;
     j.depth_step = slot.depth_step > 0 ? slot.depth_step : 1.f / 16777216.f;
@@ -3706,7 +3715,8 @@ HRESULT Helper::open_generation(const Generation &g, Opened &out, unsigned view)
                                                            D3D12_RESOURCE_STATE_NON_PIXEL_SHADER_RESOURCE, nullptr, IID_PPV_ARGS(&made)));
         };
         const DXGI_FORMAT format = DXGI_FORMAT(g.result_format);
-        const bool smaller = mw != g.result_width || mh != g.result_height;
+        // (its own input picture where its model is smaller, and in HDR, where `down` squeezes ours under 1 for it)
+        const bool smaller = mw != g.result_width || mh != g.result_height || (g.before & GenerationHdr);
         D3D12_DESCRIPTOR_HEAP_DESC hd{};
         hd.Type = D3D12_DESCRIPTOR_HEAP_TYPE_CBV_SRV_UAV;
         hd.NumDescriptors = kNrViews + kNrWrites;
@@ -3896,6 +3906,8 @@ bool Helper::generations() {
         }
     open_.push_back(std::move(opened));
     write64(c_->acknowledged, g.number);
+    if (log())   // (with the renderer's own lines, says which side holds new pictures back)
+        fprintf(log_, "pictures: generation %llu (0x%08X) acknowledged\n", (unsigned long long)g.number, g.before), fflush(log_);
     return true;
 }
 
