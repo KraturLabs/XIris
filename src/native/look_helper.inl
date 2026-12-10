@@ -2052,7 +2052,7 @@ void helper_frame_end(const LookOptions &want) {
             log("native: look helper: a new try");
         }
     }
-    // A character's look arrives only at login. Where the last game here used the helper (helper-start.txt) it is
+    // A character's look arrives only at login. Where the last game here used the helper (helper_start_note.hpp) it is
     // started now, with the game, and NVIDIA's own part with it: both are then over before the character is in the
     // world, and the light comes on with the first frames there instead of seconds later.
     if (!helper_note_read_) { helper_note_read_=true; helper_note_=helper_note_next_=read_helper_start_note(helper_note_file()); }
@@ -2064,7 +2064,7 @@ void helper_frame_end(const LookOptions &want) {
         link.nvidia_early(ahead && helper_note_.nvidia);
         if (ahead) {
             helper_ahead_=helper_ahead_tried_=true;
-            log("native: look helper: started with the game, ahead of the look (the last game here used it%s: helper-start.txt)",
+            log("native: look helper: started with the game, ahead of the look (the last game here used it%s: xiris\\settings\\helper-start.txt)",
                 helper_note_.nvidia ? ", and NVIDIA's part" : "");
         }
         link.start(r_.dev,r_.own_fence(),helper_dir()+L"\\xiris-helper.exe",debug,nvidia_dir());
@@ -2090,7 +2090,7 @@ void helper_frame_end(const LookOptions &want) {
         const HelperStartNote now{want.helper,want.helper && helper_nvidia_wanted(want)};
         if (!helper_note_since_ || !(now==helper_note_next_)) { helper_note_next_=now; helper_note_since_=tick; }
         else if (tick-helper_note_since_>=1000 && !(now==helper_note_)) {
-            if (!write_helper_start_note(helper_note_file(),now)) log("native: look helper: helper-start.txt could not be written; the next game starts the helper when a look asks");
+            if (!write_helper_start_note(helper_note_file(),now)) log("native: look helper: xiris\\settings\\helper-start.txt could not be written; the next game starts the helper when a look asks");
             helper_note_=now;   // (written or not: not tried again until the answer changes)
         }
     }
@@ -2931,11 +2931,11 @@ bool dlss5_on(const LookOptions &want) const {
     return want.dlss5 && dlss5_world_ && !(stereo_.mode || stereo_.producer.configured()) && !*dlss5_why();
 }
 // NVIDIA's part of the helper as this look wants it: DLSS (Ray Reconstruction comes with it), its frame generation,
-// DLSS 5. For helper-start.txt: a wrong yes costs an unseen start of it at the title screen, a wrong no the 2 s at login.
+// DLSS 5. For the start note: a wrong yes costs an unseen start of it at the title screen, a wrong no the 2 s at login.
 bool helper_nvidia_wanted(const LookOptions &want) const {
     return (want.dlss && want.upscaler!=UpscalerFsr) || (framegen_on(want) && want.framegen_by!=UpscalerFsr) || want.dlss5;
 }
-static std::wstring helper_note_file() { return dll_dir()+L"\\helper-start.txt"; }
+static std::wstring helper_note_file() { return dll_dir()+L"\\xiris\\settings\\helper-start.txt"; }   // (the panel's settings folder)
 // Frame generation's makers, the same way. NVIDIA's cannot run here: DLSS cannot (dlss_impossible), NVIDIA's frame
 // generation file is missing, or NGX would not start it this session (no frame generation on this card: an RTX 40 or newer
 // makes it; told by a failure before NGX said how many frames it makes, kept for the session).

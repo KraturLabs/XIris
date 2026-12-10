@@ -1718,6 +1718,14 @@ int main() {
             CHECK(read_helper_start_note(file) == HelperStartNote{});   // not understood: neither
         }
         CHECK(DeleteFileW(file.c_str()));
+        // Its place is xiris\settings beside d3d8.dll: written where neither folder is there yet, both are made.
+        const std::wstring base = std::wstring(folder) + L"xiris-helper-start-test-" + std::to_wstring(GetCurrentProcessId());
+        const std::wstring placed = base + L"\\xiris\\settings\\helper-start.txt";
+        CHECK(CreateDirectoryW(base.c_str(), nullptr));
+        CHECK(write_helper_start_note(placed, {true, true}) && read_helper_start_note(placed) == (HelperStartNote{true, true}));
+        CHECK(DeleteFileW(placed.c_str()) && RemoveDirectoryW((base + L"\\xiris\\settings").c_str()) && RemoveDirectoryW((base + L"\\xiris").c_str()) &&
+              RemoveDirectoryW(base.c_str()));
+        CHECK(!write_helper_start_note(base + L"\\none\\xiris\\settings\\helper-start.txt", {true, true}));   // (no folder to make them in: not written)
     }
     std::printf("look settings: %u checks passed\n", checks);
     return 0;
