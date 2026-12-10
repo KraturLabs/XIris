@@ -152,7 +152,8 @@ namespace xi12
 		{"native.m1_actor_body", "inspection", 1}, {"native.m1_actor_consumers", "inspection", 1}, {"native.m1_actor_schedule", "inspection", 1},
 		{"native.m1_actor_shared_pose", "inspection", 1}, {"native.m1_moving_zones", "inspection", 1}, {"native.m1_view_select", "inspection", 1},
 		{"native.visibility_every_frame", "inspection", 1}, {"native.vr_door_visibility", "inspection", 1},
-		{"native.vr_glow_visibility", "inspection", 1}, {"native.vr_invisible_body", "inspection", 1}, {"native.vr_model_visibility", "inspection", 1},
+		{"native.vr_glow_visibility", "inspection", 1}, {"native.invisible_body", "inspection", 1}, {"native.vr_model_visibility", "inspection", 1},
+		{"native.vr_invisible_body", "moved", 0, "native.invisible_body = 0 | 1 (inspection builds; the flat view and the headset)"},
 		// The parked continuous celestial clock (and its first name) is the live smooth sun and moon now.
 		{"native.zone_continuous_time", "moved", 0, "native.rt_sun_smooth = on | off (default on, inside the look), live: /look sun smooth"},
 		{"native.sun_moon_continuous_time", "moved", 0, "native.rt_sun_smooth = on | off (default on, inside the look), live: /look sun smooth"},

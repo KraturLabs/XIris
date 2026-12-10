@@ -395,10 +395,12 @@ struct SceneRegistry {
     uint32_t lamp_caster_test = 0; // inspection command lamp-caster: this entity is requested every frame
 #endif
     unsigned share_actor_pose = 0; // 0 off, 1 share, 2 independently audit native publication
-    bool invisible_eye_body = false;
-    // Publication eligibility only: logical hide state and main/shadow admission stay original.
+    // Our copies draw a body the game shows see-through for Invisible (issue 98), in the main view and the eyes, at the
+    // strength the game's own draw takes (owned_actor_alpha). Drawing only: it stays hidden to lighting and shadows.
+    bool invisible_body = false;
+    // Publication eligibility only: logical hide state and shadow admission stay original.
     bool actor_visual_hidden(const SceneObject &o) const {
-        return o.hidden && !(invisible_eye_body && o.invisible && !o.selection_hidden &&
+        return o.hidden && !(invisible_body && o.invisible && !o.selection_hidden &&
             !(o.native_hide_known ? o.native_hidden : o.base_hidden));
     }
     bool vr_keep_unloaded_characters = false;

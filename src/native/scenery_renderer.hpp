@@ -241,7 +241,7 @@ private:
     unsigned last_surfaces_=0;
     bool pipeline();
     // ours: a draw lit by our own sun light (with it on: not a cut-out).
-    ID3D12PipelineState *state(DXGI_FORMAT color, DXGI_FORMAT depth, const ScenerySurface &surface, bool reverse_cull, unsigned bias, bool rigid=false,bool ours=false);
+    ID3D12PipelineState *state(DXGI_FORMAT color, DXGI_FORMAT depth, const ScenerySurface &surface, bool reverse_cull, unsigned bias, bool rigid=false,bool ours=false,bool layer=false);
     const AssetBuffers *upload(const std::shared_ptr<SceneryAsset> &asset);
     std::vector<Draw> draws_, blend_;
 };

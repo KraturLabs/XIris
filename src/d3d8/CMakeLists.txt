@@ -228,4 +228,10 @@ if(XI12_SCENE_DEBUG)
   #: the game's clock as XIris keeps it (the tick at steady and uneven rates, a stall) and the frame limit's rate, offline.
   add_executable(game-time-tests ../../tests/game-time-test.cpp)
   target_include_directories(game-time-tests PRIVATE ../native)
+  #: light from the game's effects: a spell's pieces as one light, each character's weapon glow its own, the nearest kept.
+  add_executable(effect-lights-tests ../../tests/effect-lights-test.cpp)
+  target_include_directories(effect-lights-tests PRIVATE ../native)
+  #: which of the game's effects give light (spells and abilities, crafting by its crystal effect), offline.
+  add_executable(effect-kinds-tests ../../tests/effect-kinds-test.cpp)
+  target_include_directories(effect-kinds-tests PRIVATE ../native)
 endif()
