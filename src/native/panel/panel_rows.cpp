@@ -857,12 +857,12 @@ const std::unordered_map<std::string, std::vector<Section>> &layouts() {
             { "Glows", { "glows", ">glows_still", "lamp_halos" }, nullptr },
             { "Cel Shading", { "cel", "cel_outline", "cel_width", "cel_detail", "cel_fade", "cel_shade", "cel_tones" }, nullptr } } },
         { "experimental", {
-            { "Lamps", { "lamps_flames" }, "Trials of new features, off at first. They may change or go away." },
+            { "HDR", { "hdr", ">hdr_white", ">hdr_peak", ">hdr_sun", ">hdr_sky" }, "Trials of new features, off at first. They may change or go away." },
+            { "Lamps", { "lamps_flames" }, nullptr },
             { "Water", { "water" }, nullptr },
             { "DLSS 5", { "dlss5", ">dlss5_preset", ">dlss5_size", ">dlss5_look", ">dlss5_amount", ">dlss5_tone", ">dlss5_detail", ">dlss5_skin",
                           ">dlss5_keep", ">dlss5_colors", ">dlss5_brighten", ">dlss5_darken", ">dlss5_characters", ">dlss5_effects", ">dlss5_sky",
-                          ">dlss5_lights", ">dlss5_compare" }, nullptr },
-            { "HDR", { "hdr", ">hdr_white", ">hdr_peak", ">hdr_sun", ">hdr_sky" }, nullptr } } },
+                          ">dlss5_lights", ">dlss5_compare" }, nullptr } } },
         { "checks", {
             { "Views", { "@checks", "view", "traced_view", "ao_view", "lamps_balls", "material_check" }, nullptr },
             { "Time of Day", { "sun_stage", ">sun_hour", "sun_run", ">sun_day_minutes" }, nullptr },
