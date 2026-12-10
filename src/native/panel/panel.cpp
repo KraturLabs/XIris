@@ -8,6 +8,7 @@
 #include "panel_rows.hpp"
 #include "../look_settings.hpp"
 #include "xi.hpp"
+#include "file_layout.hpp"
 #include "imgui.h"
 #include "imgui_internal.h"   // (ImGuiWindow: the panel window's hidden frames)
 #include <algorithm>
@@ -951,7 +952,7 @@ void init(HWND w, const std::wstring &dll_folder) {
     CreateDirectoryW(folder.c_str(), nullptr);
     CreateDirectoryW((folder + L"characters").c_str(), nullptr);
     init_i18n(dll_folder);
-    mouse_file_name = dll_folder + L"\\look-command-" + std::to_wstring(GetCurrentProcessId()) + L".txt.mouse";   // (look_settings.cpp's own_file)
+    mouse_file_name = xi12::layout::folder(dll_folder, L"commands") + L"look-command-" + std::to_wstring(GetCurrentProcessId()) + L".txt.mouse";   // (look_settings.cpp's own_file)
     follow_game_mouse();
     xi12::native::look_settings_panel(&command);
     applied = false, next_try = 0;   // a new graphics device starts from the start values: the character's are sent again

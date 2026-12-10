@@ -9,8 +9,9 @@ _addon.commands = { 'xiris' }
 -- preset too: docs/SETTINGS.md). The settings this add-on's own panel saved before (its data
 -- folder) come over once. Windower's Lua cannot call into d3d8.dll, so the lines go through the renderer's command file
 -- (src/native/command_file.hpp): one line in look-command-<game>.txt, "ok" or "rejected" in its .result. <game> is the
--- game's process id, which the renderer puts in XIRIS_GAME; the files sit beside d3d8.dll, whose folder it puts in
--- XIRIS_DIR (without them, from a renderer of 1.0.7 or before: Windower's own folder and the shared look-command.txt).
+-- game's process id, which the renderer puts in XIRIS_GAME; the files sit in the folder it puts in XIRIS_DIR
+-- (xiris\commands beside d3d8.dll; up to 1.0.14 beside d3d8.dll itself. Without them, from a renderer of 1.0.7 or
+-- before: Windower's own folder and the shared look-command.txt).
 local GAME = (os.getenv('XIRIS_GAME') or ''):match('^%d+$')
 local CMD = (os.getenv('XIRIS_DIR') or windower.windower_path) .. (GAME and 'look-command-' .. GAME .. '.txt' or 'look-command.txt')
 local RESULT = CMD .. '.result'

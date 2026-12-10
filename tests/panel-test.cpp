@@ -546,7 +546,7 @@ int main() {
     CHECK(frame() == nullptr);
     // Windower's add-on asks for the panel's hold on the mouse in a file beside the game's command file: "0" while the
     // panel does not have it; gone when the game closes.
-    const auto mouse = root / (L"look-command-" + std::to_wstring(GetCurrentProcessId()) + L".txt.mouse");
+    const auto mouse = root / L"xiris" / L"commands" / (L"look-command-" + std::to_wstring(GetCurrentProcessId()) + L".txt.mouse");
     CHECK(!std::filesystem::exists(mouse) && command("mouse-file") == 1);
     frame();
     CHECK(read(mouse) == "0");

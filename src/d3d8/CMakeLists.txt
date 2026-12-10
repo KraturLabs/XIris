@@ -222,6 +222,9 @@ if(XI12_SCENE_DEBUG)
   #: the logs' size limit (past 10 MB, the newest 8 MB kept in the same file), offline.
   add_executable(log-trim-tests ../../tests/log-trim-test.cpp)
   target_include_directories(log-trim-tests PRIVATE ../front)
+  #: XIris's files in the game folder: what an older version left beside d3d8.dll is brought into the xiris folder, offline.
+  add_executable(file-layout-tests ../../tests/file-layout-test.cpp)
+  target_include_directories(file-layout-tests PRIVATE ../front)
   #: reading upload memory with streaming loads (spell light's effect corners): the same bytes, no read past the buffer, offline.
   add_executable(upload-read-tests ../../tests/upload-read-test.cpp)
   target_include_directories(upload-read-tests PRIVATE ../native)

@@ -60,6 +60,7 @@
 #include <wrl/client.h>
 #include "../scene/actor_appearance.hpp"
 #include "xi.hpp"
+#include "file_layout.hpp"
 #include <cmath>
 #include <cstring>
 #include <array>
@@ -340,6 +341,8 @@ namespace xi12::native
 		bool init(D3DPRESENT_PARAMETERS8 *pp)
 		{
 			crash_record::install();
+			// What an older version kept beside d3d8.dll goes into the xiris folder, before anything below reads it.
+			layout::carry_over(dll_dir(), [](const char *line) { log("native: files: %s", line); });
 			if (cfg_int("native.shutdown_diagnostics",0)) {
 				const auto dir=cfg("native.shutdown_diagnostics_dir", ".");
 				wchar_t path[MAX_PATH]{};
@@ -405,7 +408,8 @@ namespace xi12::native
 			if (stereo_.producer.configured()) {
                 VrOptions defaults;defaults.level=float(cfg_int("native.vr_level",0)!=0);
                 defaults.follow=float(cfg_int("native.vr_follow",0)!=0);
-                vr_settings_init(dll_dir()+L"\\vr-settings.ini",defaults,dll_dir()+L"\\vr-command.txt");
+                vr_settings_init(layout::folder(dll_dir(),L"settings")+L"vr-settings.ini",defaults,
+                                 layout::folder(dll_dir(),L"commands")+L"vr-command.txt");
                 vr_camera_installed_ = vr_camera_.init();
             }
             {   // The look's choices, live through the add-ons or look-command.txt. The start values are fixed in the code
@@ -413,7 +417,7 @@ namespace xi12::native
                 LookOptions defaults=look_start();
                 look_read_ini(defaults,[](const char *key) { return cfg(key,""); },
                               [](const std::string &line) { log("native: %s",line.c_str()); });
-                look_settings_init(defaults,dll_dir()+L"\\look-command.txt");
+                look_settings_init(defaults,layout::folder(dll_dir(),L"commands")+L"look-command.txt");
                 log("native: look: %s",look_describe(defaults).c_str());
                 xi12::panel::init(r_.hwnd,dll_dir());   // the settings panel (panel/panel.cpp), drawn at Present (draw_panel)
             }
