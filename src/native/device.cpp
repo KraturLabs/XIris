@@ -3992,7 +3992,7 @@ namespace xi12::native
             }
 #endif
 			if (suppress_scenery_color()) return D3D_OK;
-			effect_light_corners_stream(base_vertex_+min_vertex,prims+2);
+			effect_light_corners_stream(base_vertex_+min_vertex,vertices);   // (the corners its indices use, not its primitives + 2)
 			if (!prepare(type,prims))
 				return D3D_OK;
 			effect_light_vertices_=nullptr;
