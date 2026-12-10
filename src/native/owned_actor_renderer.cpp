@@ -197,7 +197,8 @@ bool OwnedActorRenderer::render(const SceneRegistry &scene,const SceneryTarget &
     // then one blended quad); at alpha 0 the game draws nothing.
     const auto alpha=(target.view_id==1 || target.view_id==2)?actor_view_fade_alpha(scene,*o):owned_actor_alpha(o->actor);
     ActorEnvironment environment{o->owned_materials.environment_transform,o->owned_materials.sky_transform};
-    if (alpha && !ActorHandoff::scene_draw(device_,o->owned_materials.material,parts_,actor_view,alpha,&environment,uint32_t(o->actor))) return false;
+    if (alpha && !ActorHandoff::scene_draw(device_,o->owned_materials.material,parts_,actor_view,alpha,&environment,uint32_t(o->actor),
+        o->invisible && target.view_id==0)) return false;
     if (target.view_id==0) {
         main_frame_=scene.frame;main_actor_=o->actor;main_key_=o->key;main_generation_=o->generation;
         main_pose_tick_=o->owned_pose_tick;main_material_tick_=material_tick_;main_model_=uint32_t(o->owned_assets_model);
@@ -322,8 +323,9 @@ unsigned OwnedActorRenderer::sun_casters(const SceneRegistry &scene,std::vector<
     if(deformation_.get()!=main_deformation_ || base!=main_streams_ || (!gpu && !streams_.res)) { ++reposed; return 0; }
     const auto found=scene.objects.find(main_key_);
     if(found==scene.objects.end() || found->second.generation!=main_generation_) return 0;
+    if(found->second.invisible) return 0;   // an Invisible body casts no shadow, as in the game
     SunBodySource s;
-    s.key=main_key_; s.generation=main_generation_;
+    s.key=main_key_; s.generation=main_generation_; s.actor=found->second.actor;
     s.position={found->second.world._41,found->second.world._42,found->second.world._43};
     s.alpha=main_alpha_;
     if(gpu) { s.buffer=gpu_output_.buffer.Get(); s.state=&gpu_output_.state; s.bytes=gpu_output_.mesh->bytes; }

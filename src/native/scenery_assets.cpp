@@ -368,6 +368,17 @@ bool scenery_texture_water(uintptr_t record) {
     const auto node = rd<uintptr_t>(record + 8);
     return node && (rd<uint8_t>(node + 0x24) & 127) == 32 && !memcmp(reinterpret_cast<const void *>(node + 0x31 + 8), "suime", 5);   // ("model   suimen  ", "... suime2")
 }
+// (The words found in no level picture but the water's, every zone's files read December 8: no lava, sulphur or poison.)
+bool scenery_texture_water_picture(uintptr_t record) {
+    if (!named_image_layout() || !record) return false;
+    const auto node = rd<uintptr_t>(record + 8);
+    if (!node || (rd<uint8_t>(node + 0x24) & 127) != 32) return false;
+    char low[9]{};
+    for (size_t i = 0; i < 8; ++i) { const char c = rd<char>(node + 0x31 + 8 + i); low[i] = c >= 'A' && c <= 'Z' ? char(c - 'A' + 'a') : c; }
+    for (const char *word : {"umi", "sea", "riv", "lake", "suime"})
+        if (strstr(low, word)) return true;
+    return false;
+}
 // The water's surface is a model named "water", "water2", "water0" to "water9" in the zones looked at (Bastok Markets,
 // Windurst Waters). The other words are the game's usual ones for water, not seen on a model yet: harmless, since a
 // surface must also be level, not see-through and without a picture.
@@ -387,7 +398,7 @@ bool refresh_scenery_textures(SceneryAsset &asset, const WorldCasterLayout &w, c
     auto group = rd<uintptr_t>(a + w.asset_groups);
     if ((group_count && !group) || group_count > 4096) return false;
     std::vector<std::pair<IDirect3DBaseTexture8 *, IDirect3DBaseTexture8 *>> bound;
-    std::vector<uint64_t> identities; std::vector<bool> sheets;
+    std::vector<uint64_t> identities; std::vector<bool> sheets, pictures;
     bound.reserve(asset.surfaces.size());
     std::vector<uintptr_t> pending;
     for (unsigned g = 0; g < group_count; ++g, group += w.group_step) {
@@ -408,6 +419,7 @@ bool refresh_scenery_textures(SceneryAsset &asset, const WorldCasterLayout &w, c
             bound.emplace_back(base, normal);
             identities.push_back(base ? scenery_texture_identity(rd<uintptr_t>(part + l.texture)) : 0);
             sheets.push_back(base && scenery_texture_water(rd<uintptr_t>(part + l.texture)));
+            pictures.push_back(base && scenery_texture_water_picture(rd<uintptr_t>(part + l.texture)));
         }
     }
     if (bound.size() != asset.surfaces.size()) return false;
@@ -415,7 +427,7 @@ bool refresh_scenery_textures(SceneryAsset &asset, const WorldCasterLayout &w, c
         asset.surfaces[i].texture = bound[i].first; asset.surfaces[i].normal_map = bound[i].second;
         auto &surface = asset.surfaces[i];
         if (surface.texture_identity != identities[i]) surface.label = material_label(identities[i], asset.name);
-        surface.texture_identity = identities[i]; surface.water_sheet = sheets[i];
+        surface.texture_identity = identities[i]; surface.water_sheet = sheets[i]; surface.water_picture = surface.level && pictures[i];
     }
     asset.pending_texture_slots = std::move(pending);
     return true;
@@ -508,9 +520,9 @@ std::shared_ptr<SceneryAsset> read_scenery_asset(uintptr_t a, const WorldCasterL
                 if (!finite(vertex.position) || !finite(vertex.normal) || !std::isfinite(vertex.uv.x) || !std::isfinite(vertex.uv.y) || (bump && !finite(vertex.tangent))) return fail("nonfinite scenery vertex");
                 bounds(vertex.position);
             }
-            // The water's surface: not see-through, in a model named as water, every corner at one height and every
-            // corner's normal straight up or down. With no picture: `water`; with one: `sea`.
-            if (vertices && !surface.blend && scenery_water_name(result->name)) {
+            // Level, and the water's surface: in a model named as water, with no picture `water`, with one `sea`; in any
+            // model, a picture named as the water's surface.
+            if (vertices && !surface.blend) {
                 float low = FLT_MAX, high = -FLT_MAX;
                 bool flat = true;
                 surface.box[0] = surface.box[1] = FLT_MAX, surface.box[2] = surface.box[3] = -FLT_MAX;
@@ -519,10 +531,13 @@ std::shared_ptr<SceneryAsset> read_scenery_asset(uintptr_t a, const WorldCasterL
                     surface.box[0] = (std::min)(surface.box[0], v.position.x); surface.box[1] = (std::min)(surface.box[1], v.position.z);
                     surface.box[2] = (std::max)(surface.box[2], v.position.x); surface.box[3] = (std::max)(surface.box[3], v.position.z);
                 }
-                const bool level = flat && high - low < 0.02f;
-                surface.water = level && !rd<uintptr_t>(part + l.texture);
-                surface.sea = level && !surface.water && !_strnicmp(result->name, "sea1_", 5);
-                surface.height = 0.5f * (low + high);
+                surface.level = flat && high - low < 0.02f;
+                surface.water_picture = surface.level && base && scenery_texture_water_picture(rd<uintptr_t>(part + l.texture));
+                if (scenery_water_name(result->name)) {
+                    surface.water = surface.level && !rd<uintptr_t>(part + l.texture);
+                    surface.sea = surface.level && !surface.water && !_strnicmp(result->name, "sea1_", 5);
+                    surface.height = 0.5f * (low + high);
+                }
             }
             surface.indices.reserve(size_t(index_count));
             for (unsigned i = 0; i < index_count; ++i) {

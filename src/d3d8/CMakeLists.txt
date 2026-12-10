@@ -219,10 +219,19 @@ if(XI12_SCENE_DEBUG)
   #: the logs' size limit (past 10 MB, the newest 8 MB kept in the same file), offline.
   add_executable(log-trim-tests ../../tests/log-trim-test.cpp)
   target_include_directories(log-trim-tests PRIVATE ../front)
+  #: reading upload memory with streaming loads (spell light's effect corners): the same bytes, no read past the buffer, offline.
+  add_executable(upload-read-tests ../../tests/upload-read-test.cpp)
+  target_include_directories(upload-read-tests PRIVATE ../native)
   #: the models left to the game's own drawing and the lines written when the card is lost (issue 46), offline.
   add_executable(left-models-tests ../../tests/left-models-test.cpp)
   target_include_directories(left-models-tests PRIVATE ../native)
   #: the game's clock as XIris keeps it (the tick at steady and uneven rates, a stall) and the frame limit's rate, offline.
   add_executable(game-time-tests ../../tests/game-time-test.cpp)
   target_include_directories(game-time-tests PRIVATE ../native)
+  #: light from the game's effects: a spell's pieces as one light, each character's weapon glow its own, the nearest kept.
+  add_executable(effect-lights-tests ../../tests/effect-lights-test.cpp)
+  target_include_directories(effect-lights-tests PRIVATE ../native)
+  #: which of the game's effects give light (spells and abilities, crafting by its crystal effect), offline.
+  add_executable(effect-kinds-tests ../../tests/effect-kinds-test.cpp)
+  target_include_directories(effect-kinds-tests PRIVATE ../native)
 endif()

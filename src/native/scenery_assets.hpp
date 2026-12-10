@@ -84,7 +84,14 @@ struct ScenerySurface {
     // The water's surface as a picture (Al'Taieu's sea, a cut-out whose texture the game names "suimen", water surface):
     // kept out of the rays, as the game's own water is, so its solid texels cast no lattice on the sea floor below.
     bool water_sheet = false;
+    // Level (not see-through, every corner at one height, every corner's normal straight up or down), and a level picture
+    // the game names as the water's surface (scenery_texture_water_picture: Mount Zhayolm's river, a sea's picture at the
+    // zone's level): the water's surface itself, whatever the zone's water says under it (scenery_renderer.cpp).
+    bool level = false, water_picture = false;
 };
+// Whether a texture record's picture is named as the water's surface: a sea ("umi", "sea"), a river ("riv"), a lake
+// ("lake": Uleguerand's ice), Al'Taieu's sea ("suime").
+bool scenery_texture_water_picture(uintptr_t record);
 // Whether the game's own name for a model says water.
 bool scenery_water_name(const char *model);
 // A texture record's identity as the game names its picture (the material maps' names file, scripts/material-names.py):

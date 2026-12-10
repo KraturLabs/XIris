@@ -9,6 +9,7 @@
 #include <cmath>
 #include <memory>
 #include <string>
+#include <unordered_set>
 #include <unordered_map>
 #include "owned_actor_animation.hpp"
 #include "owned_actor_assets.hpp"
@@ -285,6 +286,17 @@ struct SceneRegistry {
     SceneViewGrid view_grid{};
     // The zone's water from above (water_map.hpp), made with each collision snapshot; its generation tells a new one.
     WaterMap water_map{}; uint64_t water_generation=0;
+    // ... and the sea the game draws past it (water_map.hpp's WaterSheets), from the sheets' draws as Device notes them;
+    // its generation tells a new one. Each sheet once (its box rounded to a tenth).
+    std::vector<WaterSheet> water_sheet_list; WaterSheets water_sheets{}; uint64_t water_sheets_generation=0;
+    std::unordered_set<uint64_t> water_sheet_keys;
+    bool note_water_sheet(const WaterSheet &sheet) {
+        const auto r=[](float v) { return uint64_t(int64_t(std::lround(v*10))&0xFFFF); };
+        const uint64_t key=r(sheet.height)|r(sheet.x0)<<16|r(sheet.z0)<<32|r(sheet.x1)<<48^r(sheet.z1)*0x9E3779B97F4A7C15ull;
+        if(water_sheet_list.size()>=4096 || !water_sheet_keys.insert(key).second) return false;
+        water_sheet_list.push_back(sheet); water_sheets=water_sheets_build(water_sheet_list); ++water_sheets_generation;
+        return true;
+    }
     bool view_requested=false, view_ready=false;
 #ifdef XI12_SCENE_DEBUG
     // outside-keep.flag beside the DLL (inspection build): a piece wholly outside a view is not counted as decided, so
@@ -395,10 +407,12 @@ struct SceneRegistry {
     uint32_t lamp_caster_test = 0; // inspection command lamp-caster: this entity is requested every frame
 #endif
     unsigned share_actor_pose = 0; // 0 off, 1 share, 2 independently audit native publication
-    bool invisible_eye_body = false;
-    // Publication eligibility only: logical hide state and main/shadow admission stay original.
+    // Our copies draw a body the game shows see-through for Invisible (issue 98), in the main view and the eyes, at the
+    // strength the game's own draw takes (owned_actor_alpha). Drawing only: it stays hidden to lighting and shadows.
+    bool invisible_body = false;
+    // Publication eligibility only: logical hide state and shadow admission stay original.
     bool actor_visual_hidden(const SceneObject &o) const {
-        return o.hidden && !(invisible_eye_body && o.invisible && !o.selection_hidden &&
+        return o.hidden && !(invisible_body && o.invisible && !o.selection_hidden &&
             !(o.native_hide_known ? o.native_hidden : o.base_hidden));
     }
     bool vr_keep_unloaded_characters = false;

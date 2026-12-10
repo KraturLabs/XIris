@@ -21,7 +21,8 @@ cbuffer C : register(b0) { float2 src_size; float2 dst_size; float sharp; float 
                            // lines' history at its pixel plus motion_step x the motion (1: a real frame, back to the last;
                            // a made frame's -share: on to the real frame); the move pass moves the depth by motion_step (the
                            // share) x the motion. history_blend: the steady pass's weight of this frame's lines (0: no history).
-                           float motion_step; float history_blend; };
+                           float motion_step; float history_blend;
+                           float frosted; };   // the window pass: an Invisible body's layer (body_layer) is bound
 // Frame generation's names (names_moved of them): each name's window rectangle in the names layer and where a made frame
 // moves it (xy).
 cbuffer Moved : register(b1) { float4 name_rect[64]; float4 name_shift[64]; };
@@ -34,6 +35,7 @@ Texture2D<float2> motion_picture : register(t6);   // the steady and move passes
 Texture2D<float> world_depth : register(t4);   // Cel Shading: the world's depth (the world picture's size before DLSS)
 Texture2D<float> ink_picture : register(t7);   // the window pass: the lines (0 none, 1 black); the steady pass: this frame's
 Texture2D<float> ink_before : register(t8);    // the steady pass: the steadied lines of the last real frame
+Texture2D<float4> body_layer : register(t9);   // the window pass: an Invisible body, premultiplied (frosted)
 SamplerState lin : register(s0);
 float4 vs_main(uint id : SV_VertexID) : SV_Position {
     float2 p = float2((id << 1) & 2, id & 2);
@@ -254,11 +256,28 @@ float ps_steady(float4 pos : SV_Position) : SV_Target {
     const float blend = lerp(history_blend, 1, saturate(length(step) / 8));
     return lerp(clamp(ink_before_at(from), lo, top), ink, blend);
 }
+)" R"(
 float4 ps_window(float4 pos : SV_Position) : SV_Target {
     float4 c = resized(pos.xy);
     if (sharpen > 0 && all(src_size == dst_size)) c.rgb = sharpened(int2(pos.xy), saturate(c.rgb));   // (1:1: DLSS's output)
     if (cel > 0) c.rgb = toned(pos.xy, c.rgb);
     if (outline > 0) c.rgb *= 1 - ink_picture.Load(int3(pos.xy, 0));
+    if (frosted != 0) {   // an Invisible body over the picture, what shows through it frosted (issue 98)
+        const float4 b = body_layer.Load(int3(pos.xy, 0));
+        if (b.a > 0) {
+            // Twelve taps on two rings, about 6 pixels across at 1080 lines: a hard shadow's edge behind the body goes soft.
+            // The world picture holds no body, so only what is behind it is blurred. The body's own alpha is about 0.38;
+            // its outline's thinner pixels take less of the blur.
+            const float2 uv = pos.xy / dst_size, step = 3 * dst_size.y / 1080 / dst_size;
+            float3 sum = c.rgb;
+            [unroll] for (int k = 0; k < 12; ++k) {
+                const float a = k * 0.5236 + (k & 1) * 0.2618, r = k < 6 ? 1.0 : 2.0;
+                sum += src.SampleLevel(lin, uv + r * step * float2(cos(a), sin(a)), 0).rgb;
+            }
+            c.rgb = lerp(c.rgb, sum / 13, saturate(b.a * 4));
+            c = float4(c.rgb * (1 - b.a) + b.rgb, c.a * (1 - b.a) + b.a);
+        }
+    }
     if (names != 0) {   // premultiplied names layer over the world, before the game's colour multiply (fades)
         float4 n = 0;
         if (names_moved > 0) {
@@ -399,7 +418,7 @@ void cs_fill(uint3 id : SV_DispatchThreadID) {
 
 bool LookPasses::init(Renderer &r) {
     r_ = &r;
-    D3D12_DESCRIPTOR_RANGE range{D3D12_DESCRIPTOR_RANGE_TYPE_SRV, 9, 0, 0, 0};
+    D3D12_DESCRIPTOR_RANGE range{D3D12_DESCRIPTOR_RANGE_TYPE_SRV, 10, 0, 0, 0};
     D3D12_DESCRIPTOR_RANGE sampler{D3D12_DESCRIPTOR_RANGE_TYPE_SAMPLER, 1, 0, 0, 0};
     D3D12_ROOT_PARAMETER params[4]{};
     params[0].ParameterType = D3D12_ROOT_PARAMETER_TYPE_32BIT_CONSTANTS;
@@ -491,7 +510,8 @@ bool LookPasses::init(Renderer &r) {
 void LookPasses::bind(UINT width, UINT height, D3D12_CPU_DESCRIPTOR_HANDLE first, D3D12_CPU_DESCRIPTOR_HANDLE second, const float *constants,
                       const D3D12_CPU_DESCRIPTOR_HANDLE *more, const MovedNames *moved, const D3D12_CPU_DESCRIPTOR_HANDLE *depth,
                       const D3D12_CPU_DESCRIPTOR_HANDLE *kind, const D3D12_CPU_DESCRIPTOR_HANDLE *motion,
-                      const D3D12_CPU_DESCRIPTOR_HANDLE *ink, const D3D12_CPU_DESCRIPTOR_HANDLE *before) {
+                      const D3D12_CPU_DESCRIPTOR_HANDLE *ink, const D3D12_CPU_DESCRIPTOR_HANDLE *before,
+                      const D3D12_CPU_DESCRIPTOR_HANDLE *body) {
     // (b1 always set: the moved names, or zeros nothing reads)
     const UploadAlloc names = r_->upload(moved ? sizeof(MovedNames) : 256, 256);
     if (names.cpu) {
@@ -502,11 +522,11 @@ void LookPasses::bind(UINT width, UINT height, D3D12_CPU_DESCRIPTOR_HANDLE first
     l->SetGraphicsRootSignature(root_.Get());
     l->SetGraphicsRoot32BitConstants(0, kConstants, constants, 0);
     l->SetGraphicsRootConstantBufferView(3, names.gpu);
-    const D3D12_CPU_DESCRIPTOR_HANDLE table[9]{first, second, more ? more[0] : r_->null_srv_2d, more ? more[1] : r_->null_srv_2d,
+    const D3D12_CPU_DESCRIPTOR_HANDLE table[10]{first, second, more ? more[0] : r_->null_srv_2d, more ? more[1] : r_->null_srv_2d,
                                                depth ? *depth : r_->null_srv_2d, kind ? *kind : r_->null_srv_2d,
                                                motion ? *motion : r_->null_srv_2d, ink ? *ink : r_->null_srv_2d,
-                                               before ? *before : r_->null_srv_2d};
-    l->SetGraphicsRootDescriptorTable(1, r_->gpu_srv_table(table, 9));
+                                               before ? *before : r_->null_srv_2d, body ? *body : r_->null_srv_2d};
+    l->SetGraphicsRootDescriptorTable(1, r_->gpu_srv_table(table, 10));
     D3D12_SAMPLER_DESC sd{};
     sd.Filter = D3D12_FILTER_MIN_MAG_MIP_LINEAR;
     sd.AddressU = sd.AddressV = sd.AddressW = D3D12_TEXTURE_ADDRESS_MODE_CLAMP;
@@ -545,7 +565,8 @@ bool LookPasses::lay_interface(D3D12_CPU_DESCRIPTOR_HANDLE target, UINT width, U
 
 void LookPasses::window(D3D12_CPU_DESCRIPTOR_HANDLE target, UINT width, UINT height, D3D12_CPU_DESCRIPTOR_HANDLE world,
                         UINT world_width, UINT world_height, const D3D12_CPU_DESCRIPTOR_HANDLE *names, bool sharp, const float *tint,
-                        float sharpen, const D3D12_CPU_DESCRIPTOR_HANDLE *layers, const MovedNames *moved, const Outline *outline) {
+                        float sharpen, const D3D12_CPU_DESCRIPTOR_HANDLE *layers, const MovedNames *moved, const Outline *outline,
+                        const D3D12_CPU_DESCRIPTOR_HANDLE *body) {
     const bool move = names && moved && moved->count;
     float c[kConstants]{float(world_width), float(world_height), float(width), float(height), sharp ? 1.f : 0.f, names ? 1.f : 0.f,
                       sharpen, layers ? 1.f : 0.f, tint ? tint[0] : 1.f, tint ? tint[1] : 1.f, tint ? tint[2] : 1.f,
@@ -556,6 +577,7 @@ void LookPasses::window(D3D12_CPU_DESCRIPTOR_HANDLE target, UINT width, UINT hei
                       outline ? outline->cel : 0.f,
                       outline ? outline->depth_map[0] : 0.f, outline ? outline->depth_map[1] : 0.f, outline ? outline->depth_map[2] : 0.f,
                       outline ? outline->cel_bands : 0.f};
+    c[26] = body ? 1.f : 0.f;   // (frosted)
     // Cel Shading's pictures are dropped when it is off (at 5120 x 2160 with frame generation they come to about 130 MB).
     if (!outline || outline->strength <= 0.f)
         for (Picture *p : {&ink_, &steady_[0], &steady_[1]}) drop(*p);
@@ -564,7 +586,7 @@ void LookPasses::window(D3D12_CPU_DESCRIPTOR_HANDLE target, UINT width, UINT hei
     if (outline && outline->strength > 0.f && !lines(*outline, width, height, c, ink)) c[12] = 0;   // (no lines this frame)
     r_->list->OMSetRenderTargets(1, &target, FALSE, nullptr);
     bind(width, height, world, names ? *names : r_->null_srv_2d, c, layers, move ? moved : nullptr, outline ? &outline->depth : nullptr,
-         outline && outline->has_kind ? &outline->kind : nullptr, nullptr, ink.ptr ? &ink : nullptr);
+         outline && outline->has_kind ? &outline->kind : nullptr, nullptr, ink.ptr ? &ink : nullptr, nullptr, body);
     r_->list->SetPipelineState(window_pso_.Get());
     r_->list->DrawInstanced(3, 1, 0, 0);
 }

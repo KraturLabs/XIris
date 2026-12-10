@@ -312,7 +312,7 @@ uint32_t SceneRegistry::camera_list(const XMFLOAT3 &eye) const {
 void SceneRegistry::clear() {
     empty_zone_since = 0;
     retirements += objects.size(); objects.clear(); actor_objects.clear(); assets.clear(); surface_assets.clear(); area_inputs.clear(); local_inputs.clear(); ++local_generation;
-    local_light_tables={}; view_grid={}; water_map={}; ++water_generation; view_ready=false; view_distance_only=false; view_has_lists=false; view_error_logged=false; view_native_list=0; view_list_found=0;
+    local_light_tables={}; view_grid={}; water_map={}; ++water_generation; water_sheet_list.clear(); water_sheet_keys.clear(); water_sheets={}; ++water_sheets_generation; view_ready=false; view_distance_only=false; view_has_lists=false; view_error_logged=false; view_native_list=0; view_list_found=0;
     view_audit_frame=UINT64_MAX;view_eye_ready[0]=view_eye_ready[1]=false;
 #ifdef XI12_SCENE_DEBUG
     view_compare_frame=UINT64_MAX;view_compare_list=UINTPTR_MAX;
@@ -810,8 +810,9 @@ void SceneRegistry::begin(const ZoneLight *light, uint64_t current_frame) {
                 if(!view_grid.water_known) log("native: water: the zone's water is not read (the collision objects are not laid out as the zone file's); the game's own stays");
                 else if(water_map.empty()) log("native: water: %zu water faces in this zone, no map%s",view_grid.water.size(),view_grid.water.empty() ? "" : " (they span too far)");
                 else log("native: water: the zone's water map: %u water faces at %u levels (the first at %.2f) over %d x %d units from %.0f %.0f; "
-                         "%u squares without a level of their own took the level of the water beside them",water_map.faces,
-                         water_map.levels,view_grid.water.front().level,water_map.width,water_map.height,water_map.origin_x,water_map.origin_z,water_map.taken);
+                         "%u squares without a level of their own took the level of the water beside them; %u squares hold a higher water over the lower",
+                         water_map.faces,water_map.levels,view_grid.water.front().level,water_map.width,water_map.height,water_map.origin_x,
+                         water_map.origin_z,water_map.taken,water_map.stacked);
             }
             view_grid.water.clear(); view_grid.water.shrink_to_fit();
             if(view_ready) log("native: M1 view snapshot epoch=%llu cells=%zu objects=%zu geometries=%zu collision_pairs=%zu lists=%zu ms=%.2f",epoch,size_t(view_grid.width)*view_grid.height,view_grid.objects.size(),view_grid.geometries.size(),view_grid.collisions.size(),view_grid.lists.size(),qpc_ms_since(view_started));
@@ -2318,7 +2319,7 @@ const char *SceneRegistry::actor_cause(const SceneObject &o) const {
     if (!schedule_actor_pose) return "actor scheduling is off";
     if (o.empty_interaction) return "empty interaction object (door or trigger; no body to draw)";
     if (o.interaction_proxy) return "interaction proxy (tiny Auction Counter style mesh; left on the game's drawing)";
-    if (o.hidden) return o.invisible ? "hidden: Invisible (the game draws its own transparent body)" :
+    if (o.hidden) return o.invisible ? "hidden: Invisible (drawn see-through, never lit or shadowing)" :
         o.selection_hidden ? "hidden: marked for unloading by the game (event bystander or hidden entity)" :
         (o.native_hide_word & 0x20) ? "hidden: different confrontation" :
         (o.native_hide_word & 0x40) ? "hidden: rider waiting for its mount" :

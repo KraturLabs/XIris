@@ -6,6 +6,7 @@
 #include "look_role.hpp"
 #include "../front/log_trim.hpp"
 #include "look_protocol.hpp"
+#include "look_relay.hpp"
 #include "look_open.hpp"
 #include "look_map_axes.hpp"
 #include "look_upscale.hpp"
@@ -13,6 +14,7 @@
 #include "look_sr.hpp"
 #include "look_rr.hpp"
 #include "look_fg.hpp"
+#include "look_nr.hpp"
 #endif
 #ifdef XI12_FFX
 #include "look_fsr.hpp"
@@ -94,6 +96,103 @@ void measure(uint3 id : SV_DispatchThreadID) {
     seen[seen_at + id.y * 32 + id.x] = sum / 16;
 }
 )";
+#ifdef XI12_NGX
+// DLSS 5's own passes (look_nr.hpp): our finished picture made its model's size where that is smaller (`down`), the broad
+// part of its change of brightness (`spread`), and its change mixed onto our full-size picture (`mix`). At full size
+// with nothing held back, `mix` gives its picture as it is.
+const char kNrShader[] = R"(
+Texture2D<float4> ours : register(t0);             // our finished picture (the result's size)
+Texture2D<float4> made : register(t1);             // DLSS 5's picture (its model's size)
+Texture2D<float4> given : register(t2);            // what it was given (the model's size: ours, or ours made smaller)
+Texture2D<float> depth : register(t3);             // near 0, far 1 (the render size)
+Texture2D<float> effects : register(t4);           // the game's effects this frame (the render size; may be empty)
+Texture2DArray<float> sun_depth : register(t5);    // negative on marked pixels: cut-outs and characters (may be empty)
+Texture2DArray<uint2> sun_surface : register(t6);  // a cut-out's own card: its exact clip w
+Texture2D<float> broad : register(t7);             // `spread`'s picture
+RWTexture2D<float4> result : register(u0);
+RWTexture2D<float4> smaller : register(u1);        // `down`'s
+RWTexture2D<float> broad_out : register(u2);       // `spread`'s: an eighth of the model's size each way
+SamplerState smooth : register(s0);
+cbuffer job : register(b0) {
+    uint width, height, model_width, model_height;     // the result's size, the model's
+    uint render_width, render_height, flags, unused;   // flags: 1 near-white lights kept, 2 the compare view, 4 effects, 8 marked pixels
+    float colours, brighten, darken, keep;
+    float characters, effects_share, sky, depth_step;
+    float depth_x, depth_y, boost, pad1;   // boost: its change laid on this many times, on all but characters (1: as it is)
+};
+float luma(float3 c) { return dot(c, float3(0.299, 0.587, 0.114)); }
+[numthreads(8, 8, 1)]
+void down(uint3 id : SV_DispatchThreadID) {
+    if (id.x >= model_width || id.y >= model_height) return;
+    smaller[id.xy] = ours.SampleLevel(smooth, (float2(id.xy) + 0.5) / float2(model_width, model_height), 0);
+}
+// The mean change of brightness over 8 x 8 of the model's pixels (16 taps, each the mean of four).
+[numthreads(8, 8, 1)]
+void spread(uint3 id : SV_DispatchThreadID) {
+    if (id.x >= (model_width + 7) / 8 || id.y >= (model_height + 7) / 8) return;
+    float sum = 0;
+    for (uint j = 0; j < 4; ++j)
+        for (uint i = 0; i < 4; ++i) {
+            const float2 uv = (float2(id.xy * 8 + uint2(i, j) * 2) + 1) / float2(model_width, model_height);
+            sum += luma(made.SampleLevel(smooth, uv, 0).rgb) - luma(given.SampleLevel(smooth, uv, 0).rgb);
+        }
+    broad_out[id.xy] = sum / 16;
+}
+[numthreads(8, 8, 1)]
+void mix(uint3 id : SV_DispatchThreadID) {
+    if (id.x >= width || id.y >= height) return;
+    const float4 mine = ours[id.xy];
+    if ((flags & 2) && id.x * 2 < width) {   // the compare view: the left half ours
+        result[id.xy] = mine;
+        return;
+    }
+    const float2 uv = (float2(id.xy) + 0.5) / float2(width, height);
+    // Its change, at its model's size, laid on our full-size picture.
+    float3 change = made.SampleLevel(smooth, uv, 0).rgb - given.SampleLevel(smooth, uv, 0).rgb;
+    // The share of it this pixel takes: the sky (where nothing wrote the depth; softened over its neighbours, as a hard
+    // edge flickers), the game's effects, and characters (marked pixels that are no cut-out's card).
+    const int2 last = int2(render_width, render_height) - 1;
+    const int2 at = min(int2(uv * float2(render_width, render_height)), last);
+    float open = 0;
+    for (int j = -1; j <= 1; ++j)
+        for (int i = -1; i <= 1; ++i)
+            open += depth[clamp(at + int2(i, j) * 2, 0, last)] >= 1 ? 1.0 / 9 : 0;
+    float share = lerp(1, sky, open);
+    float more = boost;   // (past its own picture: never on characters, whose faces it would grey)
+    if (flags & 4) share *= lerp(1, effects_share, effects[at]);
+    const float d = depth[at];
+    if ((flags & 8) && d < 1) {
+        const float sd = sun_depth[uint3(at, 0)];
+        const float w = depth_x / (d - depth_y);
+        if ((asuint(sd) >> 31) != 0 && abs(abs(sd) - d) <= 2 * depth_step && abs(asfloat(sun_surface[uint3(at, 0)].x) - w) > 0.02 * w)
+        {
+            share *= characters;
+            more = 1;
+        }
+    }
+    share *= more;
+    float3 c = mine.rgb + change * share;
+    const float y0 = max(luma(mine.rgb), 1e-4);
+    // Its colours: ours at its brightness (0) to its own (1).
+    c = lerp(mine.rgb * (luma(c) / y0), c, colours);
+    // Our own light kept: its broad change of brightness taken back out (its fine detail stays); then no spot brighter or
+    // darker than the limits allow.
+    const float y1 = max(luma(c), 1e-4);
+    // (the small added room lets a black spot brighten at all; none of it at "not at all")
+    const float y2 = clamp(y1 - keep * share * broad.SampleLevel(smooth, uv, 0), y0 / darken, y0 * brighten + 0.03 * min(brighten - 1, 1));
+    c *= y2 / y1;
+    // Near-white lights (flames, glows, spells' cores) stay ours.
+    if (flags & 1) c = lerp(c, mine.rgb, smoothstep(0.9, 1, max(mine.r, max(mine.g, mine.b))));
+    result[id.xy] = float4(saturate(c), mine.a);
+}
+)";
+struct NrJob {   // kNrShader's constants
+    uint32_t width, height, model_width, model_height, render_width, render_height, flags, unused;
+    float colours, brighten, darken, keep, characters, effects, sky, depth_step;
+    float depth_x, depth_y, boost, pad;
+};
+constexpr unsigned kNrViews = 8, kNrWrites = 3;   // its passes' table: t0 to t7, then u0 to u2
+#endif
 constexpr unsigned kRing = 4;
 #ifdef XI12_SUN
 static_assert(LookBodies::kRing == kRing, "each job slot has its own bodies' fades, top structure and timestamps");
@@ -168,13 +267,15 @@ struct LampBlock {
     float at[max_lamps][4];             // each: its point, w: its reach
     float colour[max_lamps][4];         // each: its colour times its power; w: its width (soft shadows)
     uint32_t kinds[max_lamps / 16];     // each lamp's kind, two bits a lamp
+    uint32_t own[max_lamps / 4];        // each lamp's own body (Slot::lamp_own), as the bodies' structure numbers it: a byte a lamp
     uint32_t wide[kLampWide];           // the wide lamps' numbers (looked at everywhere)
     uint32_t cells[kLampCells];         // each column: its first entry (bits 10 to 31) and how many (bits 0 to 9)
     uint16_t index[kLampIndex];         // the columns' lamp numbers
 };
-constexpr UINT64 kLampBlock = 49664;
-static_assert(sizeof(LampBlock) == 49472 && offsetof(LampBlock, at) == 64 && offsetof(LampBlock, kinds) == 16448 &&
-              offsetof(LampBlock, cells) == 16704 && offsetof(LampBlock, index) == 33088 && sizeof(LampBlock) <= kLampBlock &&
+constexpr UINT64 kLampBlock = 50176;
+static_assert(sizeof(LampBlock) == 49984 && offsetof(LampBlock, at) == 64 && offsetof(LampBlock, kinds) == 16448 &&
+              offsetof(LampBlock, own) == 16576 && offsetof(LampBlock, cells) == 17216 && offsetof(LampBlock, index) == 33600 &&
+              sizeof(LampBlock) <= kLampBlock &&
               kLampBlock % 256 == 0 && kLampBlock <= 65536 && max_lamps <= 65536 && kLampColumnsMost * kLampColumnsMost <= kLampCells,
               "look_lamps.hlsli's lamp_job");
 // A ring slot's block; where its second and third jobs start (VR: the check views' and path tracing's right eye).
@@ -194,8 +295,8 @@ enum : uint32_t { ComposeOnLit = 1, ComposeSun = 2, ComposeLamps = 4, ComposeAo 
 constexpr uint32_t kSunTable = 0, kLampTable = 12, kAoTable = 24, kRayTables = 36;
 // ... and after them path tracing's views (look_bounce.hlsl's u1 to u7, t9 and t10 of space 3): the traced picture, the three
 // pictures that tell Ray Reconstruction of each surface and how far each mirror ray went, then the picture before effects
-// and each pixel's own colour as layered (t10).
-constexpr uint32_t kTraceTable = kRayTables, kTraceViews = 9, kGenerationViews = kTraceTable + kTraceViews;
+// and each pixel's own colour as layered (t10), then the game's sky round the eye (t11, a cube).
+constexpr uint32_t kTraceTable = kRayTables, kTraceViews = 10, kGenerationViews = kTraceTable + kTraceViews;
 static_assert(sizeof(BounceJob) == 1024 && sizeof(BounceJob) <= kBounceSecond && kBounceSecond + sizeof(BounceJob) <= kBounceThird &&
               kBounceThird + sizeof(BounceJob) <= kBounceBlock && kBounceBlock % 256 == 0 && kBounceSecond % 256 == 0 &&
               kBounceThird % 256 == 0, "look_bounce.hlsl's job (VR: a second at kBounceSecond, a third at kBounceThird)");
@@ -308,6 +409,11 @@ struct Opened {   // one generation's textures, as this process sees them
     Generation desc{};
     ComPtr<ID3D12Resource> colour, motion, depth, result;
     ComPtr<ID3D12Resource> sr_out;   // DLSS's output at the result size (ours alone), home state shader resource
+    // DLSS 5 (ours alone; all or none): the finished result's copy (home state shader resource); its own picture at its
+    // model's size, our picture made that small where the model works smaller (null at full size) and the broad change of
+    // brightness (home state unordered access); its passes' table (kNrShader's).
+    ComPtr<ID3D12Resource> nr_in, nr_out, nr_small, nr_broad;
+    ComPtr<ID3D12DescriptorHeap> nr_heap;
     ComPtr<ID3D12Resource> sun_term, sun_depth, sun_surface;   // the sun pass's inputs (shared, when the generation has them)
     ComPtr<ID3D12Resource> sun_lamps;                          // ... and the lamp pass's (null: no lamps of our own on these)
     ComPtr<ID3D12Resource> effects;   // DLSS's effects mask (shared, flat; null: none), its bias-current-colour mask
@@ -338,6 +444,9 @@ struct Opened {   // one generation's textures, as this process sees them
     ComPtr<ID3D12Resource> before;
     // ... and each pixel's own colour as the picture layers it (shared, flat; null: none, the lamp surface's is taken).
     ComPtr<ID3D12Resource> paint;
+    // ... and the game's sky round the eye (version 51, shared, with the paint; the same for both views; null: none): six
+    // square faces, a cube's, the sky draws the game made this frame drawn again into each (Device::sky_cube_draws).
+    ComPtr<ID3D12Resource> sky;
     ComPtr<ID3D12Resource> trace_colour, trace_albedo, trace_normal, trace_specular, trace_far, trace_under;
     // ... and its own grain remover's (pictures whose upscaler is FSR; ours alone at the render size, always unordered
     // access; all or none): the history, its moments and surfaces (two each: last frame's and this one's), the smoothing's
@@ -373,7 +482,8 @@ class Helper {
     ~Helper() {
         if (time_writer_.joinable())
             time_writer_.join();
-        for (HANDLE h : {owner_, wake_, event_})
+        relay_.stop();
+        for (HANDLE h : {owner_, wake_, event_, to_helper_, to_game_})
             if (h)
                 CloseHandle(h);
     }
@@ -434,6 +544,15 @@ class Helper {
     ComPtr<ID3D12GraphicsCommandList2> fg_list_[kRing];
     bool between_take(Opened &g, const Slot &slot, unsigned r);
     void between_job();
+    // DLSS 5 (look_nr.hpp; the flat view), made when a generation asks for it (GenerationNr): each hand-off that asks
+    // (Slot::nr) has it run on the finished result, after the upscaler and the final pass, before frame generation reads it.
+    Nr nr_;
+    ComPtr<ID3D12RootSignature> nr_root_;
+    ComPtr<ID3D12PipelineState> nr_pso_[3];   // kNrShader's down, spread and mix (null: could not be made: no DLSS 5)
+    bool nr_missed_ = true;   // the last job did not run it: its history starts afresh at the next evaluate
+    bool nr_done_ = false;    // this job's list holds its evaluate (record's retry, should the list not close)
+    void open_nr(const Generation &g);
+    void nr_job(ID3D12GraphicsCommandList2 *list, Opened &g, const Slot &slot);
 #endif
     ComPtr<ID3D12Fence> between_done_;   // Signal(fgdone, n) after each job's evaluates (or at once after done without)
     ComPtr<ID3D12Resource> fg_skip_;     // NVIDIA's "do not show the made frames" (look::fg_skip_bytes; null: none)
@@ -550,6 +669,10 @@ class Helper {
     ComPtr<ID3D12InfoQueue> info_;
     ComPtr<ID3D12CommandQueue> queue_;
     ComPtr<ID3D12Fence> fence_, inputs_, done_;
+    // Under Wine (Control::cpu_fences) inputs_, done_ and between_done_ are our own, unshared, and the relay carries
+    // their values across (look_relay.hpp). (After every fence: it stops before they go.)
+    HANDLE to_helper_ = nullptr, to_game_ = nullptr;
+    FenceRelay relay_;
     ComPtr<ID3D12RootSignature> root_;
     ComPtr<ID3D12PipelineState> pso_;
     // Eyes that adapt to brightness (Slot::eye): each job measures its picture into its slot of `eye_seen_` (copied back
@@ -659,7 +782,7 @@ bool Helper::ngx_up() {
 // from clean.
 void Helper::ngx_idle_down() {
 #ifdef XI12_NGX
-    if (!sr_[0].started() && !sr_[1].started() && !rr_[0].started() && !rr_[1].started() && !fg_.started() && ngx_.started())
+    if (!sr_[0].started() && !sr_[1].started() && !rr_[0].started() && !rr_[1].started() && !fg_.started() && !nr_.started() && ngx_.started())
         ngx_.shutdown(dev_.Get());
 #endif
 }
@@ -748,6 +871,141 @@ void Helper::open_sr(const Generation &g, unsigned view) {
         fflush(log_);
     }
 }
+
+#ifdef XI12_NGX
+// DLSS 5 for a flat generation that asks for it: its feature made for the result's size (or made again for another) on
+// its own list, finished before any evaluate, as the upscaler's is. A failure leaves our picture until the next
+// generation that asks for it (Control::nr_state tells the renderer).
+void Helper::open_nr(const Generation &g) {
+    constexpr unsigned network = 2;   // October 2026's (the first one changes faces more, at twice the time)
+    const auto failed = [&](unsigned result) {
+        InterlockedExchange(&c_->nr_result, LONG(result));
+        InterlockedExchange(&c_->nr_state, PartFailed);
+    };
+    uint32_t width = 0, height = 0;   // its model's size: the result's, or smaller (Generation::before's bits 16 and 17)
+    nr_model_size(g, width, height);
+    if (nr_.fits(width, height, network) && InterlockedCompareExchange(&c_->nr_state, 0, 0) == PartReady)
+        return;
+    if (!ngx_up())
+        return failed(ngx_.result());
+    if (!nr_.started() && !nr_.start(ngx_)) {
+        const unsigned result = nr_.result();
+        nr_.shutdown();
+        ngx_idle_down();
+        return failed(result);
+    }
+    if (nr_.ready()) {   // made for another size (or before a failure): it goes once our queue is past it
+        if (!wait_own(fence_value_))
+            return;
+        nr_.release();
+    }
+    const unsigned r = ring_++ % kRing;
+    if (!wait_own(ring_value_[r]))
+        return;
+    collect(r);
+    alloc_[r]->Reset();
+    list_[r]->Reset(alloc_[r].Get(), nullptr);
+    const bool made = nr_.create(list_[r].Get(), width, height, network);
+    const HRESULT closed = list_[r]->Close();
+    if (!made || FAILED(closed)) {   // nothing of the creation runs: a failed or unclosable list is never executed
+        const unsigned result = made ? unsigned(closed) : nr_.result();
+        nr_.release();
+        return failed(result);
+    }
+    ID3D12CommandList *lists[] = {list_[r].Get()};
+    queue_->ExecuteCommandLists(1, lists);
+    ring_value_[r] = ++fence_value_;
+    queue_->Signal(fence_.Get(), fence_value_);
+    timed_[r] = false;
+    wait_own(fence_value_);
+    nr_missed_ = true;
+    InterlockedExchange(&c_->nr_result, LONG(nr_.result()));
+    InterlockedExchange(&c_->nr_state, PartReady);
+    if (log())
+        fprintf(log_, "nr: DLSS 5 made at %ux%u for pictures of %ux%u, network %u\n", width, height, g.result_width, g.result_height, network),
+            fflush(log_);
+}
+
+// DLSS 5 on the flat view's finished result, when the hand-off asks: the result copied to its input (and made its model's
+// size where that is smaller), its picture made, and its change mixed back onto the result by our own pass (how much of
+// it each kind of pixel takes, its colours, our own broad light kept, the limits: kNrShader's `mix`). A refused evaluate
+// leaves the result as it was (our picture); the next frame tries again.
+// (shortcut: a whole copy of the result each frame; the final pass could write the input itself if the copy ever shows.)
+void Helper::nr_job(ID3D12GraphicsCommandList2 *list, Opened &g, const Slot &slot) {
+    uint32_t mw = 0, mh = 0;
+    nr_model_size(g.desc, mw, mh);
+    if (!slot.nr || !g.nr_heap || !nr_.ready() || nr_.width() != mw || nr_.height() != mh) {
+        nr_missed_ = true;
+        return;
+    }
+    constexpr D3D12_RESOURCE_STATES kRead = D3D12_RESOURCE_STATE_NON_PIXEL_SHADER_RESOURCE, kWrite = D3D12_RESOURCE_STATE_UNORDERED_ACCESS,
+                                    kShared = D3D12_RESOURCE_STATE_COMMON;
+    const auto turn = [&](ID3D12Resource *r, D3D12_RESOURCE_STATES from, D3D12_RESOURCE_STATES to) {
+        if (!r)
+            return;
+        D3D12_RESOURCE_BARRIER t{};
+        t.Type = D3D12_RESOURCE_BARRIER_TYPE_TRANSITION;
+        t.Transition = {r, D3D12_RESOURCE_BARRIER_ALL_SUBRESOURCES, from, to};
+        list->ResourceBarrier(1, &t);
+    };
+    NrJob j{};
+    j.width = g.desc.result_width, j.height = g.desc.result_height, j.model_width = mw, j.model_height = mh;
+    j.render_width = g.desc.render_width, j.render_height = g.desc.render_height;
+    // (Characters are told only where our scenery wrote its pictures this frame: the sun pass's inputs.)
+    j.flags = (slot.nr_flags & 3u) | (g.effects ? 4u : 0u) | (slot.sun && g.sun_depth && g.sun_surface ? 8u : 0u);
+    j.colours = slot.nr_colours, j.brighten = slot.nr_brighten, j.darken = slot.nr_darken, j.keep = slot.nr_keep;
+    j.characters = slot.nr_characters, j.effects = slot.nr_effects, j.sky = slot.nr_sky;
+    j.depth_step = slot.depth_step > 0 ? slot.depth_step : 1.f / 16777216.f;
+    j.depth_x = slot.projection[14], j.depth_y = slot.projection[11] * slot.projection[10];
+    // An amount past 1 is ours to lay on (NVIDIA's own stops at 1), and only where characters can be told and left out.
+    j.boost = (j.flags & 8u) && slot.nr_amount > 1.f ? slot.nr_amount : 1.f;
+    const auto pass = [&](unsigned which, uint32_t w, uint32_t h) {   // (NVIDIA's evaluate leaves the list's state its own: set anew each time)
+        ID3D12DescriptorHeap *heaps[] = {g.nr_heap.Get()};
+        list->SetDescriptorHeaps(1, heaps);
+        list->SetComputeRootSignature(nr_root_.Get());
+        list->SetComputeRoot32BitConstants(0, sizeof j / 4, &j, 0);
+        list->SetComputeRootDescriptorTable(1, g.nr_heap->GetGPUDescriptorHandleForHeapStart());
+        list->SetPipelineState(nr_pso_[which].Get());
+        list->Dispatch((w + 7) / 8, (h + 7) / 8, 1);
+    };
+    turn(g.result.Get(), kWrite, D3D12_RESOURCE_STATE_COPY_SOURCE);
+    turn(g.nr_in.Get(), kRead, D3D12_RESOURCE_STATE_COPY_DEST);
+    list->CopyResource(g.nr_in.Get(), g.result.Get());
+    turn(g.nr_in.Get(), D3D12_RESOURCE_STATE_COPY_DEST, kRead);
+    turn(g.result.Get(), D3D12_RESOURCE_STATE_COPY_SOURCE, kWrite);
+    if (g.nr_small) {
+        pass(0, mw, mh);
+        turn(g.nr_small.Get(), kWrite, kRead);
+    }
+    NrControls c;
+    c.intensity = slot.nr_amount < 1.f ? slot.nr_amount : 1.f, c.tone = slot.nr_tone, c.structure = slot.nr_detail, c.skin = slot.nr_skin, c.style = slot.nr_look;
+    const bool done = nr_.evaluate(list, g.nr_small ? g.nr_small.Get() : g.nr_in.Get(), g.motion.Get(), g.depth.Get(), g.nr_out.Get(), nullptr,
+                                   g.desc.render_width, g.desc.render_height, slot.reset != 0 || nr_missed_, c);
+    if (done) {
+        ID3D12Resource *const shared[3] = {g.effects.Get(), g.sun_depth.Get(), g.sun_surface.Get()};
+        turn(g.nr_out.Get(), kWrite, kRead);
+        pass(1, (mw + 7) / 8, (mh + 7) / 8);
+        turn(g.nr_broad.Get(), kWrite, kRead);
+        for (ID3D12Resource *r : shared)
+            turn(r, kShared, kRead);
+        pass(2, j.width, j.height);
+        for (ID3D12Resource *r : shared)
+            turn(r, kRead, kShared);
+        turn(g.nr_broad.Get(), kRead, kWrite);
+        turn(g.nr_out.Get(), kRead, kWrite);
+    }
+    turn(g.nr_small.Get(), kRead, kWrite);
+    nr_missed_ = !done;
+    nr_done_ = done;
+    const LONG state = done ? PartReady : PartStalled;
+    if (InterlockedExchange(&c_->nr_state, state) != state) {   // one line in the helper's log at each change
+        InterlockedExchange(&c_->nr_result, LONG(nr_.result()));
+        if (log())
+            fprintf(log_, done ? "nr: DLSS 5 in use (0x%08X)\n" : "nr: DLSS 5 refused an evaluate; our picture meanwhile (0x%08X)\n",
+                    nr_.result()), fflush(log_);
+    }
+}
+#endif
 
 // Ray Reconstruction for a generation whose job asks for traced light: made (or made again for another size or mode) on
 // its own list, finished before any evaluate, the first time such a job comes (a pause of a moment, once). A failure
@@ -1088,12 +1346,32 @@ HRESULT Helper::start() {
         if (!(wake_ = OpenEventW(SYNCHRONIZE | EVENT_MODIFY_STATE, FALSE, name)))
             hr = HRESULT_FROM_WIN32(GetLastError());
     }
-    if (SUCCEEDED(hr))
-        hr = open_shared(L"inputs", 0, IID_PPV_ARGS(&inputs_));
-    if (SUCCEEDED(hr))
-        hr = open_shared(L"done", 0, IID_PPV_ARGS(&done_));
-    if (SUCCEEDED(hr))
-        hr = open_shared(L"fgdone", 0, IID_PPV_ARGS(&between_done_));
+    if (InterlockedCompareExchange(&c_->cpu_fences, 0, 0)) {   // under Wine: our own three, and the relay
+        step(hr, "the fences' relay (no shared fences)");
+        if (SUCCEEDED(hr))
+            hr = dev_->CreateFence(0, D3D12_FENCE_FLAG_NONE, IID_PPV_ARGS(&inputs_));
+        if (SUCCEEDED(hr))
+            hr = dev_->CreateFence(0, D3D12_FENCE_FLAG_NONE, IID_PPV_ARGS(&done_));
+        if (SUCCEEDED(hr))
+            hr = dev_->CreateFence(0, D3D12_FENCE_FLAG_NONE, IID_PPV_ARGS(&between_done_));
+        wchar_t name[128];
+        object_name(name, mapping_, L"tohelper");
+        if (SUCCEEDED(hr) && !(to_helper_ = OpenEventW(SYNCHRONIZE | EVENT_MODIFY_STATE, FALSE, name)))
+            hr = HRESULT_FROM_WIN32(GetLastError());
+        object_name(name, mapping_, L"togame");
+        if (SUCCEEDED(hr) && !(to_game_ = OpenEventW(SYNCHRONIZE | EVENT_MODIFY_STATE, FALSE, name)))
+            hr = HRESULT_FROM_WIN32(GetLastError());
+        if (SUCCEEDED(hr) && !relay_.start({{done_.Get(), &c_->relay_done}, {between_done_.Get(), &c_->relay_between}},
+                                           {{inputs_.Get(), &c_->relay_inputs}}, to_game_, to_helper_))
+            hr = E_OUTOFMEMORY;
+    } else {
+        if (SUCCEEDED(hr))
+            hr = open_shared(L"inputs", 0, IID_PPV_ARGS(&inputs_));
+        if (SUCCEEDED(hr))
+            hr = open_shared(L"done", 0, IID_PPV_ARGS(&done_));
+        if (SUCCEEDED(hr))
+            hr = open_shared(L"fgdone", 0, IID_PPV_ARGS(&between_done_));
+    }
     if (SUCCEEDED(hr) && FAILED(open_shared(L"fgskip", 0, IID_PPV_ARGS(&fg_skip_))))
         fg_skip_.Reset();   // (the renderer could not make it: made frames shown as they come)
     ComPtr<ID3DBlob> code, errors;
@@ -1131,6 +1409,46 @@ HRESULT Helper::start() {
         pd.CS = {code->GetBufferPointer(), code->GetBufferSize()};
         hr = dev_->CreateComputePipelineState(&pd, IID_PPV_ARGS(&pso_));
     }
+#ifdef XI12_NGX
+    if (SUCCEEDED(hr)) {   // DLSS 5's own passes; without them no DLSS 5 here (a generation that asks is told so)
+        D3D12_DESCRIPTOR_RANGE ranges[2]{};
+        ranges[0].RangeType = D3D12_DESCRIPTOR_RANGE_TYPE_SRV;
+        ranges[0].NumDescriptors = kNrViews;
+        ranges[1].RangeType = D3D12_DESCRIPTOR_RANGE_TYPE_UAV;
+        ranges[1].NumDescriptors = kNrWrites;
+        ranges[1].OffsetInDescriptorsFromTableStart = kNrViews;
+        D3D12_ROOT_PARAMETER params[2]{};
+        params[0].ParameterType = D3D12_ROOT_PARAMETER_TYPE_32BIT_CONSTANTS;
+        params[0].Constants.Num32BitValues = sizeof(NrJob) / 4;
+        params[1].ParameterType = D3D12_ROOT_PARAMETER_TYPE_DESCRIPTOR_TABLE;
+        params[1].DescriptorTable.NumDescriptorRanges = 2;
+        params[1].DescriptorTable.pDescriptorRanges = ranges;
+        D3D12_STATIC_SAMPLER_DESC smooth{};
+        smooth.Filter = D3D12_FILTER_MIN_MAG_LINEAR_MIP_POINT;
+        smooth.AddressU = smooth.AddressV = smooth.AddressW = D3D12_TEXTURE_ADDRESS_MODE_CLAMP;
+        smooth.MaxLOD = D3D12_FLOAT32_MAX;
+        D3D12_ROOT_SIGNATURE_DESC rd{};
+        rd.NumParameters = 2, rd.pParameters = params, rd.NumStaticSamplers = 1, rd.pStaticSamplers = &smooth;
+        ComPtr<ID3DBlob> blob, program;
+        bool made = SUCCEEDED(D3D12SerializeRootSignature(&rd, D3D_ROOT_SIGNATURE_VERSION_1, &blob, nullptr)) &&
+                    SUCCEEDED(dev_->CreateRootSignature(0, blob->GetBufferPointer(), blob->GetBufferSize(), IID_PPV_ARGS(&nr_root_)));
+        static const char *const entries[3] = {"down", "spread", "mix"};
+        for (unsigned i = 0; i < 3 && made; ++i) {
+            D3D12_COMPUTE_PIPELINE_STATE_DESC pd{};
+            pd.pRootSignature = nr_root_.Get();
+            made = SUCCEEDED(D3DCompile(kNrShader, sizeof kNrShader - 1, "look_nr", nullptr, nullptr, entries[i], "cs_5_0",
+                                        D3DCOMPILE_OPTIMIZATION_LEVEL3, 0, &program, nullptr));
+            if (made)
+                pd.CS = {program->GetBufferPointer(), program->GetBufferSize()}, made = SUCCEEDED(dev_->CreateComputePipelineState(&pd, IID_PPV_ARGS(&nr_pso_[i])));
+        }
+        if (!made) {
+            for (auto &pso : nr_pso_)
+                pso.Reset();
+            if (log())
+                fprintf(log_, "nr: DLSS 5's own passes could not be made; no DLSS 5 here\n"), fflush(log_);
+        }
+    }
+#endif
     step(hr, "the eye's measure");
     if (SUCCEEDED(hr)) {   // the eye's measure: its program, its cells per job slot and their copy for the CPU
         ComPtr<ID3DBlob> measure;
@@ -1943,7 +2261,7 @@ void Helper::open_bounce() {
         // The scene's heap: our four views (t1, t2: our copies; u0, u1: the shared pictures); from the heap's start the
         // shapes' buffers (space 1) and the alpha-tested shapes' textures (space 2); for the views, the generation's own
         // block as the sun pass has it (space 3: colour, depth, the sun term, our depth; its picture).
-        D3D12_DESCRIPTOR_RANGE ranges[11]{};
+        D3D12_DESCRIPTOR_RANGE ranges[12]{};
         ranges[0] = {D3D12_DESCRIPTOR_RANGE_TYPE_SRV, 2, 1, 0, 0};
         ranges[1] = {D3D12_DESCRIPTOR_RANGE_TYPE_UAV, 2, 0, 0, 2};
         ranges[2] = {D3D12_DESCRIPTOR_RANGE_TYPE_SRV, UINT_MAX, 0, 1, 0};
@@ -1955,6 +2273,7 @@ void Helper::open_bounce() {
         ranges[8] = {D3D12_DESCRIPTOR_RANGE_TYPE_UAV, 7, 1, 3, kTraceTable};       // (path tracing's six pictures, u1 to u6; u7 our grain remover's mirror light, or none)
         ranges[9] = {D3D12_DESCRIPTOR_RANGE_TYPE_SRV, 1, 9, 3, kTraceTable + 7};   // (the picture before effects, t9)
         ranges[10] = {D3D12_DESCRIPTOR_RANGE_TYPE_SRV, 1, 10, 3, kTraceTable + 8};  // (each pixel's own colour as layered, t10)
+        ranges[11] = {D3D12_DESCRIPTOR_RANGE_TYPE_SRV, 1, 11, 3, kTraceTable + 9};  // (the game's sky round the eye, t11)
         D3D12_ROOT_PARAMETER params[14]{};
         params[0].ParameterType = D3D12_ROOT_PARAMETER_TYPE_CBV;   // b0: the job
         params[1].ParameterType = D3D12_ROOT_PARAMETER_TYPE_SRV;   // t0: the scene
@@ -1967,7 +2286,7 @@ void Helper::open_bounce() {
         params[5].ParameterType = params[6].ParameterType = params[7].ParameterType = D3D12_ROOT_PARAMETER_TYPE_DESCRIPTOR_TABLE;
         params[5].DescriptorTable = {1, ranges + 2};
         params[6].DescriptorTable = {1, ranges + 3};
-        params[7].DescriptorTable = {7, ranges + 4};
+        params[7].DescriptorTable = {8, ranges + 4};
         params[8].ParameterType = D3D12_ROOT_PARAMETER_TYPE_CBV;   // b1: the lamps (look_lamps.hlsli)
         params[8].Descriptor.ShaderRegister = 1;
         params[9].ParameterType = D3D12_ROOT_PARAMETER_TYPE_UAV;   // u3: the game's light on what the rays met
@@ -2098,6 +2417,7 @@ uint32_t Helper::fill_lamps(const Slot &slot) {
         b.colour[n][3] = l.size > 0 && l.size <= 4.f ? l.size : 0.f;
         lamp_block_soft_ = lamp_block_soft_ || b.colour[n][3] > 0;
         b.kinds[n / 16] |= ((slot.lamp_kinds[i / 16] >> (2 * (i % 16))) & 3) << (2 * (n % 16));
+        b.own[n / 4] |= (slot.lamp_own[i] < max_bodies ? bodies_.geometry_of(slot.lamp_own[i]) : 255u) << (8 * (n % 4));
     }
     const uint32_t n = b.set[0];
     const float direct = slot.lamp_direct > 0 ? (slot.lamp_direct < 3.f ? slot.lamp_direct : 3.f) : 0.f;
@@ -2522,7 +2842,8 @@ bool Helper::truth_start(Opened &g, const Slot &slot, uint32_t width, uint32_t h
     const float radius = slot.sun_soft > 0.f ? (slot.sun_soft < 2.f ? slot.sun_soft : 2.f) * (0.5f * 3.14159265f / 180.f) : 0.f;
     std::memcpy(&j.truth[1], &radius, sizeof radius);
     j.traced[0] = (j.traced[0] & 255u) | (g.paint ? 256u : 0u) |   // each pixel's own colour as layered is there
-                  (g.paint && (slot.traced_flags & TracedWaterDepth) ? 512u : 0u);   // ... and its depth under our own water
+                  (g.paint && (slot.traced_flags & TracedWaterDepth) ? 512u : 0u) |   // ... and its depth under our own water
+                  (g.sky && (slot.traced_flags & TracedSkyRound) ? 1024u : 0u);       // the game's sky round the eye, this frame's
     std::memcpy(bounce_constant_values_ + at, &j, sizeof j);
     if (truth_frames_ < 0x7FFFFFFF)
         ++truth_frames_;
@@ -2577,7 +2898,8 @@ bool Helper::traced_pass(ID3D12GraphicsCommandList2 *list, Opened &g, const Slot
     j.least[3] = dial > 0.f ? (dial < 3.f ? dial : 3.f) : 0.f;
     const float bounces = slot.traced_set[TracedBounces];
     j.traced[0] = (bounces >= 2.5f ? 3u : bounces >= 1.5f ? 2u : 1u) | (g.paint ? 256u : 0u) |   // (bit 8: the layered own colour)
-                  (g.paint && (slot.traced_flags & TracedWaterDepth) ? 512u : 0u);               // (bit 9: its depth under our own water)
+                  (g.paint && (slot.traced_flags & TracedWaterDepth) ? 512u : 0u) |              // (bit 9: its depth under our own water)
+                  (g.sky && (slot.traced_flags & TracedSkyRound) ? 1024u : 0u);                  // (bit 10: the game's sky round the eye)
     const float view = slot.traced_set[TracedView], characters = slot.traced_set[TracedCharacters];
     j.traced[1] = view >= 0.5f && view < float(TracedViews) ? uint32_t(view + 0.5f) : 0u;   // a check view
     const float body_dial = characters >= 0.5f && characters <= 3.f ? characters : 1.f;
@@ -2891,6 +3213,9 @@ HRESULT Helper::open_generation(const Generation &g, Opened &out, unsigned view)
                                    !fits(out.paint.Get(), DXGI_FORMAT_R8G8B8A8_UNORM, g.render_width, g.render_height, false,
                                          UINT16(g.views == 2 ? 2 : 1))))
         out.paint.Reset();
+    if (SUCCEEDED(hr) && g.sun && (FAILED(open_shared(L"sky", g.number, IID_PPV_ARGS(&out.sky))) ||
+                                   !fits(out.sky.Get(), g.colour_format, sky_face, sky_face, false, 6)))
+        out.sky.Reset();
     if (SUCCEEDED(hr) && g.sun) {   // (both views open the same four, the plain names: version 29)
         const UINT16 slices = UINT16(g.views == 2 ? 2 : 1);
         hr = open_shared(L"sunterm", g.number, IID_PPV_ARGS(&out.sun_term));
@@ -3151,6 +3476,13 @@ HRESULT Helper::open_generation(const Generation &g, Opened &out, unsigned view)
             h.ptr += srv_size_;
             const D3D12_SHADER_RESOURCE_VIEW_DESC pv = slice_view(DXGI_FORMAT_R8G8B8A8_UNORM, view);   // (this view's slice)
             dev_->CreateShaderResourceView(out.paint.Get(), &pv, h);
+            h.ptr += srv_size_;
+            D3D12_SHADER_RESOURCE_VIEW_DESC cube{};   // (a null view without it: traced_job.x's bit 10 says)
+            cube.Format = DXGI_FORMAT(g.colour_format);
+            cube.ViewDimension = D3D12_SRV_DIMENSION_TEXTURECUBE;
+            cube.Shader4ComponentMapping = D3D12_DEFAULT_SHADER_4_COMPONENT_MAPPING;
+            cube.TextureCube.MipLevels = 1;
+            dev_->CreateShaderResourceView(out.sky.Get(), &cube, h);
         }
         if (out.sun_views.first == UINT32_MAX)
             out.sun_lit.Reset();
@@ -3243,6 +3575,81 @@ HRESULT Helper::open_generation(const Generation &g, Opened &out, unsigned view)
         }
     }
 #ifdef XI12_NGX
+    // DLSS 5 asked for on these pictures: made for them now, before the generation is acknowledged; not asked for: its
+    // feature goes (its video memory with it).
+    if (SUCCEEDED(hr) && (g.before & GenerationNr) && !view && g.views != 2 && nr_pso_[2]) {
+        uint32_t mw = 0, mh = 0;
+        nr_model_size(g, mw, mh);
+        const auto make = [&](DXGI_FORMAT format, uint32_t w, uint32_t h, bool written, ComPtr<ID3D12Resource> &made) {
+            D3D12_RESOURCE_DESC d{};
+            d.Dimension = D3D12_RESOURCE_DIMENSION_TEXTURE2D;
+            d.Width = w, d.Height = h;
+            d.DepthOrArraySize = d.MipLevels = 1;
+            d.Format = format;
+            d.SampleDesc.Count = 1;
+            d.Flags = written ? D3D12_RESOURCE_FLAG_ALLOW_UNORDERED_ACCESS : D3D12_RESOURCE_FLAG_NONE;
+            const D3D12_HEAP_PROPERTIES heap{D3D12_HEAP_TYPE_DEFAULT};
+            return SUCCEEDED(dev_->CreateCommittedResource(&heap, D3D12_HEAP_FLAG_NONE, &d, written ? D3D12_RESOURCE_STATE_UNORDERED_ACCESS :
+                                                           D3D12_RESOURCE_STATE_NON_PIXEL_SHADER_RESOURCE, nullptr, IID_PPV_ARGS(&made)));
+        };
+        const DXGI_FORMAT format = DXGI_FORMAT(g.result_format);
+        const bool smaller = mw != g.result_width || mh != g.result_height;
+        D3D12_DESCRIPTOR_HEAP_DESC hd{};
+        hd.Type = D3D12_DESCRIPTOR_HEAP_TYPE_CBV_SRV_UAV;
+        hd.NumDescriptors = kNrViews + kNrWrites;
+        hd.Flags = D3D12_DESCRIPTOR_HEAP_FLAG_SHADER_VISIBLE;
+        if (make(format, g.result_width, g.result_height, false, out.nr_in) && make(format, mw, mh, true, out.nr_out) &&
+            (!smaller || make(format, mw, mh, true, out.nr_small)) && make(DXGI_FORMAT_R16_FLOAT, (mw + 7) / 8, (mh + 7) / 8, true, out.nr_broad) &&
+            SUCCEEDED(dev_->CreateDescriptorHeap(&hd, IID_PPV_ARGS(&out.nr_heap)))) {
+            D3D12_CPU_DESCRIPTOR_HANDLE at = out.nr_heap->GetCPUDescriptorHandleForHeapStart();
+            const auto read = [&](ID3D12Resource *r, DXGI_FORMAT f, bool slices = false) {   // (null: an empty view of that kind)
+                D3D12_SHADER_RESOURCE_VIEW_DESC v{};
+                v.Format = f;
+                v.Shader4ComponentMapping = D3D12_DEFAULT_SHADER_4_COMPONENT_MAPPING;
+                if (slices)
+                    v.ViewDimension = D3D12_SRV_DIMENSION_TEXTURE2DARRAY, v.Texture2DArray.MipLevels = 1, v.Texture2DArray.ArraySize = 1;
+                else
+                    v.ViewDimension = D3D12_SRV_DIMENSION_TEXTURE2D, v.Texture2D.MipLevels = 1;
+                dev_->CreateShaderResourceView(r, &v, at);
+                at.ptr += srv_size_;
+            };
+            read(out.nr_in.Get(), format);
+            read(out.nr_out.Get(), format);
+            read(smaller ? out.nr_small.Get() : out.nr_in.Get(), format);
+            read(out.depth.Get(), DXGI_FORMAT_R32_FLOAT);
+            read(out.effects.Get(), DXGI_FORMAT_R8_UNORM);
+            read(out.sun_depth.Get(), DXGI_FORMAT_R32_FLOAT, true);
+            read(out.sun_surface.Get(), DXGI_FORMAT_R32G32_UINT, true);
+            read(out.nr_broad.Get(), DXGI_FORMAT_R16_FLOAT);
+            ID3D12Resource *const writes[kNrWrites] = {out.result.Get(), out.nr_small.Get(), out.nr_broad.Get()};
+            const DXGI_FORMAT formats[kNrWrites] = {format, format, DXGI_FORMAT_R16_FLOAT};
+            for (unsigned i = 0; i < kNrWrites; ++i) {
+                D3D12_UNORDERED_ACCESS_VIEW_DESC u{};
+                u.Format = formats[i];
+                u.ViewDimension = D3D12_UAV_DIMENSION_TEXTURE2D;
+                dev_->CreateUnorderedAccessView(writes[i], nullptr, &u, at);
+                at.ptr += srv_size_;
+            }
+        } else   // (no memory for them: no DLSS 5 here, reported below)
+            out.nr_in.Reset(), out.nr_out.Reset(), out.nr_small.Reset(), out.nr_broad.Reset(), out.nr_heap.Reset();
+    }
+    if (SUCCEEDED(hr) && !view) {
+        if (out.nr_heap)
+            open_nr(g);
+        else if ((g.before & GenerationNr) && g.views != 2) {   // no memory for its pictures, or its passes were not made: our picture, reported
+            InterlockedExchange(&c_->nr_result, LONG(E_OUTOFMEMORY));
+            InterlockedExchange(&c_->nr_state, PartFailed);
+        } else if (nr_.ready()) {
+            if (!wait_own(fence_value_))
+                return E_ABORT;
+            nr_.release();
+            nr_missed_ = true;
+            InterlockedExchange(&c_->nr_state, PartOff);
+            if (log())
+                fprintf(log_, "nr: DLSS 5 let go (not asked for on these pictures)\n"), fflush(log_);
+        } else
+            InterlockedExchange(&c_->nr_state, PartOff);
+    }
     // Path tracing wanted on these pictures (Generation::before): Ray Reconstruction made for them now (each view its own),
     // before the generation is acknowledged; not wanted: its feature goes (its video memory with it).
     if (SUCCEEDED(hr) && view < 2) {
@@ -3462,15 +3869,6 @@ bool Helper::record(Opened &g, const Slot *slot, uint32_t width, uint32_t height
     // Bounce light's meters first (their own pictures; nothing of this picture), once a job; then each view's picture.
     bool bounce_done = false;
 #ifdef XI12_SUN
-    // The job's lamps, once for both eyes: at the larger of the two eyes' dials (each eye's own pass still gates by its own),
-    // their soft shadows only where every served set has the filter's pictures (the block is shared).
-    if (slot && right && slot->right.lamp_direct > slot->lamp_direct) {
-        Slot both = *slot;
-        both.lamp_direct = slot->right.lamp_direct;
-        fill_lamps(both);
-    } else if (slot)
-        fill_lamps(*slot);
-    lamp_soft_job_ = !right || (g.lamp_soft_heap && right->lamp_soft_heap);
     // the job's bodies, once for both eyes (their positions were copied before this hand-off's inputs), built ahead
     // of the meters, which never trace them: only barriers on the bodies' own structures follow the build, so the meters'
     // dispatch need not wait for it.
@@ -3480,7 +3878,17 @@ bool Helper::record(Opened &g, const Slot *slot, uint32_t width, uint32_t height
         job_bodies_ = bodies_.build(list4_[r].Get(), *slot, r, mapping_, log());
         mark(list, r, TimeBodiesEnd);   // (its last command is a barrier)
     }
-    // ... and its shadow maps, once for both eyes, where they stand in for rays (sun_pass's choice); the scene keeps the
+    // The job's lamps, once for both eyes (after the bodies: a lamp's own body by its number in their structure): at the
+    // larger of the two eyes' dials (each eye's own pass still gates by its own), their soft shadows only where every
+    // served set has the filter's pictures (the block is shared).
+    if (slot && right && slot->right.lamp_direct > slot->lamp_direct) {
+        Slot both = *slot;
+        both.lamp_direct = slot->right.lamp_direct;
+        fill_lamps(both);
+    } else if (slot)
+        fill_lamps(*slot);
+    lamp_soft_job_ = !right || (g.lamp_soft_heap && right->lamp_soft_heap);
+    // The job's shadow maps, once for both eyes, where they stand in for rays (sun_pass's choice); the scene keeps the
     // placements for them from its next frames while a slot asks.
     job_maps_ = 0;
     if (slot && map_sun_pso_ && g.sun_lit && slot->sun && (!sun_pso_ || slot->sun_maps)) {
@@ -3500,6 +3908,9 @@ bool Helper::record(Opened &g, const Slot *slot, uint32_t width, uint32_t height
     bounce_done = slot && slot->bounce && bounce_pass(list, *slot, r);
 #endif
     bool sr_wanted = false, sr_done = false, viewed = false, sun_done = false;
+#ifdef XI12_NGX
+    nr_done_ = false;
+#endif
     view_job(list, g, slot, width, height, r, bounce_done, true, sr_wanted, sr_done, viewed, sun_done);
     bool right_sr_wanted = false, right_sr_done = false, right_viewed = false, right_sun_done = false;
     if (right) {   // the right eye: the same slot with its own camera and what was filled for it
@@ -3542,17 +3953,29 @@ bool Helper::record(Opened &g, const Slot *slot, uint32_t width, uint32_t height
 #ifdef XI12_NGX
         fg_job_.count = 0;   // (no evaluate after a job that did not run: the skip buffer says so)
 #endif
-        if (sr_done || right_sr_done) {   // NVIDIA's evaluate left the list unusable: this job again as the copy, next ring slot
+#ifdef XI12_NGX
+        const bool nr_done = nr_done_;
+        nr_missed_ = nr_missed_ || nr_done;
+#else
+        const bool nr_done = false;
+#endif
+        if (sr_done || right_sr_done || nr_done) {   // NVIDIA's evaluate left the list unusable: this job again as the copy, next ring slot
             sr_missed_[0] = sr_missed_[0] || sr_wanted;
             sr_missed_[1] = sr_missed_[1] || right_sr_wanted;
-            sr_frame(false, unsigned(closed));
+            if (sr_done || right_sr_done)
+                sr_frame(false, unsigned(closed));
 #ifdef XI12_NGX
             fg_missed_ = true;
+            if (nr_done) {   // (whichever evaluate spoiled the list, DLSS 5's did not run: the next frame tries it again)
+                InterlockedExchange(&c_->nr_result, LONG(closed));
+                InterlockedExchange(&c_->nr_state, PartStalled);
+            }
 #endif
             Slot copy = *slot;
             copy.mode = ModeCopy;
             copy.sr = 0;
             copy.between = 0;
+            copy.nr = 0;
             return record(g, &copy, width, height, timed);
         }
         return false;
@@ -3723,6 +4146,10 @@ void Helper::view_job(ID3D12GraphicsCommandList2 *list, Opened &g, const Slot *s
             eye_now_ = eye_state_ = -1;   // switched on again, the eye starts where the picture is
             eye_measured_[r] = false;
         }
+#ifdef XI12_NGX
+        if (slot && !v && !viewed)   // DLSS 5 on DLSS's own result
+            nr_job(list, g, *slot);
+#endif
         return;
     }
     // With DLSS this frame the base picture is its output, at the result size.
@@ -3767,6 +4194,10 @@ void Helper::view_job(ID3D12GraphicsCommandList2 *list, Opened &g, const Slot *s
         list->Dispatch((out_w + 7) / 8, (out_h + 7) / 8, 1);
         ended(eye + EyeFinal);   // (stamped after the next barrier: the right eye's first, or the job's end)
     }
+#ifdef XI12_NGX
+    if (slot && !v && !viewed)   // DLSS 5 on the finished result (never on a check view)
+        nr_job(list, g, *slot);
+#endif
 }
 
 // Our own queue's work: waited for in slices, so the owner's end is still seen. A stop does not cut it short: the
@@ -4125,6 +4556,7 @@ int Helper::run() {
     rr_[0].shutdown();
     rr_[1].shutdown();
     fg_.shutdown();
+    nr_.shutdown();
 #ifdef XI12_FFX
     fsr_fg_.shutdown();
 #endif
