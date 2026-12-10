@@ -558,15 +558,17 @@ int main(int argc,char **argv) {
         o.owned_pose_model=0;CHECK(!owned_actor_eye_visible(scene,o)); // Reload cannot show the old copy.
         o.owned_pose_model=o.owned_assets_model;CHECK(owned_actor_eye_visible(scene,o));
         // Merged eye rules must preserve loading limits even when Invisible publication is enabled.
+        // Invisible (issue 98): the main view and the eyes draw it once enabled; lighting and shadows never take it.
+        const bool current_before=owned_actor_current(scene,o);CHECK(current_before);
         o.hidden=o.invisible=true;
-        CHECK(!owned_actor_eye_visible(scene,o));
-        scene.invisible_eye_body=true;CHECK(owned_actor_eye_visible(scene,o));
-        CHECK(!owned_actor_current(scene,o));CHECK(!owned_actor_retained(scene,o));
+        CHECK(!owned_actor_eye_visible(scene,o));CHECK(!owned_actor_current(scene,o));
+        scene.invisible_body=true;CHECK(owned_actor_eye_visible(scene,o));
+        CHECK(owned_actor_current(scene,o)==current_before);CHECK(!owned_actor_retained(scene,o));
         o.actor=0;CHECK(!owned_actor_eye_visible(scene,o));o.actor=loaded_actor;
         o.owned_pose_model=0;CHECK(!owned_actor_eye_visible(scene,o));o.owned_pose_model=o.owned_assets_model;
-        o.selection_hidden=true;CHECK(!owned_actor_eye_visible(scene,o));o.selection_hidden=false;
-        o.native_hide_known=o.native_hidden=true;CHECK(!owned_actor_eye_visible(scene,o));
-        o.native_hide_known=o.native_hidden=false;o.hidden=o.invisible=false;scene.invisible_eye_body=false;
+        o.selection_hidden=true;CHECK(!owned_actor_eye_visible(scene,o));CHECK(!owned_actor_current(scene,o));o.selection_hidden=false;
+        o.native_hide_known=o.native_hidden=true;CHECK(!owned_actor_eye_visible(scene,o));CHECK(!owned_actor_current(scene,o));
+        o.native_hide_known=o.native_hidden=false;o.hidden=o.invisible=false;scene.invisible_body=false;
         OwnedActorView view{31,11,7,11,50};CHECK(view.current(31,7,11));
         CHECK(!view.current(32,7,11));CHECK(!view.current(31,8,11));CHECK(!view.current(31,7,12));
         view.passes=0;CHECK(!view.current(31,7,11));

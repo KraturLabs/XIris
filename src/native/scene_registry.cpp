@@ -2319,7 +2319,7 @@ const char *SceneRegistry::actor_cause(const SceneObject &o) const {
     if (!schedule_actor_pose) return "actor scheduling is off";
     if (o.empty_interaction) return "empty interaction object (door or trigger; no body to draw)";
     if (o.interaction_proxy) return "interaction proxy (tiny Auction Counter style mesh; left on the game's drawing)";
-    if (o.hidden) return o.invisible ? "hidden: Invisible (the game draws its own transparent body)" :
+    if (o.hidden) return o.invisible ? "hidden: Invisible (drawn see-through, never lit or shadowing)" :
         o.selection_hidden ? "hidden: marked for unloading by the game (event bystander or hidden entity)" :
         (o.native_hide_word & 0x20) ? "hidden: different confrontation" :
         (o.native_hide_word & 0x40) ? "hidden: rider waiting for its mount" :

@@ -135,17 +135,19 @@ void one_upscaling_mode(Saved &s, double traced_dlss) {
     const bool pt = num(s, "traced") != 0 && (!has("sun") || num(s, "sun") != 0) && num(s, "sun_maps") == 0;
     if (pt && traced_dlss >= 1 && traced_dlss <= 4) s["dlss"] = text(traced_dlss);
 }
-bool read_into(const std::wstring &path, Saved &into) {
-    FILE *f = _wfopen(path.c_str(), L"r");
-    if (!f) return false;
-    char line[512];
+// Settings as key=value lines (a file's, or a settings code's), into `into`: only remembered keys with numbers.
+void read_text(const std::string &lines, Saved &into) {
     int format = 1;
     bool lamps_gi_off = false;   // the switch Lamps & Torches in GI, now Lamp GI Intensity's 0 %
     double traced_dlss = 0;      // path tracing's own upscaling mode, before format 3
-    while (fgets(line, sizeof line, f)) {
-        const char *eq = std::strchr(line, '=');
-        if (!eq) continue;
-        std::string key(line, size_t(eq - line)), v(eq + 1);
+    for (size_t at = 0; at < lines.size();) {
+        size_t end = lines.find('\n', at);
+        if (end == std::string::npos) end = lines.size();
+        const std::string line = lines.substr(at, end - at);
+        at = end + 1;
+        const size_t eq = line.find('=');
+        if (eq == std::string::npos) continue;
+        std::string key = line.substr(0, eq), v = line.substr(eq + 1);
         v.resize(std::strcspn(v.c_str(), " \t\r\n"));
         double n;
         if (key == "format" && number(v, n)) { format = int(n); continue; }
@@ -156,10 +158,18 @@ bool read_into(const std::wstring &path, Saved &into) {
         if (key == "traced_dlss" && number(v, n)) traced_dlss = n;
         if (remembered(key) && number(v, n)) into[key] = v;
     }
-    fclose(f);
     if (lamps_gi_off) into["bounce_lamp_strength"] = "0";
     if (format < 2) from_older(into);
     if (format < 3) one_upscaling_mode(into, traced_dlss);
+}
+bool read_into(const std::wstring &path, Saved &into) {
+    FILE *f = _wfopen(path.c_str(), L"r");
+    if (!f) return false;
+    std::string body;
+    char b[4096];
+    for (size_t n; (n = fread(b, 1, sizeof b, f)) > 0;) body.append(b, n);
+    fclose(f);
+    read_text(body, into);
     return true;
 }
 void write_saved() {
@@ -267,13 +277,25 @@ const std::vector<std::string> &others(ULONGLONG now) {
     std::sort(others_list.begin(), others_list.end());
     return others_list;
 }
-void copy_settings(const std::string &name) {
-    Saved s;
-    if (!read_into(character_file(name), s)) return;
+void use_settings(Saved s) {
     saved = std::move(s);
     write_saved();
     send("defaults");
     applied = false, next_try = 0, values_at = 0;
+}
+void copy_settings(const std::string &name) {
+    Saved s;
+    if (read_into(character_file(name), s)) use_settings(std::move(s));
+}
+// A settings code from someone else: their look, with this PC's own settings (frame rate, upscaling, VR) kept.
+bool import_code(const std::string &code) {
+    const std::string lines = from_code(code);
+    if (lines.empty()) return false;
+    Saved s;
+    read_text(lines, s);
+    for (const auto &[k, v] : saved) if (!shared(k)) s[k] = v;
+    use_settings(std::move(s));
+    return true;
 }
 // The settings an older panel (an add-on's) kept in `from`: each file that is not here yet comes over, once.
 void import_from(const std::wstring &from) {
@@ -721,6 +743,42 @@ void copy_row(ULONGLONG now) {
     if (character.empty()) return;
     ImGui::TextDisabled(tr("Settings for %s."), character.c_str());
     footer_end();
+    // A settings code to post online, and one from someone else: through the clipboard.
+    ImGui::SameLine();
+    if (ImGui::Button((std::string(tr("Share")) + "##xiris_share").c_str())) ImGui::SetClipboardText(to_code(saved, 3).c_str());
+    help(tr("Puts a settings code for your look on the clipboard, to post for others. Frame rate, upscaling, DLSS, frame generation and VR settings are left out."));
+    ImGui::SameLine();
+    // Import reads the clipboard only when Paste is pressed, keeps only the code's own settings (never other text that was
+    // copied), and shows them before anything changes.
+    static std::string pasted;
+    static bool no_code = false;
+    if (ImGui::Button((std::string(tr("Import")) + "##xiris_import").c_str())) pasted.clear(), no_code = false, ImGui::OpenPopup("##xiris_import");
+    help(tr("Takes a settings code someone posted: copy it, press Import, then Paste. Your frame rate, upscaling, DLSS, frame generation and VR settings are kept."));
+    footer_end();
+    if (ImGui::BeginPopup("##xiris_import")) {
+        if (pasted.empty()) {
+            ImGui::TextUnformatted(no_code ? tr("No XIris settings code on the clipboard.") : tr("Copy a settings code, then press Paste."));
+            if (ImGui::Button((std::string(tr("Paste")) + "##xiris_import").c_str())) {
+                const char *clip = ImGui::GetClipboardText();
+                const std::string lines = from_code(clip ? clip : "");
+                pasted.clear(), no_code = lines.empty();
+                if (!no_code) {
+                    pasted = "XIris:" + lines;
+                    std::replace(pasted.begin(), pasted.end(), '\n', ';');
+                    pasted.pop_back();   // (the last line's)
+                }
+            }
+        } else {
+            ImGui::PushTextWrapPos(ImGui::GetFontSize() * 30);
+            ImGui::TextUnformatted(pasted.c_str());
+            ImGui::PopTextWrapPos();
+            ImGui::Text(tr("Replace %s's settings with this code?"), character.c_str());
+            if (ImGui::Button((std::string(tr("Apply")) + "##xiris_import").c_str())) { import_code(pasted); ImGui::CloseCurrentPopup(); }
+        }
+        ImGui::SameLine();
+        if (ImGui::Button((std::string(tr("Cancel")) + "##xiris_import").c_str())) ImGui::CloseCurrentPopup();
+        ImGui::EndPopup();
+    }
     const auto &list = others(now);
     if (list.empty()) return;
     if (std::find(list.begin(), list.end(), copy_from) == list.end()) copy_from = list[0];
