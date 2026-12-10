@@ -152,6 +152,8 @@ class LookLink {
     // value (rt::AssetSlot::ready_after), not a fence of its own.
     bool cpu_fences() const { return cpu_fences_; }
     uint64_t serial() const { return control_ ? control_->link_serial : 0; }   // unique per link (per helper)
+    // The helper has opened this generation's pictures (and made DLSS for them): frames can be handed to it.
+    bool acknowledged(uint64_t generation) const { return generation && control_ && look::read64(control_->acknowledged) == generation; }
     // The control mapping's name, which every shared object's name starts with (look::object_name); empty while off.
     const wchar_t *mapping() const { return control_ ? name_ : L""; }
     // The helper is Ready and has opened (and warmed up) this generation.
