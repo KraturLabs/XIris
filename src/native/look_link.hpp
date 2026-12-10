@@ -66,8 +66,13 @@ class LookLink {
     // native.fsr_framegen (once at the renderer's start): each helper starts with XI12_FSR_FG set to it, the AMD frame
     // generation version to take (look_fsr.cpp); empty: AMD's loader picks.
     void fsr_framegen(const std::wstring &version) { fsr_framegen_ = version; }
+    // The next helper starts NVIDIA's own part (NGX, about 2 s) as soon as it is ready, not when the first pictures ask
+    // for DLSS (XI12_NGX_EARLY=1): for a helper started with the game, ahead of the look that will use it.
+    void nvidia_early(bool on) { nvidia_early_ = on; }
     void poll();   // once a frame: Ready, Failed, an exit, startup timeout, the rescue checks
-    void stop();   // teardown, after the renderer's wait_idle (nothing is queued behind the helper then)
+    // Teardown, after the renderer's wait_idle (nothing is queued behind the helper then). `wait_ms`: how long its own
+    // goodbye is waited for before its job ends it (0: a helper nothing was ever handed to, let go without a wait).
+    void stop(DWORD wait_ms = 1000);
     // After a failure: forget the old link (only once no queued wait refers to it), so start can try again. False
     // while the dead link's waits may still be queued.
     bool rearm();
@@ -198,5 +203,6 @@ class LookLink {
     bool record_ = false;          // dead, with waits maybe still queued: re-assert done = H until own passes after_
     bool times_ = false;
     std::wstring fsr_framegen_;
+    bool nvidia_early_ = false;
 };
 }

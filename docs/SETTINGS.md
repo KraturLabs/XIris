@@ -118,6 +118,7 @@ XIris needs no settings file. For problem solving, a text file `xiris.ini` besid
 | `native.upscaler` | `auto` (default), `dlss`, `fsr` | Which upscaler runs the upscaling modes. AMD's files are always beside `xiris-helper.exe`. |
 | `native.framegen_by` | `auto` (default), `dlss`, `fsr` | Who makes frame generation's frames: NVIDIA's, or AMD's FSR (2x, on any card). |
 | `native.fsr_framegen` | `auto` (default), or a version such as `3.1` | Which version of AMD's frame generation runs. `auto`: AMD picks, on a Radeon RX 9000 its newer machine-learned one; `3.1`: the older one every card has. `xiris-helper.log` lists the versions for your card. |
+| `native.helper_with_game` | `1` (default), `0` | Where the last game used XIris's lighting, DLSS or FSR, the program that makes them (`xiris-helper.exe`) starts with the game, so the lighting is on right after login and not seconds later. XIris keeps what the last game used in `xiris\settings\helper-start.txt`. `0`: it starts when a character's settings ask for it, as in XIris 1.0.14 and before. |
 | `d3d12_debug` | `0` (default), `1` | Direct3D's own checks, written to `xiris.log`. Slow. |
 | `dred` | `0` (default), `1` | When the graphics card is lost, what it was doing, written to `xiris.log`; and each model's name as XIris takes it over. |
 | `native.distortion_replay` | `1` (default), `0` | Spells' heat haze (Fire IV, Comet, songs) drawn in runs, and a particle's call skipped where it repeats the one before. `0`: the game's draws one by one, to compare. Off in the headset. |

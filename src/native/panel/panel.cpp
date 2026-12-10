@@ -967,6 +967,8 @@ void shutdown() {
     context = nullptr, font_en = font_zh = font_ja = nullptr, scale_now = 0, window = nullptr;
 }
 
+bool character_applied() { return applied && !character.empty(); }
+
 int command(const char *words) {
     std::string w = words ? words : "";
     while (!w.empty() && (w.back() == ' ' || w.back() == '\r' || w.back() == '\n')) w.pop_back();

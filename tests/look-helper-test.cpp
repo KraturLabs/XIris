@@ -4442,6 +4442,64 @@ int wmain(int argc, wchar_t **argv) {
         check(link.state() == LookLink::Off, "dlss: stopped");
     }
 
+    // A helper started with the game, ahead of any look (LookLink::stop(0)): one nothing was ever handed to is let go
+    // without waiting for its goodbye, and its process ends.
+    {
+        check(link.start(gpu.dev.Get(), gpu.fence.Get(), g_exe, g_debug, g_nvidia_dir) && wait_ready(link, 15000), "unused: helper Ready");
+        const HANDLE process = OpenProcess(SYNCHRONIZE, FALSE, link.pid());
+        const double t0 = now_ms();
+        link.stop(0);
+        const double took = now_ms() - t0;
+        printf("unused: let go in %.0f ms\n", took);
+        check(link.state() == LookLink::Off && took < 500, "unused: stopped without a wait");
+        check(process && WaitForSingleObject(process, 5000) == WAIT_OBJECT_0, "unused: its process ended");
+        if (process)
+            CloseHandle(process);
+    }
+
+    // ... and NVIDIA's own part started ahead with it (LookLink::nvidia_early; only with --nvidia): right after Ready,
+    // before any pictures; DLSS is then made as ever.
+    if (!g_nvidia_dir.empty()) {
+        const std::wstring log_path = g_exe.substr(0, g_exe.find_last_of(L"\\/") + 1) + L"xiris-helper.log";
+        const auto said = [&](long from) {
+            std::string text;
+            if (FILE *f = _wfsopen(log_path.c_str(), L"rb", _SH_DENYNO)) {
+                if (!std::fseek(f, from, SEEK_SET)) {
+                    char part[4096];
+                    for (size_t n; (n = std::fread(part, 1, sizeof part, f)) > 0;)
+                        text.append(part, n);
+                }
+                std::fclose(f);
+            }
+            return text.find("ngx: started ahead of the first pictures") != std::string::npos;
+        };
+        long from = 0;
+        if (FILE *f = _wfsopen(log_path.c_str(), L"rb", _SH_DENYNO)) {
+            if (!std::fseek(f, 0, SEEK_END))
+                from = std::ftell(f);
+            std::fclose(f);
+        }
+        link.nvidia_early(true);
+        check(link.start(gpu.dev.Get(), gpu.fence.Get(), g_exe, g_debug, g_nvidia_dir) && wait_ready(link, 15000), "ahead: helper Ready");
+        link.nvidia_early(false);
+        bool ahead = false;
+        for (const double t0 = now_ms(); !(ahead = said(from)) && now_ms() - t0 < 30000;)
+            Sleep(50);
+        check(ahead, "ahead: NVIDIA's own start ran before any pictures");
+        Trips trips(gpu, link);
+        const double t0 = now_ms();
+        check(trips.generation(640, 360, look::SrDlaa), "ahead: pictures acknowledged, DLSS made");
+        long state = 0;
+        unsigned result = 0;
+        link.sr_status(state, result);
+        printf("ahead: DLSS made in %.0f ms\n", now_ms() - t0);
+        check(state == look::PartReady, "ahead: the helper made DLSS (DLAA)");
+        gpu.wait(gpu.value);
+        link.poll();
+        link.stop();
+        check(link.state() == LookLink::Off, "ahead: stopped");
+    }
+
     // Frame generation (only with --nvidia): made before its pictures are acknowledged, then 12 frames through it with the
     // results still the exact copy; every evaluate taken, and the made frame written (it was made black).
     if (!g_nvidia_dir.empty()) {
