@@ -1197,6 +1197,9 @@ bool truth_pixel(uint2 px, inout uint rng, uint bounces, bool cached, out float3
     const float mirror_odds = pick ? clamp(shine_share / (shine_share + 0.4 * (1 - shine_share)), 0.1, 0.9) : 1;
     const bool mirror_only = pick && truth_random(rng) < mirror_odds, bounces_only = pick && !mirror_only;
     float3 bounced = 0, through = 1, at = p, facing = n, side = face;
+    // The meters' light at `at`, read once a point (a read is 16 to 48 texture samples): the pixel's own is `met`.
+    float4 met_at = met;
+    bool met_read = true;
     bool along = marked;
     float off = lift, open = 1;
     // A cut-out's own pixel (a leaf, a blade of grass, a trunk, a fence) under path tracing takes its bounced light from
@@ -1243,7 +1246,10 @@ bool truth_pixel(uint2 px, inout uint rng, uint bounces, bool cached, out float3
             // In a cave (the game's fixed light) the sky gives nothing, and the light comes from all round: a ray that
             // reaches it brings the meters' light where it left, as today's picture takes it (an open deck under a
             // fixed light went black: only rays that met something brought the game's light).
-            if (cave.x > 0) bounced += through * cave.x * bounce_read(at, facing, side).rgb;
+            if (cave.x > 0) {
+                if (!met_read) met_at = bounce_read(at, facing, side);
+                bounced += through * cave.x * met_at.rgb;
+            }
             break;
         }
         if (s.back) break;   // the inside of a wall or of the ground: no light
@@ -1255,10 +1261,12 @@ bool truth_pixel(uint2 px, inout uint rng, uint bounces, bool cached, out float3
         // reflects it. (Without it a cave the meters held lit went black: the least light, measured against the meters,
         // added nothing, and the meters' light came only after the last bounce, through the dark rock's colour.)
         float3 given = 0;
-        if (tune.y > 0 && any(s.fill)) {
-            float open_here;
-            const float4 m = bounce_read(at, facing, side, open_here);
-            given = fill_given(facing, s.colour, s.fill, m, open_here);
+        const bool gives = tune.y > 0 && any(s.fill), last = cached && k + 1 == bounces;
+        float open_here = 0;
+        met_read = gives || last;   // (one read for both)
+        if (met_read) met_at = bounce_read(at, facing, side, open_here);
+        if (gives) {
+            given = fill_given(facing, s.colour, s.fill, met_at, open_here);
             // ... and its directional part on this pixel, as a meter takes it (meters()): the first ray's piece's
             // directional game light, from that light's way, where the pixel sees no open sky (a floor under a light
             // from above: all of it)
@@ -1268,8 +1276,8 @@ bool truth_pixel(uint2 px, inout uint rng, uint bounces, bool cached, out float3
                            max(dot(n, bounce_unoct(float2(s.fill.y & 255, (s.fill.y >> 8) & 255) / 255 * 2 - 1)), 0);
         }
         float3 here = truth_direct(at, facing, side, off, false, 0, false, rng);
-        if (cached && k + 1 == bounces)   // every bounce after this one, as the meters there hold it
-            here += sun_colour.w * bounce_read(at, facing, side).rgb;
+        if (last)   // every bounce after this one, as the meters there hold it
+            here += sun_colour.w * met_at.rgb;
         // What the spot reflects and the game's light it gives, together, never below none, as a meter's spot sends them
         // (spot_light): the given light takes off the game's directional light the spot already reflects from the
         // meters. (Each clamped apart, that light came twice: Fei'Yin a fifth brighter than ray tracing.)
