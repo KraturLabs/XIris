@@ -2277,6 +2277,7 @@ void look_effects_before(bool effect=true) {
     ID3D12Resource *into=effects_before_texture();
     const D3D12_RESOURCE_DESC d=world_picture_->res->GetDesc();
     if (!into || helper_size_[0]!=UINT(d.Width) || helper_size_[1]!=d.Height || helper_format_!=d.Format) return;   // (the hand-off's own test)
+    replay_flush();   // (spells' haze steps held: distort_replay.inl)
     r_.ensure_open();
     r_.transition(world_picture_->res,world_picture_->state,D3D12_RESOURCE_STATE_COPY_SOURCE);
     D3D12_RESOURCE_STATES colour=D3D12_RESOURCE_STATE_COMMON;
@@ -2370,6 +2371,7 @@ void effects_mask_pass() {
     r_.transition(helper_tex_.effects.Get(),mask,D3D12_RESOURCE_STATE_COMMON);
 }
 void helper_round_trip() {
+    replay_flush();   // (spells' haze steps held: distort_replay.inl)
     helper_handed_=helper_between_shown_=helper_between_made_=false;
     ++helper_frames_;
     LookLink &link=r_.look_link;
@@ -2563,6 +2565,7 @@ bool framegen_name_steps(LookPasses::MovedNames &steps, UINT w, UINT h) const {
 // from its two layers; else where the finished frame differs from the window image the game copied under that interface).
 // All go to the presenter, which shows the made ones first, with NVIDIA's "do not show them" read back for it.
 void framegen_present(Image *bb, VrProducer *producer) {
+    replay_flush();   // (spells' haze steps held: distort_replay.inl)
     const UINT w=bb->width,h=bb->height;
     const unsigned k=presenter_.next(), count=(std::min)(framegen_count_,look::max_between);
     bool pictures=w==r_.width && h==r_.height && distortion_texture(framegen_real_[k],w,h,D3DFMT_A8R8G8B8);

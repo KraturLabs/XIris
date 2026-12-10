@@ -36,6 +36,10 @@
 #include "character_eye_visibility.hpp"
 #include "lamps.hpp"
 #include "upload_read.hpp"
+#include "kReplayVsFan.h"    // (spells' haze steps: distort_replay.hlsl, compiled by fxc at build time)
+#include "kReplayVsCopy.h"
+#include "kReplayPsFan.h"
+#include "kReplayPsCopy.h"
 #ifdef XI12_SCENE_DEBUG
 #include "scene_debug_view.hpp"
 #endif
@@ -315,6 +319,7 @@ namespace xi12::native
 			remove_zone_gap_guard();
 			game_time_.shutdown();
 			window_image_.Reset(); names_layer_.Reset(); body_layer_.Reset(); names_depth_.destroy(this); invisible_depth_.destroy(this); proxy_depth_.destroy(this);
+			replay_teardown();   // (spells' haze steps: distort_replay.inl)
 			motion_teardown();
 			vr_ui_target_.Reset();
 			vr_ui_candidate_.Reset();
@@ -661,6 +666,7 @@ namespace xi12::native
 		HRESULT STDMETHODCALLTYPE Reset(D3DPRESENT_PARAMETERS8 *pp) override
 		{
 			shutdown_diagnostics::checkpoint("reset-entry");
+			replay_flush();   // (spells' haze steps held: distort_replay.inl)
 			flush_ui();
 			if (!pp)
 				return D3DERR_INVALIDCALL;
@@ -721,6 +727,7 @@ namespace xi12::native
 #endif
 			if (!backbuffer_)
 				return D3DERR_DEVICELOST;   // a Reset that failed
+			replay_flush();   // (spells' haze steps held: distort_replay.inl)
 			draw_panel();
 			flush_ui();
 			Image *bb = backbuffer_->img;
@@ -2491,6 +2498,7 @@ namespace xi12::native
 #include "eye_flares.inl"
 #include "effect_dispatch.inl"
 #include "look_frame.inl"
+#include "distort_replay.inl"
 #include "look_motion.inl"
 #include "look_shift.inl"
 #include "look_helper.inl"
@@ -2883,6 +2891,7 @@ namespace xi12::native
 #ifdef XI12_SCENE_DEBUG
 			if (dump_) fprintf(dump_, "frontbuffer read\n");
 #endif
+			replay_flush();   // (spells' haze steps held: distort_replay.inl)
 			flush_ui();
 			auto *dst = static_cast<Surface8 *>(dst8);
 			std::vector<uint8_t> pixels; UINT w = 0, h = 0;
@@ -3042,6 +3051,7 @@ namespace xi12::native
 		// ---- copies ---------------------------------------------------------------------------------------------
 		HRESULT STDMETHODCALLTYPE CopyRects(IDirect3DSurface8 *src8, const RECT *rects, UINT count, IDirect3DSurface8 *dst8, const POINT *points) override
 		{
+			replay_flush();   // (spells' haze steps held: distort_replay.inl)
 			flush_ui();
 			if (!src8 || !dst8 || src8 == dst8)
 				return D3DERR_INVALIDCALL;
@@ -3162,6 +3172,7 @@ namespace xi12::native
 
 		HRESULT STDMETHODCALLTYPE UpdateTexture(IDirect3DBaseTexture8 *src, IDirect3DBaseTexture8 *dst) override
 		{
+			replay_flush();   // (spells' haze steps held: distort_replay.inl)
 			flush_ui();
 			Image *si = image_of(src), *di = image_of(dst);
 			eyes_label_hazard(di);
@@ -3246,6 +3257,7 @@ namespace xi12::native
             if (dump_) fprintf(dump_,"clear frame %llu target %p depth %p flags %lu color %08lx z %.9g viewport %lu,%lu %lux%lu owned_frame %llu\n",
                 r_.frame,rt_,ds_,flags,color,z,vp_.X,vp_.Y,vp_.Width,vp_.Height,scenery_?scenery_->rendered_frame:UINT64_MAX);
 #endif
+			replay_flush();   // (spells' haze steps held: distort_replay.inl)
 			flush_ui();
 			if (!rt_)
 				return D3DERR_INVALIDCALL;
@@ -3921,7 +3933,10 @@ namespace xi12::native
 #endif
 			if (suppress_scenery_color()) return D3D_OK;
 			effect_light_corners_stream(start,index_count(type,prims));   // (light from spells: its corners' colours)
-			if (!prepare(type,prims))
+			replay_stash(start,type,prims);   // (a spell's haze step: its corners for distort_replay.inl, this draw only)
+			const bool drawn=prepare(type,prims);
+			replay_vertices_=nullptr;
+			if (!drawn)
 				return D3D_OK;
 			effect_light_vertices_=nullptr;
 #ifdef XI12_SCENE_DEBUG
@@ -4116,6 +4131,7 @@ namespace xi12::native
 		}
 		void flush_ui_image(Image *image)
 		{
+			replay_flush();   // (spells' haze steps held: distort_replay.inl)
 			eyes_label_hazard(image);   // (VR: the eyes' waiting labels, look_eyes.inl)
 			if (!ui_count_) return;
 			if ((rt_ && rt_->img == image) || (ds_ && ds_->img == image)) { flush_ui(); return; }
@@ -4881,6 +4897,9 @@ namespace xi12::native
 		{
 			if (!rt_ || lamp_halo_hidden_)   // (a lamp's glow card, lamp_halos off: the game ran it; nothing of it is drawn)
 				return false;
+			// (spells' haze steps held: a draw that cannot be one draws them first; the rest decide in replay_take)
+			if (replay_held() && vs_ != (D3DFVF_XYZRHW | D3DFVF_DIFFUSE | D3DFVF_TEX1) && vs_ != (D3DFVF_XYZ | D3DFVF_DIFFUSE | D3DFVF_TEX1))
+				replay_flush();
 			// DLSS's effects mask: the world picture before the frame's first effect draw (no interface pending in it)
 			if (effect_scope_ && rt_->img == world_picture_ && !independent_view_target_ && !stereo_.mode && !ui_count_)
 				look_effects_before();
@@ -4991,6 +5010,7 @@ namespace xi12::native
 			sun_draw_lamps_ = sun_draw_mask_ && !sun_layer_ && lamps_marked_ && frame_lamps_frame_ == r_.frame &&
 				(independent_view_target_ ? sun_targets_for(*independent_view_target_) : sun_targets_).lamps(r_.frame);
 			look_size_game_picture();
+			if (replay_took_) return false;   // (a spell's haze step, held: drawn with its run, distort_replay.inl)
 			bind_targets(sun_draw_mask_ != 0 && !eye_layer_);   // (VR: the share goes with the copy into the eyes)
 			ID3D12GraphicsCommandList *l = r_.list;
 
