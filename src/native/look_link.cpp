@@ -685,8 +685,11 @@ void LookLink::stop(DWORD wait_ms) {
         uint64_t jobs;
         double mean, max;
         job_stats(jobs, mean, max);
-        log("native: look helper stopped pid=%lu code=%lu, %llu jobs (GPU %.3f ms mean, %.3f max), debug errors %ld", pid_,
-            code, static_cast<unsigned long long>(jobs), mean, max, InterlockedCompareExchange(&control_->debug_errors, 0, 0));
+        if (code == STILL_ACTIVE && !wait_ms)
+            log("native: look helper let go pid=%lu, not waited for (%llu jobs)", pid_, static_cast<unsigned long long>(jobs));
+        else
+            log("native: look helper stopped pid=%lu code=%lu, %llu jobs (GPU %.3f ms mean, %.3f max), debug errors %ld", pid_,
+                code, static_cast<unsigned long long>(jobs), mean, max, InterlockedCompareExchange(&control_->debug_errors, 0, 0));
     }
     release();
 }

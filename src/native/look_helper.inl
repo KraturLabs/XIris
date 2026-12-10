@@ -226,9 +226,9 @@ uint32_t helper_serial_=0;                      // the last "helper on|mark" act
 // this game's helper was started ahead of any look that wants it.
 HelperStartNote helper_note_, helper_note_next_;
 bool helper_note_read_=false;
-unsigned helper_note_frames_=0;
+ULONGLONG helper_note_since_=0;                 // since when the look's answer has stood (GetTickCount64; 0: no answer yet)
 bool helper_wanted_once_=false, helper_ahead_=false, helper_ahead_tried_=false;
-unsigned helper_ahead_unwanted_=0;              // frames a logged-in character's look has not wanted a helper started ahead
+ULONGLONG helper_ahead_unwanted_since_=0;       // since when a logged-in character's look has not wanted a helper started ahead
 bool helper_rearm_=false;                       // a new try asked for after a failure
 unsigned helper_auto_tries_=0;                  // new tries made unasked since the last one asked for (three at most)
 ULONGLONG helper_dead_since_=0;                 // when the helper was first seen stopped (GetTickCount64; 0: it is not)
@@ -2070,12 +2070,14 @@ void helper_frame_end(const LookOptions &want) {
         link.start(r_.dev,r_.own_fence(),helper_dir()+L"\\xiris-helper.exe",debug,nvidia_dir());
     }
     if (link.state()!=LookLink::Off) link.poll();
-    // Started ahead, and the character now logged in does not want it (two seconds of frames with their settings in): it
-    // goes, without a wait (nothing was ever handed to it), so nobody holds its video memory for nothing. A look that
-    // wants it later starts it as before.
+    // Started ahead, and the character now logged in does not want it (two seconds with their settings in): it goes,
+    // without a wait (nothing was ever handed to it), so nobody holds its video memory for nothing. A look that wants it
+    // later starts it as before.
+    const ULONGLONG tick=GetTickCount64();
     if (helper_ahead_ && !helper_wanted_once_) {
-        helper_ahead_unwanted_=panel::character_applied() ? helper_ahead_unwanted_+1 : 0;
-        if (helper_ahead_unwanted_>=120) {
+        if (!panel::character_applied()) helper_ahead_unwanted_since_=0;
+        else if (!helper_ahead_unwanted_since_) helper_ahead_unwanted_since_=tick;
+        else if (tick-helper_ahead_unwanted_since_>=2000) {
             helper_ahead_=false;
             log("native: look helper: started ahead, but this character's look does not use it: stopped");
             link.stop(0);
@@ -2086,9 +2088,10 @@ void helper_frame_end(const LookOptions &want) {
     // logged-in character's; before login and after a logout the start look says nothing), once it has stood a second.
     if (want.helper || panel::character_applied()) {
         const HelperStartNote now{want.helper,want.helper && helper_nvidia_wanted(want)};
-        if (!(now==helper_note_next_)) { helper_note_next_=now; helper_note_frames_=0; }
-        else if (helper_note_frames_<60 && ++helper_note_frames_==60 && !(now==helper_note_)) {
-            if (write_helper_start_note(helper_note_file(),now)) helper_note_=now;
+        if (!helper_note_since_ || !(now==helper_note_next_)) { helper_note_next_=now; helper_note_since_=tick; }
+        else if (tick-helper_note_since_>=1000 && !(now==helper_note_)) {
+            if (!write_helper_start_note(helper_note_file(),now)) log("native: look helper: helper-start.txt could not be written; the next game starts the helper when a look asks");
+            helper_note_=now;   // (written or not: not tried again until the answer changes)
         }
     }
     if (link.state()!=LookLink::Off) {   // one log line when the helper's DLSS or sun state changes
