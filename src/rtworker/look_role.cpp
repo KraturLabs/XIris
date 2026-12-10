@@ -524,6 +524,7 @@ class Helper {
     Rr rr_[2];
     uint64_t rr_tried_[2]{};   // the generation each was last made (or failed to be made) for
     bool rr_missed_[2]{true, true};   // the last job did not run it: its history starts afresh at the next evaluate
+    bool rr_straight_[2]{};           // its last picture went straight into the result (DLSS's own output does not hold it)
     void open_rr(const Generation &g, unsigned preset, unsigned view);
     unsigned rr_tried_preset_[2]{};
     // Frame generation (the flat view), made when a generation asks for it (Generation::before's bit 8): NVIDIA's, or AMD's
@@ -4068,23 +4069,26 @@ void Helper::view_job(ID3D12GraphicsCommandList2 *list, Opened &g, const Slot *s
     const bool fresh = viewed_before_[v];
     sr_wanted = slot && slot->sr && !viewed;
     sr_done = false;
-    // DLSS straight into the result (unordered access for the whole job, record()) when the final pass would only copy
-    // its picture byte for byte: the copy mode (no mark), no eye factor, its picture the result's size and
-    // format (sr_out is made as the result is). The final pass and DLSS's own picture are then skipped.
-    const bool direct = mode == ModeCopy && !(slot && slot->eye && eye_pso_) && !traced;
+    // DLSS, FSR or Ray Reconstruction straight into the result (unordered access for the whole job, record(); the
+    // renderer only reads it) when the final pass would only copy its picture byte for byte: the copy mode (no mark), no
+    // eye factor, its picture the result's size and format (sr_out is made as the result is). The final pass and DLSS's
+    // own picture are then skipped.
+    const bool direct = mode == ModeCopy && !(slot && slot->eye && eye_pso_);
     bool direct_done = false;
     bool held = false;   // Ray Reconstruction refused this frame: its output still holds the last one, shown again
 #ifdef XI12_NGX
-    if (traced && !cleaned) {   // Ray Reconstruction on the traced picture, into DLSS's own output
+    if (traced && !cleaned) {   // Ray Reconstruction on the traced picture, into the result or DLSS's own output
         D3D12_RESOURCE_BARRIER t{};
         t.Type = D3D12_RESOURCE_BARRIER_TYPE_TRANSITION;
         t.Transition = {g.sr_out.Get(), D3D12_RESOURCE_BARRIER_ALL_SUBRESOURCES, D3D12_RESOURCE_STATE_NON_PIXEL_SHADER_RESOURCE,
                         D3D12_RESOURCE_STATE_UNORDERED_ACCESS};
-        list->ResourceBarrier(1, &t);
+        if (!direct)
+            list->ResourceBarrier(1, &t);
         mark(list, r, eye + EyeDlssBegin);
         Rr::Inputs in{};
         in.colour = g.trace_colour.Get(), in.albedo = g.trace_albedo.Get(), in.specular = g.trace_specular.Get();
-        in.normals = g.trace_normal.Get(), in.motion = g.motion.Get(), in.depth = g.depth.Get(), in.output = g.sr_out.Get();
+        in.normals = g.trace_normal.Get(), in.motion = g.motion.Get(), in.depth = g.depth.Get();
+        in.output = direct ? g.result.Get() : g.sr_out.Get();
         in.reach = g.trace_far.Get();
         in.under = g.trace_under.Get();
 
@@ -4094,13 +4098,21 @@ void Helper::view_job(ID3D12GraphicsCommandList2 *list, Opened &g, const Slot *s
         in.view = slot->view, in.projection = slot->projection;
         sr_done = rr.evaluate(list, in);
         std::swap(t.Transition.StateBefore, t.Transition.StateAfter);
-        list->ResourceBarrier(1, &t);
-        mark(list, r, eye + EyeDlssEnd);
+        if (direct)
+            ended(eye + EyeDlssEnd);   // (stamped after the next barrier: the right eye's first, or the job's end)
+        else {
+            list->ResourceBarrier(1, &t);
+            mark(list, r, eye + EyeDlssEnd);
+        }
         if (!sr_done) {   // refused: this frame holds the last one, if that was Ray Reconstruction's; the next frame tries again
             traced_said("Ray Reconstruction refused an evaluate", *slot);
             InterlockedExchange(&c_->traced_result, LONG(rr.result()));
-            held = !rr_missed_[v];   // (only one frame: a second refusal in a row is the game's picture, never a frozen one)
-        }
+            // (only one frame: a second refusal in a row is the game's picture, never a frozen one; nor DLSS's own output
+            // when the last picture went past it, straight into the result)
+            held = !rr_missed_[v] && (direct || !rr_straight_[v]);
+        } else
+            rr_straight_[v] = direct;
+        direct_done = direct && (sr_done || held);   // (held: the result itself still holds the last picture)
         rr_missed_[v] = !sr_done;
         sr_missed_[v] = true;   // (DLSS did not run: its history starts afresh when it next does)
         sr_wanted = false;      // (record's own account of DLSS)
@@ -4147,7 +4159,7 @@ void Helper::view_job(ID3D12GraphicsCommandList2 *list, Opened &g, const Slot *s
             eye_measured_[r] = false;
         }
 #ifdef XI12_NGX
-        if (slot && !v && !viewed)   // DLSS 5 on DLSS's own result
+        if (slot && !v && !viewed && !held)   // DLSS 5 on DLSS's own result (a held picture has it already)
             nr_job(list, g, *slot);
 #endif
         return;

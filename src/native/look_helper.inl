@@ -2265,7 +2265,7 @@ void helper_after_hand_off(const look::Slot &slot) {
 int effect_scope_=0;                                   // inside the game's effect dispatch (effect_order_dispatch)
 // Path tracing and the true picture (version 34) light every pixel of ours themselves, so what the game's effects added
 // is laid over their light: the picture before effects goes to the generation's own "before" texture (where it has one;
-// else into the colour, as before), and a frame without effects takes its copy at the hand-off.
+// else into the colour, as before). A frame without effects takes no copy: its colour is that picture.
 uint64_t effects_before_frame_=0, effects_seen_frame_=0, effects_views_generation_=0;
 UINT effects_before_srv_=UINT_MAX, effects_rtv_=UINT_MAX;
 uint32_t effects_masked_=0, effects_handoffs_=0;   // hand-offs with a mask drawn, of all, since the last line
@@ -2472,7 +2472,7 @@ void helper_round_trip() {
         flush_ui();
         r_.ensure_open();
         if (r_.frame_times) r_.frame_times->gpu_mark(r_.list,FrameTimes::HandoffBegin);
-        if (look_traced_wanted()) look_effects_before(false);   // (no effect this frame: the picture as it is now)
+        // (Path tracing, no effect this frame: no copy into "before"; the colour is the picture, look::TracedBefore unset.)
         effects_mask_pass();   // (before the colour is overwritten: it holds the picture before the effects)
         r_.transition(world_picture_->res,world_picture_->state,D3D12_RESOURCE_STATE_COPY_SOURCE);
         D3D12_RESOURCE_STATES colour=D3D12_RESOURCE_STATE_COMMON;
