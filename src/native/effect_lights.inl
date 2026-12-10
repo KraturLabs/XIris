@@ -198,14 +198,24 @@ uint32_t effect_light_said_=0,effect_light_draws_=0,effect_light_most_=0;
 // set around prepare() by the draw calls while such an element draws.
 const uint8_t *effect_light_vertices_=nullptr; UINT effect_light_stride_=0,effect_light_vertex_count_=0;
 bool effect_light_upload_=false;   // the corners lie in upload memory (a dynamic buffer's slice): read with upload_read
+mutable std::vector<uint8_t> effect_light_copy_;   // ... copied out at the draw's first read (effect_light_corner)
+mutable bool effect_light_copied_=false;
 void effect_light_corners(const void *data,UINT stride,UINT count,bool upload=false) {
     effect_light_vertices_=effect_light_kind_ || effect_crystal_>=0 || effect_flame_>=0 || effect_sea_ ? static_cast<const uint8_t *>(data) : nullptr; effect_light_stride_=stride; effect_light_vertex_count_=count;
-    effect_light_upload_=upload;
+    effect_light_upload_=upload; effect_light_copied_=false;
 }
-// `size` bytes of corner v, `at` bytes in.
+// `size` bytes of corner v, `at` bytes in. In upload memory, the draw's first read copies all its corners out in whole
+// lines and the rest read the copy, up to 32 KB (past that, copying costs more than the reads it saves: the cover reads
+// at most 256 corners).
 void effect_light_corner(UINT v,UINT at,void *out,UINT size) const {
     const uint8_t *from=effect_light_vertices_+size_t(v)*effect_light_stride_+at;
-    if(effect_light_upload_) upload_read(from,out,size); else memcpy(out,from,size);
+    const size_t all=size_t(effect_light_vertex_count_)*effect_light_stride_;
+    if(!effect_light_upload_) memcpy(out,from,size);
+    else if(all>32768) upload_read(from,out,size);
+    else {
+        if(!effect_light_copied_) { effect_light_copy_.resize(all); upload_copy(effect_light_vertices_,effect_light_copy_.data(),all); effect_light_copied_=true; }
+        memcpy(out,effect_light_copy_.data()+(from-effect_light_vertices_),size);
+    }
 }
 // ... from stream 0's buffer, `first` corners in.
 void effect_light_corners_stream(UINT first,UINT count) {

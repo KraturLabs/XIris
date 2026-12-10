@@ -53,7 +53,7 @@ const uint8_t *replay_corners() {
     if (!replay_vertices_ || !replay_stride_) return nullptr;
     const size_t n=replay_type_==D3DPT_TRIANGLELIST ? size_t(replay_prims_)*3 : size_t(replay_prims_)+2,size=n*replay_stride_;
     if (size>sizeof replay_corners_) return nullptr;   // (no step's: a step's draws have 6 corners)
-    for (size_t k=0;k<size;k+=16) upload_read(replay_vertices_+k,replay_corners_+k,unsigned((std::min)(size-k,size_t(16))));
+    upload_copy(replay_vertices_,replay_corners_,size);
     return replay_corners_;
 }
 void replay_miss(const char *what) {
@@ -445,7 +445,6 @@ void replay_flush() {
     if (!replay_held()) return;
     ++replay_flushes_;
     std::vector<ReplayStep> steps; steps.swap(replay_steps_);
-    replay_steps_.reserve(steps.capacity());
     bool dangling=replay_copy_held_;
     const bool mixed=replay_mixed_;
     replay_copy_held_=false; replay_mixed_=false;
@@ -465,6 +464,9 @@ void replay_flush() {
     // shortcut: a run with no room for its vertices is lost (one frame's haze), upgrade if the log shows any lost
     if (!steps.empty() && !replay_draw(steps,w,steps.back().copy.picture)) replay_lost_+=steps.size();
     if (dangling) replay_copy_from(replay_copy_,w);   // (the picture as the game leaves it)
+    // Return the emptied storage for the next group. Keep any new pending steps intact.
+    steps.clear();
+    if (replay_steps_.empty()) steps.swap(replay_steps_);
     invalidate_owned_state();
 }
 void replay_teardown() {
