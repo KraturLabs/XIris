@@ -204,7 +204,7 @@ const char *replay_fan(const uint8_t *v,ReplayStep &s) {
     if (rs_[D3DRS_ALPHATESTENABLE] && rs_[D3DRS_ALPHAFUNC]!=D3DCMP_ALWAYS) { s.alpha_func=float(rs_[D3DRS_ALPHAFUNC]); s.alpha_ref=float(rs_[D3DRS_ALPHAREF]&0xff); }
     // A pixel's alpha lies between its corners' (interpolated), times the factor, times 4 (MODULATE4X): under 8/4096
     // everywhere it reaches the blend as 0 (the card: (floor(a * 4096) * 255 + 2047) >> 12), and the blend leaves the
-    // world as it was, (S * 0 + D * 255 + 127) / 255 = D (XIris-Private tools/issue116/blendprobe.cpp). (9/4096 still
+    // world as it was, (S * 0 + D * 255 + 127) / 255 = D (as measured on an NVIDIA card). (9/4096 still
     // makes 0: the one below it is the margin for the interpolation's rounding.)
     float most=0;
     for (UINT i=0;i<6;++i) most=(std::max)(most,float(fan[i].colour>>24)/255.f);
@@ -364,7 +364,7 @@ bool replay_draw(const std::vector<ReplayStep> &steps,Image *w,Image *pic) {
     return true;
 }
 
-// The repeat hook. VuDist (FFXiMain 0x10043120 in the local image) walks its particles and calls the diamond's drawer
+// The repeat hook. VuDist (FFXiMain 0x10043120 in build 0x6A7297F5) walks its particles and calls the diamond's drawer
 // once a particle (0x100430e0: the element's matrix moved to the particle's point, then the drawer 0x10042700, which
 // puts the element's own matrix back first): every call of a walk makes the same step. A call the same as the last in
 // the same walk (same element, the last call made exactly one held step and nothing came between) is not made; its
