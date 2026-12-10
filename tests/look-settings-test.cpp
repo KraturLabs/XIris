@@ -1359,6 +1359,17 @@ int main() {
       CHECK(xi12_look_command("helper on") && look_settings_poll(cached) && cached.helper_serial == serial + 1); }
     CHECK(xi12_look_command("helper off") && look_settings_poll(cached) && cached.helper == HelperOff);
     CHECK(xi12_look_command("helper off") && !look_settings_poll(cached));
+    // Path tracing's upscaling rule (chosen with upscaling off: Quality; Off asked for: the mode kept) holds where path
+    // tracing can run. A card with shadow maps alone (the renderer's state_rt=maps, as the panel reads it) cannot run it:
+    // there choosing it sets no mode and Off stays Off, as the panel's Upscaling tab offers it.
+    CHECK(xi12_look_command("dlss off") && xi12_look_command("traced on") && look_settings_poll(cached) && cached.dlss == DlssQuality);
+    CHECK(xi12_look_command("dlss off") && !look_settings_poll(cached));   // (the mode kept: nothing changed)
+    look_settings_state("state_vr=0\nstate_rt=maps\nstate_rt_why=\n");
+    CHECK(xi12_look_command("dlss off") && look_settings_poll(cached) && cached.dlss == DlssOff && cached.traced == 1);
+    CHECK(xi12_look_command("traced off") && xi12_look_command("traced on") && look_settings_poll(cached) && cached.traced == 1 &&
+          cached.dlss == DlssOff);
+    look_settings_state("");
+    CHECK(xi12_look_command("traced off") && look_settings_poll(cached) && cached.traced == 0 && cached.dlss == DlssOff);
     look_settings_report("world picture 2560x1080, believed 4096x4096");
     CHECK(xi12_look_status(text, sizeof text) > 0 && std::string(text).find("2560x1080") != std::string::npos);
     CHECK(xi12_look_status(text, 8) > 8 && std::string(text).size() == 7);   // truncated, still terminated
@@ -1512,7 +1523,8 @@ int main() {
             const bool with_fsr = look_effective(t).traced == 1 && look_traced_needs(t, false).empty();
             t.upscaler = UpscalerAuto, t.dlss = DlssOff;
             CHECK(with && turned_on && with_fsr);
-            // Its mode: the Upscaling tab's, Quality with that off (an ini: commands never leave it off with path tracing).
+            // Its mode: the Upscaling tab's, Quality with that off (an ini, or Off chosen on a card with shadow maps alone:
+            // on a card that can ray trace commands never leave it off with path tracing).
             CHECK(look_traced_dlss(t) == DlssQuality && look_traced_needs(t, false).empty());
             t.dlss = DlssBalanced;
             CHECK(look_traced_dlss(t) == DlssBalanced);

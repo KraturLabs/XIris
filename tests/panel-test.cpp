@@ -175,7 +175,7 @@ int main() {
         const auto noted = [](const std::vector<Row> &list, const std::string &text) {
             return std::any_of(list.begin(), list.end(), [&](const Row &r) { return r.kind == Kind::State && r.label == text; });
         };
-        CHECK(noted(rows("dlss", pt), "Upscaling is required for Path Tracing.") && !noted(rows("dlss", v), "Upscaling is required for Path Tracing."));
+        CHECK(noted(rows("dlss", pt), "DLSS or FSR is required for Path Tracing.") && !noted(rows("dlss", v), "DLSS or FSR is required for Path Tracing."));
         // Soft Shadows and its size side by side in the list; switches that follow each other two to a line.
         const std::vector<Row> shadows = rows("shadows", v);
         for (size_t i = 0; i + 1 < shadows.size(); ++i)

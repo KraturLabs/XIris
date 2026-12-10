@@ -613,8 +613,9 @@ inline LookOptions look_effective(const LookOptions &o) {
 // The lamps' strength as the helper is told it: 0 there means "no lamps of ours" (the game's lamp light comes back on
 // characters), so Lamp Intensity at 0 % goes as a hair above it: our lamps stay, dark.
 inline float look_lamp_direct(float strength) { return strength > 0.f ? strength : 1e-4f; }
-// The upscaling mode path tracing runs at (flat) where it will run: the Upscaling tab's, Quality with that off (an ini;
-// commands never leave it off with path tracing chosen, look_apply_command); else 0.
+// The upscaling mode path tracing runs at (flat) where it will run: the Upscaling tab's, Quality with that off (an ini,
+// or Off chosen on a card with shadow maps alone; on a card that can ray trace commands never leave it off with path
+// tracing chosen, look_apply_command); else 0.
 inline uint32_t look_traced_dlss(const LookOptions &o) {
     LookOptions t = o;
     look_hold_for_check(t);   // (a check that holds path tracing on: a mode too)
@@ -706,7 +707,9 @@ const char *look_preset_keys();   // the values' keys a preset sets, comma-separ
 // file: `get(key)` gives its text ("" when absent); a text not understood keeps the value and is told to `complain`.
 void look_read_ini(LookOptions &o, const std::function<std::string(const char *key)> &get,
                    const std::function<void(const std::string &line)> &complain);
-bool look_apply_command(LookOptions &o, const char *line);     // false leaves `o` unchanged
+// False leaves `o` unchanged. `rays`: this card can ray trace (false: shadow maps alone, so path tracing cannot run there
+// and its upscaling rule waits).
+bool look_apply_command(LookOptions &o, const char *line, bool rays = true);
 std::string look_describe(const LookOptions &o);
 // The camera shift for frame `counter` (it counts frames with the shift on; never time), in real pixels of the world
 // picture, x right and y down. `phases`: the length of the Halton cycle, look_jitter_phases.

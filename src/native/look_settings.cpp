@@ -344,7 +344,7 @@ void look_read_ini(LookOptions &o, const std::function<std::string(const char *k
     }
 }
 
-bool look_apply_command(LookOptions &o, const char *line) {
+bool look_apply_command(LookOptions &o, const char *line, bool rays) {
     if (!line || strnlen(line, 256) == 256) return false;
     char verb[16]{}, word[16]{}, count[16]{}, value[16]{}, extra[2]{};
     const int n = std::sscanf(line, "%15s %15s %15s %15s %1s", verb, word, count, value, extra);
@@ -701,7 +701,9 @@ bool look_apply_command(LookOptions &o, const char *line) {
         if (*end == 0 && frames >= 1 && frames <= 600) { next.jitter = JitterBig; next.jitter_frames = uint32_t(frames); ok = true; }
     }
     // Path tracing never runs without the upscaler: chosen with it off, Quality; off asked for with path tracing, the mode kept.
-    if (ok && next.traced && !next.dlss) next.dlss = o.dlss && o.traced ? o.dlss : uint32_t(DlssQuality);
+    // Not on a card with shadow maps alone: path tracing cannot run there (the choice stays for a card that can), so Off
+    // is Off, as the panel offers it. On a card that can, the frame gives it Quality (look_traced_dlss).
+    if (ok && rays && next.traced && !next.dlss) next.dlss = o.dlss && o.traced ? o.dlss : uint32_t(DlssQuality);
     if (ok) o = next;
     return ok;
 }
@@ -1134,10 +1136,12 @@ extern "C" int __cdecl xi12_look_command(const char *line) {
     std::lock_guard<std::mutex> lock(mutex);
     if (!ready) return 0;
     LookOptions next = current;
+    // The card as the renderer last reported it, read as the panel reads it: state_rt=maps is shadow maps alone.
+    const bool rays = state.find("\nstate_rt=maps\n") == std::string::npos;
     if (line && !std::strcmp(line, "defaults")) {   // every setting back to its start value (the panels' Reset to Defaults)
         next = base = start;
         next.stats_serial = current.stats_serial, next.helper_serial = current.helper_serial;
-    } else if (!look_apply_command(next, line)) return 0;
+    } else if (!look_apply_command(next, line, rays)) return 0;
     else if (const unsigned p = !std::strncmp(line, "preset ", 7) ? look_preset_of(next) : 0; p >= 1 && p <= LookPresets) {
         const uint32_t sun = base.sun;   // (a preset's values, not the lighting's switch)
         look_preset(base, p);

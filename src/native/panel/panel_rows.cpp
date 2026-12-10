@@ -293,7 +293,7 @@ std::vector<Row> dlss(const C &c) {
         f(tr("%s smooths edges at full resolution. Quality, Balanced and Performance draw the world smaller and upscale it for more FPS. Menus and names stay sharp."), tr(u.dlaa))
         + (c.vr ? "" : std::string(" ") + tr("Path Tracing needs upscaling: while it is on there is no Off, and choosing it with upscaling off sets Quality.")))
         .off(u.blocked).dlaa(u.dlaa).first(c.pt && !c.vr ? 1 : 0).vr_why("In VR: VR DLSS, on the VR tab"));
-    if (c.pt && !c.vr) rows.push_back(state("Upscaling is required for Path Tracing."));
+    if (c.pt && !c.vr) rows.push_back(state("DLSS or FSR is required for Path Tracing."));
     double mode;
     const std::string *drawn = c.get("state_dlss_mode");
     if (!c.vr && c.str("state_fallback", "") != "" && c.num("dlss") >= 2 && !(drawn && tonumber(*drawn, mode) && mode == c.num("dlss")))
