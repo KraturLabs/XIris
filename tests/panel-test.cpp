@@ -98,6 +98,7 @@ int main() {
     CHECK(tab_of("sun", &sub) == 1 && sub == 0 && tab_of("ao", &sub) == 1 && sub == 1 && tab_of("display", &sub) == 0 && sub == -1);
     CHECK(local("show_fps") && remembered("show_fps") && !remembered("headset_level") && command("nothing", "1").empty());
     CHECK(headset("headset_level") && headset_line("headset_level", "1") == "level 1" && headset_actions("headset_recenter"));
+    CHECK(headset("headset_zoom") && headset_line("headset_zoom", "0") == "zoom 0");
     // A settings code: the look only, never this PC's own; a post's added spaces and line breaks are dropped.
     {
         const std::unordered_map<std::string, std::string> s = { { "sharpen", "0.1" }, { "dlss", "3" }, { "framegen", "1" },

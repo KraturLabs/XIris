@@ -788,6 +788,8 @@ std::vector<Row> vr(const C &c) {
         toggle("headset_level", "Keep Horizon Level", "The game's camera no longer tips up and down: the horizon stays level.").headset(),
         toggle("headset_follow", "Camera Follows Head", "The game turns its camera with your head, so it also draws what you "
             "turn toward.").headset(),
+        toggle("headset_zoom", "Zoom Moves You Closer", "Page Up and Page Down bring you nearer your character, as far as the "
+            "flat screen zooms in. Zooming out stops at the game's camera.").headset(),
         button("Recenter View", "Straight ahead becomes the way you face now (also /xiris recenter).",
             [](const Set &set, const Send &) { set("headset_recenter", "1"); }).headset(),
     };
@@ -1096,7 +1098,8 @@ const Headset *headset(const std::string &key) {
     static const std::unordered_map<std::string, Headset> list = { { "headset_ui_dist", { "ui_dist", false } },
         { "headset_ui_size", { "ui_size", false } }, { "headset_ui_down", { "ui_down", false } },
         { "headset_labelscale", { "labelscale", false } }, { "headset_cursorscale", { "cursorscale", false } },
-        { "headset_level", { "level", true } }, { "headset_follow", { "follow", true } }, { "headset_scale", { "scale", false } },
+        { "headset_level", { "level", true } }, { "headset_follow", { "follow", true } }, { "headset_zoom", { "zoom", true } },
+        { "headset_scale", { "scale", false } },
         { "headset_menu_width", { "menu_width", true } }, { "headset_menu_height", { "menu_height", true } } };
     const auto h = list.find(key);
     return h == list.end() ? nullptr : &h->second;

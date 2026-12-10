@@ -6,6 +6,7 @@
 #include <DirectXMath.h>
 #include <algorithm>
 #include <cmath>
+#include <cstring>
 
 namespace xi12::native {
 using namespace DirectX;
@@ -42,6 +43,17 @@ bool VrCamera::resolve(uintptr_t base) {
         text.branch(call + 30) == text.branch(call + 95) &&
         text.matches(build_view + 0x28, "89 4E 78 8D 46 04 5E C3");
     if (!valid) { log("native: VR camera contract unresolved; retaining game camera"); return false; }
+    // The zoom: each frame the game copies its wanted focal length (call + 66) into the one its projection is built from
+    // (call + 72). Page Down lowers it to the widest view (discover_widest_focal), which is no zoom in the eyes; Page Up
+    // raises it to 900, both keys glide it to 350, and the game keeps it in its settings. Not found: no zoom in the eyes.
+    // The eyes move toward the point the camera looks at, the middle of the flat picture: the view builder copies the
+    // camera's place and that point (its two copies, by one function) after building the view from them.
+    const auto applied = word(call + 72);
+    const auto at = [](uintptr_t p) { return *reinterpret_cast<const uint8_t *>(p); };
+    if (text.matches(build_view + 0x15, "8D 56 ?? 8D 46 ?? 52 50 E8") && text.branch(build_view + 0x10) == text.branch(build_view + 0x1d) &&
+        (widest_focal_ = discover_widest_focal(text, text.data_operand(get_controller + 1), applied)) > 0) {
+        focal_offset_ = applied; eye_at_ = at(build_view + 10); target_at_ = at(build_view + 0x17);
+    }
     sites_[0] = call + 14; sites_[1] = projection_call;
     originals_[0] = build_view; originals_[1] = get_projection;
     force_offset_ = word(call + 2);
@@ -62,7 +74,14 @@ bool VrCamera::init() {
         sites_[0] = sites_[1] = 0; live_ = nullptr; return false;
     }
     log("native: VR camera view/get-projection calls resolved at +0x%X/+0x%X, force field +0x%X", unsigned(sites_[0] - base), unsigned(sites_[1] - base), force_offset_);
+    if (focal_offset_) log("native: VR zoom: the game's focal length at +0x%X, widest %.0f (Page Up/Page Down move the eyes)", focal_offset_, widest_focal_);
+    else log("native: VR zoom: the game's widest focal length not found; Page Up/Page Down do not move the eyes");
     return true;
+}
+float VrCamera::zoom() const {
+    if (!focal_offset_ || !camera_ || !*camera_) return 1.f;
+    float focal; memcpy(&focal, reinterpret_cast<const void *>(*camera_ + focal_offset_), sizeof focal);
+    return std::isfinite(focal) && focal > 0 ? focal / widest_focal_ : 1.f;
 }
 VrCamera::~VrCamera() { shutdown(); }
 void VrCamera::shutdown() {
@@ -93,6 +112,12 @@ void VrCamera::log_stats() const {
 D3DMATRIX *__fastcall VrCamera::view_hook(uintptr_t controller, void *) {
     auto *matrix = live_->view_(controller);
     live_->view_valid_ = true;
+    if (live_->target_at_) {
+        XMFLOAT3 eye, target;
+        memcpy(&eye, reinterpret_cast<const void *>(controller + live_->eye_at_), sizeof eye);
+        memcpy(&target, reinterpret_cast<const void *>(controller + live_->target_at_), sizeof target);
+        live_->look_distance_ = XMVectorGetX(XMVector3Length(XMVectorSubtract(XMLoadFloat3(&target), XMLoadFloat3(&eye))));
+    }
     if (live_->enabled_) live_->build_view(controller, *matrix);
     else live_->base_view_ = live_->reference_view_ = *matrix;
     return matrix;

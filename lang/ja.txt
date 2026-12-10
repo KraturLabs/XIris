@@ -547,6 +547,8 @@ Keep Horizon Level=水平線を維持
 The game's camera no longer tips up and down: the horizon stays level.=カメラの上下傾きを抑え、酔いを軽減します。
 Camera Follows Head=カメラを頭部に追従
 The game turns its camera with your head, so it also draws what you turn toward.=頭の向きに合わせてゲームカメラを回転させます。
+Zoom Moves You Closer=ズームでキャラクターに近づく
+Page Up and Page Down bring you nearer your character, as far as the flat screen zooms in. Zooming out stops at the game's camera.=Page Up と Page Down で、画面のズームと同じだけキャラクターに近づきます。ズームアウトはゲームのカメラ位置までです。
 Recenter View=正面位置をリセット
 Straight ahead becomes the way you face now (also /xiris recenter).=現在向いている方向を正面に設定します（/xiris recenter でも可）。
 

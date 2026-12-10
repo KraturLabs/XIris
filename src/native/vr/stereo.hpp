@@ -27,7 +27,8 @@ namespace xi12::native
 		void reset(bool defer_resources = false);
 		bool set_targets(ID3D12Resource *color, DXGI_FORMAT depth);
 		void clear(const float *color, D3D12_CLEAR_FLAGS depth_flags, float depth, UINT8 stencil, UINT rect_count, const D3D12_RECT *rects);
-		void set_camera_basis(const D3DMATRIX &view, const D3DMATRIX *room_from_view);
+		// zoom_forward: how far the eyes move along the game camera's view (vr_zoom_forward), in view-space z
+		void set_camera_basis(const D3DMATRIX &view, const D3DMATRIX *room_from_view, float zoom_forward);
 		void set_projection(const D3DMATRIX &projection, const D3DMATRIX &reference_projection);
 		void scenery_eye_centers(const D3DMATRIX &reference_view, DirectX::XMFLOAT3 (&eyes)[2]) const;
 #ifdef XI12_SCENE_DEBUG
