@@ -72,6 +72,7 @@ static bool motion_projection(const D3DMATRIX &m) {
 // At the cut (the game's first final copy of the frame), before W is made: the motion picture of this frame, its check
 // view, its statistics, and this frame's world picture kept for the next frame's error.
 void motion_frame() {
+    replay_flush();   // (spells' haze steps held: distort_replay.inl)
     motion_view_srv_={}; motion_fresh_now_=false;
     if (!motion_on()) { motion_state_="off"; return; }
     if (!scenery_) { motion_state_="not available: our scenery is off (native.m1_scenery)"; return; }

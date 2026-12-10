@@ -90,6 +90,7 @@ void look_size_game_picture() {
         }
     }
     if (into!=game_picture_draw_) { game_picture_draw_=into; dirty_|=DIRTY_FFVS; }
+    replay_took_=replay_take(into);   // (a spell's haze step: held, distort_replay.inl)
 }
 // A picture of the game's own size bound with the world depth while that depth is at our size (the visibility checks'
 // scratch: full-screen quads that test the depth and never write it): it gets the world depth resampled to the size the
@@ -164,6 +165,7 @@ bool look_copy_quad(D3DPRIMITIVETYPE type,UINT prims,UINT stride) const {
 }
 // Called from DrawPrimitiveUP ahead of UI batching. Returns true when it drew the call itself.
 bool look_copy_draw(D3DPRIMITIVETYPE type,UINT prims,const void *data,UINT stride,HRESULT &result) {
+    replay_flush();   // (spells' haze steps held: distort_replay.inl)
     if (!(final_copy_scope_ || after_final_copy_) || !look_copy_quad(type,prims,stride)) return false;
     Image *src=image_of(tex_[0]);
     const DWORD diffuse=reinterpret_cast<const DWORD *>(static_cast<const uint8_t *>(data)+16)[0];
@@ -219,6 +221,7 @@ bool cel_inputs(LookPasses::Outline &o, float share=0.f) {
 // W = the world picture at the bound target's size (the window), with the names layer over it. With the helper's
 // result this frame, W is made from that instead (the world picture's size at Stage 4).
 bool make_window_image() {
+    replay_flush();   // (spells' haze steps held: distort_replay.inl)
     const UINT w=rt_->width(), h=rt_->height();
     if (!world_picture_ || !world_picture_->res || !distortion_texture(window_image_,w,h,D3DFMT_A8R8G8B8)) return false;
     Image &out=static_cast<Texture8 *>(window_image_.Get())->img;
@@ -277,6 +280,7 @@ void look_name_bounds(const void *data, UINT stride, UINT first, UINT count) {
 
 // ---- names after the copy -------------------------------------------------------------------------------------------
 void look_names_scope(bool begin) {
+    replay_flush();   // (spells' haze steps held: distort_replay.inl)
     flush_ui();
     names_scope_=begin && look_used_.look && look_used_.names_after;
     if (!begin && independent_view_target_==&names_target_) {
@@ -295,6 +299,7 @@ void look_route_names(const VertexDecl &decl) {
 }
 // Once per frame, at the first name draw: the layer cleared, and the names depth filled from the world depth.
 bool begin_names_layer() {
+    replay_flush();   // (spells' haze steps held: distort_replay.inl)
     if (names_drawn_) return true;
     if (names_failed_) return false;
     const UINT w=backbuffer_->width(), h=backbuffer_->height();
