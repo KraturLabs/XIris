@@ -529,7 +529,7 @@ void eyes_cut_look() {
                 memcpy(e.jitter,slot.jitter,sizeof e.jitter); memcpy(e.sun_jitter,slot.sun_jitter,sizeof e.sun_jitter);
                 // this frame's bodies cast too (our body is still drawn once into the game's own picture, its pose then
                 // the one the eyes show: the bodies' pool takes it from there, as in flat).
-                if (slot.sun && look_used_.sun_characters) look_bodies_frame(slot);
+                if (slot.sun && look_used_.sun_characters) look_bodies_frame(slot),effect_lights_own(slot);   // (an effect's light passes its own, as in flat)
                 else sun_body_pool_.idle(r_.frame);
                 if (look_used_.sun && sun_light_frame_==r_.frame) {
                     sun_frames_+=slot.sun;
