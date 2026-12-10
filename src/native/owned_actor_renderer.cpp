@@ -325,7 +325,7 @@ unsigned OwnedActorRenderer::sun_casters(const SceneRegistry &scene,std::vector<
     if(found==scene.objects.end() || found->second.generation!=main_generation_) return 0;
     if(found->second.invisible) return 0;   // an Invisible body casts no shadow, as in the game
     SunBodySource s;
-    s.key=main_key_; s.generation=main_generation_;
+    s.key=main_key_; s.generation=main_generation_; s.actor=found->second.actor;
     s.position={found->second.world._41,found->second.world._42,found->second.world._43};
     s.alpha=main_alpha_;
     if(gpu) { s.buffer=gpu_output_.buffer.Get(); s.state=&gpu_output_.state; s.bytes=gpu_output_.mesh->bytes; }

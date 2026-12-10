@@ -13,7 +13,7 @@
 #include <windows.h>
 
 namespace xi12::look {
-constexpr uint32_t magic = 0x4B4F4F4C, version = 49;   // 32: the effects mask; 33: the true picture; 34: path tracing; 35: each area's fog; 36: the air, the painted colours' dial; 37: the sky's rings; 38: which surfaces mirror, lamp halos, still water; 39: path tracing and streaks in the eyes; 40: frame generation; 41: its answer on a fence of its own ("<mapping>-between"); 42: FSR; 43: FSR frame generation; 44: AMD's Ray Regeneration; 45: sun capabilities; 46: a cave's light; 48: no shared fences under Wine (cpu_fences, look_relay.hpp); 49: DLSS 5   // 'LOOK'; the parked ray role's block has its own magic
+constexpr uint32_t magic = 0x4B4F4F4C, version = 50;   // 32: the effects mask; 33: the true picture; 34: path tracing; 35: each area's fog; 36: the air, the painted colours' dial; 37: the sky's rings; 38: which surfaces mirror, lamp halos, still water; 39: path tracing and streaks in the eyes; 40: frame generation; 41: its answer on a fence of its own ("<mapping>-between"); 42: FSR; 43: FSR frame generation; 44: AMD's Ray Regeneration; 45: sun capabilities; 46: a cave's light; 48: no shared fences under Wine (cpu_fences, look_relay.hpp); 49: DLSS 5; 50: each lamp's own body (lamp_own)   // 'LOOK'; the parked ray role's block has its own magic
 enum : LONG { Starting = 0, Ready = 1, Failed = 2, Stopped = 3 };
 constexpr DWORD exit_other_version = 4;   // the helper's exit code when this block is another XIris version's
 constexpr DWORD exit_dll_missing = 6;     // ... when one of its graphics DLLs could not be loaded (main.cpp; xiris-helper.log names it)
@@ -376,6 +376,9 @@ struct alignas(8) Slot {
     // take, 0 to 1; `nr_flags`: bit 0 near-white lights kept as ours, bit 1 the compare view (the left half ours).
     float nr_colours, nr_brighten, nr_darken, nr_keep, nr_characters, nr_effects, nr_sky;
     uint32_t nr_flags;
+    // Each lamp's own body (50): the number of the body in `body` that does not block its light (255: none). An effect's
+    // light sits inside its caster or target, whose body would shadow everything round it (effect_lights.inl).
+    uint8_t lamp_own[max_lamps];
     // (The renderer copies a slot only up to its last body in use: nothing follows the bodies.)
     Lamp lamp[max_lamps];
     Body body[max_bodies];
@@ -459,8 +462,8 @@ static_assert(offsetof(Slot, sr) == 312 && offsetof(Slot, sun_strength) == 344 &
               offsetof(Slot, sun_turned) == 380 && offsetof(Slot, sun_own) == 384 && offsetof(Slot, bounce) == 388 &&
               offsetof(Slot, bounce_first) == 396 && offsetof(Slot, bounce_fill) == 468 && offsetof(Slot, bounce_view) == 476 && offsetof(Slot, eye) == 480 &&
               offsetof(Slot, lamp_count) == 496 && offsetof(Slot, lamp_direct) == 504 && offsetof(Slot, ao_strength) == 512 && offsetof(Slot, shaft_strength) == 528 && offsetof(Slot, bounce_middle) == 544 && offsetof(Slot, right) == 560 && sizeof(Slot::Eye) == 296 &&
-              offsetof(Slot, lamp_kinds) == 856 && offsetof(Slot, edge) == 992 && offsetof(Slot, traced) == 1000 && offsetof(Slot, mist) == 1064 && offsetof(Slot, sky_rings) == 1080 && offsetof(Slot, halos) == 1216 && offsetof(Slot, water) == 1224 && offsetof(Slot, nr) == 1556 && offsetof(Slot, nr_colours) == 1580 && offsetof(Slot, lamp) == 1612 &&
-              sizeof(Lamp) == 32 && offsetof(Slot, body) == 17996 && sizeof(Slot) == 21072,
+              offsetof(Slot, lamp_kinds) == 856 && offsetof(Slot, edge) == 992 && offsetof(Slot, traced) == 1000 && offsetof(Slot, mist) == 1064 && offsetof(Slot, sky_rings) == 1080 && offsetof(Slot, halos) == 1216 && offsetof(Slot, water) == 1224 && offsetof(Slot, nr) == 1556 && offsetof(Slot, nr_colours) == 1580 && offsetof(Slot, lamp_own) == 1612 && offsetof(Slot, lamp) == 2124 &&
+              sizeof(Lamp) == 32 && offsetof(Slot, body) == 18508 && sizeof(Slot) == 21584,
               "the slot's layout is part of the ABI");
 static_assert(offsetof(Control, sr_state) == 64 && offsetof(Control, link_serial) == 88 && offsetof(Control, generation) == 96 &&
               offsetof(Control, published) == 144, "the control block's layout is part of the ABI");

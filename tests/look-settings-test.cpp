@@ -1607,6 +1607,7 @@ int main() {
                 return;
             }
             if (local(key) || key == "panel_lang") return;   // (the panel's language: its own, PC-wide)
+            if (key == "effect_window") return;   // (Effect Lighting's button: opens its window, sends nothing)
             if (const auto *actions = headset_actions(key)) { for (const auto &a : *actions) bare("headset " + a); return; }
             lines.push_back({key, value, headset(key) ? "headset " + headset_line(key, value) : command(key, value)});
         };
@@ -1614,6 +1615,7 @@ int main() {
         std::vector<std::string> pages = {"top"};   // (over the tabs, each tab, and the lighting tab's own)
         for (const Tab &t : tabs()) if (t.word != "lighting") pages.push_back(t.word);
         for (const Tab &t : subtabs()) pages.push_back(t.word);
+        pages.push_back("effect_lights");   // (Effect Lighting's own window)
         for (const char *vr : {"0", "1"})
             for (const std::string lit : {"rays", "traced", "maps"})
             for (const std::string &page : pages) {

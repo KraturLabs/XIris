@@ -31,11 +31,13 @@
 // the PC's noise, December 9, 2026), the nearest the camera. A light's strength follows the square root
 // of what was drawn there, a median spell as strong as before (the spell census of December 5, 2026: the drawn weight
 // follows how bright an effect looks). It is handed over with the frame's lamps and torches, so it shadows as they
-// do. What a draw adds to that strength: its opacity times its triangles (a burst of many sprites
+// do, but for the body of the character it sits in (effect_lights_own). What a draw adds to that strength: its opacity times its triangles (a burst of many sprites
 // more than one card) or how much it covers (effect_light_cover), whichever is more, so an effect of a few large pieces
 // (Aero, Water: a twentieth of Fire's light by triangles alone) lights too, and one of many small sparks (Fire, Bio)
 // keeps its light.
-struct EffectLightTables { uintptr_t clone=0, task=0, ground=0; };
+// (ended: CMoTask, a finished script's pieces' owner: by its name once one is seen, effect_class_named; the client's name
+// for it is not unique enough for effect_class_table)
+struct EffectLightTables { uintptr_t clone=0, task=0, ground=0, ended=0; };
 static inline EffectLightTables effect_light_tables{};
 // A class's table in the client, by its name: the name, the one descriptor that points to it, that descriptor's accessor
 // (mov eax, descriptor; ret), and the one table whose first entry is that accessor. 0: a step is missing or not unique.
@@ -86,37 +88,69 @@ static void discover_effect_lights(const ClientText &t) {
         effect_light_tables={};
     }
 }
-// The action kind behind an element (above), 0: none, or anything unreadable (effect objects can end while their pieces
-// fade: every read is guarded).
-static uint32_t effect_action_kind(uintptr_t element) {
-    if(!effect_light_tables.clone) return 0;
+// What is read of an effect element (effect objects can end while their pieces fade: every read is guarded): the names
+// from its generator copy up to the top resource of its data file (`chain`, the top last; a resource's parent: a handle at
+// +0x28, its name at +0x20, as lamps.cpp reads them) and that file's number (the top's +0x34); its generator copy's owner
+// (+0x64): a running script (`script`; its action status +0x90 -> record +0x0c -> kind +0x0c, its caster's and target's actors +0x40 and +0x44), a finished one's (`ended`: CMoTask, its pieces still fading) or another (a character's
+// footsteps, scenery: none).
+struct EffectSeen {
+    uint32_t chain[8]{}; uint32_t links=0, file=0, action=0;
+    uintptr_t script=0; bool status=false, ended=false;
+    uintptr_t actors[2]{};
+};
+static bool effect_seen(uintptr_t element,EffectSeen &s) {
+    if(!effect_light_tables.clone) return false;
     __try {
         const auto handle=*reinterpret_cast<const uintptr_t *>(element+0xfc);
-        const auto generator=handle ? *reinterpret_cast<const uintptr_t *>(handle) : 0;
-        if(!generator || *reinterpret_cast<const uintptr_t *>(generator)!=effect_light_tables.clone) return 0;
-        const auto owner=*reinterpret_cast<const uintptr_t *>(generator+0x64);
-        if(!owner || *reinterpret_cast<const uintptr_t *>(owner)!=effect_light_tables.task) return 0;
-        const auto status=*reinterpret_cast<const uintptr_t *>(owner+0x90);
-        const auto record=status ? *reinterpret_cast<const uintptr_t *>(status+0x0c) : 0;
-        return record ? *reinterpret_cast<const uint32_t *>(record+0x0c) : 0;
-    } __except(EXCEPTION_EXECUTE_HANDLER) { return 0; }
+        uintptr_t p=handle ? *reinterpret_cast<const uintptr_t *>(handle) : 0;
+        if(!p || *reinterpret_cast<const uintptr_t *>(p)!=effect_light_tables.clone) return false;
+        const auto owner=*reinterpret_cast<const uintptr_t *>(p+0x64);
+        while(s.links<8) {
+            s.chain[s.links++]=*reinterpret_cast<const uint32_t *>(p+0x20);
+            const auto parent=*reinterpret_cast<const uintptr_t *>(p+0x28);
+            const auto next=parent ? *reinterpret_cast<const uintptr_t *>(parent) : 0;
+            if(!next || next==p) { s.file=*reinterpret_cast<const uint32_t *>(p+0x34); break; }
+            p=next;
+        }
+        const auto owner_class=owner ? *reinterpret_cast<const uintptr_t *>(owner) : 0;
+        if(owner_class==effect_light_tables.task) {
+            s.script=owner;
+            const auto status=*reinterpret_cast<const uintptr_t *>(owner+0x90);
+            const auto record=status ? *reinterpret_cast<const uintptr_t *>(status+0x0c) : 0;
+            s.status=status!=0;
+            s.action=record ? *reinterpret_cast<const uint32_t *>(record+0x0c) : 0;
+            s.actors[0]=*reinterpret_cast<const uintptr_t *>(owner+0x40); s.actors[1]=*reinterpret_cast<const uintptr_t *>(owner+0x44);
+        } else if(owner_class) {
+            if(!effect_light_tables.ended && effect_class_named(owner_class,"CMoTask")) {
+                effect_light_tables.ended=owner_class;
+                log("native: effect light: finished scripts' pieces found (their owner's table %p)",reinterpret_cast<void *>(owner_class));
+            }
+            s.ended=owner_class==effect_light_tables.ended;
+        }
+        return true;
+    } __except(EXCEPTION_EXECUTE_HANDLER) { return false; }
 }
-// The script that runs a weapon's glow (above) behind an element, 0: none or unreadable (guarded as above).
-static uintptr_t effect_glow_source(uintptr_t element) {
-    if(!effect_light_tables.clone) return 0;
+// Whether a class's table is the one with this name: its first entry the accessor (mov eax, descriptor; ret), the
+// descriptor's first words the name's (as effect_class_table finds them, the other way round).
+static bool effect_class_named(uintptr_t table,const char *name) {
     __try {
-        const auto handle=*reinterpret_cast<const uintptr_t *>(element+0xfc);
-        const auto generator=handle ? *reinterpret_cast<const uintptr_t *>(handle) : 0;
-        if(!generator || *reinterpret_cast<const uintptr_t *>(generator)!=effect_light_tables.clone) return 0;
-        const auto owner=*reinterpret_cast<const uintptr_t *>(generator+0x64);
-        if(!owner || *reinterpret_cast<const uintptr_t *>(owner)!=effect_light_tables.task || *reinterpret_cast<const uintptr_t *>(owner+0x90)) return 0;
-        const auto parent=[](uintptr_t g) {   // a generator's parent (its handle at +0x28; lamps.cpp's chain)
-            const auto h=*reinterpret_cast<const uintptr_t *>(g+0x28);
-            return h ? *reinterpret_cast<const uintptr_t *>(h) : uintptr_t(0);
-        };
-        const auto copied=parent(generator),directory=copied ? parent(copied) : 0;
-        return directory && *reinterpret_cast<const uint32_t *>(directory+0x20)==0x61727561u ? owner : 0;   // 'aura'
-    } __except(EXCEPTION_EXECUTE_HANDLER) { return 0; }
+        const auto accessor=*reinterpret_cast<const uintptr_t *>(table);
+        if(*reinterpret_cast<const uint8_t *>(accessor)!=0xb8 || *reinterpret_cast<const uint8_t *>(accessor+5)!=0xc3) return false;
+        const auto descriptor=*reinterpret_cast<const uintptr_t *>(accessor+1);
+        for(int i=0;i<4;++i) {
+            const auto *p=*reinterpret_cast<const char *const *>(descriptor+4*i);
+            if(p && p[0]=='C' && !strcmp(p,name)) return true;
+        }
+    } __except(EXCEPTION_EXECUTE_HANDLER) {}
+    return false;
+}
+// An actor's entity index (actor +0x70 -> entity +0x74), UINT32_MAX: none or unreadable.
+static uint32_t effect_actor_index(uintptr_t actor) {
+    if(!actor) return UINT32_MAX;
+    __try {
+        const auto entity=*reinterpret_cast<const uintptr_t *>(actor+0x70);
+        return entity ? *reinterpret_cast<const uint32_t *>(entity+0x74) : UINT32_MAX;
+    } __except(EXCEPTION_EXECUTE_HANDLER) { return UINT32_MAX; }
 }
 // The generator behind an element, 0: none or unreadable (guarded as above).
 static uintptr_t effect_generator(uintptr_t element) {
@@ -140,31 +174,20 @@ static bool effect_ground_painted(uintptr_t element) {
     __try { return *reinterpret_cast<const uintptr_t *>(*reinterpret_cast<const uintptr_t *>(element)+0x48)==effect_light_tables.ground; }
     __except(EXCEPTION_EXECUTE_HANDLER) { return false; }
 }
-// The name of the top resource of the data file an element's running copy came from, up its parents (a resource's
-// parent: a handle at +0x28, its name at +0x20, as lamps.cpp reads them), 0: not a running copy, or unreadable.
-static uint32_t effect_top_tag(uintptr_t element) {
-    __try {
-        const auto handle=*reinterpret_cast<const uintptr_t *>(element+0xfc);
-        uintptr_t p=handle ? *reinterpret_cast<const uintptr_t *>(handle) : 0;
-        if(!p || *reinterpret_cast<const uintptr_t *>(p)!=effect_light_tables.clone) return 0;
-        for(int level=0; level<8; ++level) {
-            const auto parent=*reinterpret_cast<const uintptr_t *>(p+0x28);
-            const auto next=parent ? *reinterpret_cast<const uintptr_t *>(parent) : 0;
-            if(!next || next==p) return *reinterpret_cast<const uint32_t *>(p+0x20);
-            p=next;
-        }
-    } __except(EXCEPTION_EXECUTE_HANDLER) {}
-    return 0;
-}
-static constexpr uint32_t kEffectGlow=100;   // (a light's kind for a weapon's glow: no action's)
 static constexpr size_t kEffectLightsMost=look::max_lamps;
 size_t effect_lights_most() const { return std::clamp<size_t>(size_t(look_used_.spell_most),1,kEffectLightsMost); }   // (spell_most)
 
 std::vector<EffectLight> effect_lights_;          // this frame's, merged
 uint64_t effect_lights_frame_=UINT64_MAX;
 float effect_lights_eye_[3]{};                    // this frame's camera, in the world (the nearest lights are kept)
-uint32_t effect_light_kind_=0;                    // the action kind of the element being drawn, where it gives light
-uintptr_t effect_light_source_=0;                 // ... for a weapon's glow, its script (kind kEffectGlow)
+uint32_t effect_light_kind_=0;                    // the group of the element being drawn (EffectGroup), where it gives light
+uintptr_t effect_light_source_=0;                 // ... for a weapon's glow, its script (group EffectGlows)
+uintptr_t effect_light_actors_[2]{};              // ... its script's caster and target (actors), whose bodies may let its light through
+// What each data file's effect was, by the file's number, while its script ran: its group and whose (EffectWho), and the
+// frame last seen, so its pieces still fading once the script has ended (owner `ended`) light as it did.
+// shortcut: by file number alone, two characters' same effect share one entry; key by the generator copy if that mixes.
+struct EffectLeftover { uint32_t group=0, who=0; uint64_t frame=0; uintptr_t actors[2]{}; };
+std::unordered_map<uint32_t,EffectLeftover> effect_leftovers_;
 int32_t effect_crystal_=-1;                       // the zone's glowing crystal whose picture is being drawn (its flame), -1: none
 // What each kind of glowing crystal (what its pictures show, sheet or flat: as look_lamps_frame's kind_of) looks like as
 // the game draws it: its draws' colours, weighed (effect_crystal_note), and their weight. For this zone (sun_epoch_).
@@ -174,8 +197,15 @@ uint32_t effect_light_said_=0,effect_light_draws_=0,effect_light_most_=0;
 // The draw's own corners, where the caller has them in memory (a draw from memory, or from a buffer we keep a copy of):
 // set around prepare() by the draw calls while such an element draws.
 const uint8_t *effect_light_vertices_=nullptr; UINT effect_light_stride_=0,effect_light_vertex_count_=0;
-void effect_light_corners(const void *data,UINT stride,UINT count) {
+bool effect_light_upload_=false;   // the corners lie in upload memory (a dynamic buffer's slice): read with upload_read
+void effect_light_corners(const void *data,UINT stride,UINT count,bool upload=false) {
     effect_light_vertices_=effect_light_kind_ || effect_crystal_>=0 || effect_flame_>=0 || effect_sea_ ? static_cast<const uint8_t *>(data) : nullptr; effect_light_stride_=stride; effect_light_vertex_count_=count;
+    effect_light_upload_=upload;
+}
+// `size` bytes of corner v, `at` bytes in.
+void effect_light_corner(UINT v,UINT at,void *out,UINT size) const {
+    const uint8_t *from=effect_light_vertices_+size_t(v)*effect_light_stride_+at;
+    if(effect_light_upload_) upload_read(from,out,size); else memcpy(out,from,size);
 }
 // ... from stream 0's buffer, `first` corners in.
 void effect_light_corners_stream(UINT first,UINT count) {
@@ -185,23 +215,68 @@ void effect_light_corners_stream(UINT first,UINT count) {
     const uint8_t *bytes=b.dynamic ? b.slice.cpu : (b.shadow.empty() ? nullptr : b.shadow.data());
     const UINT64 from=UINT64(first)*streams_[0].stride;
     if(!bytes || from>=b.size) return;
-    effect_light_corners(bytes+from,streams_[0].stride,UINT((std::min)(UINT64(count),(b.size-from)/streams_[0].stride)));
+    effect_light_corners(bytes+from,streams_[0].stride,UINT((std::min)(UINT64(count),(b.size-from)/streams_[0].stride)),b.dynamic);
 }
-bool effect_lights_wanted() const { return (look_used_.spell_light>0.f || look_used_.weapon_light>0.f) && look_used_.lamps_own && effect_light_tables.clone; }
-// From the game's element dispatch: the element about to draw (its kind and a glow's script kept while it draws), and
+// Each group's strength (Effect Lighting's sliders), 0 for none.
+float effect_group_dial(uint32_t group) const {
+    const auto &o=look_used_;
+    switch(group) {
+    case EffectSpells: return o.spell_light;   case EffectAbilities: return o.ability_light; case EffectSkills: return o.skill_light;
+    case EffectMonsters: return o.monster_light; case EffectPets: return o.pet_light;     case EffectItems: return o.item_light;
+    case EffectCrafting: return o.craft_light; case EffectGlows: return o.weapon_light;
+    default: return 0.f;
+    }
+}
+bool effect_lights_wanted() const {
+    if(!look_used_.effect_light || !look_used_.lamps_own || !effect_light_tables.clone) return false;
+    for(uint32_t g=EffectSpells; g<EffectGroups; ++g) if(effect_group_dial(g)>0.f) return true;
+    return false;
+}
+EffectWho effect_who_of(uintptr_t actor) const {
+    const auto &r=GameTime::entity_ranges();
+    return effect_who(effect_actor_index(actor),player_id_ ? player_index_ : UINT32_MAX,r.players,r.players_end);
+}
+// From the game's element dispatch: the element about to draw (its group and a glow's script kept while it draws), and
 // after it.
-struct EffectLightNow { uint32_t kind; uintptr_t source; };
+struct EffectLightNow { uint32_t kind; uintptr_t source, actors[2]; };
 EffectLightNow effect_light_enter(uintptr_t element) {
-    const EffectLightNow prior{effect_light_kind_,effect_light_source_};
-    effect_light_kind_=0; effect_light_source_=0;
+    const EffectLightNow prior{effect_light_kind_,effect_light_source_,{effect_light_actors_[0],effect_light_actors_[1]}};
+    effect_light_kind_=0; effect_light_source_=0; effect_light_actors_[0]=effect_light_actors_[1]=0;
     if(!effect_lights_wanted()) return prior;
-    const uint32_t action=look_used_.spell_light>0.f ? effect_action_kind(element) : 0;
-    const uint32_t kind=look_used_.spell_light>0.f ? effect_light_kind(action,action ? 0 : effect_top_tag(element)) : 0;
-    if(kind) { if(!effect_ground_painted(element)) effect_light_kind_=kind; }
-    else if(look_used_.weapon_light>0.f && (effect_light_source_=effect_glow_source(element))) effect_light_kind_=kEffectGlow;
+    EffectSeen s;
+    if(!effect_seen(element,s)) return prior;
+    uint32_t group=EffectNone; EffectWho who=WhoUnknown;
+    if(s.script) {
+        const auto &r=GameTime::entity_ranges();
+        const auto pet=[&](uintptr_t actor) { const uint32_t i=effect_actor_index(actor); return r.players_end && i!=UINT32_MAX && i>=r.players_end; };
+        const bool glow=!s.status && s.links>2 && s.chain[2]==effect_tag("aura");   // (lop0 < aura < the weapon's file)
+        group=effect_group(s.action,s.chain,s.links,glow,!s.action && (pet(s.actors[0]) || pet(s.actors[1])));
+        who=effect_who_of(s.actors[0]);
+        if(group==EffectGlows) effect_light_source_=s.script;
+        if(group && s.file) {
+            if(effect_leftovers_.size()>=512)   // (the long gone, now and then)
+                for(auto i=effect_leftovers_.begin(); i!=effect_leftovers_.end();) i=r_.frame-i->second.frame>=600 ? effect_leftovers_.erase(i) : std::next(i);
+            effect_leftovers_[s.file]={group,uint32_t(who),r_.frame,{s.actors[0],s.actors[1]}};
+        }
+        effect_light_actors_[0]=s.actors[0]; effect_light_actors_[1]=s.actors[1];
+    } else if(s.ended && s.file) {
+        const auto left=effect_leftovers_.find(s.file);
+        if(left!=effect_leftovers_.end()) {
+            if(r_.frame-left->second.frame<600) {   // (10 s at 60 FPS)
+                group=left->second.group,who=EffectWho(left->second.who);
+                effect_light_actors_[0]=left->second.actors[0]; effect_light_actors_[1]=left->second.actors[1];
+            }
+            else effect_leftovers_.erase(left);
+        }
+    }
+    if(!group || !(effect_group_dial(group)>0.f) || !effect_who_lights(who,look_used_.effect_mine,look_used_.effect_players,look_used_.effect_others)
+       || (group!=EffectGlows && effect_ground_painted(element))) { effect_light_source_=0; return prior; }
+    effect_light_kind_=group;
     return prior;
 }
-void effect_light_leave(const EffectLightNow &prior) { effect_light_kind_=prior.kind; effect_light_source_=prior.source; }
+void effect_light_leave(const EffectLightNow &prior) {
+    effect_light_kind_=prior.kind; effect_light_source_=prior.source; effect_light_actors_[0]=prior.actors[0]; effect_light_actors_[1]=prior.actors[1];
+}
 // ... and whether it is a glowing crystal's picture (its generator a placed picture of the zone painted as a crystal),
 // while crystals give light: its flame, -1 none.
 int32_t effect_crystal_enter(uintptr_t element) {
@@ -266,7 +341,7 @@ void effect_sea_note() {
     static float points[1024][2];
     size_t count=0;
     for(UINT v=0,step=(effect_light_vertex_count_+1023)/1024;v<effect_light_vertex_count_ && count<1024;v+=step) {
-        XMFLOAT3 p; memcpy(&p,effect_light_vertices_+size_t(v)*effect_light_stride_,12);
+        XMFLOAT3 p; effect_light_corner(v,0,&p,12);
         XMFLOAT3 w; XMStoreFloat3(&w,XMVector3TransformCoord(XMLoadFloat3(&p),to));
         if(!(std::isfinite(w.x) && std::isfinite(w.y) && std::isfinite(w.z))) return;
         low=(std::min)(low,w.y); high=(std::max)(high,w.y);
@@ -314,7 +389,7 @@ void effect_flame_note() {
         XMMatrixInverse(&det,XMLoadFloat4x4(reinterpret_cast<const XMFLOAT4X4 *>(&glow_view_)));
     XMFLOAT3 from[64]; UINT n=0; float sum[3]{};
     for(UINT v=0,step=(effect_light_vertex_count_+63)/64;v<effect_light_vertex_count_ && n<64;v+=step) {
-        XMFLOAT3 p; memcpy(&p,effect_light_vertices_+size_t(v)*effect_light_stride_,12);
+        XMFLOAT3 p; effect_light_corner(v,0,&p,12);
         XMFLOAT3 w; XMStoreFloat3(&w,XMVector3TransformCoord(XMLoadFloat3(&p),to));
         const XMFLOAT3 o{w.x-f.at.x,w.y-f.at.y,w.z-f.at.z};
         if(!(o.x*o.x+o.y*o.y+o.z*o.z<=16.f*16.f)) continue;   // (also one that is no number)
@@ -356,7 +431,7 @@ float effect_light_cover(const DirectX::XMMATRIX &to,float corner_alpha,float mi
     using namespace DirectX;
     float lo[3]{FLT_MAX,FLT_MAX,FLT_MAX},hi[3]{-FLT_MAX,-FLT_MAX,-FLT_MAX};
     for(UINT v=0,step=(std::max)(1u,effect_light_vertex_count_/256);v<effect_light_vertex_count_;v+=step) {
-        XMFLOAT3 p; memcpy(&p,effect_light_vertices_+size_t(v)*effect_light_stride_,12);
+        XMFLOAT3 p; effect_light_corner(v,0,&p,12);
         XMFLOAT3 w; XMStoreFloat3(&w,XMVector3TransformCoord(XMLoadFloat3(&p),to));
         const float c[3]{w.x,w.y,w.z};
         for(int i=0;i<3;++i) { lo[i]=(std::min)(lo[i],c[i]); hi[i]=(std::max)(hi[i],c[i]); }
@@ -395,7 +470,8 @@ void effect_light_note(UINT primitives) {
     if(!(colour[0]+colour[1]+colour[2]>0.02f) || !(amount>0)) return;
     ++effect_light_draws_;
     const float where[3]{at.x,at.y,at.z};
-    effect_light_add(effect_lights_,where,colour,amount,effect_light_kind_,effect_light_source_,effect_lights_eye_,effect_lights_most());
+    effect_light_add(effect_lights_,where,colour,amount,effect_light_kind_,effect_light_source_,effect_lights_eye_,effect_lights_most(),
+                     effect_light_actors_);
 }
 // One draw of a glowing crystal's picture into the world picture (Device::prepare): its colour into its kind's
 // (crystal_kind_colours_), until the kind is well known.
@@ -460,7 +536,7 @@ bool effect_draw_colour(float colour[3],float &amount,float &corner_alpha) {
             const UINT step=(std::max)(1u,effect_light_vertex_count_/32);
             float sum[4]{}; UINT n=0;
             for(UINT v=0;v<effect_light_vertex_count_;v+=step,++n) {
-                DWORD c; memcpy(&c,effect_light_vertices_+size_t(v)*effect_light_stride_+at_colour,4);
+                DWORD c; effect_light_corner(v,at_colour,&c,4);
                 sum[0]+=float((c>>16)&255); sum[1]+=float((c>>8)&255); sum[2]+=float(c&255); sum[3]+=float(c>>24);
             }
             if(n) { for(int i=0;i<3;++i) colour[i]*=sum[i]/(255*n); corner_alpha=sum[3]/(255*n); amount*=corner_alpha; }
@@ -472,17 +548,18 @@ bool effect_draw_colour(float colour[3],float &amount,float &corner_alpha) {
 // room): each as a spell's light (kind 3: a ball of light on the characters within it, look_lamps.hlsli's spell_ball),
 // a weapon's glow as a light of our own (kind 2: its point is inside its wielder, and a ball lit the wielder whole in the
 // glow's colour, Ukonvasara's a solid red: it lights what is around them), its colour kept and its strength by what was drawn there (1 at the most), times its dial (a weapon's glow:
-// weapon_light; else spell_light); its light reaches `spell_reach` units.
+// its group's: effect_group_dial); its light reaches `spell_reach` units.
 void effect_lights_slot(look::Slot &slot) {
     if(effect_lights_frame_!=r_.frame || effect_lights_.empty() || !(slot.lamp_gain>0 || slot.lamp_direct>0) || !effect_lights_wanted()) return;
     std::sort(effect_lights_.begin(),effect_lights_.end(),[this](const EffectLight &a,const EffectLight &b) {
         return effect_light_distance2(a,effect_lights_eye_)<effect_light_distance2(b,effect_lights_eye_);
     });
     uint32_t added=0,glows=0;
+    effect_lamp_lights_.clear();
     for(const auto &l:effect_lights_) {
         if(slot.lamp_count>=look::max_lamps) break;
         const float most=(std::max)(l.colour[0],(std::max)(l.colour[1],l.colour[2]));
-        const float dial=l.source ? look_used_.weapon_light : look_used_.spell_light;
+        const float dial=effect_group_dial(l.kind);
         if(!(most>0) || !(dial>0)) continue;
         // (3 at the census's median weight, 11; the square root, from a quarter to two and a half times that)
         const float power=3.f*dial*std::clamp(std::sqrt(l.weight/11.f),.25f,2.5f)/most;
@@ -490,6 +567,7 @@ void effect_lights_slot(look::Slot &slot) {
         const uint32_t i=slot.lamp_count++;
         slot.lamp[i]={{l.at[0],l.at[1],l.at[2]},look_used_.spell_reach,{l.colour[0]*power,l.colour[1]*power,l.colour[2]*power},0.3f};
         slot.lamp_kinds[i/16]|=(l.source ? 2u : 3u)<<(2*(i%16));
+        if(l.actors[0] || l.actors[1]) effect_lamp_lights_.push_back({i,uint32_t(&l-effect_lights_.data())});
         ++added;
     }
     if(added>effect_light_most_ && added>=8)   // a new most (from 8 up), to see how full a busy frame gets
@@ -504,3 +582,31 @@ void effect_lights_slot(look::Slot &slot) {
     }
     effect_light_draws_=0;
 }
+// Which body lets each effect's light through (Slot::lamp_own), once this frame's bodies are listed: of its caster's and
+// target's, the one standing nearest the light, which sits inside it (the middle of what it draws: a spell on its
+// target, a glow in its wielder). Blocking it, that body threw its own shadow on the ground and walls round it; every
+// other character's body still blocks it.
+std::vector<std::pair<uint32_t,uint32_t>> effect_lamp_lights_;   // this frame's: (lamp, light in effect_lights_)
+void effect_lights_own(look::Slot &slot) {
+    if(effect_lights_frame_!=r_.frame) return;
+    const auto &cast=sun_body_pool_.cast();
+    const size_t bodies=(std::min)(cast.size(),size_t(slot.bodies));
+    uint32_t owned=0,glows=0,glows_owned=0;
+    for(const auto &[lamp,light]:effect_lamp_lights_) {
+        if(lamp>=slot.lamp_count || light>=effect_lights_.size()) continue;
+        const auto &l=effect_lights_[light];
+        float nearest=1e30f;
+        for(size_t b=0;b<bodies;++b) {
+            if(!cast[b].actor || (cast[b].actor!=l.actors[0] && cast[b].actor!=l.actors[1])) continue;
+            const float dx=cast[b].at.x-l.at[0],dy=cast[b].at.y-l.at[1],dz=cast[b].at.z-l.at[2],d2=dx*dx+dy*dy+dz*dz;
+            if(d2<nearest) nearest=d2,slot.lamp_own[lamp]=uint8_t(b);
+        }
+        owned+=nearest<1e30f; glows+=l.source!=0; glows_owned+=l.source && nearest<1e30f;
+    }
+    if(!effect_lamp_lights_.empty() && effect_own_said_<24 && r_.frame-effect_own_said_at_>=60) {   // (a few, a second apart)
+        ++effect_own_said_; effect_own_said_at_=r_.frame;
+        log("native: effect light: frame %llu: %u of %zu lights pass their own character's body (%u of %u weapon glows), of %zu bodies",
+            static_cast<unsigned long long>(r_.frame),owned,effect_lamp_lights_.size(),glows_owned,glows,bodies);
+    }
+}
+uint32_t effect_own_said_=0; uint64_t effect_own_said_at_=0;

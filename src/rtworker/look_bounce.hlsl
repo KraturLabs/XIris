@@ -607,8 +607,10 @@ float3 surface_unoct(uint q) {
 }
 // Something stands between `from` and `reach` units along `way`: the scenery as the picture shows it (cut-outs by
 // their rule), and with characters casting, the bodies past `body_gap` (a character's own limb near its own pixel), a
-// fading one by its fade against a random number. `beyond`: from a turned face's far side (shaded_beyond).
-bool truth_blocked(float3 from, float3 way, float reach, float body_gap, inout uint rng, uint own = 0xFFFFFFFF, bool beyond = false) {
+// fading one by its fade against a random number. `beyond`: from a turned face's far side (shaded_beyond). `skip_body`:
+// the body that lets it through (a lamp's own: look_lamps.hlsli's lamp_own_body).
+bool truth_blocked(float3 from, float3 way, float reach, float body_gap, inout uint rng, uint own = 0xFFFFFFFF, bool beyond = false,
+                   uint skip_body = 0xFFFFFFFF) {
     if (beyond ? shaded_beyond(from, way, reach, PICTURE_RAYS, own) : shaded(from, way, reach, PICTURE_RAYS, own)) return true;
     if (!show.w || reach <= body_gap) return false;
     RayDesc ray;
@@ -618,10 +620,13 @@ bool truth_blocked(float3 from, float3 way, float reach, float body_gap, inout u
     ray.TMax = reach;
     const float fade = truth_random(rng) * 255;
     RayQuery<RAY_FLAG_ACCEPT_FIRST_HIT_AND_END_SEARCH | RAY_FLAG_SKIP_PROCEDURAL_PRIMITIVES> b;
-    b.TraceRayInline(truth_bodies, RAY_FLAG_NONE, 0xFF, ray);
+    b.TraceRayInline(truth_bodies, skip_body != 0xFFFFFFFF ? RAY_FLAG_FORCE_NON_OPAQUE : RAY_FLAG_NONE, 0xFF, ray);
     while (b.Proceed())
-        if (b.CandidateType() == CANDIDATE_NON_OPAQUE_TRIANGLE && truth_fades.Load(b.CandidateGeometryIndex() * 4) > fade)
-            b.CommitNonOpaqueTriangleHit();
+        if (b.CandidateType() == CANDIDATE_NON_OPAQUE_TRIANGLE && b.CandidateGeometryIndex() != skip_body) {
+            const uint f = truth_fades.Load(b.CandidateGeometryIndex() * 4);
+            if (f >= 255 || f > fade)
+                b.CommitNonOpaqueTriangleHit();
+        }
     return b.CommittedStatus() == COMMITTED_TRIANGLE_HIT;
 }
 // One lamp's light on point `p` (lit by `n`, no light from behind its true `face` unless `along`), from a random point
@@ -674,7 +679,8 @@ bool truth_lamp_blocked(uint i, float3 p, float3 face, float lift, bool along, f
     // (a light wider than its 1-unit stop, a crystal's: the ray ends where it enters the light's ball, on its way to the
     // point picked within it)
     const float toward = dot(to, aim), enter = toward - sqrt(max(stop * stop - (dot(to, to) - toward * toward), 0));
-    return truth_blocked(p + truth_off(face, aim, along) * lift, aim, (stop > 1 ? enter : far - 1) - lift, body_gap, rng, own);
+    return truth_blocked(p + truth_off(face, aim, along) * lift, aim, (stop > 1 ? enter : far - 1) - lift, body_gap, rng, own, false,
+                         lamp_own_body(i));
 }
 float3 truth_lamp(uint i, float3 p, float3 n, float3 face, float lift, bool along, float body_gap, inout uint rng, uint own = 0xFFFFFFFF) {
     const float3 gives = truth_lamp_gives(i, p, n, face, along);
