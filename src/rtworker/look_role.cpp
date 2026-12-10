@@ -1899,7 +1899,7 @@ bool Helper::sun_pass(ID3D12GraphicsCommandList2 *list, Opened &g, const Slot &s
     // filter's pictures (its ray pass writes `shade`, its mean along the rows runs on its own table, the rest in `compose`).
     const bool ao = ao_pso_ && g.ao_heap && slot.sun_own && slot.ao_strength > 0.f && j.casters[2] == 0;
     j.gate[2] = slot.ao_radius < 0.25f ? 0.25f : slot.ao_radius > 4.f ? 4.f : slot.ao_radius;
-    j.gate[3] = 160.f;   // on surfaces nearer than this (it fades out over the last third)
+    j.gate[3] = 160.f;   // on surfaces nearer than this (it fades out over the last third; path tracing's the same: look_bounce.hlsl)
     if (ao != ao_said_ && (ao_said_ = ao, log())) {
         fprintf(log_, "sun: contact shading %s from hand-off %llu\n", ao ? "on" : "off", static_cast<unsigned long long>(slot.n));
         fflush(log_);

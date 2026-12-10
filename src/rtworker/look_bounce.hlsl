@@ -1192,8 +1192,11 @@ bool truth_pixel(uint2 px, inout uint rng, uint bounces, bool cached, out float3
     // Contact shading: its own rule, look_sun.hlsl's ao_pixel, at its strength and reach, by a short ray of its own aimed
     // round the true face, as that one's is. (Round the smooth normal, as the light's rays go, it leaned out of a crease on
     // rounded rock: a cave's creases took a third of ray tracing's shading.) As there, only the nearest SOLID thing closes
-    // a spot in: leaves and blades, met at random each frame and swaying, made a trunk's light come and go.
-    if (traced_dials.x > 0 && traced_dials.y > 0 && !steady && !closed) {
+    // a spot in: leaves and blades, met at random each frame and swaying, made a trunk's light come and go. And as there,
+    // only on surfaces nearer than 160 units, fading out over the last third (look_role.cpp's gate[3], look_soft.hlsl):
+    // without it, narrow cracks between far rock blocks (Bibiki Bay's cliffs, 400 units off) went near black and flashed.
+    const float ao_strength = traced_dials.x * saturate(3 * (1 - view_w(d) / 160));
+    if (ao_strength > 0 && traced_dials.y > 0 && !steady && !closed) {
         const float3 way = truth_cosine(face, rng);
         const float3 from = p + (marked ? way : face) * lift;
         const Spot s = nearest(from, way, traced_dials.y, PICTURE_RAYS, plant);
@@ -1202,7 +1205,7 @@ bool truth_pixel(uint2 px, inout uint rng, uint bounces, bool cached, out float3
         const float closing = truth_body(from, way, marked ? 0.25 : 0.05, s.met ? s.t : traced_dials.y, body, tint) ? body : s.sight;
         if (closing < traced_dials.y) {
             const float far = closing / traced_dials.y;
-            open = 1 - traced_dials.x * (1 - far * far);
+            open = 1 - ao_strength * (1 - far * far);
         }
     }
     for (uint k = 0; k < (steady || closed || mirror_only ? 0 : bounces); ++k) {
