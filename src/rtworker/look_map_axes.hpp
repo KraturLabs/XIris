@@ -32,4 +32,15 @@ inline void map_camera(const float view[16], const float projection[16], float e
         ahead[i] = facing * row[2];
     }
 }
+// A perspective projection's near and far distances (row vectors), for the upscaler and the frame makers: left-handed
+// (P._34 = 1) or FFXI's right-handed one (P._34 = -1), where P._33 is below -1 and the left-handed formulas alone gave
+// a near below zero. False, and nothing written: not a perspective projection.
+inline bool projection_range(const float p[16], float &near_plane, float &far_plane) {
+    const float a = p[11] * p[10];   // far / (far - near), either hand
+    if ((p[11] != 1.f && p[11] != -1.f) || !(a > 1.f) || !(p[14] < 0.f))
+        return false;
+    near_plane = -p[14] / a;
+    far_plane = p[14] / (1.f - a);
+    return true;
+}
 }

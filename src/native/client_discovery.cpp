@@ -422,6 +422,57 @@ const char *discover_celestial_clock(ClientText text, CelestialClockHooks &out) 
     return nullptr;
 }
 
+const char *discover_zone_light_sets(ClientText text, const CelestialClockHooks &arc, ZoneLightSets &out) {
+    out = {};
+    // The arc routine's own test: the zone's record (+0x18), bit 0 a fixed light (it copies that light's way, no orbit).
+    if (!arc.update || !arc.zone || !text.matches(arc.update + 0x2b, "8B 4E 18 D8 0D ?? ?? ?? ?? F6 01 01"))
+        return "the arc routine's fixed-light test";
+    // Each frame's update of a light set: its weather blender (+0x10) run, then the record the blender made (+0x20) set.
+    const auto set = text.find("8B 4E 10 85 C9 74 05 E8 ?? ?? ?? ?? 8B 46 10 85 C0 74 14 8B 40 20 8B CE 50 E8");
+    const auto thunk = set ? text.branch(set + 7) : 0;
+    const auto blender = thunk ? text.branch(thunk, 0xe9) : 0;
+    // The blender: the outgoing weather's first (+0x08), the time left (+0x14); the weight 1 and the hour's blend; then
+    // the weight from the time left and the whole (+0x18) into +0x1C, and the outgoing weather's record (+0x20).
+    if (!blender || !text.matches(blender, "83 EC 08 53 56 8B F1 57 8B 4E 08 85 C9 74 05 E8 ?? ?? ?? ?? 8B 46 14 8D 5E 14") ||
+        !text.matches(blender + 0x52, "8B CE C7 46 1C 00 00 80 3F E8") ||
+        !text.matches(blender + 0x60, "8B 4E 08 85 C9 74 ?? 8B 46 18 8B 13 89 44 24 10 2B C2 89 44 24 0C DB 44 24 0C DA 74 24 10 "
+                                      "D9 5E 1C 8B 41 20"))
+        return "the weather blender";
+    // The hour's blend: the weather's two records around the hour (+0x24, +0x28), each a resource with its record at +0x30.
+    const auto hour = text.branch(blender + 0x5b);
+    if (!hour || !text.matches(hour + 0x255, "8B 7E 24 8B 5E 28 85 FF 0F 84 ?? ?? ?? ?? 85 DB 0F 84 ?? ?? ?? ?? 8B CE E8 ?? ?? ?? ?? "
+                                             "3B FB 0F 84 ?? ?? ?? ?? 8D 43 30 8D 4F 30"))
+        return "the weather's records around the hour";
+    out.zone = arc.zone;
+    // The zone's number, where the game reads it to treat two zones' sets apart (Walk of Echoes 182, Abyssea - La Theine
+    // 132): the same zone object, its field's offset inside the object.
+    if (const auto number = text.find("8B 15 ?? ?? ?? ?? 8B 82 ?? ?? 00 00 3D B6 00 00 00 74 ?? 3D 84 00 00 00");
+        number && text.data_operand(number + 2) == arc.zone && word(number + 8) >= 0x20 && word(number + 8) < 0x1DC)
+        out.number = word(number + 8);
+    return nullptr;
+}
+
+ZoneLightKind zone_light_kind(uintptr_t object, uint32_t number) {
+    ZoneLightKind k{};
+    const auto at = [](uintptr_t p) { return uintptr_t(*reinterpret_cast<const uint32_t *>(p)); };
+    const auto record = object ? at(object + 0x18) : 0;
+    if (!record) return k;
+    k.known = true;
+    if (number) k.zone = *reinterpret_cast<const int32_t *>(object + number);
+    // (In a blend the record in use is the two weathers' blended copy, its bit 0 the OR of theirs.)
+    const bool now = *reinterpret_cast<const uint8_t *>(record) & 1;
+    k.fixed = now ? 1.f : 0.f, k.from = k.to = now;
+    const auto blender = at(object + 0x10), outgoing = blender ? at(blender + 0x08) : 0;
+    if (!outgoing) return k;
+    // Each weather's own kind: its first record around the hour (the blended copy's bit where it has none).
+    const auto kind = [&](uintptr_t b) { const auto r = at(b + 0x24); return r ? (*reinterpret_cast<const uint8_t *>(r + 0x30) & 1) != 0 : now; };
+    const float w = *reinterpret_cast<const float *>(blender + 0x1c);
+    k.blending = true, k.from = kind(outgoing), k.to = kind(blender);
+    k.weight = w >= 0.f ? (w <= 1.f ? w : 1.f) : 0.f;   // (also a NaN: the outgoing one whole)
+    k.fixed = float(k.from) + (float(k.to) - float(k.from)) * k.weight;
+    return k;
+}
+
 const char *discover_effect_day(ClientText text, const CelestialClockHooks &arc, uintptr_t &share) {
     share = 0;
     // The producer's two writes of it: the timer's share (x 1/86400) and the clock's (x 1/5184000), to one float ...
@@ -769,7 +820,6 @@ const char *discover_world_caster_layout(ClientText text, const EnvironmentHooks
     return nullptr;
 }
 
-#ifdef XI12_ACTOR_HANDOFF
 const char *discover_actor_hooks(ClientText text, ActorHooks &out) {
     ActorHooks hooks{};
     const auto update = text.find("81 EC 2C 01 00 00 53 55 56 8B F1 57 33 FF 8B 46 70 89 7C 24 14");
@@ -1191,6 +1241,5 @@ const char *discover_cloth_client(ClientText text, uintptr_t zone, uintptr_t mod
     out.zone = zone; out.move = wrapper + move; out.ready = true;
     return nullptr;
 }
-#endif
 
 } // namespace xi12::native

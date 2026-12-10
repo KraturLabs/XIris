@@ -101,6 +101,22 @@ struct CelestialClockHooks {
 };
 const char *discover_celestial_clock(ClientText text, CelestialClockHooks &out);
 
+// The game's own word on a zone's light: the zone object the arc routine reads (`arc.zone`'s pointer) holds at +0x18
+// the light record in use, whose first byte's bit 0 is 1 for a fixed light (a cave's or an indoor zone's: no sun or
+// moon); at +0x10 its weather blender. While one weather blends into the next the blender holds the outgoing one at
+// +0x08 and the new one's weight at +0x1C (0 to 1), and each blender its weather's two records around the hour at +0x24
+// and +0x28 (a resource, its record from +0x30). Each offset is checked against the game's own instruction that uses it.
+// `number`: where the zone object keeps the zone's number (+0x1B4), from the game's own read of it (0: not found; the
+// marker works without it, only no zone is known by its number).
+struct ZoneLightSets { uintptr_t zone = 0; uint32_t number = 0; };
+const char *discover_zone_light_sets(ClientText text, const CelestialClockHooks &arc, ZoneLightSets &out);
+// The light the zone object at `object` uses now (the global's value, read in the game's frame): `fixed` 0 the sun and
+// moon, 1 a fixed light, between while a weather of one kind blends into one of the other (the new one's weight);
+// `blending`: a weather blend under way, `from` and `to` each one's kind. `known` false: no object or record (between
+// zones): nothing to go by. `zone`: the zone's number, read at `number` (-1 without it).
+struct ZoneLightKind { bool known = false, blending = false, from = false, to = false; float fixed = 0, weight = 1; int zone = -1; };
+ZoneLightKind zone_light_kind(uintptr_t object, uint32_t number = 0);
+
 // The game's time-of-day reader, which the zone's light colours, fog, sky and weather look ask for the hour: the clock
 // the arc call pushes, or the zone's fixed time (the arc's field) while the camera's flag is set. `entry` begins with
 // the camera load (A1 and its address: 5 bytes, a whole instruction); ret 4, its one argument where the answer goes.
@@ -191,7 +207,6 @@ struct TransportCasterLayout {
 
 const char *discover_transport_caster(ClientText text, const WorldCasterLayout &world, TransportCasterLayout &out);
 
-#ifdef XI12_ACTOR_HANDOFF
 struct ActorHooks {
     uintptr_t model, destructor;
     uintptr_t draw[2], destroy[3];
@@ -271,6 +286,5 @@ const char *discover_actor_placement(ClientText text);
 const char *discover_actor_hooks(ClientText text, ActorHooks &out);
 const char *discover_actor_render(ClientText text, ActorRender &out);
 const char *discover_actor_pose(ClientText text, ActorPose &out);
-#endif
 
 } // namespace xi12::native

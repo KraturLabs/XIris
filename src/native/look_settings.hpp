@@ -92,7 +92,7 @@ struct LookOptions {
     // covered floors and walls after our scenery, take our light's ray too; off, they keep the game's sunlight as before
     // (the rest of our own light unchanged).
     uint32_t sun_layers = 1;
-    // With our own light, those layers drawn at all (the Experimental tab). Off: not drawn, so our own light alone
+    // With our own light, those layers drawn at all (look_always_on: under shadow maps only). Off: not drawn, so our own light alone
     // lights the stone under them. Drawn, they skip the Painted Shade dial: seams, bright patches and pale decals.
     uint32_t sun_layers_drawn = 0;
     // With our own light, on everything: scenery and characters the game
@@ -153,11 +153,15 @@ struct LookOptions {
     uint32_t bounce_caves = 0;
     // The game's own light made ours, with bounce light: the game's light is read, never drawn. Where the light meters see no open sky, the game's
     // ambient on each piece lights the surfaces they see, and its directional lights reach the meters from their own
-    // way, as the game lights a surface by them (`bounce_fill`, 0 to 3, how much of both); the game's fill, areas' lights
+    // way, as the game lights a surface by them (`cave_light`, how much of both); the game's fill, areas' lights
     // and lamps are off on the scenery, the least light is none, the closed-in rule is off, and the meters run in every
     // zone. Characters and the game's lit layers take the meters' light in their fill's place, as before.
     uint32_t bounce_ours = 1;
-    float bounce_fill = 1.f;
+    // Cave Brightness (0 to 2; 1: as the game gives it): how bright caves are. With GI, the share of the game's own light
+    // that closed-in surfaces take (above) in a zone the game marks as a cave, where every spot counts as closed in (none
+    // in outdoor zones). Without GI, in such a zone, the share of the game's fixed light kept on the ground, walls and
+    // characters.
+    float cave_light = 1.f;
     // The least light in our own light ("Minimum brightness", the players' choice), with the game's
     // light made ours: no place, scenery or character, gets less of the light from all around than this many times (0 to 3)
     // the zone's own ambient colour (the colour the sky light uses), the meters' light or not. 0: as before. (Up to 3: at 1
@@ -194,6 +198,17 @@ struct LookOptions {
     // light (Upper Jeuno's wall lanterns: 5 of 16 dark in the game), and with lamps_body its glass glows as theirs does.
     // The lit copy's flame pictures are drawn again in it while the game draws them (flame_copy_draws).
     uint32_t lamps_models = 0;
+    // Flame-first lamps, a trial beside the rules above (with lamps as our own lights): every flame and lamp of the whole
+    // game's list (flame_table.hpp) gives a light from its own picture once the game has drawn it in this zone: at the
+    // flame's place, its colour and its share of full strength as the game draws it, its reach and power by its drawn
+    // size (lamp_of_size). A light the game hangs within 4 units of it gives way to it. One not drawn yet stays as above.
+    uint32_t lamps_flames = 0;
+    // The game's water, a trial (with our own light): where the game marks water (the zone's water map, water_map.hpp:
+    // what characters wade and splash by), the colours the game paints under the water's level stay whatever Baked
+    // Shading says (they are the game's water in Windurst and 79 other zones), and path tracing's water mirror lies on
+    // all such water, the sea the game draws as a moving sheet included. Off: the water mirror on the game's water
+    // planes only, as before.
+    uint32_t water = 0;
     // With lamps as our own lights: a lantern's glass (its own surface, SceneRegistry::lamp_glass) takes its lamp's light
     // evenly whichever way it faces, as lit by the flame inside it (the game lit it from outside, its light hung below).
     // The hood or housing beside it keeps ordinary light.
@@ -206,17 +221,9 @@ struct LookOptions {
     // and gives lamps of its kind a light only while its switch is on. Off, it looks as the game draws it and a light the
     // game hung by it stays where the game has it.
     uint32_t lamps_plants = 0, lamps_crystals = 1, lamps_windows = 1;
-    // In a zone whose light is not the sun or moon (a cave, an indoor zone: its fixed light), with our own light: that light
-    // is kept as the game draws it (no piece, tree, layer or character takes it as our sun, so nothing is traced or
-    // shadowed by it), and lamps and torches stay ours. Off: the fixed light is traced as a sun.
-    uint32_t lamps_indoors = 0;
-    // ... and how much of that fixed light our scenery keeps there (0 to 1; 1: as the game draws it), and of the game's light
-    // where no sky is seen (lamps_enclosed). A check on how dark a cave may be: characters keep the
-    // game's light whatever it says.
-    float lamps_indoor_light = 1.f;
     // Where the light meters see no open sky (a closed-in room, hall or cave in a zone lit by the sun or moon: the
     // Metalworks' lifts, the Eldieme Necropolis), with bounce light: the game's light kept as it gives it, its ambient and
-    // the zone's light at lamps_indoor_light, nothing traced, no meters' light, our lamps on top
+    // the zone's light at cave_light, nothing traced, no meters' light, our lamps on top
     // Off: the zone's light is traced there as everywhere.
     uint32_t lamps_enclosed = 1;
     // The tuning tab, with our own light: `sun_darkness` (-1 to 1) moves that share of
@@ -278,17 +285,17 @@ struct LookOptions {
     // Characters lit by the sun and moon per pixel, with the sun on (a character's directional lights in its pixel shader;
     // lamps, ambient and bounce light stay per vertex): smooth light across a low-polygon body. Off: per vertex, the game's.
     uint32_t bodies_pixel = 0;
-    // Path tracing, with our own light, bounce light and lamps as our own lights (the flat screen only): every pixel of our
-    // scenery, characters, trees and fences sends random rays each frame (the sun or moon, lamps and torches, one bounce
-    // that ends in the light meters, the open sky), and NVIDIA's Ray Reconstruction removes the grain in DLSS's place. Off:
+    // Path tracing, with our own light, bounce light and lamps as our own lights (in the headset for each eye): every pixel
+    // of our scenery, characters, trees and fences sends random rays each frame (the sun or moon, lamps and torches, one
+    // bounce that ends in the light meters, the open sky), and NVIDIA's Ray Reconstruction removes the grain in DLSS's
+    // place (with FSR, our own grain remover before it: look_clean.hlsl). Off:
     // today's light (the sun, lamp, contact shading and soft edges' passes). `traced_bounces` 1 to 3: how many bounces are
     // traced before the meters' light is read (1 the least grain).
     uint32_t traced = 0, traced_bounces = 1;
-    // ... `traced_characters` (0.5 to 3): the dial on the light characters take under path tracing (the game lights a
-    // character by a copy of the sun about 1.3 times the world's;
-    // the same here keeps them as bright as today's picture has them). `traced_view`: a check view of its light
-    // (look_protocol.hpp's TracedView...; not remembered by the add-on).
-    float traced_characters = 1.3f;
+    // ... `traced_characters` (0.5 to 3): the dial on characters' light under path tracing, the sun's or moon's share on
+    // them included; 1 keeps them as bright as today's picture has them (look_bounce.hlsl's truth_pixel). `traced_view`: a
+    // check view of its light (look_protocol.hpp's TracedView...; not remembered by the add-on).
+    float traced_characters = 1.f;
     uint32_t traced_view = 0;
     // ... `traced_lamps`: how many lamps and torches a pixel picks at random each frame, by how much each would give (0:
     // a ray to every lamp in reach, as today's lamp pass; 1 or 2: the cost no longer grows with the lamps). `traced_preset`:
@@ -298,8 +305,9 @@ struct LookOptions {
     // a quarter looking straight at a surface, all of it at a grazing look), spread by `traced_rough` (0.05 a mirror to 1).
     // One dial for all scenery: the game's files say nothing of which surfaces shine.
     float traced_shine = 0.f, traced_rough = 0.35f;
-    // ... which surfaces take it: on, by the surface itself (a floor whole, a wall a quarter, green ground none, a dark
-    // surface more than a pale one: no labels, only what each pixel already tells of itself); off, every surface alike.
+    // ... which surfaces take it: on, by each surface's material (the material labels: how much and how sharp by its
+    // kind, metal in its own colour, none where its material is not known) and a floor whole, a wall a quarter; never by
+    // its colour. Off: every surface alike.
     uint32_t traced_surfaces = 1;
     // ... and what a mirror shows of the things in the picture: on, as the game drew them (a character with its textures
     // and gear, a lantern's flare, a spell's light, wherever the mirrored spot is also in view); off, a character as a
@@ -321,15 +329,19 @@ struct LookOptions {
     // ... the sky by direction, for the traced rays (0: one colour, as the light meters see it; to 1): toward the horizon
     // the hue of the game's haze (its fog colour), overhead what keeps a level floor's light as it was.
     float traced_sky = 1.f;
-    // ... `traced_dlss`: DLSS's mode while path tracing is on (LookDlss; 0: the same as `dlss`). Ray Reconstruction costs
-    // far more at full size than DLSS does (7.7 ms against 1.1 ms at 5 120 x 2 160, 3.8 ms at Quality), so path tracing can
-    // take a mode of its own, as the headset does.
-    uint32_t traced_dlss = 0;
-    // Light from the game's effects, with lamps as our own lights (effect_lights.inl): a spell, a job ability, a weapon
-    // skill, a monster's or a pet's move lights what is around it, with shadows, in the frame it shows. `spell_light` its
-    // strength (0: none; to 3); `spell_reach` how far it carries, in units (3 to 15). (Values kept from an earlier RTX
-    // Remix setup: strength 1, reach 7.)
-    float spell_light = 1.f, spell_reach = 7.f;
+    // Effect Lighting: light from the game's effects, with lamps as our own lights (effect_lights.inl): a spell, an
+    // ability, a weapon skill, a monster's or a pet's move, an item, a synthesis, a glowing weapon lights what is around it,
+    // with shadows, in the frame it shows. `effect_light` the switch; each group's strength (0: none; to 3; effect_kinds.hpp):
+    // `spell_light` spells (with casting circles and cures' sparkles), `ability_light` job abilities (Dancer's and Rune
+    // Fencer's too), `skill_light` weapon skills, `monster_light` monsters' moves, `pet_light` pets', avatars' and trusts',
+    // `item_light` items, `craft_light` synthesis, `weapon_light` the glow a level-119 Relic, Mythic or Empyrean weapon puts
+    // round its wielder (each character's its own light; issue 135). Whose light: `effect_mine` yours, `effect_players`
+    // other players', `effect_others` monsters' and NPCs'. `spell_reach` how far it carries, in units (3 to 15; values
+    // kept from an earlier RTX Remix setup: strength 1, reach 7). `spell_most`: the most of those lights at once (64 to
+    // 512), the farthest from the camera left out past it.
+    float spell_light = 1.f, spell_reach = 7.f, weapon_light = 1.f, spell_most = 512.f;
+    float ability_light = 1.f, skill_light = 1.f, monster_light = 1.f, pet_light = 1.f, item_light = 1.f, craft_light = 1.f;
+    uint32_t effect_light = 1, effect_mine = 1, effect_players = 1, effect_others = 1;
     // Light shafts, with the sun and moon shadows: the air glows where the
     // sun or moon reaches it and stays dark behind what blocks it, strongest looking toward the light;
     // `shaft_strength` 0 to 2.
@@ -375,6 +387,29 @@ struct LookOptions {
     // them, automatically (NVIDIA's DLSS Frame Generation where it runs, else AMD's FSR), NVIDIA or AMD (2x at most); the
     // frame's choice (look_frame.inl) is never automatic.
     uint32_t framegen = 0, framegen_by = 0;
+    // DLSS 5 (NVIDIA's neural rendering in the helper, a trial; flat only): the finished world picture, after the upscaler
+    // and before frame generation and the interface, redone by NVIDIA's model. NVIDIA's file for it (nvngx_dlssnr.dll) is
+    // in none of its SDKs and XIris does not ship it: a player who has it puts it where nvngx_dlss.dll is.
+    // `dlss5_amount`: how far from our picture toward its own, 0 (ours, and nothing runs) to 2 (past 1: past its own
+    // picture, on all but characters, and only with our own lighting on, which tells them); `dlss5_tone` and
+    // `dlss5_detail`: how far it may change brightness and colour, and fine shading and surface detail, 0 to 1.5 (the
+    // starts are NVIDIA's own in its RTX Remix; past 1 is past NVIDIA's own range); `dlss5_skin`: its detail on skin alone, 0 to 1 (0 at first: above it,
+    // it roughens the game's small painted faces and darkens their eyes); `dlss5_look`: its look, 0 default, 1 natural,
+    // 2 cinematic.
+    uint32_t dlss5 = 0, dlss5_look = 0;
+    float dlss5_amount = 1.f, dlss5_tone = 0.3f, dlss5_detail = 0.7f, dlss5_skin = 0.f;
+    // ... and how its change is mixed onto our picture by the helper's own pass. `dlss5_keep`: our own broad light kept, 0 to
+    // 1 (its change of brightness over wide areas is taken back out: our shadows and lamp light stay as we lit them, its
+    // fine detail stays too); `dlss5_colors`: its colours, 0 (ours kept, at its brightness) to 1; `dlss5_brighten` and
+    // `dlss5_darken`: how far any spot may get brighter or darker, 0 (not at all) to 1 (no limit; look_dlss5_limit);
+    // `dlss5_lights`: near-white lights (flames, glows, spells' cores) stay ours; `dlss5_characters`, `dlss5_effects`,
+    // `dlss5_sky`: the share of its change that characters (told only where our own lighting draws), the game's effects
+    // (DLSS's effects mask) and the sky take, 0 to 1; `dlss5_size`: the size its model works at, 0 the picture's, 1 three
+    // quarters of it each way, 2 two thirds, 3 a half (faster; its detail softer); `dlss5_compare`: a check, the left half
+    // of the picture without it. Its presets (look_dlss5_preset) set tone, detail and keep together.
+    uint32_t dlss5_lights = 1, dlss5_size = 0, dlss5_compare = 0;
+    float dlss5_keep = 0.5f, dlss5_colors = 1.f, dlss5_brighten = 1.f, dlss5_darken = 1.f;
+    float dlss5_characters = 1.f, dlss5_effects = 0.5f, dlss5_sky = 0.5f;
     uint32_t view = 0;          // what the window shows: 0 the picture, else a check view (LookView)
     uint32_t stats_frames = 0, stats_serial = 0;   // "stats N": the motion error per kind over the next N frames, logged
     uint32_t helper_serial = 0; // +1 on every "helper on|mark" (a new try after a failure, even with no change of value)
@@ -398,16 +433,23 @@ inline bool LookOptions::operator==(const LookOptions &o) const {
         && sun_stage == o.sun_stage && sun_hour == o.sun_hour && sun_run == o.sun_run && sun_day_minutes == o.sun_day_minutes && eyes == o.eyes && eyes_strength == o.eyes_strength && eyes_speed == o.eyes_speed
         && ao == o.ao && ao_strength == o.ao_strength && ao_radius == o.ao_radius && ao_view == o.ao_view && ao_bodies == o.ao_bodies
         && shafts == o.shafts && shaft_strength == o.shaft_strength && glows == o.glows && glows_still == o.glows_still && lamp_halos == o.lamp_halos
-        && sun_turned == o.sun_turned && sun_turned_gate == o.sun_turned_gate && sun_own == o.sun_own && sun_rock == o.sun_rock && rock_soft == o.rock_soft && plant_self == o.plant_self && lamps_place == o.lamps_place && lamps_add == o.lamps_add && lamps_balls == o.lamps_balls && lamps_all == o.lamps_all && lamps_single == o.lamps_single && lamps_models == o.lamps_models && lamps_plants == o.lamps_plants && lamps_crystals == o.lamps_crystals && lamps_windows == o.lamps_windows && lamps_body == o.lamps_body && lamps_far == o.lamps_far && lamps_indoors == o.lamps_indoors && lamps_indoor_light == o.lamps_indoor_light && lamps_enclosed == o.lamps_enclosed
+        && water == o.water && sun_turned == o.sun_turned && sun_turned_gate == o.sun_turned_gate && sun_own == o.sun_own && sun_rock == o.sun_rock && rock_soft == o.rock_soft && plant_self == o.plant_self && lamps_place == o.lamps_place && lamps_add == o.lamps_add && lamps_balls == o.lamps_balls && lamps_all == o.lamps_all && lamps_single == o.lamps_single && lamps_models == o.lamps_models && lamps_flames == o.lamps_flames && lamps_plants == o.lamps_plants && lamps_crystals == o.lamps_crystals && lamps_windows == o.lamps_windows && lamps_body == o.lamps_body && lamps_far == o.lamps_far && lamps_enclosed == o.lamps_enclosed
         && sun_layers == o.sun_layers && sun_layers_drawn == o.sun_layers_drawn && sun_all == o.sun_all && sun_soft == o.sun_soft && sun_size == o.sun_size && sun_maps == o.sun_maps && sun_horizon == o.sun_horizon && sun_horizon_height == o.sun_horizon_height && sun_path == o.sun_path && sun_lowest == o.sun_lowest && sun_hold == o.sun_hold && sun_bounce == o.sun_bounce && bounce_strength == o.bounce_strength
         && bounce_sky == o.bounce_sky && bounce_back == o.bounce_back && bounce_colour == o.bounce_colour
-        && bounce_floor == o.bounce_floor && bounce_speed == o.bounce_speed && bounce_lamps == o.bounce_lamps && bounce_lamp_strength == o.bounce_lamp_strength && bounce_caves == o.bounce_caves && bounce_ours == o.bounce_ours && bounce_fill == o.bounce_fill && min_light == o.min_light && glow_light == o.glow_light && lamps_own == o.lamps_own && lamp_strength == o.lamp_strength && lamp_reach == o.lamp_reach && lamps_marked == o.lamps_marked && lamp_size == o.lamp_size && sun_darkness == o.sun_darkness && sun_characters_shade == o.sun_characters_shade && sun_tuning == o.sun_tuning
+        && bounce_floor == o.bounce_floor && bounce_speed == o.bounce_speed && bounce_lamps == o.bounce_lamps && bounce_lamp_strength == o.bounce_lamp_strength && bounce_caves == o.bounce_caves && bounce_ours == o.bounce_ours && cave_light == o.cave_light && min_light == o.min_light && glow_light == o.glow_light && lamps_own == o.lamps_own && lamp_strength == o.lamp_strength && lamp_reach == o.lamp_reach && lamps_marked == o.lamps_marked && lamp_size == o.lamp_size && sun_darkness == o.sun_darkness && sun_characters_shade == o.sun_characters_shade && sun_tuning == o.sun_tuning
         && game_light == o.game_light && scenery_paint == o.scenery_paint && characters_ambient == o.characters_ambient
         && paint_shade == o.paint_shade && air_fog == o.air_fog && gear_shine == o.gear_shine && traced_dome == o.traced_dome && traced_regen == o.traced_regen && streaks == o.streaks && halos == o.halos
-        && vsync == o.vsync && fps_limit == o.fps_limit && fps_background == o.fps_background && cutscene_speed == o.cutscene_speed && framegen == o.framegen && framegen_by == o.framegen_by && game_shadows == o.game_shadows && detail == o.detail && aniso == o.aniso && sun_tilt == o.sun_tilt && sharpen == o.sharpen && cel == o.cel && cel_outline == o.cel_outline && cel_width == o.cel_width && cel_detail == o.cel_detail && cel_fade == o.cel_fade && cel_shade == o.cel_shade && cel_tones == o.cel_tones && night == o.night && bodies_pixel == o.bodies_pixel && dlss_effects == o.dlss_effects && mist == o.mist
+        && vsync == o.vsync && fps_limit == o.fps_limit && fps_background == o.fps_background && cutscene_speed == o.cutscene_speed && framegen == o.framegen && framegen_by == o.framegen_by && dlss5 == o.dlss5 && dlss5_look == o.dlss5_look && dlss5_amount == o.dlss5_amount
+        && dlss5_tone == o.dlss5_tone && dlss5_detail == o.dlss5_detail && dlss5_skin == o.dlss5_skin && dlss5_lights == o.dlss5_lights
+        && dlss5_size == o.dlss5_size && dlss5_compare == o.dlss5_compare && dlss5_keep == o.dlss5_keep && dlss5_colors == o.dlss5_colors
+        && dlss5_brighten == o.dlss5_brighten && dlss5_darken == o.dlss5_darken && dlss5_characters == o.dlss5_characters
+        && dlss5_effects == o.dlss5_effects && dlss5_sky == o.dlss5_sky && game_shadows == o.game_shadows && detail == o.detail && aniso == o.aniso && sun_tilt == o.sun_tilt && sharpen == o.sharpen && cel == o.cel && cel_outline == o.cel_outline && cel_width == o.cel_width && cel_detail == o.cel_detail && cel_fade == o.cel_fade && cel_shade == o.cel_shade && cel_tones == o.cel_tones && night == o.night && bodies_pixel == o.bodies_pixel && dlss_effects == o.dlss_effects && mist == o.mist
         && traced == o.traced && traced_bounces == o.traced_bounces && traced_characters == o.traced_characters && traced_view == o.traced_view
-        && traced_lamps == o.traced_lamps && traced_preset == o.traced_preset && spell_light == o.spell_light && spell_reach == o.spell_reach
-        && traced_shine == o.traced_shine && traced_rough == o.traced_rough && traced_dlss == o.traced_dlss && traced_surfaces == o.traced_surfaces && traced_screen == o.traced_screen && traced_water == o.traced_water
+        && traced_lamps == o.traced_lamps && traced_preset == o.traced_preset && spell_light == o.spell_light && spell_reach == o.spell_reach && weapon_light == o.weapon_light && spell_most == o.spell_most
+        && ability_light == o.ability_light && skill_light == o.skill_light && monster_light == o.monster_light && pet_light == o.pet_light
+        && item_light == o.item_light && craft_light == o.craft_light && effect_light == o.effect_light && effect_mine == o.effect_mine
+        && effect_players == o.effect_players && effect_others == o.effect_others
+        && traced_shine == o.traced_shine && traced_rough == o.traced_rough && traced_surfaces == o.traced_surfaces && traced_screen == o.traced_screen && traced_water == o.traced_water
         && material_maps == o.material_maps && material_check == o.material_check
         && traced_sky == o.traced_sky;
 }
@@ -473,15 +515,39 @@ inline void look_hold_for_check(LookOptions &e) {
     }
     if (e.ao_view) e.ao = 1, e.traced = 0;   // (AO is not drawn under path tracing)
 }
+// What the lighting always has, the panel showing no switch for it (the frame applies it to the choices, after shadow
+// maps are settled for the card): characters in the sun's shadows and casting their own, lit at every pixel and by our
+// lamps as the ground is; the game's sunlit layers only where the sun reaches them; with ray or path tracing, our own sun
+// and moon light (a choice under shadow maps alone, kept for them); lamps in GI by their strength (0: none, no lamp
+// work); AO on characters with AO; trees, plants and fences casting and shading themselves fully, sunlight into
+// covered places through their openings; our lamps at their flames, added where the game has none (one a lamp) and
+// on dark lantern copies; GI following a change at half speed; path tracing's sky by direction in the game's sky
+// colours. The game's painted daylight layers are drawn only under shadow maps (no GI there to light doorways and
+// tunnels in their place). The typed commands still change the choices; these win.
+inline void look_always_on(LookOptions &o) {
+    o.sun_characters = o.bodies_pixel = o.lamps_marked = o.sun_layers = 1;
+    o.sun_cutouts = o.sun_all = 1, o.plant_self = 1.f;
+    o.lamps_place = o.lamps_add = o.lamps_single = o.lamps_models = 1;
+    o.bounce_speed = 0.5f;
+    o.traced_sky = 1.f, o.traced_dome = 1;
+    o.sun_layers_drawn = o.sun_maps;
+    if (o.sun && !o.sun_maps) o.sun_own = 1;
+    o.bounce_lamps = o.bounce_lamp_strength > 0.f;
+    o.ao_bodies = o.ao;
+}
 // What the frame uses: the choices when the master switch is on, today's path when it is off.
 inline LookOptions look_effective(const LookOptions &o) {
     LookOptions e = o;
     look_hold_for_check(e);
+    // Path tracing chosen with the lighting on: what it starts from is on with it (the panel hides their switches
+    // meanwhile), so nothing chosen elsewhere turns it off. The sun's switch (Lighting Off), shadow maps and the master
+    // switch still do.
+    if (e.traced && e.sun && !e.sun_maps) e.sun_own = e.sun_bounce = e.bounce_ours = e.lamps_own = 1;
     // Shadow maps: as on a card without ray tracing (the frame sets them on such a card: look_frame.inl). What needs rays
     // is off, also where a check would hold it on; the views of it fall back to the picture below.
     if (e.sun_maps) e.sun_bounce = e.lamps_own = e.ao = e.ao_view = e.traced = e.traced_view = 0;
     // The master off: the game's picture, the game's stepped sun and moon included (sun_smooth does not need `sun`).
-    if (!o.look) e.world = e.resize = e.names_after = e.motion = e.jitter = e.mip_bias = e.aniso = e.helper = e.view = e.dlss = e.sun = e.sun_smooth = e.eyes = e.framegen = 0;
+    if (!o.look) e.world = e.resize = e.names_after = e.motion = e.jitter = e.mip_bias = e.aniso = e.helper = e.view = e.dlss = e.sun = e.sun_smooth = e.eyes = e.framegen = e.dlss5 = 0;
     if (!o.look) { e.glows = 1; e.glows_still = 0; e.lamp_halos = 1; e.sharpen = 0.f; e.cel = 0; e.mist = 0.f; e.gear_shine = 0; }   // the game's own glow cards, as it turns them
     if (!e.sun) {   // only with the sun: switching them meanwhile changes nothing on screen
         e.sun_cutouts = e.sun_characters = e.sun_turned = e.sun_own = e.bodies_pixel = 0;
@@ -508,11 +574,10 @@ inline LookOptions look_effective(const LookOptions &o) {
         if (e.view == ViewSunOnly || e.view == ViewNoSun) e.view = ViewPicture;
     } else e.sun_strength = 1.f;   // with our own light, Shadow darkness sets the shade (strength would split it in two)
     if (e.sun_rock == RockFlat) e.rock_soft = 0.f;   // flat lights each face by its own facing: no cut to soften
-    if (!e.lamps_own) e.lamps_place = e.lamps_add = e.lamps_balls = e.lamps_models = 0;   // they shape and show our own lamp light
+    if (!e.lamps_own) e.lamps_place = e.lamps_add = e.lamps_balls = e.lamps_models = e.lamps_flames = 0;   // they shape and show our own lamp light
     if (!e.lamps_add) e.lamps_single = 0;   // (it narrows which lamps get one)
     if (!e.lamps_place && !e.lamps_add) e.lamps_models = 0;   // (it starts from their lamps and lights)
     if (!e.lamps_own) e.lamps_body = 0;
-    if (!e.sun || !e.sun_own) e.lamps_indoors = 0;   // (it keeps a light from our own light, which needs the sun pass)
     if (!e.sun_cutouts) e.plant_self = 1.f;          // no plant casts: nothing of its own to pass
     if (!e.sun_bounce && ((e.view >= ViewBounce && e.view <= ViewBounceRays) || e.view == ViewTruth)) e.view = ViewPicture;   // nothing to show
     if (!e.sun || !e.sun_own || !e.sun_bounce) e.lamps_enclosed = e.bounce_ours = 0;   // (the meters tell where no sky is seen)
@@ -521,7 +586,7 @@ inline LookOptions look_effective(const LookOptions &o) {
     if (!e.sun || !e.sun_own || !e.sun_bounce || !e.bounce_ours || !e.lamps_own || !e.dlss) e.traced = 0;
     if (!e.traced) e.traced_view = 0;
     if (!e.bounce_ours) e.min_light = 0.f;   // (the old path keeps its own least light, bounce_floor)
-    if (e.bounce_ours) {   // the game's own light read, not drawn: the meters carry it (bounce_fill)
+    if (e.bounce_ours) {   // the game's own light read, not drawn: the meters carry it (cave_light)
         e.game_light = 0;                          // no game fill or area light on the scenery
         e.bounce_floor = 0.f;                      // no share of the game's fill as the least light
         e.lamps_enclosed = 0;                      // no closed-in rule (the meters' fill does it smoothly)
@@ -531,7 +596,7 @@ inline LookOptions look_effective(const LookOptions &o) {
     if (!e.scenery_paint) e.paint_shade = 0.f;   // (the check: all of the painted shade out)
     if (!e.sun_characters || !e.sun_tuning) e.sun_characters_shade = 0.f;
     if (!e.sun_tuning) e.sun_darkness = 0.f;
-    if (e.dlss || e.sun || e.framegen || e.view == ViewBetween) {   // DLSS, the sun and frame generation run in the helper, on the motion picture (its camera)
+    if (e.dlss || e.sun || e.framegen || e.dlss5 || e.view == ViewBetween) {   // DLSS, the sun, frame generation and DLSS 5 run in the helper, on the motion picture (its camera)
         if (!e.helper) e.helper = HelperOn;
         e.motion = 1;
     }
@@ -546,28 +611,24 @@ inline LookOptions look_effective(const LookOptions &o) {
     return e;
 }
 // The lamps' strength as the helper is told it: 0 there means "no lamps of ours" (the game's lamp light comes back on
-// characters), so Local Light Intensity at 0 % goes as a hair above it: our lamps stay, dark.
+// characters), so Lamp Intensity at 0 % goes as a hair above it: our lamps stay, dark.
 inline float look_lamp_direct(float strength) { return strength > 0.f ? strength : 1e-4f; }
-// Path tracing's own DLSS mode (flat) where path tracing will run with it, also with the Upscaling tab off; else 0.
+// The upscaling mode path tracing runs at (flat) where it will run: the Upscaling tab's, Quality with that off (an ini;
+// commands never leave it off with path tracing chosen, look_apply_command); else 0.
 inline uint32_t look_traced_dlss(const LookOptions &o) {
     LookOptions t = o;
-    look_hold_for_check(t);   // (a check that holds path tracing on: its own mode too)
-    if (!t.look || !t.traced || !t.traced_dlss || t.traced_dlss >= DlssModes) return 0;
-    t.dlss = t.traced_dlss;
-    return look_effective(t).traced ? t.traced_dlss : 0;
+    look_hold_for_check(t);   // (a check that holds path tracing on: a mode too)
+    if (!t.look || !t.traced) return 0;
+    if (!t.dlss) t.dlss = DlssQuality;
+    return look_effective(t).traced ? t.dlss : 0;
 }
 // What path tracing asked for still lacks (look_effective's gate), by the panel's names: "needs A, B", or empty.
 inline std::string look_traced_needs(const LookOptions &o, bool headset) {
     std::string s;
     const auto need = [&s](bool lacking, const char *name) { if (lacking) s += (s.empty() ? "needs " : ", ") + std::string(name); };
-    need(o.sun_maps, "ray tracing (Shadow Maps is on)");
+    need(o.sun_maps, "ray tracing (Shadow Maps is on)");   // (the rest it turns on itself, its own upscaling mode too)
     need(!o.sun, "Sun & Moon Shadows");
-    need(!o.sun_own, "Enhanced Sun & Moon Lighting");
-    need(!o.sun_bounce, "Global Illumination");
-    need(!o.bounce_ours, "Ambient Light Through GI");
-    need(!o.lamps_own, "Ray-Traced Local Lights");
     if (headset) need(!o.vr_dlss, "a VR upscaling mode (the VR tab)");
-    else need(!o.dlss && !(o.traced_dlss && o.traced_dlss < DlssModes), "an upscaling mode (the Upscaling tab, or Path Tracing Upscaling Mode)");
     return s;
 }
 // What the chosen check holds (look_hold_for_check), by the panel's names, for its Diagnostics tab: `on` the switches it
@@ -586,7 +647,7 @@ inline void look_check_holds(const LookOptions &o, std::string &on, std::string 
     static const struct { uint32_t LookOptions::*field; const char *name; } parts[] = {
         {&LookOptions::motion, "Motion Vectors"}, {&LookOptions::sun, "Sun & Moon Shadows"},
         {&LookOptions::sun_own, "Enhanced Sun & Moon Lighting"}, {&LookOptions::sun_bounce, "Global Illumination (GI)"},
-        {&LookOptions::bounce_ours, "Ambient Light Through GI"}, {&LookOptions::lamps_own, "Ray-Traced Local Lights"},
+        {&LookOptions::bounce_ours, "Ambient Light Through GI"}, {&LookOptions::lamps_own, "Ray-Traced Lamps"},
         {&LookOptions::ao, "Ambient Occlusion (AO)"}, {&LookOptions::dlss, "Upscaling (DLAA / Native AA)"},
         {&LookOptions::traced, "Path Tracing"}};
     for (const auto &p : parts) {
@@ -628,7 +689,15 @@ bool look_parse_world(const char *text, uint32_t &world);     // "game", "screen
 LookOptions look_start();
 // Quality presets 1 to 4 (Low, Medium, High, Ultra; `preset low` and so on): what costs the graphics card most, nothing of
 // DLSS, path tracing's switch or the look's dials; and 5, Off (`preset off`, the start): the game's own lighting.
-// look_preset_of: the preset the options match, Off whenever the sun is off, 0 when none (custom).
+// DLSS 5's limits as the helper takes them: the most a spot's brightness may be multiplied (or divided) by, from the
+// setting's 0 (not at all: 1) to 1 (no limit).
+inline float look_dlss5_limit(float setting) { return setting >= 1.f ? 1e6f : 1.f + 3.f * setting * setting; }
+// DLSS 5's presets: 1 faithful (our own light and colours kept: tone 0, our broad light kept whole), 2 balanced (NVIDIA's
+// own starts, half of our broad light kept), 3 strong (tone and detail 0.7, its own light). look_dlss5_preset sets one
+// (false: no such preset); look_dlss5_preset_of: the one the options match, 0 when none (custom).
+bool look_dlss5_preset(LookOptions &o, unsigned preset);
+unsigned look_dlss5_preset_of(const LookOptions &o);
+// look_preset_of: the preset the options match, also while the sun is off (what it comes back with), 0 when none (custom).
 constexpr unsigned LookPresets = 4, LookPresetOff = 5;
 bool look_preset(LookOptions &o, unsigned preset);
 unsigned look_preset_of(const LookOptions &o);

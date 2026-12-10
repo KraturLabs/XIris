@@ -22,6 +22,8 @@ $tests = @(
     @{ Name = 'driver keys'; Run = "$bin\driver-keys-tests.exe" },
     @{ Name = 'sun and moon clock'; Run = "$bin\celestial-time-tests.exe" },
     @{ Name = 'game clock'; Run = "$bin\game-time-tests.exe" },
+    @{ Name = 'effect lights'; Run = "$bin\effect-lights-tests.exe" },
+    @{ Name = 'effect kinds'; Run = "$bin\effect-kinds-tests.exe" },
     @{ Name = 'sun casters'; Run = "$bin\sun-casters-tests.exe" },
     @{ Name = 'shadow map axes'; Run = "$bin\map-axes-tests.exe" },
     @{ Name = 'sun bodies'; Run = "$bin\sun-bodies-tests.exe" },
@@ -39,16 +41,22 @@ if ($ClientImages) {
     $tests += @{ Name = 'scene registry, without the game''s code'; Run = "$bin\m1-scene-registry-tests.exe" }
     Write-Host 'Without -ClientImages: the tests that search the game''s code are left out.'
 }
+$failed = @()
+# A test left out for want of a tool: said on a developer's PC, a failure on GitHub (CI is set there). Its workflow
+# installs both tools, so a pull request cannot pass with either test not run.
+function Skip-Test([string]$Name, [string]$Tool) {
+    if ($env:CI) { $script:failed += $Name; Write-Host ('COULD NOT RUN {0}: {1} is missing' -f $Name, $Tool) -ForegroundColor Red }
+    else { Write-Host ('Without {0}: the {1} test is left out.' -f $Tool, $Name) }
+}
 # The shader translator's test assembles its programs with D3DX (d3dx9_43.dll, the old DirectX runtime).
 if (Test-Path "$env:WINDIR\SysWOW64\d3dx9_43.dll") { $tests += @{ Name = 'shader translator'; Run = (Join-Path $repo 'build\sm1test\RelWithDebInfo\sm1test.exe') } }
-else { Write-Host 'Without d3dx9_43.dll: the shader translator test is left out.' }
+else { Skip-Test 'shader translator' 'd3dx9_43.dll' }
 # The Windower add-on's test is Lua, as the add-on is (Windower runs LuaJIT).
 if (Get-Command luajit -ErrorAction SilentlyContinue) { $tests += @{ Name = 'Windower add-on'; Run = 'luajit'; With = , (Join-Path $repo 'tests\xiris-windower-addon-test.lua') } }
-else { Write-Host 'Without luajit: the Windower add-on''s test is left out.' }
+else { Skip-Test 'Windower add-on' 'luajit' }
 if (-not $NoHelper) {
     $tests += @{ Name = 'helper'; Run = "$bin\look-helper-tests.exe"; With = "$bin\xiris-helper.exe", '--debug' }
 }
-$failed = @()
 Push-Location $repo
 try {
     foreach ($t in $tests) {
@@ -66,6 +74,6 @@ try {
         } else { Write-Host ('passed {0}: {1}' -f $t.Name, ($out | Select-Object -Last 1)) }
     }
 } finally { Pop-Location }
-if ($failed) { Write-Host ('{0} of {1} failed: {2}' -f $failed.Count, $tests.Count, ($failed -join '; ')) -ForegroundColor Red }
+if ($failed) { Write-Host ('{0} failed or could not run ({1} tests listed): {2}' -f $failed.Count, $tests.Count, ($failed -join '; ')) -ForegroundColor Red }
 else { Write-Host ('All {0} passed.' -f $tests.Count) -ForegroundColor Green }
 exit $failed.Count

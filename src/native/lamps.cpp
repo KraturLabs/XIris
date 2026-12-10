@@ -516,11 +516,14 @@ int32_t LampRegistry::list(uintptr_t root,uint32_t tag,uint32_t folder,uint32_t 
         LampFlame &f=flames_[i];
         if(f.shown==shown && f.sheet==sheet && f.at.x==at.x && f.at.y==at.y && f.at.z==at.z) {
             if(glow!=GlowLamp && f.glow!=glow) { f.glow=glow;++flames_version_; }   // (first met as the game ran it, then read whole)
+            // (recalled from an earlier session without its names, then met in its part's file: its names now)
+            if(f.folder==fourcc("lrnd") && folder!=f.folder) { f.tag=tag;f.folder=folder;f.lamp=flame_is_lamp(shown,sheet,folder);++flames_version_; }
             return int32_t(i);
         }
     }
     LampFlame f;
     f.id=++next_flame_;f.root=root;f.tag=tag;f.folder=folder;f.shown=shown;f.sheet=sheet;f.switched=switched;f.at=at;f.glow=glow;
+    f.lamp=flame_is_lamp(shown,sheet,folder);
     flames_.push_back(f);++flames_version_;
     return int32_t(flames_.size()-1);
 }

@@ -3,6 +3,7 @@
 #include "look_link.hpp"
 #include "owned_actor_renderer.hpp"
 #include "rt_pack.hpp"
+#include "../rtworker/mirror.hpp"
 #include <algorithm>
 #include <cstring>
 
@@ -31,6 +32,9 @@ void SunBodyPool::drop_pool(Renderer &r) {
     ledger_.forget();
     if (pool_)
         r.release_later(pool_.Detach());
+    if (mirror_)
+        r.release_later(mirror_.Detach());
+    rows_.clear();
     if (handle_)
         CloseHandle(handle_);
     handle_ = nullptr;
@@ -43,7 +47,8 @@ void SunBodyPool::release(Renderer &r) {
     failed_ = false;
 }
 
-// A new link's pool (the old one goes once the GPU is past it): a shared buffer the helper opens by its name.
+// A new link's pool (the old one goes once the GPU is past it): a shared buffer the helper opens by its name. Under Wine
+// our own buffer, and the helper opens its mirror (mirror.hpp), into which each frame's written rows are copied.
 bool SunBodyPool::make(Renderer &r, LookLink &link) {
     release(r);
     link_ = link.serial();
@@ -56,14 +61,23 @@ bool SunBodyPool::make(Renderer &r, LookLink &link) {
     d.SampleDesc.Count = 1;
     d.Layout = D3D12_TEXTURE_LAYOUT_ROW_MAJOR;
     const D3D12_HEAP_PROPERTIES heap{D3D12_HEAP_TYPE_DEFAULT};
-    HRESULT hr = r.dev->CreateCommittedResource(&heap, D3D12_HEAP_FLAG_SHARED, &d, D3D12_RESOURCE_STATE_COMMON, nullptr, IID_PPV_ARGS(&pool_));
+    const bool mirrored = link.cpu_fences();
+    HRESULT hr = r.dev->CreateCommittedResource(&heap, mirrored ? D3D12_HEAP_FLAG_NONE : D3D12_HEAP_FLAG_SHARED, &d,
+                                                D3D12_RESOURCE_STATE_COMMON, nullptr, IID_PPV_ARGS(&pool_));
+    uint32_t width = 0, height = 0;
+    mirror::size(kSunBodyPoolBytes, width, height);
+    if (SUCCEEDED(hr) && mirrored)
+        hr = mirror::make(r.dev, width, height, D3D12_RESOURCE_STATE_COMMON, IID_PPV_ARGS(&mirror_));
     wchar_t name[128];
     look::object_name(name, link.mapping(), L"bodies", ++counter);
     if (SUCCEEDED(hr))
-        hr = r.dev->CreateSharedHandle(pool_.Get(), nullptr, GENERIC_ALL, name, &handle_);
+        hr = r.dev->CreateSharedHandle(mirrored ? mirror_.Get() : pool_.Get(), nullptr, GENERIC_ALL, name, &handle_);
+    rows_.assign(mirrored ? height : 0, false);
     if (FAILED(hr)) {
         if (pool_)
             r.release_later(pool_.Detach());
+        if (mirror_)
+            r.release_later(mirror_.Detach());
         failed_ = true;   // for this link: no bodies cast, and no retry every frame
         log("native: sun: characters cannot cast: the bodies' pool could not be made (0x%08X)", unsigned(hr));
         return false;
@@ -182,14 +196,17 @@ struct SunBodyPool::Sink {
         r.list->CopyBufferRegion(pool.pool_.Get(), at, up.res, up.offset, bytes);
         std::swap(b.Transition.StateBefore, b.Transition.StateAfter);
         r.list->ResourceBarrier(1, &b);
+        mirror::mark(pool.rows_, mirror::row_texels * 4, at, bytes);
         return true;
     }
     void copy(uint32_t i, uint32_t at) {
         const SunBodySource &b = pool.sources_[i];
+        mirror::mark(pool.rows_, mirror::row_texels * 4, at, b.bytes);
         pool.copies_.push_back({b.buffer, b.offset, at, b.bytes, b.state});
     }
     void cast(uint32_t i, uint32_t positions, uint32_t indices, uint32_t index_count) {
         const SunBodySource &b = pool.sources_[i];
+        pool.cast_.push_back({b.actor, b.position});
         slot.body[slot.bodies++] = {uint32_t(b.key), positions, b.bytes / 12, indices, index_count,
                                     (sun_body_fade(b.alpha) & 255) | pool.colour(b) << 8};
     }
@@ -203,6 +220,7 @@ void SunBodyPool::frame(Renderer &r, LookLink &link, OwnedActorRenderer &actors,
     ++stats_.frames;
     slot.bodies_pool = 0;
     slot.bodies = slot.bodies_left = 0;
+    cast_.clear();
     if (link.serial() != link_)
         make(r, link);
     if (!failed_ && pool_ && link.bodies_refused(serial_)) {   // the helper could not open it: no work for this link
@@ -246,6 +264,14 @@ void SunBodyPool::frame(Renderer &r, LookLink &link, OwnedActorRenderer &actors,
             for (D3D12_RESOURCE_BARRIER &b : barriers_)   // the pool back to common, as the helper takes it
                 std::swap(b.Transition.StateBefore, b.Transition.StateAfter);
             r.list->ResourceBarrier(UINT(barriers_.size()), barriers_.data());
+        }
+        if (mirror_) {   // under Wine: this frame's written rows into the mirror, before the hand-off's inputs too
+            r.ensure_open();
+            D3D12_RESOURCE_BARRIER b = transition(mirror_.Get(), D3D12_RESOURCE_STATE_COMMON, D3D12_RESOURCE_STATE_COPY_DEST);
+            r.list->ResourceBarrier(1, &b);
+            mirror::copy_rows(r.list, mirror_.Get(), pool_.Get(), rows_, true);
+            std::swap(b.Transition.StateBefore, b.Transition.StateAfter);
+            r.list->ResourceBarrier(1, &b);
         }
         sources_.clear();   // nothing of this frame's bodies kept past the cut
         ins_.clear();

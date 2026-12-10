@@ -89,8 +89,9 @@ bool MaterialFile::read(const std::vector<uint8_t> &b) {
     if (b.size() < 20 || std::memcmp(b.data(), "VMAT", 4) || u32(b, 4) != 1)
         return false;
     width = u32(b, 8), height = u32(b, 12), levels = u32(b, 16);
-    if (!levels || levels > 16 || width % 4 || height % 4 || !width || !height || (width >> (levels - 1)) < 4 ||
-        (height >> (levels - 1)) < 4)
+    // (16384 a side at most, Direct3D 12's own limit: 65536 x 65536 makes a level's size wrap to 0 in the 32-bit game.)
+    if (!levels || levels > 16 || width % 4 || height % 4 || !width || !height || width > 16384 || height > 16384 ||
+        (width >> (levels - 1)) < 4 || (height >> (levels - 1)) < 4)
         return false;
     chain = 0;
     for (uint32_t l = 0; l < levels; ++l)

@@ -23,7 +23,7 @@ may run at the same time; two builds of one folder share its `build` folder and 
 ## Packaging
 
 ```powershell
-scripts\Package.ps1 -Version 1.0.13 -ShaderCache <folder>\shader-cache.bin
+scripts\Package.ps1 -Version 1.0.14 -ShaderCache <folder>\shader-cache.bin
 ```
 
 This makes the download in `build\package` from the last build and a clean checkout. It needs the DLSS SDK and AMD's SDK.
@@ -31,7 +31,7 @@ This makes the download in `build\package` from the last build and a clean check
 `-ShaderCache` is the `shader-cache.bin` the download carries beside `d3d8.dll`. The renderer writes that file beside
 `d3d8.dll` as it compiles each shader for the first time, which holds the game for a moment, and reads it at every later
 start. Fill it with this build: copy the build into a game folder with no `shader-cache.bin`, play a few zones with the
-Quality Preset at Off and then at High, and close the game. Shaders it did not meet still compile once on a player's PC,
+Lighting at Off and then at Ray Tracing with the Quality Preset at High, and close the game. Shaders it did not meet still compile once on a player's PC,
 as before.
 
 ## Tests
@@ -48,6 +48,8 @@ add-on's test (`tests\xiris-windower-addon-test.lua`) where `luajit` is on the p
 
 GitHub runs `scripts\Test.ps1 -NoHelper` on every pull request (`.github\workflows\tests.yml`). Its machine has no
 graphics card and no game, so the helper's test and the tests that search the game's code run on a developer's PC only.
+The workflow installs the old DirectX runtime and LuaJIT first, and there a test left out for want of either counts as
+failed, so the shader translator's and the Windower add-on's tests run on every pull request.
 
 ## Layout
 

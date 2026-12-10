@@ -3,19 +3,17 @@
 #include "scenery_assets.hpp"
 #include "zone_environment.hpp"
 #include "scene_view_query.hpp"
+#include "water_map.hpp"
 #include "actor_view_fade.hpp"
 #include <atomic>
 #include <cmath>
 #include <memory>
 #include <string>
 #include <unordered_map>
-#if defined(XI12_ACTOR_HANDOFF) || defined(XI12_TEST_ACTOR_ANIMATION)
 #include "owned_actor_animation.hpp"
 #include "owned_actor_assets.hpp"
 #include "owned_actor_deformation.hpp"
 #include "owned_actor_materials.hpp"
-#define XI12_SCENE_ACTOR_POSE 1
-#endif
 
 namespace xi12::native {
 struct SharedActorPose;
@@ -58,7 +56,6 @@ struct SceneObject {
     uint16_t native_hide_word = 0; // the game's hidden word; every reader tests all of it
     bool empty_interaction = false;
     bool interaction_proxy = false;
-#ifdef XI12_SCENE_ACTOR_POSE
     mutable ActorViewFadeState view_fade;
     std::unique_ptr<OwnedActorAnimation> owned_animation;
     std::shared_ptr<scene::PoseData> owned_pose;
@@ -77,6 +74,9 @@ struct SceneObject {
     uintptr_t owned_pose_model = 0;
     uintptr_t owned_assets_model = 0;
     uint64_t owned_assets_owner = 0, owned_assets_revision = 0;
+    // The last asset capture refused for what the model's own data holds: what was asked for, and at which actor tick.
+    uintptr_t refused_assets_model = 0;
+    uint64_t refused_assets_owner = 0, refused_assets_revision = 0, refused_assets_tick = 0;
     uint64_t owned_pose_frame = UINT64_MAX, owned_pose_tick = UINT64_MAX;
     uint64_t lamp_caster_frame = UINT64_MAX; // the last frame a light asked for this body as a caster
     uint64_t actor_ticks = 0, last_native_scene_tick = 0, actorless_ticks = 0;
@@ -111,7 +111,6 @@ struct SceneObject {
     bool draw_probe_drew = false, draw_probe_covered = false;
     std::vector<float> draw_probe_previous;
     std::string mount_probe_last; // mount_probe: this record's state at its last line
-#endif
 #endif
     bool world_space_geometry = false;
     uint64_t seen = 0, transform_frame = 0, pose_frame = 0, game_draw_frame = UINT64_MAX, model_visit_frame = UINT64_MAX;
@@ -284,7 +283,9 @@ struct SceneRegistry {
     SceneryInputLayout input_layout{};
     SceneViewLayout view_layout{};
     SceneViewGrid view_grid{};
-    bool view_requested=false, view_ready=false, view_compare=false;
+    // The zone's water from above (water_map.hpp), made with each collision snapshot; its generation tells a new one.
+    WaterMap water_map{}; uint64_t water_generation=0;
+    bool view_requested=false, view_ready=false;
 #ifdef XI12_SCENE_DEBUG
     // outside-keep.flag beside the DLL (inspection build): a piece wholly outside a view is not counted as decided, so
     // the game draws it itself; toggled at a fixed camera, two pictures show whether that rule ever hides pixels.
@@ -293,7 +294,6 @@ struct SceneRegistry {
     bool view_distance_only=false;   // ride zones: no camera-list grid; our view selects by distance like the game
     bool view_has_lists=false;
     bool view_error_logged=false;
-    std::wstring view_compare_path;
     float view_distance_scale=0, view_general_distance=0;
     uintptr_t view_native_list=0;
     DirectX::XMFLOAT3 view_native_eye{};
@@ -304,25 +304,27 @@ struct SceneRegistry {
     mutable uintptr_t view_list_found=0;
     mutable uint64_t view_lists_missed[3]{};
     bool view_eye_ready[2]{};
-    uint64_t view_compare_frame=UINT64_MAX;
     uint64_t view_audit_frame=UINT64_MAX;
+#ifdef XI12_SCENE_DEBUG
+    bool view_compare=false;
+    std::wstring view_compare_path;
+    uint64_t view_compare_frame=UINT64_MAX;
     uintptr_t view_compare_list=UINTPTR_MAX;
     DirectX::XMFLOAT3 view_compare_eye{};
     std::vector<uint8_t> view_native_drawn;
-#ifdef XI12_SCENE_DEBUG
     std::vector<uint8_t> view_native_visited;
     void compare_native_instance(uintptr_t placement);
-#endif
     std::vector<uint8_t> view_native_fallback;
+#endif
     // Pieces each owned view decided this frame: drawn, or found wholly outside the view (no pixels either way).
     mutable std::vector<uint8_t> view_owned_drawn;
     mutable std::vector<uint8_t> view_eye_drawn[2];
 #ifdef XI12_SCENE_DEBUG
     mutable std::vector<uint8_t> view_owned_stage;
     void record_view_stage(const SceneObject &object, uint8_t stage) const;
-#endif
     uint32_t view_native_instances=0,view_native_api_visits=0;
     mutable uint32_t view_owned_selection_visits=0;
+#endif
     class LampRegistry *lamps=nullptr;
     // A piece holding a zone lamp whose flame, glow or crystal the game is running (seen this frame or the one before) is
     // admitted though the camera's list leaves it out, by the distance rule alone, while lamp_pieces is set (Device: look's
@@ -382,12 +384,9 @@ struct SceneRegistry {
     ActorServerHide actor_hide{};
     SceneMountLink mount_link{};
     uintptr_t empty_interaction_vtable = 0;
-#ifdef XI12_SCENE_ACTOR_POSE
-    bool capture_actor_pose = false, schedule_actor_pose = false;
+    bool schedule_actor_pose = false;
     bool actor_consumers = false, actor_eye_consumer = false;
     bool actor_gpu_skin = false;
-    bool actor_local_caster = false, actor_remote_caster = false, actor_npc_caster = false;
-    uintptr_t actor_local_entity = 0;
     bool actor_background_consumer(const SceneObject &o) const;
     // A light asks for a body as a shadow caster for this frame and the next (outside the game camera, eyes and sun
     // off): it is then posed, deformed and published like any other background consumer. Nothing asks yet.
@@ -396,10 +395,12 @@ struct SceneRegistry {
     uint32_t lamp_caster_test = 0; // inspection command lamp-caster: this entity is requested every frame
 #endif
     unsigned share_actor_pose = 0; // 0 off, 1 share, 2 independently audit native publication
-    bool invisible_eye_body = false;
-    // Publication eligibility only: logical hide state and main/shadow admission stay original.
+    // Our copies draw a body the game shows see-through for Invisible (issue 98), in the main view and the eyes, at the
+    // strength the game's own draw takes (owned_actor_alpha). Drawing only: it stays hidden to lighting and shadows.
+    bool invisible_body = false;
+    // Publication eligibility only: logical hide state and shadow admission stay original.
     bool actor_visual_hidden(const SceneObject &o) const {
-        return o.hidden && !(invisible_eye_body && o.invisible && !o.selection_hidden &&
+        return o.hidden && !(invisible_body && o.invisible && !o.selection_hidden &&
             !(o.native_hide_known ? o.native_hidden : o.base_hidden));
     }
     bool vr_keep_unloaded_characters = false;
@@ -418,7 +419,6 @@ struct SceneRegistry {
     // read at the draw step for the head-look easing. Null keeps the update-time head-look (one draw step late).
     float (__cdecl *actor_frame_steps)() = nullptr;
     uint64_t actor_look_steps = 0;
-#endif
     WorldCasterLayout layout{};
     TransportCasterLayout transport{};
     RigidModelLayout rigid{};
@@ -436,7 +436,6 @@ struct SceneRegistry {
     void move_placement(SceneObject &o, uintptr_t placement);   // a moving-zone piece re-placed with this frame's matrix
     void place_bounds(SceneObject &o);
     uint64_t moving_reread = 0;
-    uint64_t moving_layout = 0; unsigned moving_active = 0;   // changes whenever the active moving pieces change identity or number
     int64_t moving_ticks = 0, moving_ticks_max = 0; unsigned moving_frames = 0;   // the pass's cost, logged every 600 ride frames
     uintptr_t renderer = 0;
     uint64_t epoch = 0, next_generation = 0, frame = 0, snapshot = 0;
@@ -460,7 +459,6 @@ struct SceneRegistry {
     std::vector<uintptr_t> toggled, areas;  // marker pieces; distinct area producers of the zone
     std::vector<uint64_t> transient;        // transport keys seen last frame
     SceneGrid grid;
-    CasterBounds static_bounds{}; bool static_bounds_any = false;
     float max_own_distance = 0;             // largest own view distance among grid pieces (squared, unscaled)
     uint32_t state_key = 0; bool state_key_ready = false, grid_view_ready = false;  // scene_state_passes at the last full pass
     uint64_t grid_epoch = UINT64_MAX, full_passes = 0, full_frame = UINT64_MAX;
@@ -502,10 +500,11 @@ struct SceneRegistry {
     // begin() with a fault in reading the game's memory caught: false, and the scene dropped (read anew next frame).
     bool begin_guarded(const ZoneLight *light, uint64_t current_frame);
     unsigned read_faults = 0;
+    unsigned read_run = 0;        // faults in a row (begin_guarded waits longer after each)
+    uint64_t read_retry = 0;      // the frame the scene is next read at
     const char *init_actors(ClientText text);
     void reset_entity(uintptr_t entity);
     void resource_retired(uintptr_t actor);
-#ifdef XI12_SCENE_ACTOR_POSE
     void actor_scene_begin(float delta);
     void actor_scene_end();
     void actor_native_pose(uintptr_t actor, uint32_t wrapper);
@@ -532,17 +531,15 @@ struct SceneRegistry {
     // Null when every input an owned body draw needs is current this tick;
     // otherwise the first failing stage in plain words (census/diagnostics).
     const char *actor_cause(const SceneObject &object) const;
-    void actor_assets_refused(uintptr_t actor, const char *cause);
-#endif
-#if defined(XI12_SCENE_DEBUG) || defined(XI12_SCENE_INSPECTOR)
-    void begin_inspection(const ZoneLight *light, uint64_t current_frame);
+    // `model` (not 0): refused for what the model's own data holds, so the same model with the same owner and revision
+    // is not needed again for 30 of the actor's ticks (a refusal that was only passing is asked for again every tick).
+    void actor_assets_refused(uintptr_t actor, const char *cause, uintptr_t model = 0, uint64_t owner = 0, uint64_t revision = 0);
+#ifdef XI12_SCENE_DEBUG
     void finish();
     void model_visit(uintptr_t actor);
     void actor_drawn(uintptr_t actor);
     void actor_interaction_proxy(uintptr_t actor);
-#ifdef XI12_SCENE_DEBUG
     void observe_draw(VertexBuffer8 *buffer, const D3DMATRIX &world);
-#endif
     void actor_geometry(uintptr_t actor, uintptr_t model, std::shared_ptr<SceneGeometry> geometry, uint64_t material);
     void dump(const std::wstring &path) const;
 #endif
@@ -559,15 +556,16 @@ struct SceneRegistry {
     // squared distance from its view origin within which the game draws it (FLT_MAX: none). The sun's cut-outs fade
     // toward it.
     bool view_admits_distance(const SceneObject &object, const DirectX::XMFLOAT3 &eye, float &limit_squared) const;
+#ifdef XI12_SCENE_DEBUG
     void compare_view();
     void compare_native_draw(uintptr_t placement, bool fallback=false);
+#endif
     void record_view_selection(const SceneObject &object, unsigned view) const;
     bool selected_for_view(const SceneObject &object, unsigned view) const;
     // The flat and eye lamp lists of a placement from its four lamp slots (once a frame per lit piece).
     void resolve_lights(SceneObject &object, uintptr_t placement);
 private:
     friend class ActorHandoff;
-    template<bool Inspection> void begin_impl(const ZoneLight *light, uint64_t current_frame);
     SceneObject *actor_record(uintptr_t actor);
     SceneObject &observe_actor(uintptr_t entity);
     SceneObject &observe_mount(uintptr_t entity, uintptr_t mount);
@@ -577,12 +575,10 @@ private:
     // The record for an update of a roster entity's body or of its linked mount; null for every other actor.
     SceneObject *admitted_actor(uintptr_t actor);
     void scan_actors();
-#ifdef XI12_SCENE_ACTOR_POSE
     void deform_actor_snapshot(SceneObject &object);
     void step_actor_cloth(SceneObject &object);
 #ifdef XI12_SCENE_DEBUG
     bool measure_actor_parity(SceneObject &object, OwnedActorParity &parity) const;
-#endif
 #endif
     SceneObject *placement(SceneFamily family, uintptr_t placement, bool active);
     SceneObject &read_placement(SceneFamily family, uintptr_t placement);

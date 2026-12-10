@@ -60,9 +60,7 @@ bool look_reback(Image *img, UINT w, UINT h) {
     look_track(img);
     motion_fresh_="the world picture changed size";
     dirty_=DIRTY_ALL; memset(last_srvs_,0,sizeof last_srvs_);
-#ifdef XI12_ACTOR_HANDOFF
     fade_targets_.clear(); glow_targets_.clear(); actor_refraction_targets_.clear();   // keyed by size
-#endif
     screen_visibility_jump(r_.frame);   // no visibility answer from before the new size is served
     return true;
 }
@@ -143,12 +141,10 @@ void install_look_hooks() {
     }
     if (look_copy_ready_) log("native: look: final copy found; our cut is ready");
     else log("native: look: %s; today's path retained",look_unavailable_);
-#ifdef XI12_ACTOR_HANDOFF
     if (look_copy_ready_)
         look_names_ready_=vr_names_.init_scope(this,names_pass);
     if (look_names_ready_ && vr_names_.init_anchors(name_anchor))   // (frame generation: each name's place)
         log("native: look: the names' places found; made frames move each name with its own");
-#endif
 }
 void remove_look_hooks() {
     if (look_copy_patch_.site) game::write_code(look_copy_patch_.site,look_copy_patch_.saved.data(),look_copy_patch_.size);
@@ -183,7 +179,7 @@ bool look_copy_draw(D3DPRIMITIVETYPE type,UINT prims,const void *data,UINT strid
         if (look_used_.look && world_depth_) motion_frame();   // the world picture is complete here
         helper_handed_=helper_between_shown_=helper_between_made_=framegen_cut_=false; framegen_count_=0;
         if (look_used_.look && look_used_.helper) helper_round_trip();   // out to the helper and back
-        if (look_used_.look && (look_used_.resize || (look_used_.names_after && names_drawn_) || motion_view_srv_.ptr || look_used_.helper || look_used_.cel_outline>0.f || look_used_.cel_shade>0.f))
+        if (look_used_.look && (look_used_.resize || (look_used_.names_after && names_drawn_) || body_drawn_ || motion_view_srv_.ptr || look_used_.helper || look_used_.cel_outline>0.f || look_used_.cel_shade>0.f))
             through_w=make_window_image();
         if (through_w) ++look_final_copies_;
     } else if (after_final_copy_ && window_image_ready_ && src==world_picture_ && rt_->img!=backbuffer_->img &&
@@ -244,8 +240,10 @@ bool make_window_image() {
     const UINT source_h=helper_handed_ ? helper_result_[1] : world_picture_->real_height();
     LookPasses::Outline outline{};
     const bool outlined=!motion_view_srv_.ptr && cel_inputs(outline);
+    D3D12_CPU_DESCRIPTOR_HANDLE body_view{};
+    const D3D12_CPU_DESCRIPTOR_HANDLE *body=motion_view_srv_.ptr ? nullptr : body_layer_view(body_view);
     look_passes_.window(out.rtv_handle(this,0),w,h,world,source_w,source_h,layer ? &names : nullptr,look_used_.resize!=0,nullptr,
-        motion_view_srv_.ptr ? 0.f : look_used_.sharpen,nullptr,nullptr,outlined ? &outline : nullptr);   // (not a check view)
+        motion_view_srv_.ptr ? 0.f : look_used_.sharpen,nullptr,nullptr,outlined ? &outline : nullptr,body);   // (not a check view)
     if (r_.frame_times) { r_.ensure_open(); r_.frame_times->gpu_mark(r_.list,FrameTimes::WindowEnd); }
     if (helper_handed_) r_.transition(helper_out,helper_out_state,D3D12_RESOURCE_STATE_COMMON);
     invalidate_owned_state();
@@ -329,6 +327,36 @@ bool begin_names_layer() {
     return true;
 }
 
+// An Invisible body's layer (Device::draw_actor_faded over the light): the window's size, cleared at the body's first
+// draw of the frame; the window pass frosts the picture under it, then lays it over, under the names.
+Microsoft::WRL::ComPtr<IDirect3DTexture8> body_layer_;
+SceneryTarget body_target_{};
+bool body_drawn_=false;
+bool open_body_layer() {
+    if (body_drawn_) return true;
+    const UINT w=backbuffer_->width(), h=backbuffer_->height();
+    if (!distortion_texture(body_layer_,w,h,D3DFMT_A8R8G8B8)) return false;
+    Image &layer=static_cast<Texture8 *>(body_layer_.Get())->img;
+    flush_ui();
+    r_.ensure_open();
+    r_.transition(layer.res,layer.state,D3D12_RESOURCE_STATE_RENDER_TARGET);
+    const float clear[4]{};
+    r_.list->ClearRenderTargetView(layer.rtv_handle(this,0),clear,0,nullptr);
+    body_target_.width=w; body_target_.height=h;
+    body_target_.color=DXGI_FORMAT_B8G8R8A8_UNORM; body_target_.depth=DXGI_FORMAT_UNKNOWN;
+    body_target_.rtv=layer.rtv_handle(this,0); body_target_.dsv={};
+    body_drawn_=true;
+    return true;
+}
+// This frame's body layer, ready to be read (nullptr: none).
+const D3D12_CPU_DESCRIPTOR_HANDLE *body_layer_view(D3D12_CPU_DESCRIPTOR_HANDLE &view) {
+    if (!body_drawn_ || !body_layer_) return nullptr;
+    Image &layer=static_cast<Texture8 *>(body_layer_.Get())->img;
+    r_.transition(layer.res,layer.state,D3D12_RESOURCE_STATE_PIXEL_SHADER_RESOURCE);
+    view=r_.srv_cpu.at(layer.srv);
+    return &view;
+}
+
 // ---- once per frame, at Present ---------------------------------------------------------------------------------
 void look_frame_end() {
     if (const LookOptions before=look_; look_settings_poll(look_)) {
@@ -360,9 +388,6 @@ void look_frame_end() {
     r_.sync_interval=look_.vsync && !stereo_.mode && !stereo_.producer.configured() ? 1 : 0;
     if ((look_.detail!=0)!=detail_asked_) set_scenery_detail(look_.detail!=0);
     if (scenery_) scenery_->registry.full_detail=look_.detail!=0;
-#ifndef XI12_SCENE_DEBUG
-    if (inspection_) inspection_->registry.full_detail=look_.detail!=0;   // the normal build's inspection view: its own registry
-#endif
     // VR eyes configured: the look is drawn in the headset's eyes (look_eyes.inl), never through the flat cut (the eye
     // recipes own the game's final copy); the flat window's own parts (its size, the names after its copy) stay off.
     // The headset's own DLSS goes in before the rules that follow from DLSS (the helper and motion with it).
@@ -372,8 +397,9 @@ void look_frame_end() {
     chosen.framegen_by=framegen_maker_for(look_.framegen_by);   // (frame generation's maker, the same way)
     const unsigned features=r_.look_link.sun_features();
     if (features) chosen.sun_maps=(features & look::SunMaps) && (chosen.sun_maps || !(features & look::SunRays));
+    look_always_on(chosen);
     if (vr && chosen.look) chosen.dlss=chosen.vr_dlss;
-    // Path tracing's own DLSS mode (flat), where path tracing will run with it: also with the DLSS tab off.
+    // Path tracing's upscaling mode (flat), where path tracing will run with it: Quality with the Upscaling tab off (an ini).
     else if (const uint32_t traced=look_traced_dlss(chosen)) chosen.dlss=traced;
     // A card that cannot run the upscaler in use (DLSS there, or FSR without AMD's files): none, whatever the mode chosen
     // (else an upscaling mode drew the picture smaller and only stretched it back, and in the headset the eyes' step stayed shut).
@@ -524,7 +550,7 @@ void look_frame_end() {
             if (machine!=look_machine_) { look_machine_=machine; log("native: look: this machine: %s",machine.c_str()); }
         }
     }
-    final_copy_seen_=after_final_copy_=names_drawn_=window_image_ready_=false;
+    final_copy_seen_=after_final_copy_=names_drawn_=body_drawn_=window_image_ready_=false;
     framegen_layers_live_=false; framegen_menu_=nullptr; framegen_layers_off_="the game's copy was not seen";
     name_anchors_before_.swap(name_anchors_); name_anchors_.clear();
     helper_between_made_=false;   // (made at a frame's hand-off, shown at its Present: never carried to the next frame)
@@ -537,8 +563,8 @@ void look_reset() {
     world_group_.clear(); world_picture_=world_depth_=nullptr;
     if (look_fallback_) log("native: look: Reset; the earlier fallback (%s) is lifted",look_fallback_);
     look_fallback_=nullptr; look_depth_warned_=false;
-    window_image_.Reset(); names_layer_.Reset(); names_depth_.destroy(this); proxy_depth_.destroy(this); names_failed_=false; proxy_stale_=true; proxy_why_=0;
-    final_copy_seen_=after_final_copy_=names_drawn_=window_image_ready_=names_scope_=false;
+    window_image_.Reset(); names_layer_.Reset(); body_layer_.Reset(); names_depth_.destroy(this); invisible_depth_.destroy(this); proxy_depth_.destroy(this); names_failed_=false; proxy_stale_=true; proxy_why_=0;
+    final_copy_seen_=after_final_copy_=names_drawn_=body_drawn_=window_image_ready_=names_scope_=false;
     framegen_layers_live_=false; framegen_menu_=nullptr; name_anchors_.clear(); name_anchors_before_.clear();
     if (independent_view_target_==&names_target_) independent_view_target_=nullptr;
     motion_reset();

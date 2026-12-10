@@ -5,17 +5,14 @@
 #include <cstdio>
 
 namespace xi12::native {
-class DirectionalShadows;
 struct MotionSink;
 struct SceneryTarget {
     unsigned width=0,height=0;
     DXGI_FORMAT color=DXGI_FORMAT_UNKNOWN,depth=DXGI_FORMAT_UNKNOWN;
     D3D12_CPU_DESCRIPTOR_HANDLE rtv{},dsv{};
-    unsigned view_id=0; // main, left, right, global shadow, near shadow
-    // A sun map that already drew the merged still casters (collect_static_casters): only the rest is drawn here.
-    bool static_merged=false;
+    unsigned view_id=0; // main, left, right
     // the main view's camera shift (pixels of this target, x right, y down) and world texture bias.
-    // Zero for every other target (eyes, shadow maps, the names layer, debug views).
+    // Zero for every other target (eyes, the names layer, debug views).
     float jitter[2]{};
     float mip_bias=0;
 };
@@ -32,24 +29,15 @@ inline void add_mip_bias(D3D12_SAMPLER_DESC &s,float bias) {
 inline void add_aniso(D3D12_SAMPLER_DESC &s,bool on) {
     if(on && s.MaxLOD>s.MinLOD) s.Filter=D3D12_FILTER_ANISOTROPIC, s.MaxAnisotropy=16;
 }
-// Still sun-shadow casters merged into one world-space triangle list; after them (from index moving_first) the
-// moving-zone pieces of the same kind, in the moving pool's own space (drawn with the zone's moving matrix).
-struct StaticCasterMesh {
-    std::vector<DirectX::XMFLOAT3> positions;
-    std::vector<uint32_t> indices;
-    unsigned pieces=0;
-    uint32_t moving_first=0; unsigned moving_pieces=0;
-};
 // Common color consumer. Cameras/overlays/observation are not part of this class.
 class SceneryRenderer {
 public:
     void init(Device &device, Renderer &renderer) { device_ = &device; r_ = &renderer; }
     void shutdown();
     bool render(const SceneRegistry &scene, Image &color, Image &depth, const DirectX::XMFLOAT4X4 &view_projection,
-        const DirectX::XMFLOAT3 &eye, const ZoneLight *light, const DirectX::XMFLOAT4X4 &view, const DirectionalShadows *shadows = nullptr,
-        const LookShift &shift = {});
+        const DirectX::XMFLOAT3 &eye, const ZoneLight *light, const DirectX::XMFLOAT4X4 &view, const LookShift &shift = {});
     bool render(const SceneRegistry &scene, const SceneryTarget &target, const DirectX::XMFLOAT4X4 &view_projection,
-        const DirectX::XMFLOAT3 &eye, const ZoneLight *light, const DirectX::XMFLOAT4X4 &view, const DirectionalShadows *shadows = nullptr);
+        const DirectX::XMFLOAT3 &eye, const ZoneLight *light, const DirectX::XMFLOAT4X4 &view);
     void material_state(const D3D12_SAMPLER_DESC (&samplers)[2]) { memcpy(samplers_,samplers,sizeof samplers_); }
     void fog_state(bool enabled) { fog_enabled_=enabled; }
     void fill_state(bool wireframe) { wireframe_=wireframe; }
@@ -87,6 +75,9 @@ public:
     // one.
     struct Water { float height, box[4]; };
     const std::vector<Water> &water() const { return water_; }
+    // The game's water, a trial (look_settings.hpp's `water`), with our own light: the zone's water map on our scenery
+    // (the game's paint kept under the water's level, each pixel's depth under it for path tracing's mirror).
+    void water_on(bool on) { water_on_=on; }
     // Where the game's fog ends for the piece our scenery last drew (its area's; units from the eye), for the air's
     // thickness; false before any piece, or when the game's fog was off for it.
     bool fog_range(float &end) const { end=fog_end_; return fog_seen_ok_; }
@@ -98,7 +89,7 @@ public:
     // 16x anisotropic filtering of the pieces' textures in the colour passes (look_settings.hpp's aniso; set with
     // material_state each frame).
     void aniso(bool on) { aniso_=on; }
-    // `fixed`: the zone's light is not the sun or moon and is kept as the game draws it (lamps_indoors): no piece takes it
+    // `fixed`: the zone's light is not the sun or moon and is kept as the game draws it (sun_fixed_kept_): no piece takes it
     // as our sun (none receives it: nothing to trace), while the pieces still write the lamp surface.
     // `areas`: the zone's light is a fixed one under the game's own sky (Al'Taieu): every piece's own directional light is
     // that sun's share, so an area's own light (the sea floor's) keeps its colour and takes the zone's shadows.
@@ -144,6 +135,9 @@ public:
         // kept there (the indoor dial), the check view.
         float closed_edge=0,closed_light=1;
         float closed_view=0;
+        // Path tracing reads the relief's share of the meters' light from the lamp surface (scenery_renderer.cpp's
+        // relief_marked).
+        bool relief=false;
     };
     void bounce(const Bounce *b) { bounce_on_=b!=nullptr; if(b) bounce_=*b; }
     // What bounce() last set (VR: the frame's meters, kept for both eyes' draws).
@@ -161,32 +155,12 @@ public:
     D3D12_SAMPLER_DESC base_sampler(bool clamp,float mip_bias,bool filtered=true) const;   // filtered: with aniso
     bool covers(const SceneRegistry &scene, const SceneObject &object) const;
     bool covers_eye(const SceneRegistry &scene, const SceneObject &object) const;
-    bool extend_bounds(const SceneRegistry &scene, CasterBounds &bounds) const;
-    bool render_depth(const SceneRegistry &scene,const SceneryTarget &target,const DirectX::XMFLOAT4X4 &view_projection,
-        const DirectX::XMFLOAT3 &eye,bool wide_bias);
-    // R2's rule for the sun's shadow maps: at each full pass of the registry, the still pieces with one level of
-    // detail at every distance, no texture cut-out and no pose go into one world-space mesh, kept until the next full
-    // pass. The other still pieces are kept as the rest a merged sun map still draws piece by piece (with every
-    // moving piece). Returns false when there is nothing to merge (no grid: every frame is a full pass).
-    bool collect_static_casters(const SceneRegistry &scene,StaticCasterMesh &mesh,bool moving=true);
-    // The merged mesh is drawn by the sun maps from now on (false: every piece is drawn piece by piece again).
-    void static_casters_active(bool active) { static_active_=active; }
-    bool static_casters_current(const SceneRegistry &scene) const {
-        return static_active_ && static_scene_==&scene && static_epoch_==scene.epoch && static_passes_==scene.full_passes;
-    }
-    size_t static_rest() const { return static_rest_.members.size(); }
-    // The moving part of the merged mesh matches what the views see this frame: same full pass, and no moving piece
-    // read in full or turned on or off since (SceneRegistry::moving_layout).
-    bool moving_casters_current(const SceneRegistry &scene) const {
-        return moving_merged_ && static_casters_current(scene) && moving_layout_==scene.moving_layout;
-    }
-    size_t moving_rest() const { return moving_rest_.size(); }
 #ifdef XI12_SCENE_DEBUG
     void inspection_filter(unsigned filter) { inspection_filter_=filter; }
     // Game-only comparison view: the main view still chooses its pieces (so the game's covered draws stay suppressed),
     // but none is drawn.
     void select_main(const SceneRegistry &scene,const DirectX::XMFLOAT4X4 &view_projection,const DirectX::XMFLOAT3 &eye) {
-        bool complete=true; last_surfaces_=unsigned(select(scene,view_projection,eye,false,0,complete).size());
+        bool complete=true; last_surfaces_=unsigned(select(scene,view_projection,eye,0,complete).size());
     }
     void dump_views(FILE *file) const;
     const D3D12_SAMPLER_DESC &material_sampler(unsigned i) const {return samplers_[i];}
@@ -198,29 +172,11 @@ private:
     // in select (no map lookup per draw).
     struct Draw { const SceneObject *object; const SceneryAsset *asset; const SurfaceBuffer *buffer; unsigned surface,pose; float distance; };
     // Valid until the next select: the scratch lists are kept between calls so a view costs no allocation.
-    const std::vector<Draw> &select(const SceneRegistry &scene,const DirectX::XMFLOAT4X4 &view_projection,const DirectX::XMFLOAT3 &eye,bool depth,unsigned view_id,bool &complete,bool static_merged=false);
-    // The still pieces left out of the merged mesh, in the registry grid's cells (cell bounds of these pieces only),
-    // so a merged sun map walks them by the same view rules as every other view.
-    SceneGrid static_rest_;
-    const SceneRegistry *static_scene_=nullptr;
-    uint64_t static_epoch_=UINT64_MAX,static_passes_=UINT64_MAX;
-    bool static_active_=false;
-    // Moving-zone pieces left out of the merged mesh (cut-outs, swaying, posed, or a level of detail that changes).
-    std::vector<const SceneObject *> moving_rest_;
-    uint64_t moving_layout_=UINT64_MAX;
-    bool moving_merged_=false;
-#ifdef XI12_SCENE_DEBUG
-    // Audit of the moving part: a vertex of every 8th merged piece, in its asset's space and as merged (pool space).
-    // Each 600th shadow selection logs the largest distance between where the merged mesh puts them with this
-    // frame's moving matrix and where the piece-by-piece path would (vertex x the piece's world this frame).
-    struct MovingProbe { const SceneObject *object; DirectX::XMFLOAT3 vertex,merged; };
-    std::vector<MovingProbe> moving_probes_;
-    uint64_t moving_audits_=0;
-#endif
+    const std::vector<Draw> &select(const SceneRegistry &scene,const DirectX::XMFLOAT4X4 &view_projection,const DirectX::XMFLOAT3 &eye,unsigned view_id,bool &complete);
 #ifdef XI12_SCENE_DEBUG
     unsigned inspection_filter_=0;
     struct ViewSample {uint64_t frame=UINT64_MAX,epoch=0; unsigned lods[3]{},surfaces=0; DirectX::XMFLOAT3 eye{}; DirectX::XMFLOAT4X4 clip{}; std::vector<uintptr_t> inherited,selected,outside;};
-    std::array<ViewSample,5> views_{};
+    std::array<ViewSample,3> views_{};
     FILE *trace_=nullptr;
 #endif
     struct SurfaceBuffer {
@@ -241,7 +197,7 @@ private:
     MotionSink *motion_ = nullptr;
     void record_motion(const SceneObject &o, const Draw &draw, const SurfaceBuffer &b, unsigned bias, D3D12_CPU_DESCRIPTOR_HANDLE texture);
     Microsoft::WRL::ComPtr<ID3D12RootSignature> root_;
-    Microsoft::WRL::ComPtr<ID3DBlob> vs_, ps_,depth_vs_,depth_ps_,depth_instanced_vs_,sun_ps_;
+    Microsoft::WRL::ComPtr<ID3DBlob> vs_, ps_,sun_ps_;
     Microsoft::WRL::ComPtr<ID3DBlob> own_vs_,own_ps_;   // our own sun light's pair (null: unavailable)
     Microsoft::WRL::ComPtr<ID3DBlob> cut_ps_;           // ... and a cut-out's, writing the lamp surface (null: cut-outs write none)
     bool sun_=false,sun_cutouts_=false;           // the next render writes the sun term and its depth (sun_targets)
@@ -253,6 +209,9 @@ private:
     float night_ambient_=1,night_moon_=1;                   // darker nights (night)
     float fog_end_=0.f; bool fog_seen_ok_=false;             // where the last piece's fog ends (fog_range)
     std::vector<Water> water_;
+    // The zone's water map as a texture (SceneRegistry::water_map, by its generation), with our own light and water_on.
+    bool water_on_=false; Microsoft::WRL::ComPtr<ID3D12Resource> water_res_; UINT water_srv_=UINT_MAX; uint64_t water_generation_=UINT64_MAX;
+    bool water_upload(const SceneRegistry &scene);
     void note_water(const DirectX::XMFLOAT4X4 &world,const ScenerySurface &surface);
     DWORD fog_colour_=0;                                    // the last piece's fog colour (fog_colour)
     DWORD fog_table_[3]{}; unsigned fog_count_=0; uint64_t fog_frame_=UINT64_MAX;   // the frame's fog colours (fog_table)
@@ -269,10 +228,9 @@ private:
     bool sun_paint_=false; D3D12_CPU_DESCRIPTOR_HANDLE sun_paint_rtv_{};   // ... and the layered own colour as a sixth (sun_paint)
     const LampPoints *lamp_points_=nullptr; bool sun_lamps_marked_=false;   // (sun_lamp_points)
     bool sun_fixed_=false;                                  // (sun_targets' `fixed`)
-    float sun_fixed_light_=1.f;                             // ... and how much of that fixed light is kept (lamps_indoor_light)
+    float sun_fixed_light_=1.f;                             // ... and how much of that fixed light is kept (Cave Brightness)
     bool sun_areas_=false;                                  // (sun_targets' `areas`)
     unsigned cut_lamp_draws_=0; float cut_lamp_nearest_=FLT_MAX; DirectX::XMFLOAT3 cut_lamp_at_{};             // (take_cut_lamps)
-    std::vector<uint32_t> depth_order_;   // render_depth's casters grouped by surface buffer, pose and cut-out (scratch)
     std::unordered_map<uint64_t, Microsoft::WRL::ComPtr<ID3D12PipelineState>> pipelines_;
     std::unordered_map<const SceneryAsset *, AssetBuffers> assets_;
     uint64_t uploaded_epoch_ = UINT64_MAX;
@@ -282,9 +240,8 @@ private:
     bool fog_enabled_=false, independent_view_=false, wireframe_=false;
     unsigned last_surfaces_=0;
     bool pipeline();
-    // instanced: the depth pipeline with each caster's clip matrix in a per-instance stream (slot 2).
     // ours: a draw lit by our own sun light (with it on: not a cut-out).
-    ID3D12PipelineState *state(DXGI_FORMAT color, DXGI_FORMAT depth, const ScenerySurface &surface, bool reverse_cull, unsigned bias, bool instanced=false,bool rigid=false,bool ours=false);
+    ID3D12PipelineState *state(DXGI_FORMAT color, DXGI_FORMAT depth, const ScenerySurface &surface, bool reverse_cull, unsigned bias, bool rigid=false,bool ours=false,bool layer=false);
     const AssetBuffers *upload(const std::shared_ptr<SceneryAsset> &asset);
     std::vector<Draw> draws_, blend_;
 };

@@ -43,6 +43,11 @@ HitchScope::~HitchScope() {}
 using namespace xi12::native;
 #define CHECK(x) do { if (!(x)) { printf("FAIL line %u: %s\n",__LINE__,#x); exit(1); } ++checks; } while(0)
 unsigned checks=0;
+// Every `new` of this program is counted: what runs for each character each frame must take nothing from the heap.
+unsigned allocations=0;
+void *operator new(size_t size) { ++allocations; if (void *p=malloc(size?size:1)) return p; throw std::bad_alloc(); }
+void operator delete(void *p) noexcept { free(p); }
+void operator delete(void *p,size_t) noexcept { free(p); }
 bool __fastcall test_tint(uintptr_t,void *,D3DLIGHT8 *) { return true; }
 void *map_image(const char *path) {
     std::ifstream f(path,std::ios::binary); if (!f) return nullptr;
@@ -66,6 +71,36 @@ void *map_image(const char *path) {
     return memory;
 }
 int main(int argc,char **argv) {
+    {   // The zone's water: an object's level from its flags word, the map from above, its boxes.
+        CHECK(scene_view_water_level(0)==0.f && scene_view_water_level(0xFC00003Fu)==0.f);   // (the bits beside the level)
+        CHECK(scene_view_water_level((uint32_t(1997)&0xFFFFFu)<<6)==1997.f/256 && scene_view_water_level((uint32_t(-512)&0xFFFFFu)<<6)==-2.f);
+        CHECK(water_map_build({}).empty());
+        const auto square=[](float level) { return std::vector<SceneViewWater>{{{0,3,0},{10,3,0},{0,3,10},level},{{10,3,0},{10,3,10},{0,3,10},level}}; };
+        auto faces=square(0.f);
+        WaterMap map=water_map_build(faces);
+        CHECK(!map.empty() && map.faces==2 && map.levels==1 && map.origin_x==-2.f && map.origin_z==-2.f);
+        CHECK(map.at(5,5)==0.f && map.at(0.5f,9.5f)==0.f);                       // over the water
+        CHECK(map.at(-0.5f,5)==0.f && map.at(11.5f,5)==0.f && map.at(5,-1.5f)==0.f);   // the squares within a unit of its edge
+        CHECK(map.at(12.5f,5)==WaterMap::kNone && map.at(5,12.5f)==WaterMap::kNone && map.at(-2.5f,5)==WaterMap::kNone && map.at(500,5)==WaterMap::kNone);   // farther: none
+        for(const auto &f:square(5.f)) faces.push_back(f);                        // two levels over one place: the lower water's (+y is down)
+        map=water_map_build(faces);
+        CHECK(map.levels==2 && map.at(5,5)==5.f);
+        CHECK(water_map_build(square(0.f),8).empty());                            // wider than the limit: no map
+        {   // A level of 0 beside water with a level. Its bed at 3 lies under 2: the sea beside the sea, and it takes 2.
+            // Its bed at 3 stands above 7.8: an upper pond, water at 0. A shore of its own at 0 (its bed from 0.5): its
+            // own water, whatever lies beside it. Taken whole once entered: its far end, bed at 1, with the rest.
+            const auto bed=[&](float level,float y,float x) { auto f=square(level); for(auto &g:f) { g.a.y=g.b.y=g.c.y=y; g.a.x+=x; g.b.x+=x; g.c.x+=x; } return f; };
+            const auto with=[&](std::vector<SceneViewWater> a,const std::vector<SceneViewWater> &b) { a.insert(a.end(),b.begin(),b.end()); return a; };
+            const WaterMap under=water_map_build(with(bed(0.f,3.f,0),bed(2.f,3.f,10))), over=water_map_build(with(bed(0.f,3.f,0),bed(7.8f,9.f,10)));
+            CHECK(under.at(2,5)==2.f && under.at(15,5)==2.f && under.taken>0);
+            CHECK(over.at(2,5)==0.f && over.at(15,5)==7.8f && over.taken==0);
+            const WaterMap shore=water_map_build(with(bed(0.f,0.5f,0),bed(-0.7f,0.5f,10)));
+            CHECK(shore.at(2,5)==0.f && shore.at(15,5)==-0.7f && shore.taken==0);
+            const WaterMap whole=water_map_build(with(with(bed(0.f,5.f,0),bed(0.f,3.f,-10)),bed(4.f,5.f,10)));
+            CHECK(whole.at(2,5)==4.f && whole.at(-8,5)==4.f && whole.at(15,5)==4.f);   // (the far end stands a unit over the water: dry)
+            CHECK(water_map_build(square(0.f)).taken==0);                              // alone: water at 0
+        }
+    }
     // A model the game freed while it waited for its textures (Escha - Zi'Tah): a slot that cannot be read or holds
     // no pointer counts as ready (the model is read again), the reread gives 0 (changed), and a scene read that faults in the
     // game's memory drops our scene, never the game.
@@ -81,6 +116,14 @@ int main(int argc,char **argv) {
         SceneRegistry r; r.layout.placement_step=1; r.layout.pool_step=16;
         ZoneLight light{}; light.player=1; light.renderer=0x60;
         CHECK(!r.begin_guarded(&light,1) && r.read_faults==1 && !r.in_world);
+        // Faults in a row: read again the next frame, then 2, then 4 frames later, never a whole read each frame.
+        CHECK(!r.begin_guarded(&light,2) && r.read_faults==2);
+        CHECK(!r.begin_guarded(&light,3) && r.read_faults==2);              // waited out, not read
+        CHECK(!r.begin_guarded(&light,4) && r.read_faults==3);
+        for(uint64_t f=5;f<8;++f) CHECK(!r.begin_guarded(&light,f) && r.read_faults==3);
+        CHECK(!r.begin_guarded(&light,8) && r.read_faults==4);
+        light.player=0; CHECK(!r.begin_guarded(&light,15) && r.read_faults==4);   // (still waiting: frame 16 is next)
+        CHECK(r.begin_guarded(&light,16) && r.read_run==0);                 // a read that went through: the count starts over
     }
     // A lamp's glass: of a piece's lantern-sized surfaces, the one nearest each lamp (within half a unit).
     {
@@ -138,6 +181,53 @@ int main(int argc,char **argv) {
             CHECK(lamp_copy_place(pieces[3].world,pieces[4].world,at(pieces[3],spark),to) && close(to,at(pieces[4],spark)));
             CHECK(lamp_copy_place(pieces[3].world,pieces[5].world,at(pieces[3],spark),to) && close(to,at(pieces[5],spark)));
             XMFLOAT4X4 flat{}; CHECK(!lamp_copy_place(flat,pieces[4].world,spark,to));   // (a lit copy with no size: none)
+        }
+        // Flame-first lamps (flame_table.hpp). The list: sorted, so its search finds every line; a street lamp's glow and
+        // the common flame are lamps, by what they show, their folder and sheet or flat; a chimney's smoke is not; a name
+        // the game ends with a zero byte is found as the list writes it.
+        {
+            const auto cc=[](const char *s) { return uint32_t(uint8_t(s[0]))|uint32_t(uint8_t(s[1]))<<8|uint32_t(uint8_t(s[2]))<<16|uint32_t(uint8_t(s[3]))<<24; };
+            for(size_t i=1;i<std::size(kFlameKinds);++i) {
+                const int c=memcmp(kFlameKinds[i-1].name,kFlameKinds[i].name,8);
+                CHECK(c<0 || (!c && kFlameKinds[i-1].sheet<kFlameKinds[i].sheet));
+            }
+            for(const auto &k:kFlameKinds) CHECK(k.name[8]==0 && k.sheet<=1);
+            CHECK(flame_is_lamp(cc("ltcu"),false,cc("ligh")) && !flame_is_lamp(cc("ltcu"),true,cc("ligh")));
+            CHECK(flame_is_lamp(cc("hi12"),true,cc("hi  ")) && !flame_is_lamp(cc("hi11"),true,cc("smk2")) && !flame_is_lamp(0,false,0));
+            CHECK(flame_is_lamp(cc("hi12"),true,cc("tai\0")) && !flame_is_lamp(cc("hi12"),true,cc("lrnd")));
+            // (a pool of lamplight the game paints round a lamp's foot is no lamp: Port Bastok's; the lamp over it is)
+            CHECK(!flame_is_lamp(cc("twlt"),false,cc("twli")) && flame_is_lamp(cc("ligh"),true,cc("twli")));
+            // (the light the game gives a kind where it lights it: a hanging lamp's glow; none for a pillar's fire, which
+            // the game lights nowhere; no kind for a picture off the list)
+            const FlameKindName *glow=flame_kind_of(cc("2ram"),false,cc("pame")),*flame=flame_kind_of(cc("hi12"),true,cc("fir0")),
+                *pillar=flame_kind_of(cc("twwl"),false,cc("twwl"));
+            // (a hearth's flame: no strength from the torches painted with the same flame, their colour only)
+            CHECK(glow && glow->reach==4.5f && glow->power==5.f && flame && flame->reach==0.f && flame->power==0.f && flame->colour[0]==1.f);
+            CHECK(pillar && pillar->reach==0.f && pillar->power==0.f && !flame_kind_of(cc("twlt"),false,cc("twli")));
+            // (a painted glow against a flame: a desk lamp's halo and a wall lamp's, a hearth's fire)
+            CHECK(flame_kind_of(cc("ltcu"),false,cc("lmp0"))->glow==1 && glow->glow==1 && flame->glow==0);
+            // (held to its glow, lamp_cap: a desk lamp's halo 5 units across holds the game's power 15 to 9 and leaves
+            // its reach; one 2 units across holds both; a torch's flame holds nothing; a street lamp is within)
+            { float r=9.f,p=15.f; lamp_cap(5.f,r,p); CHECK(r==9.f && fabsf(p-9.f)<1e-4f); }
+            { float r=9.f,p=15.f; lamp_cap(2.f,r,p); CHECK(fabsf(r-10.f*std::cbrt(0.4f))<1e-3f && fabsf(p-9.f*std::sqrt(0.4f))<1e-3f); }
+            { float r=9.f,p=11.25f; lamp_cap(1.23f,r,p); CHECK(r==9.f && p==11.25f); }
+            { float r=6.f,p=7.5f; lamp_cap(5.08f,r,p); CHECK(r==6.f && p==7.5f); }
+            // (and its colour, the strongest part as 1: a lamp's warm light)
+            CHECK(glow->colour[0]==1.f && glow->colour[1]>0.4f && glow->colour[1]<0.8f && glow->colour[2]<glow->colour[1] && pillar->colour[0]==0.f);
+            for(const auto &k:kFlameKinds) {
+                const float most=(std::max)(k.colour[0],(std::max)(k.colour[1],k.colour[2]));
+                CHECK((most==1.f || (most==0.f && k.reach==0.f)) && k.colour[0]>=0.f && k.colour[1]>=0.f && k.colour[2]>=0.f);
+            }
+            for(const auto &k:kFlameKinds) CHECK(k.reach>=0.f && k.reach<=60.f && k.power>=0.f && k.power<=60.f && (k.reach>0.f)==(k.power>0.f));
+            // A lamp's light by its drawn size: the game's middle light at a middle lamp; a small flame about a third as
+            // bright as a street lamp and reaching less than half as far; no size below 0.3 or above 16 units counts.
+            float reach=0,power=0,r2=0,p2=0;
+            lamp_of_size(kMiddleLamp,reach,power); CHECK(fabsf(reach-8.f)<1e-4f && fabsf(power-6.f)<1e-4f);
+            lamp_of_size(0.6f,reach,power); lamp_of_size(7.2f,r2,p2);
+            CHECK(power<p2 && reach<r2 && p2/power>3.f && p2/power<4.f && r2/reach>2.f && r2/reach<2.5f && p2>7.f && p2<7.5f && r2>8.5f && r2<9.5f);
+            lamp_of_size(0.f,reach,power); lamp_of_size(0.3f,r2,p2); CHECK(reach==r2 && power==p2 && power>1.f);
+            lamp_of_size(440.f,reach,power); lamp_of_size(16.f,r2,p2); CHECK(reach==r2 && power==p2 && power<11.f && reach<12.f);
+            lamp_of_size(NAN,reach,power); CHECK(fabsf(reach-8.f)<1e-4f && fabsf(power-6.f)<1e-4f);
         }
         // A draw moved by a world offset: in the effect pass (identity view, the world matrix placing it in the camera's
         // space) the offset turns with the camera; in a pass whose view is the camera, it is the offset itself.
@@ -460,15 +550,17 @@ int main(int argc,char **argv) {
         o.owned_pose_model=0;CHECK(!owned_actor_eye_visible(scene,o)); // Reload cannot show the old copy.
         o.owned_pose_model=o.owned_assets_model;CHECK(owned_actor_eye_visible(scene,o));
         // Merged eye rules must preserve loading limits even when Invisible publication is enabled.
+        // Invisible (issue 98): the main view and the eyes draw it once enabled; lighting and shadows never take it.
+        const bool current_before=owned_actor_current(scene,o);CHECK(current_before);
         o.hidden=o.invisible=true;
-        CHECK(!owned_actor_eye_visible(scene,o));
-        scene.invisible_eye_body=true;CHECK(owned_actor_eye_visible(scene,o));
-        CHECK(!owned_actor_current(scene,o));CHECK(!owned_actor_retained(scene,o));
+        CHECK(!owned_actor_eye_visible(scene,o));CHECK(!owned_actor_current(scene,o));
+        scene.invisible_body=true;CHECK(owned_actor_eye_visible(scene,o));
+        CHECK(owned_actor_current(scene,o)==current_before);CHECK(!owned_actor_retained(scene,o));
         o.actor=0;CHECK(!owned_actor_eye_visible(scene,o));o.actor=loaded_actor;
         o.owned_pose_model=0;CHECK(!owned_actor_eye_visible(scene,o));o.owned_pose_model=o.owned_assets_model;
-        o.selection_hidden=true;CHECK(!owned_actor_eye_visible(scene,o));o.selection_hidden=false;
-        o.native_hide_known=o.native_hidden=true;CHECK(!owned_actor_eye_visible(scene,o));
-        o.native_hide_known=o.native_hidden=false;o.hidden=o.invisible=false;scene.invisible_eye_body=false;
+        o.selection_hidden=true;CHECK(!owned_actor_eye_visible(scene,o));CHECK(!owned_actor_current(scene,o));o.selection_hidden=false;
+        o.native_hide_known=o.native_hidden=true;CHECK(!owned_actor_eye_visible(scene,o));CHECK(!owned_actor_current(scene,o));
+        o.native_hide_known=o.native_hidden=false;o.hidden=o.invisible=false;scene.invisible_body=false;
         OwnedActorView view{31,11,7,11,50};CHECK(view.current(31,7,11));
         CHECK(!view.current(32,7,11));CHECK(!view.current(31,8,11));CHECK(!view.current(31,7,12));
         view.passes=0;CHECK(!view.current(31,7,11));
@@ -479,15 +571,14 @@ int main(int argc,char **argv) {
         OwnedActorView left{31,11,7,11,50},right=left;
         ++left.frame;CHECK(owned_actor_eye_mask(left,right,31,7,11)==2);
         --left.frame;++right.material_tick;CHECK(owned_actor_eye_mask(left,right,31,7,11)==1);
-        for(unsigned ready=0;ready<8;++ready) {
+        for(unsigned ready=0;ready<4;++ready) {
             OwnedActorBodyLedger ledger;
-            CHECK(ledger.require(ready&1,ready&2,ready&4)==(ready==7));
+            CHECK(ledger.require(ready&1,ready&2)==(ready==3));
             CHECK(ledger.candidates==1 && ledger.main_uncovered==!(ready&1) &&
-                ledger.eyes_uncovered==bool((ready&1) && !(ready&2)) &&
-                ledger.shadows_uncovered==bool((ready&3)==3 && !(ready&4)));
+                ledger.eyes_uncovered==bool((ready&1) && !(ready&2)));
         }
         OwnedActorBodyLedger ledger;
-        for(unsigned result=0;result<3;++result) {CHECK(ledger.require(true,true,true));ledger.result(result);}
+        for(unsigned result=0;result<3;++result) {CHECK(ledger.require(true,true));ledger.result(result);}
         CHECK(ledger.candidates==3 && ledger.pose_unavailable==1 && ledger.suppressed==2 && ledger.pose_failed==1);
     }
     OwnedActorAnimation owned_animation;
@@ -531,6 +622,12 @@ int main(int argc,char **argv) {
         put(node,0x18,0.f); put(node,0x24,0.f); put(node,0x28,0.f);
         put(actor,0x678,4.f); put(actor,0x67c,5.f); put(actor,0x680,6.f);
         put(actor,0x698,1.f); put(actor,0x69c,1.f); put(actor,0x6a0,1.f);
+        {   // A capture repeated for the same body takes nothing from the heap: its storage is kept and swapped.
+            OwnedActorAnimation steady;
+            for (unsigned i=0;i<3;++i) CHECK(steady.capture(addr(actor),addr(model),addr(manager),0x123456));
+            const unsigned before=allocations;
+            CHECK(steady.capture(addr(actor),addr(model),addr(manager),0x123456) && allocations==before);
+        }
         CHECK(owned_animation.capture(addr(actor),addr(model),addr(manager),0x123456));
         float sentinel; memcpy(&sentinel,model.data()+0xbc,sizeof sentinel); CHECK(sentinel==-1.f);
         auto pose=owned_animation.evaluate(1); CHECK(pose && pose->matrices.size()==16);
@@ -562,6 +659,12 @@ int main(int argc,char **argv) {
             source[0]=9; CHECK(copied.source.streams[0][0]==1);
             put(buffer,0x58,uint32_t(0)); CHECK(!capture_owned_actor_vertices(copied,addr(raw),addr(buffer)));
             CHECK(!capture_owned_actor_assets(addr(model),addr(manager),0,0x80808080)); // No parts is not ready.
+            // A mesh of a kind we do not read is refused by the model's own data; a model with no parts yet is not.
+            std::vector<uint8_t> part_node(16), odd_mesh(0x40); const char *why=nullptr; bool lasting=true;
+            CHECK(!capture_owned_actor_assets(addr(model),addr(manager),0,0x80808080,&why,&lasting) && !lasting);
+            put(odd_mesh,0x32,uint8_t(2)); put(manager,16,addr(odd_mesh)); put(part_node,8,addr(manager)+16); put(model,0x20,addr(part_node));
+            CHECK(!capture_owned_actor_assets(addr(model),addr(manager),0,0x80808080,&why,&lasting) && lasting);
+            put(model,0x20,uint32_t(0)); put(manager,16,uint32_t(0));
         }
         {
             SceneRegistry proxies; std::vector<uint8_t> entity(16); proxies.entity_layout.appearance=4;
@@ -578,6 +681,24 @@ int main(int argc,char **argv) {
         CHECK(!snapshots.actor_assets_needed(addr(actor),addr(model),1,1));
         CHECK(snapshots.actor_assets_needed(addr(actor),addr(model),1,2));
         CHECK(snapshots.actor_assets_needed(addr(actor),addr(model),2,1));
+        {   // A model refused for what its own data holds is asked for again after 30 of its ticks, or when it changes.
+            const auto registry=std::make_unique<SceneRegistry>(); SceneRegistry &refusals=*registry;   // (too big for the stack)
+            auto &refused=refusals.touch(SceneFamily::Actor,778,43);
+            refused.actor=addr(actor); refusals.actors[addr(actor)]=refused.key; refused.actor_ticks=100;
+            refusals.actor_assets_refused(addr(actor),"not there yet");
+            CHECK(refusals.actor_assets_needed(addr(actor),addr(model),0,7));        // a passing refusal: asked again at once
+            refusals.actor_assets_refused(addr(actor),"unknown mesh kind",addr(model),0,7);
+            CHECK(!refusals.actor_assets_needed(addr(actor),addr(model),0,7));
+            CHECK(refusals.actor_assets_needed(addr(actor),addr(model),0,9));        // its parts changed
+            CHECK(refusals.actor_assets_needed(addr(actor),addr(model)+4,0,7));      // another model
+            CHECK(refusals.actor_assets_needed(addr(actor),addr(model),1,7));        // another owner
+            refused.actor_ticks+=29; CHECK(!refusals.actor_assets_needed(addr(actor),addr(model),0,7));
+            ++refused.actor_ticks; CHECK(refusals.actor_assets_needed(addr(actor),addr(model),0,7));
+            refused.actor_ticks=0; CHECK(refusals.actor_assets_needed(addr(actor),addr(model),0,7));   // (its ticks start anew)
+            refusals.actor_assets_refused(addr(actor),"unknown mesh kind",addr(model),0,7);
+            refusals.actor_assets_refused(addr(actor),"not there yet");
+            CHECK(refusals.actor_assets_needed(addr(actor),addr(model),0,7));        // a passing refusal since: asked at once
+        }
         snapshots.actor_pose_snapshot(addr(actor),addr(model),addr(manager),0x123456);
         CHECK(object.owned_pose && object.owned_pose_frame==10);
         CHECK(object.owned_deformation && object.owned_deformation->frame==10 && object.owned_deformation->parts.size()==1);
@@ -1089,13 +1210,9 @@ int main(int argc,char **argv) {
     r.resource_retired(123); r.model_visit(123); r.actor_drawn(123); r.actor_geometry(123,456,mesh,12); CHECK(r.objects.empty());
     entity[3]=0; r.begin(&light,6); CHECK(r.objects.begin()->second.generation!=generation);
     auto appearance=r.objects.begin()->second.asset_generation;
-#ifdef XI12_SCENE_ACTOR_POSE
     r.objects.begin()->second.owned_assets=std::make_shared<OwnedActorAssets>();
-#endif
     entity[10]=77; r.begin(&light,7); CHECK(r.objects.begin()->second.asset_generation>appearance);
-#ifdef XI12_SCENE_ACTOR_POSE
     CHECK(!r.objects.begin()->second.owned_assets);
-#endif
     entity[4]=(1u<<12); r.begin(&light,7); CHECK(r.objects.empty()); // Departed between two gathers of the SAME frame.
     r.begin(&light,8); CHECK(r.objects.empty()); CHECK(r.actor_objects.empty());
     entity[4]=0; r.begin(&light,9); auto epoch=r.epoch; r.begin(nullptr,10); CHECK(r.objects.empty() && r.assets.empty() && r.epoch>epoch); CHECK(r.actor_objects.empty());
@@ -1275,12 +1392,12 @@ int main(int argc,char **argv) {
         const float limits[3]{.6f, .4f, 1}; memcpy(look.limits[0], limits, sizeof limits); memcpy(look.limits[1], limits, sizeof limits);
         const float target[3]{2, 1.5f, 1}, eased[3]{0, 1, 3}; memcpy(look.target, target, 12); memcpy(look.eased, eased, 12);
         float stored[3]{};
-        const auto first = animate(1, rig, in, nullptr, stored);
+        const auto first = animate(1, rig, in, stored);
         AnimationData still = in; still.look.active = false;
         const auto plain = animate(1, rig, still);
         AnimationData replay = in; memcpy(replay.look.eased, stored, 12); replay.look.steps = 0;
         float again[3]{};
-        const auto second = animate(1, rig, replay, nullptr, again);
+        const auto second = animate(1, rig, replay, again);
         double turned = 0, replayed = 0, point = 0;
         for (size_t i = 0; i < first->matrices.size(); ++i) {
             turned = (std::max)(turned, double(std::abs(first->matrices[i] - plain->matrices[i])));
@@ -1607,6 +1724,55 @@ int main(int argc,char **argv) {
             printf("effects' time of day: producer +0x%X\n",unsigned(clock.producer-uintptr_t(image)));
             auto *scale=reinterpret_cast<uint8_t *>(clock.producer+0x1e2); const auto saved_scale=*scale; *scale=0xd9;
             uintptr_t none=1; CHECK(discover_effect_day(t,clock,none)!=nullptr && !none); *scale=saved_scale;
+            // The game's cave marker: the arc routine's own fixed-light test, the light set's blender and record, the
+            // blender's outgoing weather and weight, the hour's two records. Any of them changed, another arc routine or an
+            // ambiguous image: refused (caves judged by the light, as before).
+            ZoneLightSets sets{}; reason=discover_zone_light_sets(t,clock,sets); if(reason) printf("cave marker: %s\n",reason);
+            CHECK(!reason && sets.zone==clock.zone && sets.number==0x1b4);   // (the zone's number, from the game's own read of it)
+            for (const uintptr_t site : { clock.update+0x2b+2, t.find("8B 4E 10 85 C9 74 05 E8 ?? ?? ?? ?? 8B 46 10 85 C0 74 14 8B 40 20 8B CE 50 E8")+21 }) {
+                auto *b=reinterpret_cast<uint8_t *>(site); const auto saved=*b; *b^=4;
+                ZoneLightSets refused{}; CHECK(discover_zone_light_sets(t,clock,refused)!=nullptr && !refused.zone); *b=saved;
+            }
+            {   // the blender's weight (+0x1C) and the hour's records' +0x30, each one byte changed
+                const auto set=t.find("8B 4E 10 85 C9 74 05 E8 ?? ?? ?? ?? 8B 46 10 85 C0 74 14 8B 40 20 8B CE 50 E8");
+                const auto blender=t.branch(t.branch(set+7),0xe9), hour=t.branch(blender+0x5b);
+                for (const uintptr_t site : { blender+0x60+0x20, hour+0x255+0x27 }) {
+                    auto *b=reinterpret_cast<uint8_t *>(site); const auto saved=*b; *b^=8;
+                    ZoneLightSets refused{}; CHECK(discover_zone_light_sets(t,clock,refused)!=nullptr); *b=saved;
+                }
+            }
+            CelestialClockHooks moved=clock; moved.update+=4; ZoneLightSets no_sets{};
+            CHECK(discover_zone_light_sets(t,moved,no_sets)!=nullptr);
+            CHECK(discover_zone_light_sets(ambiguous,clock,no_sets)!=nullptr);
+            CHECK(!discover_zone_light_sets(t,clock,no_sets) && no_sets.zone==clock.zone);
+        }
+        {   // The marker read (zone_light_kind) over a made-up zone object: settled either way, a blend each way by the new
+            // weather's weight, a blend between two of a kind, a blender with no hour record (its blended copy's bit), a weight
+            // out of range, and nothing read without an object or a record.
+            alignas(4) uint8_t object[0x1c0]{}, blender[0x40]{}, outgoing[0x40]{}, copy[4]{}, fixed_res[0x34]{}, sun_res[0x34]{};
+            const auto put=[](uint8_t *at,size_t off,const void *p) { const uint32_t v=uint32_t(reinterpret_cast<uintptr_t>(p)); memcpy(at+off,&v,4); };
+            const auto weight=[&](float w) { memcpy(blender+0x1c,&w,4); };
+            fixed_res[0x30]=0x01; sun_res[0x30]=0x00;
+            CHECK(!zone_light_kind(0).known && !zone_light_kind(uintptr_t(object)).known);
+            put(object,0x18,copy); copy[0]=0x01;
+            ZoneLightKind k=zone_light_kind(uintptr_t(object)); CHECK(k.known && !k.blending && k.fixed==1.f && k.from && k.to && k.zone==-1);
+            const int32_t altaieu=33; memcpy(object+0x1b4,&altaieu,4);
+            CHECK(zone_light_kind(uintptr_t(object),0x1b4).zone==33 && zone_light_kind(uintptr_t(object)).zone==-1);
+            copy[0]=0x04; k=zone_light_kind(uintptr_t(object)); CHECK(k.known && !k.blending && k.fixed==0.f);   // (bit 2: a blended copy)
+            put(object,0x10,blender);
+            k=zone_light_kind(uintptr_t(object)); CHECK(!k.blending && k.fixed==0.f);   // a blender, nothing outgoing: settled
+            put(blender,0x08,outgoing); put(blender,0x24,fixed_res); put(outgoing,0x24,sun_res); copy[0]=0x05; weight(0.25f);
+            k=zone_light_kind(uintptr_t(object)); CHECK(k.blending && !k.from && k.to && k.weight==0.25f && k.fixed==0.25f);
+            put(blender,0x24,sun_res); put(outgoing,0x24,fixed_res); weight(0.75f);
+            k=zone_light_kind(uintptr_t(object)); CHECK(k.blending && k.from && !k.to && k.fixed==0.25f);
+            put(blender,0x24,fixed_res); weight(0.5f);
+            k=zone_light_kind(uintptr_t(object)); CHECK(k.blending && k.from && k.to && k.fixed==1.f);
+            put(blender,0x24,nullptr); copy[0]=0x00;
+            k=zone_light_kind(uintptr_t(object)); CHECK(k.blending && k.from && !k.to && k.fixed==0.5f);
+            weight(7.f); k=zone_light_kind(uintptr_t(object)); CHECK(k.weight==1.f && k.fixed==0.f);
+            weight(-1.f); k=zone_light_kind(uintptr_t(object)); CHECK(k.weight==0.f && k.fixed==1.f);
+            weight(std::numeric_limits<float>::quiet_NaN()); k=zone_light_kind(uintptr_t(object)); CHECK(k.weight==0.f && k.fixed==1.f);
+            put(object,0x18,nullptr); CHECK(!zone_light_kind(uintptr_t(object)).known);
         }
         {
             // R2's contract: the only writers of a placement's state are the state pass and the marker toggle.

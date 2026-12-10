@@ -74,7 +74,8 @@ namespace xi12
 
 	// (g_log_mutex held) xiris.log starts fresh at each launch. Within a session it is capped (log_trim.hpp): past 10 MB
 	// (about two hours of play) it keeps its newest 8 MB, the lines a crash report needs, in the same file.
-	static void write_line(const char *fmt, va_list ap)
+	// `trim`: false from the crash record, which must take no memory (the cut reads the log's newest 8 MB into a string).
+	static void write_line(const char *fmt, va_list ap, bool trim = true)
 	{
 		if (!g_log)
 		{
@@ -88,7 +89,7 @@ namespace xi12
 		vfprintf(g_log, fmt, ap);
 		fputc('\n', g_log);
 		fflush(g_log);
-		if (ftell(g_log) >= log_cap)
+		if (trim && ftell(g_log) >= log_cap)
 			trim_log(g_log, (dll_dir() + L"\\" + g_log_name + L".log").c_str());
 	}
 
@@ -114,7 +115,7 @@ namespace xi12
 		}
 		va_list ap;
 		va_start(ap, fmt);
-		write_line(fmt, ap);
+		write_line(fmt, ap, false);
 		va_end(ap);
 		return true;
 	}
@@ -151,10 +152,13 @@ namespace xi12
 		{"native.m1_actor_body", "inspection", 1}, {"native.m1_actor_consumers", "inspection", 1}, {"native.m1_actor_schedule", "inspection", 1},
 		{"native.m1_actor_shared_pose", "inspection", 1}, {"native.m1_moving_zones", "inspection", 1}, {"native.m1_view_select", "inspection", 1},
 		{"native.visibility_every_frame", "inspection", 1}, {"native.vr_door_visibility", "inspection", 1},
-		{"native.vr_glow_visibility", "inspection", 1}, {"native.vr_invisible_body", "inspection", 1}, {"native.vr_model_visibility", "inspection", 1},
+		{"native.vr_glow_visibility", "inspection", 1}, {"native.invisible_body", "inspection", 1}, {"native.vr_model_visibility", "inspection", 1},
+		{"native.vr_invisible_body", "moved", 0, "native.invisible_body = 0 | 1 (inspection builds; the flat view and the headset)"},
 		// The parked continuous celestial clock (and its first name) is the live smooth sun and moon now.
 		{"native.zone_continuous_time", "moved", 0, "native.rt_sun_smooth = on | off (default on, inside the look), live: /look sun smooth"},
 		{"native.sun_moon_continuous_time", "moved", 0, "native.rt_sun_smooth = on | off (default on, inside the look), live: /look sun smooth"},
+		// The sun shadow map d3d8.dll once drew itself (the helper lights the scene now: Sun & Moon Shadows in the panel).
+		{"native.sun_moon", "removed", 0},
 	};
 	static void name_settings_that_changed_class()
 	{
@@ -215,10 +219,9 @@ namespace xi12
 		{
 			if (asked != "d3d12")
 				log("back end %s is gone: our own renderer (d3d12) instead", asked.c_str());
-			// Each default lives where its key is read. The lighting choice sets two keys and nothing else; an explicit
-			// line for either still wins.
+			// Each default lives where its key is read. The lighting choice sets one key and nothing else: the game's own
+			// round character shadows, off with "enhanced"; an explicit line for that key still wins.
 			const bool enhanced = cfg("native.lighting", "original") == "enhanced";
-			g_cfg.emplace("native.sun_moon", enhanced ? "1" : "0");
 			g_cfg.emplace("native.legacy_shadows", enhanced ? "0" : "1");
 			log("native: lighting %s (explicit small switches override defaults)", enhanced ? "enhanced" : "original");
 			name_settings_that_changed_class();
