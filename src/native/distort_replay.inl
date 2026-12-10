@@ -445,7 +445,6 @@ void replay_flush() {
     if (!replay_held()) return;
     ++replay_flushes_;
     std::vector<ReplayStep> steps; steps.swap(replay_steps_);
-    replay_steps_.reserve(steps.capacity());
     bool dangling=replay_copy_held_;
     const bool mixed=replay_mixed_;
     replay_copy_held_=false; replay_mixed_=false;
@@ -465,6 +464,9 @@ void replay_flush() {
     // shortcut: a run with no room for its vertices is lost (one frame's haze), upgrade if the log shows any lost
     if (!steps.empty() && !replay_draw(steps,w,steps.back().copy.picture)) replay_lost_+=steps.size();
     if (dangling) replay_copy_from(replay_copy_,w);   // (the picture as the game leaves it)
+    // Return the emptied storage for the next group. Keep any new pending steps intact.
+    steps.clear();
+    if (replay_steps_.empty()) steps.swap(replay_steps_);
     invalidate_owned_state();
 }
 void replay_teardown() {
