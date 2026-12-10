@@ -30,9 +30,12 @@ This makes the download in `build\package` from the last build and a clean check
 
 `-ShaderCache` is the `shader-cache.bin` the download carries beside `d3d8.dll`. The renderer writes that file beside
 `d3d8.dll` as it compiles each shader for the first time, which holds the game for a moment, and reads it at every later
-start. Fill it with this build: copy the build into a game folder with no `shader-cache.bin`, play a few zones with the
-Lighting at Off and then at Ray Tracing with the Quality Preset at High, and close the game. Shaders it did not meet still compile once on a player's PC,
-as before.
+start. Fill it with this build: copy the build into a game folder with no `shader-cache.bin`, and play a town, open
+fields, a harbour and a zone with open water (Bibiki Bay). Do it with the Lighting at Off, at Ray Tracing with each
+Quality Preset, and at Path Tracing, then close the game. The more of this the fill meets, the fewer shaders a player's
+first start compiles inside frames: a fill at Off and High alone left a start with Path Tracing in Bibiki Bay compiling
+6 of them (160 ms of held frames), the fuller one 2 (8 ms). Shaders it did not meet still compile once on a player's
+PC, as before.
 
 ## Tests
 
