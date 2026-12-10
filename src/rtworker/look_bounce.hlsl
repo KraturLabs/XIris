@@ -94,7 +94,8 @@ cbuffer job : register(b0) {
     float4 water_height[4];  // x, min z, max x, max z) and its height in the world (one a component); water_set.y: its
     float4 water_set;        // mirror's strength (0: none)
     float4 cave;             // x: how much of the zone's light is a cave's fixed one (the game's own marker), 0 the sun and moon
-                             // to 1: every spot counts that much closed in for the game's light made ours (tune.y)
+                             // to 1: every spot counts that much closed in for the game's light made ours (tune.y); y (path
+                             // tracing): the remembered sky's zone stamp (its bits; sky_memory)
 };
 #include "look_lamps.hlsli"   // the lamps and torches, as the picture has them (b1; the meters' dial: lamp_more.y)
 #include "look_bounce_read.hlsli"
@@ -862,12 +863,58 @@ float3 truth_sky(float3 way) {
     const float3 over = max(1.5 * sky.rgb - 0.5 * level, 0);
     return lerp(flat, lerp(level, over, saturate(-way.y)) * saturate(0.5 - 8 * way.y), dial);   // (+y is down)
 }
+// Path tracing's remembered sky (Water (Trial)): the sky as the game drew it, by its direction from the eye, 128 ways
+// round and 32 from the horizon up, each cell its colour and the zone it was seen in (cave.y's stamp; another zone's, or
+// none, is not taken), eased slowly toward each frame's sky pixels there (their average, not the last cloud or blue that
+// fell in it). A mirror ray whose sky is off the picture takes it, blended between the four cells round its direction:
+// looking down at the water, the rays' own sky (the meters' one colour by the dome's rings) was a yellow-green sheen, and
+// read cell by cell the memory drew long streaks across the sea, fanning out from the horizon (Kazham's pier).
+// shortcut: by zone only, never aged: a part of the sky not seen since the hour or weather turned keeps its old colour
+// until it is seen again. Age it by the hand-off number if that shows.
+RWStructuredBuffer<uint4> sky_memory : register(u1, space4);
+float2 sky_place(float3 way) {   // (+y is down) the cells' units: round, up
+    return float2(atan2(way.z, way.x) * (0.5 / 3.14159265) + 0.5, asin(saturate(-way.y)) * (2 / 3.14159265)) * float2(128, 32);
+}
+uint sky_cell(float3 way) { const float2 f = sky_place(way); return min(uint(f.y), 31) * 128 + min(uint(f.x), 127); }
+bool sky_cell_remembered(uint i, out float3 colour) {
+    const uint4 c = sky_memory[i];
+    colour = asfloat(c.xyz);
+    return c.w == asuint(cave.y) && c.w && all(colour >= 0);   // (0: no stamp, the true picture's)
+}
+bool sky_remembered(float3 way, out float3 colour) {   // blended between the four cells round `way` (round wraps)
+    const float2 f = sky_place(way) - 0.5, b = floor(f), t = f - b;
+    float4 sum = 0;
+    for (uint k = 0; k < 4; ++k) {
+        const int2 c = int2(b) + int2(k & 1, k >> 1);
+        const float w = ((k & 1) ? t.x : 1 - t.x) * ((k >> 1) ? t.y : 1 - t.y);
+        float3 cell;
+        if (w > 0 && sky_cell_remembered(uint(clamp(c.y, 0, 31)) * 128 + uint(c.x & 127), cell)) sum += float4(cell, 1) * w;
+    }
+    colour = sum.rgb / max(sum.w, 1e-6);
+    return sum.w > 0;
+}
+void sky_remember(uint2 px) {   // a pixel of the sky (nothing drew depth there), as the game drew it
+    const float3 way = normalize(point_at(int2(px), 1) - inverse_view[3].xyz);
+    if (!(way.y < 0)) return;
+    const float3 now = truth_base(px);
+    const uint i = sky_cell(way);
+    float3 was;
+    sky_memory[i] = uint4(asuint(sky_cell_remembered(i, was) ? lerp(was, now, 0.02) : now), asuint(cave.y));
+}
+// Under the game's own sea beyond the water it marks (our scenery's depth code odd there, scenery_renderer.cpp), the
+// mirror lies over the game's own picture of that sea, fog and light as it drew them: our bed's own colour showed through
+// (a dark step in Kazham's far sea floor was a straight line across the sea), and a zone's one colour from our lit beds
+// was lighter than the game's sea (where Qufim's own sheet takes the mirror, a box with straight edges).
+bool water_sea(float code) { const uint q = uint(code * 255 + 0.5); return q >= 3 && q <= 253 && (q & 1); }
+float water_code_deep(float code) { const float q = (uint(code * 255 + 0.5) & ~1u) / 255.0; return 64 * q * q; }   // (the mark's bit off)
+
 // The sky a mirror ray meets: where that part of the sky is in the picture, the sky as the game drew it this frame (its
 // own colours, its clouds); behind the eye, or with something standing before it there, the rays' own sky. A way that
 // leaves the picture takes the picture's nearest edge, fading to the rays' sky over half a picture beyond it. (By the
 // rays' sky alone an open sea, four fifths mirror at a flat look, was the meters' one sky colour: khaki under a blue sky.)
 float3 truth_sky_shown(float3 way) {
-    const float3 sky = truth_sky(way);
+    float3 sky;
+    if (!sky_remembered(way, sky)) sky = truth_sky(way);
     const float3 v = mul((float3x3)inverse_view, way);
     const float w = v.z / depth_map.z;
     if (!(w > 1e-4)) return sky;
@@ -1029,14 +1076,20 @@ bool truth_pixel(uint2 px, inout uint rng, uint bounces, bool cached, out float3
     const bool marked = (asuint(sd) >> 31) != 0;
     const uint2 l = view_lamps[uint3(px, 0)];
     float3 sheet;
-    if (truth_sheet(int2(px), sheet)) {   // the game's own water: its picture, and the water's mirror on it
+    // Where our scenery under the game's sheet lies under our own water (its own colour's depth code), that water's path
+    // below takes it, as on the water next to it: the sheet's own path there met ours at the sheet's edge, a straight
+    // line with a paler sea beyond (Buburimu Peninsula).
+    const float under_code = view_paint[uint3(px, 0)].a;
+    const bool ours_under = (traced_job.x & 768) == 768 && view_sun_depth[uint3(px, 0)] < 1 && !marked && under_code > 0 && under_code < 0.998;
+    const bool sheet_shown = truth_sheet(int2(px), sheet);
+    if (sheet_shown && !ours_under) {   // the game's own water: its picture, and the water's mirror on it
         const float3 from = inverse_view[3].xyz, back = normalize(from - sheet), up = float3(0, -1, 0);
         rough = 0.08;
         float3 r = reflect(-back, up);
         r = normalize(lerp(r, truth_cosine(r, rng), rough * rough));
         if (dot(r, up) <= 0) r = reflect(r, up);
         const float3 seen = truth_seen(sheet + up * 0.03, r, rng, far, 2 * size.w / projection.y, length(from - sheet));
-        const float mirror = water_set.y * lerp(0.2, 0.8, pow(1 - saturate(dot(up, back)), 5));
+        const float mirror = water_set.y * lerp(0.1, 0.5, pow(1 - saturate(dot(up, back)), 5));
         colour = lerp(truth_base(px), seen, mirror);
         albedo = 0.5 * (1 - mirror);
         normal = up;
@@ -1045,8 +1098,16 @@ bool truth_pixel(uint2 px, inout uint rng, uint bounces, bool cached, out float3
         mirror_light = float4(seen, mirror);
         return true;
     }
-    if (!(d < 1 && abs(abs(sd) - d) <= 2 * depth_map.w) || (marked && !true_job.z))
-        return false;
+    // So too where the game draws something else over that scenery, under the water's surface or at it (Buburimu's other
+    // straight line: a long strip the game draws a little under the level, its dark picture across the mirror): the
+    // surface stands in front of it. What stands over the water (a boat, an effect) stays the game's.
+    bool drawn_under = false;
+    if (ours_under && !sheet_shown && d < 1 && abs(sd - d) > 2 * depth_map.w) {
+        const float level = point_at(int2(px), asfloat(view_surface[uint3(px, 0)].x)).y - water_code_deep(under_code);
+        drawn_under = point_at(int2(px), view_w(d)).y > level - 0.5;   // (+y is down)
+    }
+    if (!(sheet_shown || drawn_under || (d < 1 && abs(abs(sd) - d) <= 2 * depth_map.w)) || (marked && !true_job.z))
+        return false;   // (under the game's sheet the depth is the sheet's: ours lies just under it)
     // A fading character (the renderer's mark: 254 in the top byte of its surface, 255 on every other character): what
     // stands behind shows through it and a pixel holds one surface, so the picture stands there as the renderer blended
     // it. A character's pixel alone (marked, no card's distance stored at its depth): our scenery and its cut-outs keep
@@ -1117,12 +1178,14 @@ bool truth_pixel(uint2 px, inout uint rng, uint bounces, bool cached, out float3
     // plane, a few tenths under the level it gives.
     float shallow = 1;
     bool own_water = false;   // (wet by our own water's depth: its mirror lies over the fog, below)
+    bool sea = false;         // (under the game's own sea beyond the water it marks: whole, the game's picture under it)
     if (!wet && !marked && (traced_job.x & 768) == 768 && water_set.y > 0 && !traced_job.y) {
-        const float code = view_paint[uint3(px, 0)].a, deep = 64 * code * code;
+        const float code = view_paint[uint3(px, 0)].a, deep = water_code_deep(code);
         const float3 eye_at = inverse_view[3].xyz;
         if (code > 0 && code < 0.998 && eye_at.y < p.y - deep - 0.05) {   // (1: the game's own picture of the sea, no mirror)
             water_at = lerp(eye_at, p, saturate((p.y - deep - eye_at.y) / max(p.y - eye_at.y, 1e-4)));
-            shallow = (l.x & 0xFFFFFF) && code > 1.5 / 255 ? smoothstep(0, 0.4, deep) : 1;   // (1 255th: a picture of the water's surface, whole)
+            sea = water_sea(code);
+            shallow = (l.x & 0xFFFFFF) && code > 1.5 / 255 && !sea ? smoothstep(0, 0.4, deep) : 1;   // (1 255th: a picture of the water's surface, whole)
             wet = own_water = true;
         }
     }
@@ -1281,9 +1344,10 @@ bool truth_pixel(uint2 px, inout uint rng, uint bounces, bool cached, out float3
     float3 seen = 0;
     // Water over this pixel (truth_water): what the game draws of the water stays (its plane, and its moving water laid
     // back over this picture with the effects); a mirror ray off the water's level is laid over the pixel's own surface
-    // by how flat the look is: a fifth of the dial straight down, four fifths at a grazing look (real water gives a
-    // fiftieth straight down, which the game's camera, looking down from behind, would hardly ever show), never more, so
-    // that moving water does not turn to glass.
+    // by how flat the look is: a tenth of the dial straight down, half at a grazing look (real water gives a fiftieth
+    // straight down, which the game's camera, looking down from behind, would hardly ever show), never more: at four
+    // fifths the sky's reflection covered the game's own colour (Valkurm's turquoise sea went pale grey-blue, its fish
+    // faded), and moving water must not turn to glass.
     if (wet) {
         const float3 up = float3(0, -1, 0);
         rough = 0.08;
@@ -1291,7 +1355,7 @@ bool truth_pixel(uint2 px, inout uint rng, uint bounces, bool cached, out float3
         r = normalize(lerp(r, truth_cosine(r, rng), rough * rough));
         if (dot(r, up) <= 0) r = reflect(r, up);
         seen = truth_seen(water_at + up * 0.03, r, rng, far, 2 * size.w / projection.y, length(eye - water_at), closed);
-        mirror = water_set.y * shallow * lerp(0.2, 0.8, pow(1 - saturate(dot(up, toward)), 5));
+        mirror = water_set.y * shallow * lerp(0.1, 0.5, pow(1 - saturate(dot(up, toward)), 5));
     }
     if (shiny) {
         rough = shine_rough;
@@ -1314,10 +1378,10 @@ bool truth_pixel(uint2 px, inout uint rng, uint bounces, bool cached, out float3
     // Our own water's mirror lies on the water, over the fog its bed is seen through: the game colours deep water by an
     // area's own fog on the sea floor (Valkurm's lagoon), and a mirror under that fog showed on the beach's slope and
     // stopped at the area's edge, a straight line in the water.
-    if (own_water) colour = lerp(lerp(float3((f >> 16) & 255, (f >> 8) & 255, f & 255) / 255, own * light, keep), seen, mirror);
+    if (own_water) colour = lerp(sea ? truth_base(px) : lerp(float3((f >> 16) & 255, (f >> 8) & 255, f & 255) / 255, own * light, keep), seen, mirror);
     if (inside > 0 && !traced_job.y) colour = lerp(colour, max(truth_base(px) - term, 0) + keep * own * by_lamps, inside);
     if (glowing > 0 && !traced_job.y) colour = lerp(colour, max(truth_base(px) - term, 0), glowing);   // (its own light, as drawn)
-    if (traced_job.y <= 1) colour += sunlit * (1 - mirror) * body;   // (the share is in the picture's units, fogged already)
+    if (traced_job.y <= 1 && !sea) colour += sunlit * (1 - mirror) * body;   // (the share is in the picture's units, fogged already; the sea's is in the game's picture under it)
     // The relief's share of the light from all round (the renderer's relief_marked: the meters' light at the bent normal
     // over theirs at the smooth one) goes with the surface's colour the grain remover divides by, for the share of this
     // pixel's light that comes from all round (the meters' against the sun's or moon's on it): the bump map's shading
@@ -1332,7 +1396,7 @@ bool truth_pixel(uint2 px, inout uint rng, uint bounces, bool cached, out float3
     }
     albedo = lerp(0.5, 0.5 * own * relief * (1 - mirror), keep);
     specular = mirror > 0 ? mirror * keep * tint : truth_specular(0.04, 1, dot(n, toward));
-    if (own_water) { albedo = lerp(0.5, 0.5 * own, keep) * (1 - mirror); specular = mirror; }
+    if (own_water) { albedo = lerp(0.5, sea ? 0.5 : 0.5 * own, keep) * (1 - mirror); specular = mirror; }   // (the sea's: even, or the grain remover put each bed's own colour back)
     mirror_light = float4(seen, (own_water ? mirror : mirror * keep) * (traced_job.y ? 1 : (1 - inside) * (1 - glowing)));
     if (wet && (traced_job.x & 512)) mirrored = mirror_light.a * seen;
     // The target's flash: its light from all round (not the sun's) that much brighter, the added light white, as the game
@@ -1397,6 +1461,7 @@ void traced(uint3 id : SV_DispatchThreadID) {
         trace_far[px] = far;
     } else {
         colour = balled ? ball : truth_base(px);
+        if (!balled && (traced_job.x & 512) && !(depth[px] < 1) && !traced_job.y) sky_remember(px);
         trace_albedo[px] = float4(0.5, 0.5, 0.5, 1);
         trace_normal[px] = 0;
         trace_specular[px] = 0;

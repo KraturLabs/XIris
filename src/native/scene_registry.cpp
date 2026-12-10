@@ -312,7 +312,7 @@ uint32_t SceneRegistry::camera_list(const XMFLOAT3 &eye) const {
 void SceneRegistry::clear() {
     empty_zone_since = 0;
     retirements += objects.size(); objects.clear(); actor_objects.clear(); assets.clear(); surface_assets.clear(); area_inputs.clear(); local_inputs.clear(); ++local_generation;
-    local_light_tables={}; view_grid={}; water_map={}; ++water_generation; view_ready=false; view_distance_only=false; view_has_lists=false; view_error_logged=false; view_native_list=0; view_list_found=0;
+    local_light_tables={}; view_grid={}; water_map={}; ++water_generation; water_sheet_list.clear(); water_sheet_keys.clear(); water_sheets={}; ++water_sheets_generation; view_ready=false; view_distance_only=false; view_has_lists=false; view_error_logged=false; view_native_list=0; view_list_found=0;
     view_audit_frame=UINT64_MAX;view_eye_ready[0]=view_eye_ready[1]=false;
 #ifdef XI12_SCENE_DEBUG
     view_compare_frame=UINT64_MAX;view_compare_list=UINTPTR_MAX;

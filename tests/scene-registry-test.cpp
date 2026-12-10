@@ -78,10 +78,25 @@ int main(int argc,char **argv) {
         const auto square=[](float level) { return std::vector<SceneViewWater>{{{0,3,0},{10,3,0},{0,3,10},level},{{10,3,0},{10,3,10},{0,3,10},level}}; };
         auto faces=square(0.f);
         WaterMap map=water_map_build(faces);
-        CHECK(!map.empty() && map.faces==2 && map.levels==1 && map.origin_x==-2.f && map.origin_z==-2.f);
+        CHECK(!map.empty() && map.faces==2 && map.levels==1 && map.origin_x==-18.f && map.origin_z==-18.f);
         CHECK(map.at(5,5)==0.f && map.at(0.5f,9.5f)==0.f);                       // over the water
         CHECK(map.at(-0.5f,5)==0.f && map.at(11.5f,5)==0.f && map.at(5,-1.5f)==0.f);   // the squares within a unit of its edge
         CHECK(map.at(12.5f,5)==WaterMap::kNone && map.at(5,12.5f)==WaterMap::kNone && map.at(-2.5f,5)==WaterMap::kNone && map.at(500,5)==WaterMap::kNone);   // farther: none
+        {   // The shore: the nearest water's level and how far, kShore squares round it; none beyond.
+            const auto far_at=[&](float x,float z) { return map.shore_far[size_t(std::floor(z-map.origin_z))*map.width+size_t(std::floor(x-map.origin_x))]; };
+            const auto shore_at=[&](float x,float z) { return map.shore[size_t(std::floor(z-map.origin_z))*map.width+size_t(std::floor(x-map.origin_x))]; };
+            CHECK(far_at(5,5)==0 && shore_at(5,5)==0.f && far_at(12.5f,5)==1 && shore_at(12.5f,5)==0.f);
+            CHECK(far_at(20.5f,5)==9 && far_at(20.5f,20.5f)==9 && far_at(27.5f,5)==16 && shore_at(27.5f,5)==0.f);
+            CHECK(far_at(28.5f,5)==255 && shore_at(28.5f,5)==WaterMap::kNone && map.at(20.5f,5)==WaterMap::kNone);   // (the shore is not water)
+            const size_t i=size_t(std::floor(5-map.origin_z))*map.width+size_t(std::floor(20.5f-map.origin_x));
+            CHECK(water_shore_packed(map,i)==(9u<<16) && water_shore_packed(map,i+8)==0);   // (level 0, 9 away; none past 16)
+            map.shore[i]=-2.5f; CHECK(water_shore_packed(map,i)==((9u<<16)|uint16_t(-160)));
+        }
+        {   // Inward from the edge: 1 on the water's edge square, kInside at most, 0 off the water.
+            const auto in_at=[&](float x,float z) { return map.inside[size_t(std::floor(z-map.origin_z))*map.width+size_t(std::floor(x-map.origin_x))]; };
+            CHECK(in_at(11.5f,5)==1 && in_at(-1.5f,5)==1 && in_at(-0.5f,5)==2 && in_at(5,-1.5f)==1);   // (the water reaches x -2 to 11)
+            CHECK(in_at(10.5f,5)==2 && in_at(5,5)==WaterMap::kInside && in_at(12.5f,5)==0 && in_at(20.5f,5)==0);
+        }
         for(const auto &f:square(5.f)) faces.push_back(f);                        // two levels over one place: the lower water's (+y is down)
         map=water_map_build(faces);
         CHECK(map.levels==2 && map.at(5,5)==5.f);
@@ -107,6 +122,20 @@ int main(int argc,char **argv) {
             CHECK(0.f-two.at(5,0.f,5)<0 && -5.f-two.at(5,-5.f,5)<0);                   // (over the water it belongs to: dry)
             const WaterMap close_by=water_map_build(with(bed(1.f,2.f,0),bed(1.5f,2.f,0)));
             CHECK(close_by.stacked==0 && close_by.upper.empty() && close_by.at(5,2.f,5)==1.5f);
+        }
+        // The sea the game draws past the water it marks (Kazham): each sheet's box at its height, the highest where two lie
+        // over one square, none beyond them; and the levels the faces gave, for which sheets count.
+        {
+            CHECK(water_sheets_build({}).empty());
+            const WaterSheets sea=water_sheets_build({{-0.02f,0,0,40,20},{-0.5f,30,0,60,8}});
+            CHECK(!sea.empty() && sea.at(10,10)==-0.02f && sea.at(35,4)==-0.5f && sea.at(50,15)==WaterMap::kNone && sea.at(-10,0)==WaterMap::kNone);
+            CHECK(water_sheets_build({{0,0,0,1e6f,10}}).empty());                       // wider than the limit: none
+            CHECK(water_map_build(square(0.f)).marked.size()==1);
+            // A sheet counts only when most of its points lie past the marked water (a wave strip along the shore does not).
+            const WaterMap marked=water_map_build(square(0.f));
+            const float shore[4][2]{{1,1},{9,1},{9,9},{40,9}}, open[4][2]{{1,1},{40,1},{40,40},{1,40}};
+            CHECK(!water_sheet_past_marked(marked,shore,4,0.f) && water_sheet_past_marked(marked,open,4,0.f));
+            CHECK(water_sheet_past_marked(marked,shore,4,5.f) && !water_sheet_past_marked(marked,open,0,0.f));   // (another level's water: past it)
         }
     }
     // A model the game freed while it waited for its textures (Escha - Zi'Tah): a slot that cannot be read or holds

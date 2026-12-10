@@ -3,6 +3,7 @@
 #include "lamp_points.hpp"
 #include "material_maps.hpp"
 #include <cstdio>
+#include <functional>
 
 namespace xi12::native {
 struct MotionSink;
@@ -210,8 +211,11 @@ private:
     float fog_end_=0.f; bool fog_seen_ok_=false;             // where the last piece's fog ends (fog_range)
     std::vector<Water> water_;
     // The zone's water map as a texture (SceneRegistry::water_map, by its generation), with our own light and water_on.
-    bool water_on_=false; Microsoft::WRL::ComPtr<ID3D12Resource> water_res_; UINT water_srv_=UINT_MAX; uint64_t water_generation_=UINT64_MAX;
-    bool water_upload(const SceneRegistry &scene);
+    // A map of the zone's as a texture (our own water's, the game's sea sheets'), made anew when its generation changes.
+    struct MapTexture { Microsoft::WRL::ComPtr<ID3D12Resource> res; UINT srv=UINT_MAX; uint64_t generation=UINT64_MAX; };
+    bool water_on_=false; MapTexture water_tex_,sheets_tex_,inside_tex_;
+    bool map_upload(MapTexture &t,uint64_t generation,int width,int height,DXGI_FORMAT format,const std::function<void(uint32_t *row,UINT y)> &fill);
+    void map_release(MapTexture &t);
     void note_water(const DirectX::XMFLOAT4X4 &world,const ScenerySurface &surface);
     DWORD fog_colour_=0;                                    // the last piece's fog colour (fog_colour)
     DWORD fog_table_[3]{}; unsigned fog_count_=0; uint64_t fog_frame_=UINT64_MAX;   // the frame's fog colours (fog_table)
