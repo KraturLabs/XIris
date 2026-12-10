@@ -280,6 +280,7 @@ uint64_t sun_missing_frame_=0; LONGLONG sun_missing_tick_=0;   // the frame (and
 uint64_t sun_rays_seen_[3]{}, sun_rays_link_=0;   // the helper's sun passes, rays and cut-out candidates at the last log line
 uint64_t sun_scene_frame_=0;   // the scene frame they were sent for (the helper traces each picture with its own)
 uint64_t sun_link_=0;          // the link (helper) the transport serves: a new one starts it afresh
+uint64_t sun_opened_link_=0;   // the link whose first pictures the helper has opened (until then the game's light stays)
 const char *sun_why_="";       // why the last frame had no sun pass (one log line at each change)
 uint64_t sun_frames_=0, sun_logged_frame_=0;
 // Our own sun light where look_sun_frame last decided it: SunOwnOff (not asked for), SunOwnOn (in use), or refused
@@ -3319,6 +3320,14 @@ bool look_sun_frame(const SceneRegistry &scene,const DirectX::XMFLOAT3 &eye,cons
         sun_light_view_[0]=d.x*v._11+d.y*v._21+d.z*v._31;
         sun_light_view_[1]=d.x*v._12+d.y*v._22+d.z*v._32;
         sun_light_view_[2]=d.x*v._13+d.y*v._23+d.z*v._33;
+    }
+    // A helper's first pictures: it opens them after it says it is ready, and NVIDIA's own start with them takes
+    // seconds. Nothing of ours can come back before that, so the game's own light stays until then: our scenery drawn
+    // for our light with no light yet was a dull picture between the two. (The casters above are sent meanwhile; later
+    // pictures of the same helper, a new size or DLSS mode, open in a fraction of a second and are not waited for.)
+    if (sun_opened_link_!=link.serial()) {
+        if (!link.acknowledged(helper_tex_.generation)) { sun_state("waiting for the helper to open its first pictures"); return false; }
+        sun_opened_link_=link.serial();
     }
     into.init(r_,into.slices());   // (VR's eyes: two slices)
     // Our own light needs its shaders (they fail on their own, keeping today's sun) and its surface picture.
