@@ -35,6 +35,7 @@
 #include "owned_actor_renderer.hpp"
 #include "character_eye_visibility.hpp"
 #include "lamps.hpp"
+#include "upload_read.hpp"
 #ifdef XI12_SCENE_DEBUG
 #include "scene_debug_view.hpp"
 #endif

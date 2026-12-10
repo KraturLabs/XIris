@@ -197,8 +197,15 @@ uint32_t effect_light_said_=0,effect_light_draws_=0,effect_light_most_=0;
 // The draw's own corners, where the caller has them in memory (a draw from memory, or from a buffer we keep a copy of):
 // set around prepare() by the draw calls while such an element draws.
 const uint8_t *effect_light_vertices_=nullptr; UINT effect_light_stride_=0,effect_light_vertex_count_=0;
-void effect_light_corners(const void *data,UINT stride,UINT count) {
+bool effect_light_upload_=false;   // the corners lie in upload memory (a dynamic buffer's slice): read with upload_read
+void effect_light_corners(const void *data,UINT stride,UINT count,bool upload=false) {
     effect_light_vertices_=effect_light_kind_ || effect_crystal_>=0 || effect_flame_>=0 || effect_sea_ ? static_cast<const uint8_t *>(data) : nullptr; effect_light_stride_=stride; effect_light_vertex_count_=count;
+    effect_light_upload_=upload;
+}
+// `size` bytes of corner v, `at` bytes in.
+void effect_light_corner(UINT v,UINT at,void *out,UINT size) const {
+    const uint8_t *from=effect_light_vertices_+size_t(v)*effect_light_stride_+at;
+    if(effect_light_upload_) upload_read(from,out,size); else memcpy(out,from,size);
 }
 // ... from stream 0's buffer, `first` corners in.
 void effect_light_corners_stream(UINT first,UINT count) {
@@ -208,7 +215,7 @@ void effect_light_corners_stream(UINT first,UINT count) {
     const uint8_t *bytes=b.dynamic ? b.slice.cpu : (b.shadow.empty() ? nullptr : b.shadow.data());
     const UINT64 from=UINT64(first)*streams_[0].stride;
     if(!bytes || from>=b.size) return;
-    effect_light_corners(bytes+from,streams_[0].stride,UINT((std::min)(UINT64(count),(b.size-from)/streams_[0].stride)));
+    effect_light_corners(bytes+from,streams_[0].stride,UINT((std::min)(UINT64(count),(b.size-from)/streams_[0].stride)),b.dynamic);
 }
 // Each group's strength (Effect Lighting's sliders), 0 for none.
 float effect_group_dial(uint32_t group) const {
@@ -334,7 +341,7 @@ void effect_sea_note() {
     static float points[1024][2];
     size_t count=0;
     for(UINT v=0,step=(effect_light_vertex_count_+1023)/1024;v<effect_light_vertex_count_ && count<1024;v+=step) {
-        XMFLOAT3 p; memcpy(&p,effect_light_vertices_+size_t(v)*effect_light_stride_,12);
+        XMFLOAT3 p; effect_light_corner(v,0,&p,12);
         XMFLOAT3 w; XMStoreFloat3(&w,XMVector3TransformCoord(XMLoadFloat3(&p),to));
         if(!(std::isfinite(w.x) && std::isfinite(w.y) && std::isfinite(w.z))) return;
         low=(std::min)(low,w.y); high=(std::max)(high,w.y);
@@ -382,7 +389,7 @@ void effect_flame_note() {
         XMMatrixInverse(&det,XMLoadFloat4x4(reinterpret_cast<const XMFLOAT4X4 *>(&glow_view_)));
     XMFLOAT3 from[64]; UINT n=0; float sum[3]{};
     for(UINT v=0,step=(effect_light_vertex_count_+63)/64;v<effect_light_vertex_count_ && n<64;v+=step) {
-        XMFLOAT3 p; memcpy(&p,effect_light_vertices_+size_t(v)*effect_light_stride_,12);
+        XMFLOAT3 p; effect_light_corner(v,0,&p,12);
         XMFLOAT3 w; XMStoreFloat3(&w,XMVector3TransformCoord(XMLoadFloat3(&p),to));
         const XMFLOAT3 o{w.x-f.at.x,w.y-f.at.y,w.z-f.at.z};
         if(!(o.x*o.x+o.y*o.y+o.z*o.z<=16.f*16.f)) continue;   // (also one that is no number)
@@ -424,7 +431,7 @@ float effect_light_cover(const DirectX::XMMATRIX &to,float corner_alpha,float mi
     using namespace DirectX;
     float lo[3]{FLT_MAX,FLT_MAX,FLT_MAX},hi[3]{-FLT_MAX,-FLT_MAX,-FLT_MAX};
     for(UINT v=0,step=(std::max)(1u,effect_light_vertex_count_/256);v<effect_light_vertex_count_;v+=step) {
-        XMFLOAT3 p; memcpy(&p,effect_light_vertices_+size_t(v)*effect_light_stride_,12);
+        XMFLOAT3 p; effect_light_corner(v,0,&p,12);
         XMFLOAT3 w; XMStoreFloat3(&w,XMVector3TransformCoord(XMLoadFloat3(&p),to));
         const float c[3]{w.x,w.y,w.z};
         for(int i=0;i<3;++i) { lo[i]=(std::min)(lo[i],c[i]); hi[i]=(std::max)(hi[i],c[i]); }
@@ -529,7 +536,7 @@ bool effect_draw_colour(float colour[3],float &amount,float &corner_alpha) {
             const UINT step=(std::max)(1u,effect_light_vertex_count_/32);
             float sum[4]{}; UINT n=0;
             for(UINT v=0;v<effect_light_vertex_count_;v+=step,++n) {
-                DWORD c; memcpy(&c,effect_light_vertices_+size_t(v)*effect_light_stride_+at_colour,4);
+                DWORD c; effect_light_corner(v,at_colour,&c,4);
                 sum[0]+=float((c>>16)&255); sum[1]+=float((c>>8)&255); sum[2]+=float(c&255); sum[3]+=float(c>>24);
             }
             if(n) { for(int i=0;i<3;++i) colour[i]*=sum[i]/(255*n); corner_alpha=sum[3]/(255*n); amount*=corner_alpha; }
