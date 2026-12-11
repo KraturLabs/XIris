@@ -9,7 +9,9 @@ character logs in (before you log in, changes last until you do: not saved). Hov
 see what it does. A setting changed from its preset's value shows a reset mark (↺) after it: click it, or right-click the
 setting, to put it back. **Reset to Defaults**, at the bottom, puts every setting
 back at once (it asks first); the VR tab's headset placement settings are kept. **Copy From**, beside it, gives this
-character another character's settings. While the mouse is over the panel, its clicks and wheel stay with the panel and
+character another character's look. This character keeps its own frame rate, upscaling, DLSS, frame generation and VR
+settings, and HDR's switch and its two brightness values, as with a settings code. Path tracing always runs with an
+upscaling mode, so copying a path-traced look turns one on (Quality) where none was. While the mouse is over the panel, its clicks and wheel stay with the panel and
 never reach the game. Where you drag the panel is kept in `xiris\settings\panel-layout.ini`.
 
 A few settings also switch from the chat, without opening the panel (in Windower, `//xiris`). Each is kept for the
@@ -24,8 +26,10 @@ character, as a click in the panel is, and reaches only the game it is typed in:
 | `/xiris hdr off`, `/xiris hdr on` | HDR, while Windows' HDR is on for the screen |
 
 Several games at once (multiboxing) each keep their own settings: a change in one game never reaches another, even when
-they all start from the same folder. A character who has no saved settings yet starts from the ones saved before XIris
-saved per character (`settings.txt`, in the same folder).
+they all start from the same folder. A character who has no saved settings yet starts from the look saved before XIris
+saved per character (`settings.txt`, in the same folder), without its frame rate, upscaling, DLSS and frame generation.
+Only the first game started from a folder starts XIris's lighting and DLSS ahead of login, when the last game there
+used them; the others start them once their own character's settings ask for them.
 
 Updating from 1.0.x, where the add-ons drew the panel: the settings they saved (Ashita's `config\addons\xiris`,
 Windower's `addons\xiris\data`) come over by themselves the first time the new add-on loads; nothing already in
@@ -125,7 +129,7 @@ XIris needs no settings file. For problem solving, a text file `xiris.ini` besid
 | `native.upscaler` | `auto` (default), `dlss`, `fsr` | Which upscaler runs the upscaling modes. AMD's files are always beside `xiris-helper.exe`. |
 | `native.framegen_by` | `auto` (default), `dlss`, `fsr` | Who makes frame generation's frames: NVIDIA's, or AMD's FSR (2x, on any card). |
 | `native.fsr_framegen` | `auto` (default), or a version such as `3.1` | Which version of AMD's frame generation runs. `auto`: AMD picks, on a Radeon RX 9000 its newer machine-learned one; `3.1`: the older one every card has. `xiris-helper.log` lists the versions for your card. |
-| `native.helper_with_game` | `1` (default), `0` | Where the last game used XIris's lighting, DLSS or FSR, the program that makes them (`xiris-helper.exe`) starts with the game, so the lighting is on right after login and not seconds later. XIris keeps what the last game used in `xiris\settings\helper-start.txt`. `0`: it starts when a character's settings ask for it, as in XIris 1.0.14 and before. |
+| `native.helper_with_game` | `1` (default), `0` | Where the last game used XIris's lighting, DLSS or FSR, the program that makes them (`xiris-helper.exe`) starts with the game, so the lighting is on right after login and not seconds later. XIris keeps what the last game used in `xiris\settings\helper-start.txt`. Only a game started while no other runs from the same folder does this (and writes that file): with several (multiboxing), the others wait for their own character's settings. `0`: it starts when a character's settings ask for it, as in XIris 1.0.14 and before. |
 | `d3d12_debug` | `0` (default), `1` | Direct3D's own checks, written to `xiris.log`. Slow. |
 | `dred` | `0` (default), `1` | When the graphics card is lost, what it was doing, written to `xiris.log`; and each model's name as XIris takes it over. |
 | `native.distortion_replay` | `1` (default), `0` | Spells' heat haze (Fire IV, Comet, songs) drawn in runs, and a particle's call skipped where it repeats the one before. `0`: the game's draws one by one, to compare. Off in the headset. |

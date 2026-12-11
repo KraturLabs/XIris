@@ -47,4 +47,20 @@ inline bool write_helper_start_note(const std::wstring &file, HelperStartNote no
     const bool written = fprintf(f, "helper %d nvidia %d light %u\n", int(note.helper), int(note.helper && note.nvidia), note.light & 7u) > 0;
     return fclose(f) == 0 && written;
 }
+
+// Whether no other game runs from this folder (several do when multiboxing): each game holds a named mutex for the
+// note's path until it ends, so the first sees none and every later one sees it, after the first has ended too. Only a
+// game alone starts ahead and writes the note: it is one character's, and six games starting DLSS together at the title
+// screen for its sake would load the card at once. Ask once a game (a second ask in the same game finds its own).
+inline bool alone_on_note(const std::wstring &file) {
+    std::wstring key = file;
+    CharLowerBuffW(key.data(), DWORD(key.size()));
+    unsigned long long h = 14695981039346656037ull;   // (FNV-1a of the path: the path itself can be too long for a name)
+    for (wchar_t c : key)
+        h = (h ^ c) * 1099511628211ull;
+    wchar_t name[64];
+    swprintf_s(name, L"Local\\XIris-game-%016llx", h);
+    const HANDLE held = CreateMutexW(nullptr, FALSE, name);   // (never closed: it goes when the game ends)
+    return held && GetLastError() != ERROR_ALREADY_EXISTS;
+}
 }

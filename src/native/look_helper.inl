@@ -2081,7 +2081,15 @@ void helper_frame_end(const LookOptions &want) {
     if (!helper_note_read_) { helper_note_read_=true; helper_note_=helper_note_next_=read_helper_start_note(helper_note_file()); }
     if (want.helper) helper_wanted_once_=true;
     static const bool with_game=cfg_int("native.helper_with_game",1)!=0;
-    const bool ahead=with_game && helper_note_.helper && !want.helper && !helper_wanted_once_ && !helper_ahead_tried_;
+    // With another game running from this folder (multiboxing) the note is not this game's character's: nothing ahead,
+    // and the note left to the first game (alone_on_note).
+    static const bool alone=alone_on_note(helper_note_file());
+    const bool noted=with_game && helper_note_.helper && !want.helper && !helper_wanted_once_ && !helper_ahead_tried_;
+    if (noted && !alone) {
+        helper_ahead_tried_=true;
+        log("native: look helper: not started with the game: another game runs from this folder (it starts when this character's look asks)");
+    }
+    const bool ahead=noted && alone;
     if ((want.helper || ahead) && link.state()==LookLink::Off) {
         static const unsigned debug=cfg_int("d3d12_debug")?1u:0u;
         link.nvidia_early(ahead && helper_note_.nvidia);
@@ -2110,7 +2118,8 @@ void helper_frame_end(const LookOptions &want) {
     }
     // The note for the next game: what a look that is known to be the player's wants (one that wants the helper, or a
     // logged-in character's; before login and after a logout the start look says nothing), once it has stood a second.
-    if (want.helper || panel::character_applied()) {
+    // Only a game alone in this folder writes it: the next start reads the first game's character.
+    if (alone && (want.helper || panel::character_applied())) {
         uint32_t light=helper_light_parts(want);
         if (const unsigned f=link.sun_features(); f && !(f&look::SunRays)) light&=look::EarlySun;   // (a card without rays: the maps alone)
         const HelperStartNote now{want.helper,want.helper && helper_nvidia_wanted(want),light};

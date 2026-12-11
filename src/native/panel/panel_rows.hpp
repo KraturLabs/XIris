@@ -76,6 +76,10 @@ bool local(const std::string &key);        // kept by the panel, never sent to t
 bool shared(const std::string &key);
 std::string to_code(const std::unordered_map<std::string, std::string> &saved, int format);
 std::string from_code(const std::string &code);
+// Another's settings for a character (Copy From, a settings code, the shared file an older add-on kept): the look from
+// `theirs`, everything that is not shared from `mine`. So a multiboxer's alts never take the main's DLSS that way.
+std::unordered_map<std::string, std::string> look_from(std::unordered_map<std::string, std::string> theirs,
+                                                       const std::unordered_map<std::string, std::string> &mine);
 std::string local_start(const std::string &key);   // such a setting's start value
 // The headset's own settings (the renderer's VR settings, kept in its vr-settings.ini): their name there and whether they
 // take whole numbers; nullptr for any other key.
