@@ -3204,7 +3204,8 @@ std::string look_values_state(const LookOptions &want) const {
     const char *traced=!want.look || !look_.traced ? "off" : traced_frame_+1==r_.frame ? "on" :
         !strcmp(rt,"maps") ? "no ray tracing on this graphics card" :
         !want.traced ? (needs.empty() ? "starting" : needs.c_str()) :
-        want.view && want.view!=ViewBounce ? "a diagnostic view is shown" : traced_part==look::PartFailed && link.acknowledged(helper_tex_.generation) ? "failed" : "starting";
+        want.view && want.view!=ViewBounce ? "a diagnostic view is shown" : traced_part==look::PartFailed && link.state()==LookLink::Ready &&
+        link.acknowledged(helper_tex_.generation) ? "failed" : "starting";   // (a stopped helper's last word is not today's light)
     char s[2048];
     snprintf(s,sizeof s,"state_look=%s\nstate_look_reason=%s\nstate_helper=%s\nstate_dlss=%s\nstate_dlss_code=0x%08X\n"
         "state_sun=%s\nstate_sun_code=0x%08X\nstate_sun_why=%s\nstate_sun_casters=%u\n"
