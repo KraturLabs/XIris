@@ -33,7 +33,7 @@ bool eyes_check_view() const {
     const uint32_t v=look_used_.view;
     return (v==ViewMotion || v==ViewDepth || v==ViewKind) && eye_colour_srv_[0]!=UINT_MAX && eye_colour_srv_[1]!=UINT_MAX;
 }
-// Names and the target arrow in the eyes (draw_world_labels): while the look is drawn there, into a layer of their own per
+// Names and the target arrow in the eyes: while the look is drawn there, into a layer of their own per
 // eye (its depth a copy of the eye's), laid over the eye's lit picture at the cut, as flat's names after its copy: no
 // light, shadow or DLSS on them.
 Microsoft::WRL::ComPtr<IDirect3DTexture8> eye_names_[2];
@@ -258,7 +258,7 @@ void eyes_drop_names() {
         eye_names_dsv_[i]=UINT_MAX; eye_names_depth_state_[i]=D3D12_RESOURCE_STATE_COMMON; eye_names_frame_[i]=UINT64_MAX;
     }
 }
-// In draw_world_labels, for eye `i`: its names layer as the target its name draws take, cleared and its depth copied
+// For eye `i`: its names layer as the target its name draws take, cleared and its depth copied
 // from the eye's at the frame's first call. False (the target untouched): names go into the eye as before, because the
 // look is not drawn there this frame.
 bool eyes_names_target(unsigned i,SceneryTarget &target) {
