@@ -39,22 +39,22 @@ if(XI12_DXC)
   set(XI12_SUN_HEADER "${CMAKE_CURRENT_BINARY_DIR}/look_sun_cs.h")
   add_custom_command(OUTPUT "${XI12_SUN_HEADER}"
     COMMAND "${XI12_DXC}" -T cs_6_5 -E main -O3 -Fh "${XI12_SUN_HEADER}" -Vn kLookSunCs "${CMAKE_CURRENT_SOURCE_DIR}/look_sun.hlsl"
-    DEPENDS look_sun.hlsl look_lamps.hlsli VERBATIM)
+    DEPENDS look_sun.hlsl look_common.hlsli look_lamps.hlsli VERBATIM)
   # Lamps and torches as our own lights: the same file's second program.
   set(XI12_SUN_LAMPS_HEADER "${CMAKE_CURRENT_BINARY_DIR}/look_sun_lamps_cs.h")
   add_custom_command(OUTPUT "${XI12_SUN_LAMPS_HEADER}"
     COMMAND "${XI12_DXC}" -T cs_6_5 -E lamps -O3 -Fh "${XI12_SUN_LAMPS_HEADER}" -Vn kLookSunLampsCs "${CMAKE_CURRENT_SOURCE_DIR}/look_sun.hlsl"
-    DEPENDS look_sun.hlsl look_lamps.hlsli VERBATIM)
+    DEPENDS look_sun.hlsl look_common.hlsli look_lamps.hlsli VERBATIM)
   # Contact shading's ray pass (look_sun.hlsl's `occlusion`), the same way.
   set(XI12_SUN_AO_HEADER "${CMAKE_CURRENT_BINARY_DIR}/look_sun_occlusion_cs.h")
   add_custom_command(OUTPUT "${XI12_SUN_AO_HEADER}"
     COMMAND "${XI12_DXC}" -T cs_6_5 -E occlusion -O3 -Fh "${XI12_SUN_AO_HEADER}" -Vn kLookSunOcclusionCs "${CMAKE_CURRENT_SOURCE_DIR}/look_sun.hlsl"
-    DEPENDS look_sun.hlsl look_lamps.hlsli VERBATIM)
+    DEPENDS look_sun.hlsl look_common.hlsli look_lamps.hlsli VERBATIM)
   # Light shafts' walk through the air (look_sun.hlsl's `shafts`), the same way.
   set(XI12_SUN_SHAFTS_HEADER "${CMAKE_CURRENT_BINARY_DIR}/look_sun_shafts_cs.h")
   add_custom_command(OUTPUT "${XI12_SUN_SHAFTS_HEADER}"
     COMMAND "${XI12_DXC}" -T cs_6_5 -E shafts -O3 -Fh "${XI12_SUN_SHAFTS_HEADER}" -Vn kLookSunShaftsCs "${CMAKE_CURRENT_SOURCE_DIR}/look_sun.hlsl"
-    DEPENDS look_sun.hlsl look_lamps.hlsli VERBATIM)
+    DEPENDS look_sun.hlsl look_common.hlsli look_lamps.hlsli VERBATIM)
   # Without rays (look_maps.hpp): the sun pass and light shafts' walk asking the shadow maps (look_sun.hlsl built with
   # SHADOW_MAPS, shader model 6.0, so a card without ray tracing can run them), and the maps' own drawing (look_maps.hlsl).
   set(XI12_MAPS_HEADERS)
@@ -62,7 +62,7 @@ if(XI12_DXC)
     set(header "${CMAKE_CURRENT_BINARY_DIR}/look_sun_maps_${entry}_cs.h")
     add_custom_command(OUTPUT "${header}"
       COMMAND "${XI12_DXC}" -T cs_6_0 -E ${entry} -O3 -D SHADOW_MAPS -Fh "${header}" -Vn kLookSunMaps_${entry} "${CMAKE_CURRENT_SOURCE_DIR}/look_sun.hlsl"
-      DEPENDS look_sun.hlsl look_lamps.hlsli VERBATIM)
+      DEPENDS look_sun.hlsl look_common.hlsli look_lamps.hlsli VERBATIM)
     list(APPEND XI12_MAPS_HEADERS "${header}")
   endforeach()
   foreach(pair solid:vs card:vs cut:ps body:vs body_cut:ps)
@@ -72,7 +72,7 @@ if(XI12_DXC)
     set(header "${CMAKE_CURRENT_BINARY_DIR}/look_maps_${entry}_${stage}.h")
     add_custom_command(OUTPUT "${header}"
       COMMAND "${XI12_DXC}" -T ${stage}_6_0 -E ${entry} -O3 -Fh "${header}" -Vn kLookMaps_${entry} "${CMAKE_CURRENT_SOURCE_DIR}/look_maps.hlsl"
-      DEPENDS look_maps.hlsl VERBATIM)
+      DEPENDS look_maps.hlsl look_common.hlsli VERBATIM)
     list(APPEND XI12_MAPS_HEADERS "${header}")
   endforeach()
   # Soft shadow edges' programs (look_soft.hlsl), the same way.
@@ -90,7 +90,7 @@ if(XI12_DXC)
     set(header "${CMAKE_CURRENT_BINARY_DIR}/look_bounce_${entry}_cs.h")
     add_custom_command(OUTPUT "${header}"
       COMMAND "${XI12_DXC}" -T cs_6_5 -E ${entry} -O3 -Fh "${header}" -Vn kLookBounce_${entry} "${CMAKE_CURRENT_SOURCE_DIR}/look_bounce.hlsl"
-      DEPENDS look_bounce.hlsl look_bounce_read.hlsli look_lamps.hlsli VERBATIM)
+      DEPENDS look_bounce.hlsl look_common.hlsli look_bounce_read.hlsli look_lamps.hlsli VERBATIM)
     list(APPEND XI12_BOUNCE_HEADERS "${header}")
   endforeach()
   # Path tracing's own grain remover (look_clean.hlsl), the same way.
@@ -99,7 +99,7 @@ if(XI12_DXC)
     set(header "${CMAKE_CURRENT_BINARY_DIR}/look_clean_${entry}_cs.h")
     add_custom_command(OUTPUT "${header}"
       COMMAND "${XI12_DXC}" -T cs_6_5 -E ${entry} -O3 -Fh "${header}" -Vn kLookClean_${entry} "${CMAKE_CURRENT_SOURCE_DIR}/look_clean.hlsl"
-      DEPENDS look_clean.hlsl VERBATIM)
+      DEPENDS look_clean.hlsl look_common.hlsli VERBATIM)
     list(APPEND XI12_CLEAN_HEADERS "${header}")
   endforeach()
   # An HDR world's result in HDR10's form, for NVIDIA's frame generation (look_pq.hlsl).

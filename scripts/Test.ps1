@@ -13,6 +13,7 @@ $tests = @(
     @{ Name = 'look settings'; Run = "$bin\look-settings-tests.exe" },
     @{ Name = 'VR settings'; Run = "$bin\vr-settings-tests.exe" },
     @{ Name = 'VR camera'; Run = "$bin\vr-camera-tests.exe" },
+    @{ Name = 'VR host read'; Run = "$bin\vr-host-read-tests.exe" },
     @{ Name = 'body fade'; Run = "$bin\body-fade-tests.exe" },
     @{ Name = 'frame times'; Run = "$bin\native-frame-times-tests.exe" },
     @{ Name = 'crash record'; Run = "$bin\crash-record-tests.exe" },

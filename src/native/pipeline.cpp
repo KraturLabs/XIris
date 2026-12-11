@@ -751,9 +751,7 @@ cbuffer VSCommon : register(b3) {
 			s << " return cur.a;\n}\n";
 		}
 		if (lamp_surface)
-			s << "uint oct16(float3 n) {\n n /= abs(n.x) + abs(n.y) + abs(n.z);\n"
-				 " const float2 e = n.z >= 0 ? n.xy : (1 - abs(n.yx)) * float2(n.x >= 0 ? 1 : -1, n.y >= 0 ? 1 : -1);\n"
-				 " const int2 q = int2(round(clamp(e, -1, 1) * 32767));\n return (uint(q.x) & 0xFFFF) | (uint(q.y) << 16);\n}\n";
+			s << XI12_HLSL_OCT16;
 		s << "struct SunOut { float4 colour : SV_Target0; float4 term : SV_Target1; float depth : SV_Target2;"
 		  << (lamp_surface ? " uint2 lamps : SV_Target3;" : "") << " };\n"
 			 "SunOut ps_main(VSOut i) {\n";
