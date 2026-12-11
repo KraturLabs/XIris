@@ -60,14 +60,6 @@ struct LookOptions {
     // Not settings: with the sun on, trees, bushes, grass, fences and grilles always cast and characters (players, NPCs,
     // monsters) always take the shadows, so both equal `sun` (look_effective). Kept only for the headset's look_eyes.inl.
     uint32_t sun_cutouts = 1, sun_characters = 1;
-    // faces turned from the sun that still carry the
-    // game's sun share take other objects' shadows, while the sun is on: a ray toward the light from just off the face
-    // passes over blockers nearer than `sun_turned_gate` units (the face's own rock around its edge, where the game's
-    // smooth shading stays, where that rock is thinner than the gate) and takes the share off at full weight on one at
-    // the gate or beyond; faces turned to the light by under 0.1 fade in only over their facing's own uncertainty (full
-    // weight near the camera). Off is exactly L5's picture.
-    uint32_t sun_turned = 1;
-    float sun_turned_gate = 2.f;   // 0.25 to 20 units
     // Our own sun and moon light, while the sun is on: our scenery that is
     // not a cut-out is lit by the sun or moon from its true face (none from behind it), and the helper's ray from its
     // exact point decides where the light reaches; ambient, the zone's other light, lamps and fog stay the game's. The
@@ -407,7 +399,7 @@ inline bool LookOptions::operator==(const LookOptions &o) const {
         && sun_stage == o.sun_stage && sun_hour == o.sun_hour && sun_run == o.sun_run && sun_day_minutes == o.sun_day_minutes && eyes == o.eyes && eyes_strength == o.eyes_strength && eyes_speed == o.eyes_speed
         && ao == o.ao && ao_strength == o.ao_strength && ao_radius == o.ao_radius && ao_view == o.ao_view
         && shafts == o.shafts && shaft_strength == o.shaft_strength && glows == o.glows && glows_still == o.glows_still && lamp_halos == o.lamp_halos
-        && water == o.water && sun_turned == o.sun_turned && sun_turned_gate == o.sun_turned_gate && sun_own == o.sun_own && sun_rock == o.sun_rock && rock_soft == o.rock_soft && lamps_balls == o.lamps_balls && lamps_all == o.lamps_all && lamps_flames == o.lamps_flames && lamps_plants == o.lamps_plants && lamps_crystals == o.lamps_crystals && lamps_windows == o.lamps_windows && lamps_body == o.lamps_body && lamps_far == o.lamps_far && lamps_enclosed == o.lamps_enclosed
+        && water == o.water && sun_own == o.sun_own && sun_rock == o.sun_rock && rock_soft == o.rock_soft && lamps_balls == o.lamps_balls && lamps_all == o.lamps_all && lamps_flames == o.lamps_flames && lamps_plants == o.lamps_plants && lamps_crystals == o.lamps_crystals && lamps_windows == o.lamps_windows && lamps_body == o.lamps_body && lamps_far == o.lamps_far && lamps_enclosed == o.lamps_enclosed
         && sun_soft == o.sun_soft && sun_size == o.sun_size && sun_maps == o.sun_maps && sun_horizon == o.sun_horizon && sun_horizon_height == o.sun_horizon_height && sun_path == o.sun_path && sun_lowest == o.sun_lowest && sun_hold == o.sun_hold && sun_bounce == o.sun_bounce && bounce_strength == o.bounce_strength
         && bounce_sky == o.bounce_sky && bounce_back == o.bounce_back && bounce_colour == o.bounce_colour
         && bounce_floor == o.bounce_floor && bounce_lamp_strength == o.bounce_lamp_strength && bounce_caves == o.bounce_caves && bounce_ours == o.bounce_ours && cave_light == o.cave_light && min_light == o.min_light && glow_light == o.glow_light && lamps_own == o.lamps_own && lamp_strength == o.lamp_strength && lamp_reach == o.lamp_reach && lamp_size == o.lamp_size && sun_darkness == o.sun_darkness && sun_characters_shade == o.sun_characters_shade && sun_tuning == o.sun_tuning
@@ -516,7 +508,7 @@ inline LookOptions look_effective(const LookOptions &o) {
     if (!o.look) e.world = e.resize = e.names_after = e.motion = e.jitter = e.mip_bias = e.aniso = e.helper = e.view = e.dlss = e.sun = e.sun_smooth = e.eyes = e.framegen = e.dlss5 = 0;
     if (!o.look) { e.glows = 1; e.glows_still = 0; e.lamp_halos = 1; e.sharpen = 0.f; e.cel = 0; e.mist = 0.f; e.gear_shine = 0; }   // the game's own glow cards, as it turns them
     if (!e.sun) {   // only with the sun: switching them meanwhile changes nothing on screen
-        e.sun_cutouts = e.sun_characters = e.sun_turned = e.sun_own = 0;
+        e.sun_cutouts = e.sun_characters = e.sun_own = 0;
         if (e.view == ViewSun) e.view = ViewPicture;   // the sun view shows what the sun pass did: nothing without it
     }
     // Our own light's views show its share: nothing without it; its rock mode nothing either. (The turned faces' rule is

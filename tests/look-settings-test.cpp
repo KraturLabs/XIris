@@ -528,40 +528,11 @@ int main() {
             LookOptions before = run; CHECK(!look_apply_command(run, bad) && run == before);
         }
         CHECK(look_apply_command(run, "sun run off") && run.sun_run == 0 && look_describe(run).find("a whole day") == std::string::npos);
-        // faces turned from the sun take other objects' shadows (on by default, the gate 2 units), live, the
-        // same way as the cut-outs and the characters: not a new picture for the motion or DLSS, its own switch, nothing
-        // with the sun or the master off (kept for when they are on); the gate 0.25 to 20 units, live too.
-        CHECK(LookOptions{}.sun_turned == 1 && LookOptions{}.sun_turned_gate == 2.f);
-        LookOptions tu = s;
-        CHECK(look_apply_command(tu, "sun turned off") && tu.sun_turned == 0 && look_same_picture(tu, s) && !(tu == s));
-        CHECK(look_same_picture(look_effective(tu), look_effective(s)) && look_effective(tu).sun_turned == 0 &&
-              look_effective(s).sun_turned == 1 && look_effective(s).sun_turned_gate == 2.f);
-        CHECK(look_effective(tu).sun_cutouts == 1 && look_effective(tu).sun_characters == 1);   // the other switches as they were
-        CHECK(look_describe(tu).find(", faces turned from the sun as the game lit them") != std::string::npos);
-        CHECK(look_describe(s).find(", faces turned from the sun take shadows (gate 2.00 units)") !=
-              std::string::npos);
-        CHECK(look_apply_command(tu, "sun turned toggle") && tu.sun_turned == 1 && tu == s);
-        CHECK(look_apply_command(tu, "sun turned on") && tu.sun_turned == 1 && look_apply_command(tu, "sun turned toggle") &&
-              tu.sun_turned == 0);
-        CHECK(look_apply_command(tu, "sun turned gate 3") && tu.sun_turned == 0 && tu.sun_turned_gate == 3.f);   // kept for when it is on
-        CHECK(look_effective(tu).sun_turned == 0 && look_apply_command(tu, "sun turned on") && look_effective(tu).sun_turned_gate == 3.f);
-        LookOptions ga = s;
-        CHECK(look_apply_command(ga, "sun turned gate 5.5") && std::fabs(ga.sun_turned_gate - 5.5f) < 1e-6f && look_same_picture(ga, s) &&
-              !(ga == s));
-        CHECK(look_apply_command(ga, "sun turned gate 0.25") && ga.sun_turned_gate == 0.25f && look_apply_command(ga, "sun turned gate 20") &&
-              ga.sun_turned_gate == 20.f && look_describe(ga).find("(gate 20.00 units)") != std::string::npos);
-        for (auto bad : {"sun turned gate 0.2", "sun turned gate 20.5", "sun turned gate -1", "sun turned gate x", "sun turned gate",
-                         "sun turned gate 2 more", "sun turned gates 2", "sun turned", "sun turned maybe", "sun turned on now",
-                         "sun turn on", "sun turned 1", "sun gate 2"}) {
-            LookOptions before = ga; CHECK(!look_apply_command(ga, bad) && ga == before);
-        }
-        LookOptions dusk = ga; dusk.sun = 0;
-        CHECK(look_effective(dusk).sun_turned == 0 && dusk.sun_turned == 1 && look_describe(dusk).find("faces turned") == std::string::npos);
-        CHECK(look_apply_command(dusk, "sun turned off") && dusk.sun_turned == 0 && dusk.sun == 0 && look_apply_command(dusk, "sun turned on"));
-        LookOptions master_off = ga; master_off.look = 0;
-        CHECK(look_effective(master_off).sun_turned == 0 && master_off.sun_turned == 1 && master_off.sun_turned_gate == 20.f);
-        CHECK(look_values(s).find("sun_turned=1\nsun_turned_gate=2.000\n") != std::string::npos &&
-              look_values(ga).find("sun_turned_gate=20.000\n") != std::string::npos);
+        // Faces turned from the sun take other objects' shadows with the sun on (the turned faces' rule, its gate 2 units:
+        // no setting, look_helper.inl), said in the description; nothing without the sun. Its old commands are refused.
+        CHECK(look_describe(s).find(", faces turned from the sun take shadows") != std::string::npos);
+        { LookOptions dusk = s; dusk.sun = 0; CHECK(look_describe(dusk).find("faces turned") == std::string::npos); }
+        for (auto bad : {"sun turned off", "sun turned on", "sun turned gate 3"}) { LookOptions c = s; CHECK(!look_apply_command(c, bad) && c == s); }
         // Our own sun and moon light: off by default, with the sun only, its
         // own switch, not a new picture for the motion or DLSS; the turned faces' rule kept as it is (a frame whose own
         // light cannot run is today's sun, rule included; the helper skips the rule where our own light draws); the
@@ -570,17 +541,17 @@ int main() {
         CHECK(LookOptions{}.sun_own == 0 && LookOptions{}.sun_rock == RockRound);
         LookOptions ow = s;
         CHECK(look_apply_command(ow, "sun own on") && ow.sun_own == 1 && look_same_picture(ow, s) && !(ow == s));
-        CHECK(look_effective(ow).sun_own == 1 && look_effective(ow).sun_turned == 1 && ow.sun_turned == 1 &&
+        CHECK(look_effective(ow).sun_own == 1 &&
               look_effective(ow).sun_cutouts == 1 && look_effective(ow).sun_characters == 1);
         CHECK(look_describe(ow).find(", our own sun and moon light (the game's rounded light, gone where "
                                      "a face turns from it)") != npos && look_describe(ow).find("faces turned") == npos);
         CHECK(look_apply_command(ow, "sun rock flat") && ow.sun_rock == RockFlat && look_same_picture(ow, s) &&
               look_describe(ow).find("our own sun and moon light (each face by its own facing)") != npos);
-        CHECK(look_values(ow).find("sun_turned_gate=2.000\nsun_own=1\nsun_rock=1\n") != npos &&
+        CHECK(look_values(ow).find("\nsun_own=1\nsun_rock=1\n") != npos &&
               look_values(s).find("sun_own=0\nsun_rock=0\n") != npos);
         CHECK(look_apply_command(ow, "sun rock toggle") && ow.sun_rock == RockRound && look_apply_command(ow, "sun rock toggle") &&
               ow.sun_rock == RockFlat && look_apply_command(ow, "sun rock round") && ow.sun_rock == RockRound);
-        CHECK(look_apply_command(ow, "sun own toggle") && ow.sun_own == 0 && ow == s && look_effective(ow).sun_turned == 1);
+        CHECK(look_apply_command(ow, "sun own toggle") && ow.sun_own == 0 && ow == s);
         { LookOptions r = s; r.sun_rock = RockFlat; CHECK(look_effective(r).sun_rock == RockRound && r.sun_rock == RockFlat); }
         // The game's sun-lit layers taking our own light, those layers drawn only under shadow maps, our light on everything:
         // no settings (look_always_on), none in the values. Their old commands: the check of old settings below.
@@ -1160,15 +1131,15 @@ int main() {
         // The options window's values: every key, in the command's own terms.
         const std::string v = look_values(p);
         for (auto key : {"look=0\n", "vsync=1\n", "gameshadows=1\n", "sun_strength=1.000\n",
-                         "sun_smooth=1\n", "sun_turned=1\n", "sun_turned_gate=2.000\n", "dlss=0\n"})
+                         "sun_smooth=1\n", "dlss=0\n"})
             CHECK(v.find(key) != std::string::npos);
         // The command forms the settings panel no longer builds are still taken (the renderer keeps the older ones), and
         // the values then say what was set. What the panel builds today is fed to the renderer from its own rows, at the
         // end of this file.
         const struct { const char *line, *value; } older[] = {
             {"resize game", "resize=0\n"}, {"resize sharp", "resize=1\n"}, {"names before", "names=0\n"}, {"names after", "names=1\n"},
-            {"sun smooth off", "sun_smooth=0\n"}, {"sun smooth on", "sun_smooth=1\n"}, {"sun turned off", "sun_turned=0\n"},
-            {"sun turned on", "sun_turned=1\n"}, {"sun turned gate 4.500", "sun_turned_gate=4.500\n"}, {"sun path 0.600", "sun_path=0.600\n"},
+            {"sun smooth off", "sun_smooth=0\n"}, {"sun smooth on", "sun_smooth=1\n"},
+            {"sun path 0.600", "sun_path=0.600\n"},
             {"sun lowest 15.000", "sun_lowest=15.000\n"}, {"sun hold on", "sun_hold=1\n"}, {"sun hold off", "sun_hold=0\n"},
             {"eyes on", "eyes=1\n"}, {"eyes off", "eyes=0\n"}, {"eyes strength 0.250", "eyes_strength=0.250\n"},
             {"eyes speed 3.500", "eyes_speed=3.500\n"}, {"lamps enclosed off", "lamps_enclosed=0\n"}, {"lamps enclosed on", "lamps_enclosed=1\n"},
@@ -1642,6 +1613,7 @@ int main() {
             {"native.rt_bounce_speed", "0.05"}, {"native.rt_lamps_characters", "off"}, {"native.rt_lamps_place", "off"},
             {"native.rt_lamps_add", "off"}, {"native.rt_lamps_single", "off"}, {"native.rt_lamps_models", "off"},
             {"native.rt_traced_sky", "0.25"}, {"native.rt_traced_dome", "off"}});
+        old.insert({{"native.rt_sun_turned", "off"}, {"native.rt_sun_turned_gate", "5"}});   // (the turned faces' rule: always on)
         const auto read = [](const std::map<std::string, std::string> &ini, std::vector<std::string> &said) {
             LookOptions o = look_start();
             look_read_ini(o, [&](const char *k) { const auto it = ini.find(k); return it == ini.end() ? std::string() : it->second; },

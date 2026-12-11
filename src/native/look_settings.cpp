@@ -207,7 +207,7 @@ void look_read_ini(LookOptions &o, const std::function<std::string(const char *k
         {"native.jitter", "off", "on", &LookOptions::jitter}, {"native.mip_bias", "off", "on", &LookOptions::mip_bias},
         {"native.aniso", "off", "on", &LookOptions::aniso},
         {"native.rt_sun", "off", "on", &LookOptions::sun},
-        {"native.rt_sun_turned", "off", "on", &LookOptions::sun_turned}, {"native.rt_sun_own", "off", "on", &LookOptions::sun_own},
+        {"native.rt_sun_own", "off", "on", &LookOptions::sun_own},
         {"native.rt_sun_rock", "round", "flat", &LookOptions::sun_rock},
         {"native.rt_sun_soft", "off", "on", &LookOptions::sun_soft},
         {"native.rt_sun_maps", "off", "on", &LookOptions::sun_maps},
@@ -243,7 +243,7 @@ void look_read_ini(LookOptions &o, const std::function<std::string(const char *k
         else bad(w.key, text, (std::string(w.off) + " or " + w.on).c_str());
     }
     static const struct { const char *key; float lo, hi; float LookOptions::*field; } numbers[] = {
-        {"native.rt_sun_strength", 0, 1, &LookOptions::sun_strength}, {"native.rt_sun_turned_gate", 0.25f, 20, &LookOptions::sun_turned_gate},
+        {"native.rt_sun_strength", 0, 1, &LookOptions::sun_strength},
         {"native.rt_sun_size", 0.1f, 2, &LookOptions::sun_size}, {"native.vr_edge", 0, 60, &LookOptions::vr_edge},
         {"native.rt_sun_rocksoft", 0, 1, &LookOptions::rock_soft},
         {"native.rt_sun_horizon_height", 2, 30, &LookOptions::sun_horizon_height}, {"native.rt_sun_path", 0.3f, 1, &LookOptions::sun_path},
@@ -478,10 +478,6 @@ bool look_apply_command(LookOptions &o, const char *line, bool rays) {
             next.sun_hour = h + m / 60.f;
             ok = true;
         } else ok = !std::strchr(count, ':') && number(count, 0, 24, next.sun_hour);
-    } else if (n == 3 && is(verb, "sun") && is(word, "turned")) {   // faces turned from the sun take other objects' shadows
-        ok = flag(count, "off", "on", next.sun_turned);
-    } else if (n == 4 && is(verb, "sun") && is(word, "turned") && is(count, "gate")) {   // the units their own rock is passed over
-        ok = number(value, 0.25f, 20.f, next.sun_turned_gate);
     } else if (n == 3 && is(verb, "sun") && is(word, "own")) {   // our own sun and moon light, from the true faces
         ok = flag(count, "off", "on", next.sun_own);
     } else if (n == 3 && is(verb, "sun") && is(word, "rock")) {   // its rounded-rock mode: round, flat, or toggle
@@ -831,11 +827,7 @@ std::string look_describe(const LookOptions &o) {
         if (o.traced) s += o.traced_bounces > 1 ? ", path tracing (more bounces traced)" : ", path tracing";
         if (!o.characters_ambient) s += ", characters' ambient light off";
     }
-    else if (o.sun && o.sun_turned) {
-        char text[96];
-        snprintf(text, sizeof text, ", faces turned from the sun take shadows (gate %.2f units)", o.sun_turned_gate);
-        s += text;
-    } else if (o.sun) s += ", faces turned from the sun as the game lit them";
+    else if (o.sun) s += ", faces turned from the sun take shadows";
     s += o.sun_smooth ? ", the sun and moon moving smoothly" : ", the sun and moon in the game's 2.4-second steps";
     if (o.sun_stage || o.sun_run) {
         char text[64];
@@ -1064,13 +1056,13 @@ std::string look_values(const LookOptions &o) {
     char s[4096];
     snprintf(s, sizeof s,
              "look=%u\nworld=%u\nresize=%u\nnames=%u\ndlss=%u\nsun=%u\nsun_strength=%.3f\nsun_smooth=%u\n"
-             "sun_turned=%u\nsun_turned_gate=%.3f\nsun_own=%u\nsun_rock=%u\nsun_soft=%u\nsun_size=%.3f\nsun_bounce=%u\nbounce_strength=%.3f\n"
+             "sun_own=%u\nsun_rock=%u\nsun_soft=%u\nsun_size=%.3f\nsun_bounce=%u\nbounce_strength=%.3f\n"
              "bounce_sky=%.3f\nbounce_back=%.3f\nbounce_colour=%.3f\nbounce_floor=%.3f\neyes=%u\neyes_strength=%.3f\neyes_speed=%.3f\nsun_darkness=%.3f\nsun_characters_shade=%.3f\n"
              "sun_tuning=%u\nview=%u\ngame_light=%u\nscenery_paint=%u\ncharacters_ambient=%u\nvsync=%u\ngameshadows=%u\n"
              "detail=%u\naniso=%u\nsharpen=%.3f\n"
              "sun_horizon=%u\nsun_horizon_height=%.3f\nsun_path=%.3f\nsun_lowest=%.3f\nsun_hold=%u\nsun_tilt=%.3f\nnight=%.3f\nmist=%.3f\nbounce_lamp_strength=%.3f\nlamps_own=%u\nlamp_strength=%.3f\nlamp_reach=%.3f\nbounce_caves=%u\nlamp_size=%.3f\nao=%u\nao_strength=%.3f\nao_radius=%.3f\nao_view=%u\ndlss_effects=%u\nshafts=%u\nshaft_strength=%.3f\nglows=%u\nglows_still=%u\nlamp_halos=%u\nrock_soft=%.3f\nlamps_balls=%u\nlamps_all=%u\nlamps_plants=%u\nlamps_crystals=%u\nlamps_windows=%u\nlamps_body=%u\nlamps_enclosed=%u\nbounce_ours=%u\ncave_light=%.3f\nvr_dlss=%u\nvr_edge=%.3f\nmin_light=%.3f\nglow_light=%.3f\n",
              o.look, o.world, o.resize, o.names_after, o.dlss, o.sun, o.sun_strength, o.sun_smooth,
-             o.sun_turned, o.sun_turned_gate, o.sun_own, o.sun_rock, o.sun_soft, o.sun_size, o.sun_bounce, o.bounce_strength, o.bounce_sky,
+             o.sun_own, o.sun_rock, o.sun_soft, o.sun_size, o.sun_bounce, o.bounce_strength, o.bounce_sky,
              o.bounce_back, o.bounce_colour, o.bounce_floor, o.eyes, o.eyes_strength, o.eyes_speed, o.sun_darkness,
              o.sun_characters_shade, o.sun_tuning, o.view,
              o.game_light, o.scenery_paint, o.characters_ambient,

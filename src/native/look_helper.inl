@@ -2233,7 +2233,10 @@ void helper_slot_light(look::Slot &slot) {
     slot.depth_step=world_depth_ && (world_depth_->format==D3DFMT_D16 || world_depth_->format==D3DFMT_D16_LOCKABLE) ? 1.f/65535 : 1.f/16777216;
     slot.scene_frame=sun_scene_frame_;
     slot.sun_strength=look_used_.sun_strength;
-    slot.sun_turned=look_used_.sun_turned ? look_used_.sun_turned_gate : 0.f;   // the turned faces' rule, its gate
+    // The turned faces' rule, with the sun: faces turned from it that still carry the game's sun share take other objects'
+    // shadows (a ray toward the light from just off the face passes over blockers nearer than the gate, 2 units: the
+    // face's own rock around its edge). The helper skips it where our own light draws.
+    slot.sun_turned=look_used_.sun ? 2.f : 0.f;
     slot.eye=look_used_.eyes; slot.eye_strength=look_used_.eyes_strength; slot.eye_speed=look_used_.eyes_speed;   // eyes that adapt
     slot.sun_soft=slot.sun_own && look_used_.sun_soft ? look_used_.sun_size : 0.f;   // soft shadow edges, with our own light
     // Contact shading (ambient occlusion), with our own light; one line at each change (cost runs split by it).
