@@ -458,6 +458,26 @@ int main() {
     CHECK(sent == (std::vector<std::string>{ "cel on", "defaults", command("dlss", "2") }));
     // A name that cannot be a file's is refused.
     CHECK(command("character ../Zulu") == 0 && command("character ") == 0);
+    // A name Windows keeps for a device (Con, Aux, Nul, Prn, Com1 ... in any case; Windows 10 reads Con.txt as the console):
+    // the file is Con_.txt, read and written as Con's. A Nul.txt that Windows 11 let be saved before is moved to Nul_.txt.
+    const auto listed = [&](const wchar_t *file) {   // (a file really there: Windows 10 answers for Con.txt too)
+        for (const auto &e : std::filesystem::directory_iterator(characters)) if (e.path().filename() == file) return true;
+        return false;
+    };
+    write(characters / L"Con_.txt", "dlss=3\n");
+    sent.clear();
+    CHECK(command("character cON") == 1);
+    frame();
+    CHECK(sent == (std::vector<std::string>{ "defaults", command("dlss", "3") }));
+    command("fps"), frame(), command("fps"), frame();
+    CHECK(read(characters / L"Con_.txt").find("show_fps=0") != std::string::npos && !listed(L"cON.txt") && !listed(L"Con.txt"));
+    write(characters / L"Nul.txt", "dlss=1\n");
+    if (listed(L"Nul.txt")) {   // (Windows 11)
+        sent.clear();
+        CHECK(command("character Nul") == 1);
+        frame();
+        CHECK(sent == (std::vector<std::string>{ "defaults", command("dlss", "1") }) && listed(L"Nul_.txt") && !listed(L"Nul.txt"));
+    }
     // Path tracing's Character Brightness saved under its older name, before it took in the sun's share: that 1.3 is
     // today's 1, so a saved 1.5 comes over as 1.5 / 1.3 and the character looks as it did.
     sent.clear();
