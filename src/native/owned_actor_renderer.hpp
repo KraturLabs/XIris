@@ -1,5 +1,6 @@
 #pragma once
 #include "actor_handoff.hpp"
+#include "body_fade_math.hpp"
 #include "scene_registry.hpp"
 #include "scenery_renderer.hpp"
 #include "../scene/recipes.hpp"
@@ -52,20 +53,14 @@ inline std::vector<std::vector<ActorPass>> owned_actor_passes(const OwnedActorAs
 }
 // The colour alpha the game gives this body's draw, as a byte out of 128 (PerActor_FourBucketStaggeredUpdate,
 // 0x100CBF06..0x100CBF6C in the local client): the near-camera fade (x1.25 below 0.8, else 1) times the arrival fade,
-// capped at 1, times 128, truncated. At or below 1e-4 the game skips the draw; 0 draws nothing either. Live state,
-// read on the game thread like the rest of the draw.
+// capped at 1, times 128, truncated (body_draw_alpha). At or below 1e-4 the game skips the draw; 0 draws nothing
+// either. Live state, read on the game thread like the rest of the draw.
 inline uint8_t owned_actor_alpha(uintptr_t actor) {
     if (!actor) return 128;
     float arrival,near_camera;
     memcpy(&arrival,reinterpret_cast<const void *>(actor+0x59c),sizeof arrival);
     memcpy(&near_camera,reinterpret_cast<const void *>(actor+0x664),sizeof near_camera);
-    // x87 compares: an unordered (NaN) near fade takes the scaled branch, an unordered product is kept (and draws
-    // nothing), only a product above 1 is capped.
-    double p=!(near_camera>=0.8f) ? double(near_camera)*1.25 : 1.0;
-    p*=arrival;
-    if (p>1.0) p=1.0;
-    if (!(p>double(1e-4f))) return 0;
-    return uint8_t(int(128.0*p));
+    return body_draw_alpha(arrival,near_camera);
 }
 inline bool owned_actor_current(const SceneRegistry &scene,const SceneObject &o) {
     return scene.schedule_actor_pose && o.family==SceneFamily::Actor && o.actor && !scene.actor_visual_hidden(o) && o.native_ready &&
