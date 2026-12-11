@@ -895,7 +895,7 @@ void panel_window(ULONGLONG now) {
             if (sub_drawn || !mode) select_sub = -1;
             ImGui::Separator();
             ImGui::TextDisabled("%s", save_failed ? tr("Changes could not be saved for the next start.")
-                                      : character.empty() ? tr("Changes apply at once. Log in to save them for your character.")
+                                      : character.empty() ? tr("Changes apply at once, until you log in: then your character's saved settings load.")
                                       : tr("Changes apply at once and are saved. Right-click a setting to reset it."));
             ImGui::SameLine();
             if (ImGui::Button(tr("Reset to Defaults"))) ImGui::OpenPopup("##xiris_reset");
