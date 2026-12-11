@@ -757,10 +757,7 @@ namespace xi12::native
 #ifdef XI12_SCENE_DEBUG
             if(scenery_ && scenery_->snapshot_frame==r_.frame && scenery_->rendered_frame==r_.frame) scenery_->registry.compare_view();
             if(scenery_) scenery_->inspection.owned_color_ready=scenery_->rendered_frame==r_.frame;
-            if (scenery_ && scenery_->inspection.present(*bb, environment_.light())) {
-                dirty_ = DIRTY_ALL; bound_pso_ = nullptr; bound_topo_ = D3D_PRIMITIVE_TOPOLOGY_UNDEFINED;
-                memset(bound_vb_, 0, sizeof(bound_vb_)); memset(bound_stride_, 0, sizeof(bound_stride_)); bound_ib_ = 0;
-            }
+            if (scenery_ && scenery_->inspection.present(*bb, environment_.light())) invalidate_owned_state();
             if(scenery_ && scenery_->inspection.capture_pair && scenery_->pair_frame==r_.frame) {
                 scenery_->inspection.capture_pair=false;
                 capture_owned_pair();
@@ -3240,11 +3237,7 @@ namespace xi12::native
             flush_ui();
             Image *bb=backbuffer_->img;
             scenery_->inspection.owned_color_ready=scenery_->rendered_frame==r_.frame;
-            if(scenery_->inspection.present(*bb,environment_.light())) {
-                r_.list->SetGraphicsRootSignature(r_.root);
-                dirty_=DIRTY_ALL; bound_pso_=nullptr; bound_topo_=D3D_PRIMITIVE_TOPOLOGY_UNDEFINED;
-                memset(bound_vb_,0,sizeof(bound_vb_)); memset(bound_stride_,0,sizeof(bound_stride_)); bound_ib_=0;
-            }
+            if(scenery_->inspection.present(*bb,environment_.light())) invalidate_owned_state();
         }
 #endif
 		HRESULT STDMETHODCALLTYPE BeginScene() override { return D3D_OK; }
@@ -4304,10 +4297,7 @@ namespace xi12::native
             }
             const float sx=float(target->width())/client.right,sy=float(target->height())/client.bottom;
             if(stereo_.draw_pointer(this,pipe_,pointer_image_,(float(mouse.x)-pointer_hot_x_)*sx,(float(mouse.y)-pointer_hot_y_)*sy,
-                pointer_width_*sx,pointer_height_*sy)) {
-                dirty_=DIRTY_ALL;bound_pso_=nullptr;bound_topo_=D3D_PRIMITIVE_TOPOLOGY_UNDEFINED;
-                memset(bound_vb_,0,sizeof bound_vb_);memset(bound_stride_,0,sizeof bound_stride_);bound_ib_=0;
-            }
+                pointer_width_*sx,pointer_height_*sy)) invalidate_owned_state();
         }
 
 		bool full_stereo_viewport() const
@@ -4747,7 +4737,8 @@ namespace xi12::native
 			}
 			if (r_.epoch != epoch_)
 			{
-				// A new command list: nothing is bound, and transient uploads from older lists may be recycled.
+				// A new command list: nothing is bound, and transient uploads from older lists may be recycled. (Not
+				// invalidate_owned_state(): the renderer set our root signature as it opened the list; more is cleared here.)
 				epoch_ = r_.epoch;
 				dirty_ = DIRTY_ALL;
 				bound_pso_ = nullptr;
