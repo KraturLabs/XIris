@@ -268,9 +268,7 @@ float discover_widest_focal(ClientText text, uintptr_t camera_slot, uint32_t foc
     if (!compared_at || !camera_slot || !text.matches(read, "A1 ?? ?? ?? ?? D9 80 ?? ?? ?? ?? C3") ||
         text.data_operand(read + 1) != camera_slot || word(read + 7) != focal_offset)
         return 0;
-    float compared, written;
-    memcpy(&compared, reinterpret_cast<const void *>(compared_at), sizeof compared);
-    memcpy(&written, reinterpret_cast<const void *>(down + 45), sizeof written);
+    const float compared = rd<float>(compared_at), written = rd<float>(down + 45);
     return compared == written && std::isfinite(written) && written > 0 ? written : 0;
 }
 float discover_card_push(ClientText text, uintptr_t builder) {
