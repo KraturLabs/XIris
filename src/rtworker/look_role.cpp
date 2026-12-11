@@ -1027,30 +1027,18 @@ void Helper::open_nr(const Generation &g) {
     }
     // (More passes than the card has room for: one pass, said in the log, sooner than no DLSS 5 for the session.)
     for (unsigned want = passes;; want = 1) {
-        const unsigned r = ring_++ % kRing;
-        if (!wait_own(ring_value_[r]))
+        bool again = false;
+        if (make_alone(nr_, [&](ID3D12GraphicsCommandList *list) { return nr_.create(list, width, height, network, want); },
+                       [&](unsigned result) {
+                           if (want == 1)
+                               return failed(result);
+                           if (log())
+                               fprintf(log_, "nr: %u passes of DLSS 5 could not be made (0x%08X): one pass\n", want, result), fflush(log_);
+                           again = true;
+                       }))
+            break;
+        if (!again)   // (made with one pass and still refused, or the game ended)
             return;
-        collect(r);
-        alloc_[r]->Reset();
-        list_[r]->Reset(alloc_[r].Get(), nullptr);
-        const bool made = nr_.create(list_[r].Get(), width, height, network, want);
-        const HRESULT closed = list_[r]->Close();
-        if (!made || FAILED(closed)) {   // nothing of the creation runs: a failed or unclosable list is never executed
-            const unsigned result = made ? unsigned(closed) : nr_.result();
-            nr_.release();
-            if (want == 1)
-                return failed(result);
-            if (log())
-                fprintf(log_, "nr: %u passes of DLSS 5 could not be made (0x%08X): one pass\n", want, result), fflush(log_);
-            continue;
-        }
-        ID3D12CommandList *lists[] = {list_[r].Get()};
-        queue_->ExecuteCommandLists(1, lists);
-        ring_value_[r] = ++fence_value_;
-        queue_->Signal(fence_.Get(), fence_value_);
-        timed_[r] = false;
-        wait_own(fence_value_);
-        break;
     }
     nr_asked_ = passes;
     nr_missed_ = true;
@@ -1076,14 +1064,6 @@ void Helper::nr_job(ID3D12GraphicsCommandList2 *list, Opened &g, const Slot &slo
     }
     constexpr D3D12_RESOURCE_STATES kRead = D3D12_RESOURCE_STATE_NON_PIXEL_SHADER_RESOURCE, kWrite = D3D12_RESOURCE_STATE_UNORDERED_ACCESS,
                                     kShared = D3D12_RESOURCE_STATE_COMMON;
-    const auto turn = [&](ID3D12Resource *r, D3D12_RESOURCE_STATES from, D3D12_RESOURCE_STATES to) {
-        if (!r)
-            return;
-        D3D12_RESOURCE_BARRIER t{};
-        t.Type = D3D12_RESOURCE_BARRIER_TYPE_TRANSITION;
-        t.Transition = {r, D3D12_RESOURCE_BARRIER_ALL_SUBRESOURCES, from, to};
-        list->ResourceBarrier(1, &t);
-    };
     NrJob j{};
     j.width = g.desc.result_width, j.height = g.desc.result_height, j.model_width = mw, j.model_height = mh;
     j.render_width = g.desc.render_width, j.render_height = g.desc.render_height;
@@ -1092,7 +1072,7 @@ void Helper::nr_job(ID3D12GraphicsCommandList2 *list, Opened &g, const Slot &slo
               (g.desc.before & GenerationHdr ? 16u : 0u);
     j.colours = slot.nr_colours, j.brighten = slot.nr_brighten, j.darken = slot.nr_darken, j.keep = slot.nr_keep;
     j.characters = slot.nr_characters, j.effects = slot.nr_effects, j.sky = slot.nr_sky;
-    j.depth_step = slot.depth_step > 0 ? slot.depth_step : 1.f / 16777216.f;
+    j.depth_step = depth_step(slot);
     j.depth_x = slot.projection[14], j.depth_y = slot.projection[11] * slot.projection[10];
     // An amount past 1 is ours to lay on (NVIDIA's own stops at 1: its file gives the same picture for any amount above).
     j.boost = slot.nr_amount > 1.f ? slot.nr_amount : 1.f;
@@ -1105,14 +1085,14 @@ void Helper::nr_job(ID3D12GraphicsCommandList2 *list, Opened &g, const Slot &slo
         list->SetPipelineState(nr_pso_[which].Get());
         list->Dispatch((w + 7) / 8, (h + 7) / 8, 1);
     };
-    turn(g.result.Get(), kWrite, D3D12_RESOURCE_STATE_COPY_SOURCE);
-    turn(g.nr_in.Get(), kRead, D3D12_RESOURCE_STATE_COPY_DEST);
+    turn(list, g.result.Get(), kWrite, D3D12_RESOURCE_STATE_COPY_SOURCE);
+    turn(list, g.nr_in.Get(), kRead, D3D12_RESOURCE_STATE_COPY_DEST);
     list->CopyResource(g.nr_in.Get(), g.result.Get());
-    turn(g.nr_in.Get(), D3D12_RESOURCE_STATE_COPY_DEST, kRead);
-    turn(g.result.Get(), D3D12_RESOURCE_STATE_COPY_SOURCE, kWrite);
+    turn(list, g.nr_in.Get(), D3D12_RESOURCE_STATE_COPY_DEST, kRead);
+    turn(list, g.result.Get(), D3D12_RESOURCE_STATE_COPY_SOURCE, kWrite);
     if (g.nr_small) {
         pass(0, mw, mh);
-        turn(g.nr_small.Get(), kWrite, kRead);
+        turn(list, g.nr_small.Get(), kWrite, kRead);
     }
     NrControls c;
     c.intensity = slot.nr_amount < 1.f ? slot.nr_amount : 1.f, c.tone = slot.nr_tone, c.structure = slot.nr_detail, c.skin = slot.nr_skin, c.style = slot.nr_look;
@@ -1125,24 +1105,24 @@ void Helper::nr_job(ID3D12GraphicsCommandList2 *list, Opened &g, const Slot &slo
         ID3D12Resource *const to = (passes - 1 - k) & 1 ? g.nr_more.Get() : g.nr_out.Get();
         done = nr_.evaluate(list, from, g.motion.Get(), g.depth.Get(), to, nullptr, g.desc.render_width, g.desc.render_height,
                             slot.reset != 0 || nr_missed_, c, k);
-        turn(read, kRead, kWrite), read = nullptr;
+        turn(list, read, kRead, kWrite), read = nullptr;
         if (done && k + 1 < passes)
-            turn(to, kWrite, kRead), from = read = to;
+            turn(list, to, kWrite, kRead), from = read = to;
     }
     if (done) {
         ID3D12Resource *const shared[3] = {g.effects.Get(), g.sun_depth.Get(), g.sun_surface.Get()};
-        turn(g.nr_out.Get(), kWrite, kRead);
+        turn(list, g.nr_out.Get(), kWrite, kRead);
         pass(1, (mw + 7) / 8, (mh + 7) / 8);
-        turn(g.nr_broad.Get(), kWrite, kRead);
+        turn(list, g.nr_broad.Get(), kWrite, kRead);
         for (ID3D12Resource *r : shared)
-            turn(r, kShared, kRead);
+            turn(list, r, kShared, kRead);
         pass(2, j.width, j.height);
         for (ID3D12Resource *r : shared)
-            turn(r, kRead, kShared);
-        turn(g.nr_broad.Get(), kRead, kWrite);
-        turn(g.nr_out.Get(), kRead, kWrite);
+            turn(list, r, kRead, kShared);
+        turn(list, g.nr_broad.Get(), kRead, kWrite);
+        turn(list, g.nr_out.Get(), kRead, kWrite);
     }
-    turn(g.nr_small.Get(), kRead, kWrite);
+    turn(list, g.nr_small.Get(), kRead, kWrite);
     nr_missed_ = !done;
     nr_done_ = done;
     const LONG state = done ? PartReady : PartStalled;
@@ -1632,18 +1612,13 @@ void Helper::open_nr_programs() {
         smooth.MaxLOD = D3D12_FLOAT32_MAX;
         D3D12_ROOT_SIGNATURE_DESC rd{};
         rd.NumParameters = 2, rd.pParameters = params, rd.NumStaticSamplers = 1, rd.pStaticSamplers = &smooth;
-        ComPtr<ID3DBlob> blob, program;
-        bool made = SUCCEEDED(D3D12SerializeRootSignature(&rd, D3D_ROOT_SIGNATURE_VERSION_1, &blob, nullptr)) &&
-                    SUCCEEDED(dev_->CreateRootSignature(0, blob->GetBufferPointer(), blob->GetBufferSize(), IID_PPV_ARGS(&nr_root_)));
+        ComPtr<ID3DBlob> program;
+        bool made = SUCCEEDED(make_root(dev_.Get(), rd, nr_root_));
         static const char *const entries[3] = {"down", "spread", "mix"};
-        for (unsigned i = 0; i < 3 && made; ++i) {
-            D3D12_COMPUTE_PIPELINE_STATE_DESC pd{};
-            pd.pRootSignature = nr_root_.Get();
+        for (unsigned i = 0; i < 3 && made; ++i)
             made = SUCCEEDED(D3DCompile(kNrShader, sizeof kNrShader - 1, "look_nr", nullptr, nullptr, entries[i], "cs_5_0",
-                                        D3DCOMPILE_OPTIMIZATION_LEVEL3, 0, &program, nullptr));
-            if (made)
-                pd.CS = {program->GetBufferPointer(), program->GetBufferSize()}, made = SUCCEEDED(dev_->CreateComputePipelineState(&pd, IID_PPV_ARGS(&nr_pso_[i])));
-        }
+                                        D3DCOMPILE_OPTIMIZATION_LEVEL3, 0, &program, nullptr)) &&
+                   SUCCEEDED(make_pipeline(dev_.Get(), nr_root_.Get(), {program->GetBufferPointer(), program->GetBufferSize()}, nr_pso_[i]));
         if (!made) {
             for (auto &pso : nr_pso_)
                 pso.Reset();
@@ -3565,23 +3540,15 @@ HRESULT Helper::open_generation(const Generation &g, Opened &out, unsigned view)
         const DXGI_FORMAT format = DXGI_FORMAT(g.result_format);
         // (its own input picture where its model is smaller, and in HDR, where `down` squeezes ours under 1 for it)
         const bool smaller = mw != g.result_width || mh != g.result_height || (g.before & GenerationHdr);
-        D3D12_DESCRIPTOR_HEAP_DESC hd{};
-        hd.Type = D3D12_DESCRIPTOR_HEAP_TYPE_CBV_SRV_UAV;
-        hd.NumDescriptors = kNrViews + kNrWrites;
-        hd.Flags = D3D12_DESCRIPTOR_HEAP_FLAG_SHADER_VISIBLE;
         if (make(format, g.result_width, g.result_height, false, out.nr_in) && make(format, mw, mh, true, out.nr_out) &&
             (!(g.before & GenerationNrPasses) || make(format, mw, mh, true, out.nr_more)) &&
             (!smaller || make(format, mw, mh, true, out.nr_small)) && make(DXGI_FORMAT_R16_FLOAT, (mw + 7) / 8, (mh + 7) / 8, true, out.nr_broad) &&
-            SUCCEEDED(dev_->CreateDescriptorHeap(&hd, IID_PPV_ARGS(&out.nr_heap)))) {
+            SUCCEEDED(make_table(dev_.Get(), kNrViews + kNrWrites, out.nr_heap))) {
             D3D12_CPU_DESCRIPTOR_HANDLE at = out.nr_heap->GetCPUDescriptorHandleForHeapStart();
             const auto read = [&](ID3D12Resource *r, DXGI_FORMAT f, bool slices = false) {   // (null: an empty view of that kind)
-                D3D12_SHADER_RESOURCE_VIEW_DESC v{};
-                v.Format = f;
-                v.Shader4ComponentMapping = D3D12_DEFAULT_SHADER_4_COMPONENT_MAPPING;
+                D3D12_SHADER_RESOURCE_VIEW_DESC v = plain_view(f);
                 if (slices)
                     v.ViewDimension = D3D12_SRV_DIMENSION_TEXTURE2DARRAY, v.Texture2DArray.MipLevels = 1, v.Texture2DArray.ArraySize = 1;
-                else
-                    v.ViewDimension = D3D12_SRV_DIMENSION_TEXTURE2D, v.Texture2D.MipLevels = 1;
                 dev_->CreateShaderResourceView(r, &v, at);
                 at.ptr += srv_size_;
             };
