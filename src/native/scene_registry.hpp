@@ -81,7 +81,6 @@ struct SceneObject {
     uintptr_t refused_assets_model = 0;
     uint64_t refused_assets_owner = 0, refused_assets_revision = 0, refused_assets_tick = 0;
     uint64_t owned_pose_frame = UINT64_MAX, owned_pose_tick = UINT64_MAX;
-    uint64_t lamp_caster_frame = UINT64_MAX; // the last frame a light asked for this body as a caster
     uint64_t actor_ticks = 0, last_native_scene_tick = 0, actorless_ticks = 0;
     uint64_t look_step_frame = UINT64_MAX; // the frame our pose last took the game's draw-step head-look inputs
     // Our copy moves on our own clock while the game cannot pose this body: it has unloaded the model, or it keeps
@@ -406,12 +405,6 @@ struct SceneRegistry {
     bool actor_consumers = false, actor_eye_consumer = false;
     bool actor_gpu_skin = false;
     bool actor_background_consumer(const SceneObject &o) const;
-    // A light asks for a body as a shadow caster for this frame and the next (outside the game camera, eyes and sun
-    // off): it is then posed, deformed and published like any other background consumer. Nothing asks yet.
-    void request_lamp_caster(SceneObject &o) { o.lamp_caster_frame = frame; }
-#ifdef XI12_SCENE_DEBUG
-    uint32_t lamp_caster_test = 0; // inspection command lamp-caster: this entity is requested every frame
-#endif
     unsigned share_actor_pose = 0; // 0 off, 1 share, 2 independently audit native publication
     // Our copies draw a body the game shows see-through for Invisible (issue 98), in the main view and the eyes, at the
     // strength the game's own draw takes (owned_actor_alpha). Drawing only: it stays hidden to lighting and shadows.
