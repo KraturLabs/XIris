@@ -480,6 +480,15 @@ D3D12_SHADER_RESOURCE_VIEW_DESC plain_view(DXGI_FORMAT format) {
     return v;
 }
 
+// A root signature from `desc`; what the serializer says of a fault goes into `errors`, when given.
+HRESULT make_root(ID3D12Device *dev, const D3D12_ROOT_SIGNATURE_DESC &desc, ComPtr<ID3D12RootSignature> &out, ComPtr<ID3DBlob> *errors = nullptr) {
+    ComPtr<ID3DBlob> blob;
+    HRESULT hr = D3D12SerializeRootSignature(&desc, D3D_ROOT_SIGNATURE_VERSION_1, &blob, errors ? errors->ReleaseAndGetAddressOf() : nullptr);
+    if (SUCCEEDED(hr))
+        hr = dev->CreateRootSignature(0, blob->GetBufferPointer(), blob->GetBufferSize(), IID_PPV_ARGS(&out));
+    return hr;
+}
+
 struct Opened {   // one generation's textures, as this process sees them
     Generation desc{};
     ComPtr<ID3D12Resource> colour, motion, depth, result;
@@ -1542,10 +1551,7 @@ HRESULT Helper::start() {
         D3D12_ROOT_SIGNATURE_DESC rd{};
         rd.NumParameters = 3;
         rd.pParameters = params;
-        ComPtr<ID3DBlob> blob;
-        hr = D3D12SerializeRootSignature(&rd, D3D_ROOT_SIGNATURE_VERSION_1, &blob, &errors);
-        if (SUCCEEDED(hr))
-            hr = dev_->CreateRootSignature(0, blob->GetBufferPointer(), blob->GetBufferSize(), IID_PPV_ARGS(&root_));
+        hr = make_root(dev_.Get(), rd, root_, &errors);
     }
     if (SUCCEEDED(hr)) {
         D3D12_COMPUTE_PIPELINE_STATE_DESC pd{};
@@ -1741,11 +1747,9 @@ void Helper::open_sun() {
         rd.pParameters = params;
         rd.NumStaticSamplers = 1;
         rd.pStaticSamplers = &wrap;
-        ComPtr<ID3DBlob> blob, errors;
-        hr = D3D12SerializeRootSignature(&rd, D3D_ROOT_SIGNATURE_VERSION_1, &blob, &errors);
-        if (SUCCEEDED(hr))
-            hr = dev_->CreateRootSignature(0, blob->GetBufferPointer(), blob->GetBufferSize(), IID_PPV_ARGS(&sun_root_));
-        else if (errors && log())
+        ComPtr<ID3DBlob> errors;
+        hr = make_root(dev_.Get(), rd, sun_root_, &errors);
+        if (FAILED(hr) && errors && log())
             fprintf(log_, "sun: root signature: %.*s\n", int(errors->GetBufferSize()), static_cast<const char *>(errors->GetBufferPointer()));
     }
     if (SUCCEEDED(hr) && rays) {
@@ -1825,10 +1829,7 @@ void Helper::open_sun() {
         D3D12_ROOT_SIGNATURE_DESC rd{};
         rd.NumParameters = 3;
         rd.pParameters = params;
-        ComPtr<ID3DBlob> blob, errors;
-        HRESULT soft = D3D12SerializeRootSignature(&rd, D3D_ROOT_SIGNATURE_VERSION_1, &blob, &errors);
-        if (SUCCEEDED(soft))
-            soft = dev_->CreateRootSignature(0, blob->GetBufferPointer(), blob->GetBufferSize(), IID_PPV_ARGS(&soft_root_));
+        HRESULT soft = make_root(dev_.Get(), rd, soft_root_);
         const D3D12_SHADER_BYTECODE code[6] = {{kLookSoft_tidy, sizeof kLookSoft_tidy}, {kLookSoft_spread, sizeof kLookSoft_spread},
                                                {kLookSoft_across, sizeof kLookSoft_across},
                                                {kLookSoft_occlude_across, sizeof kLookSoft_occlude_across},
@@ -2371,11 +2372,9 @@ void Helper::open_bounce() {
         rd.pParameters = params;
         rd.NumStaticSamplers = 2;
         rd.pStaticSamplers = samplers;
-        ComPtr<ID3DBlob> blob, errors;
-        hr = D3D12SerializeRootSignature(&rd, D3D_ROOT_SIGNATURE_VERSION_1, &blob, &errors);
-        if (SUCCEEDED(hr))
-            hr = dev_->CreateRootSignature(0, blob->GetBufferPointer(), blob->GetBufferSize(), IID_PPV_ARGS(&bounce_root_));
-        else if (errors && log())
+        ComPtr<ID3DBlob> errors;
+        hr = make_root(dev_.Get(), rd, bounce_root_, &errors);
+        if (FAILED(hr) && errors && log())
             fprintf(log_, "bounce: root signature: %.*s\n", int(errors->GetBufferSize()), static_cast<const char *>(errors->GetBufferPointer()));
     }
     const auto pipeline = [&](const BYTE *code, size_t size, ComPtr<ID3D12PipelineState> &out) {
@@ -2505,11 +2504,8 @@ void Helper::open_traced() {
     D3D12_ROOT_SIGNATURE_DESC clean_rd{};
     clean_rd.NumParameters = 2;
     clean_rd.pParameters = clean_params;
-    ComPtr<ID3DBlob> clean_blob, clean_errors;
     if (SUCCEEDED(clean))
-        clean = D3D12SerializeRootSignature(&clean_rd, D3D_ROOT_SIGNATURE_VERSION_1, &clean_blob, &clean_errors);
-    if (SUCCEEDED(clean))
-        clean = dev_->CreateRootSignature(0, clean_blob->GetBufferPointer(), clean_blob->GetBufferSize(), IID_PPV_ARGS(&clean_root_));
+        clean = make_root(dev_.Get(), clean_rd, clean_root_);
     const D3D12_SHADER_BYTECODE clean_code[5] = {{kLookClean_gather, sizeof kLookClean_gather}, {kLookClean_spread, sizeof kLookClean_spread},
                                                  {kLookClean_smooth, sizeof kLookClean_smooth}, {kLookClean_finish, sizeof kLookClean_finish},
                                                  {kLookClean_prepare, sizeof kLookClean_prepare}};
@@ -2543,10 +2539,7 @@ void Helper::open_pq() {
     D3D12_ROOT_SIGNATURE_DESC pq_rd{};
     pq_rd.NumParameters = 2;
     pq_rd.pParameters = pq_params;
-    ComPtr<ID3DBlob> pq_blob, pq_errors;
-    HRESULT pq = D3D12SerializeRootSignature(&pq_rd, D3D_ROOT_SIGNATURE_VERSION_1, &pq_blob, &pq_errors);
-    if (SUCCEEDED(pq))
-        pq = dev_->CreateRootSignature(0, pq_blob->GetBufferPointer(), pq_blob->GetBufferSize(), IID_PPV_ARGS(&pq_root_));
+    HRESULT pq = make_root(dev_.Get(), pq_rd, pq_root_);
     if (SUCCEEDED(pq)) {
         D3D12_COMPUTE_PIPELINE_STATE_DESC pd{};
         pd.pRootSignature = pq_root_.Get();
