@@ -51,7 +51,7 @@
 #include "rt_service.hpp"
 #include "rt_assets.hpp"
 #include "effect_kinds.hpp"   // (which effects give light: effect_lights.inl)
-#include "rt_pack.hpp"   // (rt_texture_colour: an effect texture's mean colour, effect_lights.inl)
+#include "rt_pack.hpp"   // (texture_colour: an effect texture's mean colour, effect_lights.inl)
 #include "effect_light_list.hpp"   // (this frame's light from the game's effects, effect_lights.inl)
 #include "look_sun.hpp"
 #include "sun_bodies.hpp"
@@ -2931,6 +2931,7 @@ namespace xi12::native
 				}
 			}
 			if (di->res) { di->dirty[ds] = 1; di->any_dirty = true; }
+			di->colour_known = 0;
 			return true;
 		}
 
@@ -3156,6 +3157,7 @@ namespace xi12::native
 				uint8_t *dpp = di->shadow[ds].data() + SIZE_T(dp.y / bw + y) * dpitch + SIZE_T(dp.x / bw) * fi.bytes;
 				memcpy(dpp, sp, bytes);
 			}
+			di->colour_known = 0;
 			if (di->res)
 			{
 				di->dirty[ds] = 1;
@@ -3183,6 +3185,7 @@ namespace xi12::native
 					di->dirty[di->sub(f, l)] = 1;
 				}
 			di->any_dirty = di->res != nullptr;
+			di->colour_known = 0;
 #ifdef XI12_SCENE_DEBUG
             if (di->m4_track_texture) ++di->m4_texture_revision;
 #endif
