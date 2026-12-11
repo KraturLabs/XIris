@@ -22,14 +22,15 @@ inline bool trim_log(FILE *f, const wchar_t *path) {
         fseek(f, 0, SEEK_END);
         if (ftell(f) < log_cap)
             return false;
-        std::string tail(log_keep, '\0');
+        std::string tail;
         size_t got = 0;
         if (FILE *r = _wfsopen(path, L"rb", _SH_DENYNO)) {   // read as bytes: a stray Ctrl-Z would end a text-mode read
+            tail.resize(log_keep);
             if (!fseek(r, -log_keep, SEEK_END))
                 got = fread(&tail[0], 1, tail.size(), r);
             fclose(r);
         }
-        if (got != tail.size())   // (not read whole: the newest lines would go)
+        if (got != size_t(log_keep))   // (not read whole: the newest lines would go)
             return false;
         tail.erase(0, tail.find('\n') + 1);   // (no line end at all: npos + 1 is 0, nothing cut)
         if (tail.empty())

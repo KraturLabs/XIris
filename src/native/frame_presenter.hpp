@@ -68,7 +68,8 @@ private:
     ID3D12CommandQueue *queue_ = nullptr;
     ID3D12Fence *fence_ = nullptr;           // our queue's: each copy signals the next value
     // One event for each thread that waits on fence_: the thread's (fence_event_) and the game's in next() (slot_event_).
-    // (On one shared event a signal could wake the other thread, and the one it was for slept out its 100 ms.)
+    // (On one shared event a signal meant for one could wake the other; the one it was meant for then slept until another
+    // signal came, or out its 100 ms.)
     HANDLE fence_event_ = nullptr, slot_event_ = nullptr, game_event_ = nullptr, timer_ = nullptr;
     static constexpr unsigned kLists = 4;
     ID3D12CommandAllocator *alloc_[kLists] = {};
