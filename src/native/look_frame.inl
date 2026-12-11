@@ -250,7 +250,8 @@ bool make_window_image() {
     // An HDR world's light beside W (the helper's float result this frame, not a check view): to the screen at Present.
     const bool hdr=helper_handed_ && helper_hdr_ && !helper_between_shown_ && !motion_view_srv_.ptr;
     look_passes_.window(out.rtv_handle(this,0),w,h,world,source_w,source_h,layer ? &names : nullptr,look_used_.resize!=0,nullptr,
-        motion_view_srv_.ptr ? 0.f : look_used_.sharpen,nullptr,nullptr,outlined ? &outline : nullptr,body,hdr ? &hdr_world_ : nullptr);   // (not a check view)
+        motion_view_srv_.ptr ? 0.f : look_used_.sharpen,nullptr,nullptr,outlined ? &outline : nullptr,body,hdr ? &hdr_world_ : nullptr,   // (not a check view)
+        0.f,true);   // (a larger world picture: the sharp shrink in two passes)
     if (hdr) hdr_world_frame_=r_.frame;
     if (r_.frame_times) { r_.ensure_open(); r_.frame_times->gpu_mark(r_.list,FrameTimes::WindowEnd); }
     if (helper_handed_) r_.transition(helper_out,helper_out_state,D3D12_RESOURCE_STATE_COMMON);
