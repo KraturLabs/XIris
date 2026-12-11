@@ -11,6 +11,7 @@ namespace xi12::native
 		LARGE_INTEGER frequency;
 		QueryPerformanceFrequency(&frequency);
 		max_pose_age_ = frequency.QuadPart / 2;
+		max_kept_age_ = frequency.QuadPart / 10;   // (100 ms: host_read.hpp)
 		generation_ = GetTickCount();
 	}
 
@@ -203,9 +204,15 @@ namespace xi12::native
 		vr::HostState host{};
 		const int64_t started = render_qpc_;
 		render_qpc_ = vr::qpc_now();
-		const bool reachable = (header_ || (r_->frame % 30 == 0 && open_mapping())) &&
-			vr::snapshot(header_->host_sequence, header_->host, host) && host.pid &&
-			render_qpc_ - host.qpc <= max_pose_age_;
+		const auto got = (header_ || (r_->frame % 30 == 0 && open_mapping())) ?
+			host_read_.read(*header_, render_qpc_, max_kept_age_, host) : HostRead::None;
+		if (got != HostRead::Kept && host_read_.run)   // (one line for a run of them)
+		{
+			log("native: VR presenter's view caught mid-write %u frame(s) in a row: the last view kept%s", host_read_.run,
+				got == HostRead::Fresh ? "" : ", then none (over 100 ms old)");
+			host_read_.run = 0;
+		}
+		const bool reachable = got != HostRead::None && host.pid && render_qpc_ - host.qpc <= max_pose_age_;
 		// (Spacewarp's pair made, resized or dropped: a new generation, the presenter opening it afresh. A changed size
 		// also gives a failed connection one new try: spacewarp turned off again brings the headset back.)
 		const bool warping = warp_on_ && warp_width_ && warp_height_;
