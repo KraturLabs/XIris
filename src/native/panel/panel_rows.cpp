@@ -425,7 +425,7 @@ std::vector<Row> bounce(const C &c) {
         slider("bounce_back", "Secondary Bounces", 0, 100, PCT, 100, "How much light carries on after its first bounce. 0%: "
             "one bounce only, darker rooms and deep shade.").indent(1).off(b).part(probes),
         slider("bounce_colour", "Color Bleeding", 0, 100, PCT, 100, "How much bounced light takes the color of what it "
-            "bounced off (red brick gives reddish light). 0%: plain grey light.").indent(1).off(b).part(probes),
+            "bounced off (red brick gives reddish light). 0%: plain grey light.").indent(1).off(b),
         slider("bounce_lamp_strength", "Lamp GI Intensity", 0, 300, PCT, 100, "How strongly lamps near you "
             "light the walls and floors the light probes see, so their light spreads into covered streets and corners (the "
             "nearest 32, or up to 512 with All Lamps in View). 100%: the game's own strength. 0%: none.").indent(1).off(b)
@@ -602,15 +602,15 @@ std::vector<Row> experimental(const C &c) {
             "0%: XIris's picture, and DLSS 5 does not run. 100%: DLSS 5's own picture, the most NVIDIA's model gives. Above "
             "100%: XIris lays DLSS 5's change on again, past its own picture, which also strengthens what DLSS 5 gets wrong.")
             .off(nr_off).vr_why("Not in VR").any_card(),
-        slider("dlss5_tone", "DLSS 5 Light and Color", 0, 800, PCT, 100, "How far it may change brightness and color. 0%: the "
+        slider("dlss5_tone", "DLSS 5 Light and Color", 0, 300, PCT, 100, "How far it may change brightness and color. 0%: the "
             "picture keeps its own. NVIDIA's own range is 0 to 100%; its model takes more, and the picture comes apart the "
             "further you go.").off(nr_off).vr_why("Not in VR").any_card(),
-        slider("dlss5_detail", "DLSS 5 Detail", 0, 800, PCT, 100, "How far it may change fine shading and the detail of "
+        slider("dlss5_detail", "DLSS 5 Detail", 0, 150, PCT, 100, "How far it may change fine shading and the detail of "
             "surfaces. NVIDIA's own range is 0 to 100%; its model takes more, and the picture comes apart the further you go.")
             .off(nr_off).vr_why("Not in VR").any_card(),
         toggle("dlss5_automask", "NVIDIA's Skin Mask", "NVIDIA's model finds faces and skin by itself, so Faces and Skin can "
             "set their detail apart. Off: skin takes DLSS 5 Detail like everything else.").off(nr_off).vr_why("Not in VR").any_card(),
-        slider("dlss5_skin", "DLSS 5 Faces and Skin", 0, 800, PCT, 100, "Its added detail on skin. 0%: no added skin detail, "
+        slider("dlss5_skin", "DLSS 5 Faces and Skin", 0, 400, PCT, 100, "Its added detail on skin. 0%: no added skin detail, "
             "the start, because on the game's small painted faces it roughens the skin and darkens the eyes up close. "
             "NVIDIA's own renderer starts it at 50%. Needs NVIDIA's Skin Mask.").off(nr_off || !c.on("dlss5_automask")).vr_why("Not in VR").any_card(),
         toggle("dlss5_mix", "XIris's Mixing", "Off: DLSS 5's picture goes to the screen as NVIDIA's model made it, and the "

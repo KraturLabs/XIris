@@ -82,6 +82,14 @@ for _ = 1, 49 do frame(w, OWN, false) end
 check(#w.chat == 0, 'not said before three seconds')
 for _ = 1, 3 do frame(w, OWN, false) end
 check(#w.chat == 1 and w.chat[1] == 'XIris: this game is not running XIris.', 'said after three seconds')
+-- One frame longer than three seconds right after a line (a zone's load): the renderer answers in the frame after it.
+os.remove(OWN .. '.result')
+w = load_addon({ XIRIS_DIR = RENDERER, XIRIS_GAME = '4242' })
+check(frame(w, OWN, false) == IMPORT, 'a line, then a long frame')
+w.clock = w.clock + 3.5
+w.events.prerender()
+write(OWN .. '.result', 'ok\n')
+check(frame(w, OWN, false) == 'panel mouse-file' and #w.chat == 0, 'one long frame is not three seconds without an answer')
 
 -- Without the renderer's two variables (XIris 1.0.7 or before): Windower's own folder and the shared file; no mouse file.
 w = load_addon({})
