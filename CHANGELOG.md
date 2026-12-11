@@ -1,5 +1,212 @@
 # Changes
 
+## 1.0.15
+
+### Reflections under path tracing
+
+With Path Tracing, Reflection Strength above 0 % and Reflections by Surface on.
+
+- **By material, not by colour.** How much a surface reflects now follows what it is made of. Before, it followed each
+  pixel's colour, so the shine came in patches, and scenery XIris knew no material for shone like stone. Such scenery
+  is now matte, and metal reflects in its own colour.
+- **A material for every zone's scenery.** About twice as many pieces carry a material, and a tour of every zone
+  labelled what was left: about 11 % of the scenery by area, most of it in Sea, Escha, the snow zones and Adoulin.
+- **Characters reflect too.** Gear, NPCs, monsters and furnishings reflect by their material: an axe's head as metal,
+  its haft as wood. Before, only gear the game itself marks as shiny did, and under path tracing even that went flat.
+- **Ground layers** (the grass edges, dirt paths and snow blended over the ground) shine as their own material, not as
+  the ground under them.
+- **The sun and moon glint** on shiny surfaces: a small bright spot on a polished one, a broad sheen on a rough one.
+  Not in caves and rooms.
+- **Retuned.** Soil and sand shine less, wood a little less, snow a little more. Leaves and grass get a soft sheen,
+  cloth and paper a faint one. Stone, metal, ice and ceramic are unchanged.
+- Metal grates, iron fences and ornaments shine as metal (Alzadaal's gold, Promyvion's fences).
+- No ragged, sky-coloured band along the edges of wooden bridges and decks (Windurst Waters).
+- Reflections cost some graphics card time. Reflection Strength at 0 % switches them off.
+- **Still being worked on:** how strongly and how sharply each material reflects. These values are still being tuned
+  and will change again.
+
+### Path tracing
+
+- **Mist, light shafts, lamp halos and sun streaks have clean edges.** They are now drawn before the upscaler, as under
+  ray tracing. Where mist met a tree, a wall or a character, the edge was stepped and changed every frame.
+- **Dark places keep their texture detail.** Cave walls and rock looked flatter than under Ray Tracing. The surface's
+  own relief now comes through.
+- **Caves are as bright as under Ray Tracing.** Path tracing counted part of a cave's light twice and was 20 to 35 %
+  brighter there. Caves are darker under Path Tracing now; Cave Brightness at about 125 % brings back the old look.
+- Color Bleeding now reaches path tracing's own bounced light, which it did not before. The change is slight: under
+  path tracing the slider still does little. **Still being worked on.**
+- With Terrain Shadow Smoothing raised, rock faces turned just past the sun are lit softly, as under Ray Tracing. They
+  stayed dark.
+- Narrow cracks between far rock blocks no longer go near black and flash as the camera turns (Bibiki Bay's cliffs).
+- Selecting an enemy no longer makes patches of nearby cliffs and hills brighten and fade.
+- Leaf shadows from the sun, moon and lamps are read as ray tracing reads them.
+- After a zone change, characters no longer bounce light in colours left over from the zone before.
+- The target flash rises and falls as smoothly as the game's own, and no longer shows in floor reflections (#98).
+- If Path Tracing cannot start, the panel says so under Lighting and names Ray Tracing as what runs instead.
+
+### Effect Lighting
+
+- **Effect Lighting** replaces Spells & Abilities on the Light tab: one switch, and a **Customize Effect Lighting**
+  window (`/xiris effects`). There, each kind of effect has its own strength from 0 to 300 % (spells, job abilities,
+  weapon skills, monster moves, pets, summons and trusts, items, crafting, weapon glows), and you choose whose effects
+  give light: yours, other players', monsters' and NPCs'. Your saved Spell & Ability Lighting value carries over.
+- **Weapon glows light what is around their wielder**, in the glow's own colour: the glow of a level-119 Relic, Mythic
+  or Empyrean weapon (#135).
+- **Crafting lights what is around it**, in the crystal's colour (#136).
+- Newly lit: Dancer and Rune Fencer abilities, items, the circle under a caster, and pets, avatars and trusts arriving.
+- A spell's light is no longer blocked by the character it sits in, so the ground at a caster's feet is lit.
+
+### Invisible
+
+- **An Invisible character is drawn over the finished lighting** (#98). The ground behind the body is lit and shaded
+  like everything around it. What shows through the body is blurred a little, so a hard shadow edge behind it goes
+  soft instead of cutting a sharp line across the body. Its outline no longer shakes. The game still decides when and
+  how strongly the body shows.
+
+### Big spell fights
+
+- Fire IV, Comet, bard songs and other effects with a heat haze take far less processor time (#116). The haze is drawn
+  in runs instead of one particle at a time, and spell light reads an effect's particles in one go. They look the same.
+
+### Water
+
+- **The sea in Mhaura and Selbina is no longer black.** Scenery without a texture now shows its painted colour, as the
+  game draws it: parts of guard houses, campfires and doors too.
+- **Water (Trial)** reaches more water: canals that run one over another (Bastok Markets), rivers the game draws as a
+  sea picture (Mount Zhayolm), and the open sea past the shore (Kazham and about 20 zones like it). No straight dark
+  line across Buburimu's sea. Reflections show the game's own sky all the way round, at night too.
+
+### New trials
+
+On the Experimental tab, off at first.
+
+- **HDR (Trial).** On an HDR screen, with HDR on in Windows, sunlight, the sky, lamps and spells go brighter than the
+  game's white. Menus, chat and the game's interface stay at Brightness (Paper White: 200 nits at first, 80 to 480).
+  Peak Brightness, Sunlight Brightness and Sky Brightness set the light above white. Frame generation keeps it.
+- **DLSS 5 (Trial).** NVIDIA's DLSS 5 redoes the light and surfaces of the finished picture. XIris does not include
+  NVIDIA's file for it (`nvngx_dlssnr.dll`); without it, or on a card that cannot run it, the switch is greyed and
+  says why. It starts as NVIDIA's model makes it (the preset Full); NVIDIA's Own is a subtler start. Amount goes to
+  800 %, Light and Color to 300 %, Detail to 150 % and Faces and Skin (0 % at first) to 400 %. XIris's Mixing, with the
+  presets Faithful, Balanced and Strong, lays part of XIris's own picture back over it. Compare shows XIris's picture
+  on the left half. Flat screen only. The README says more.
+
+### Settings panel
+
+- **Share your settings, or import someone else's to copy their look.** Share puts your look on the clipboard as one
+  line to post. Import shows what a pasted code would change before you press Apply. Frame rate, upscaling, DLSS,
+  frame generation, VR settings and HDR's switch and brightness never travel in a code, so yours stay as they are.
+- **Copy From takes the look only.** The character you copy to keeps its own frame rate, upscaling, DLSS, frame
+  generation, VR and HDR settings.
+- **A reset mark (↺) on a row with settings under it puts those settings back.** On a switch such as Global
+  Illumination it used to switch the row off, which the switch already does.
+- 20 tooltips and notes that no longer matched what XIris does are corrected.
+- On a card without ray tracing, Upscaling Off now stays Off when Path Tracing is the stored Lighting.
+- Characters named Con, Aux, Nul or Prn keep their settings on Windows 10.
+
+### Starting and loading
+
+- **The lighting is on when your character appears.** The program that makes the lighting and the upscaling
+  (`xiris-helper.exe`) now starts with the game where your last game used it. Before, the lighting came on about
+  3 seconds after the world appeared, and about 10 seconds on the first start after an update.
+  `native.helper_with_game = 0` in `xiris.ini` switches this off.
+- **No dull picture before the lighting comes on.** The game's own light stays until XIris's is ready.
+- The game starts about half a second sooner.
+- **Shorter loading screens with Reflections by Surface.** Material files are read in the background. On a first visit
+  after starting the PC, the last frame of a city's loading screen fell from 233 to 72 ms and a field's from 418 to
+  153 ms in our tests, and the stutter when first turning toward a new area is gone.
+- Listing a zone's lamps at a zone entry takes 10 to 31 ms less for each of the zone's data files.
+- A long session no longer hitches when `xiris.log` reaches 10 MB.
+
+### Memory and speed
+
+- **Video memory only for the lighting in use.** With Lighting at Off or Shadow Maps, bounce light's pictures (240 MB)
+  and path tracing's are no longer made.
+- The game's own memory: scenery records take half (the largest zone 65 MB, now 32 MB), and the zone's water map is
+  built only with Water (Trial) on.
+- Less work each frame: cheaper lookups on every draw, two whole-picture copies fewer under path tracing, the motion
+  and depth pictures no longer copied each frame, and less graphics card time for scenery, reflections and the last
+  copy to the window. The picture is the same.
+- With upscaling off and Render Scale above 100 %, the copy to the window is about three times as fast.
+
+### Multiboxing
+
+**If you run several games at once, please read this.** Every game that runs DLSS, FSR or XIris's lighting starts
+its own `xiris-helper.exe`, and each one takes video memory of its own: several gigabytes with path tracing. Several
+games doing that together can use up the graphics card's memory (#154). **On every character except the one you
+play, switch XIris Graphics off and set Max FPS low (30).** Settings are saved for each character, so this is done
+once.
+
+- **Only the first game started from a folder starts the lighting early** (see Starting and loading). Games started
+  after it start `xiris-helper.exe` when their own character's settings ask for it.
+- Copy From and the old shared `settings.txt` no longer hand one character's DLSS, frame generation and frame limits
+  to the others (see Settings panel).
+
+### A tidier game folder
+
+XIris now keeps its own files in the `xiris` folder. Beside `d3d8.dll` it only writes its logs, and reads your own
+`xiris.ini` if you made one.
+
+| File | Was | Is now |
+| --- | --- | --- |
+| `shader-cache.bin` | beside `d3d8.dll` | `xiris\cache\` |
+| `lamp-places.txt` | beside `d3d8.dll` | `xiris\cache\` |
+| `material-labels.bin`, `material-labels-NextHD.bin` | beside `d3d8.dll` | `xiris\` |
+| `vr-settings.ini` (XIris VR's saved settings) | beside `d3d8.dll` | `xiris\settings\` |
+| `look-command*.txt` and the files beside them (Windower's add-on) | beside `d3d8.dll` | `xiris\commands\` |
+
+- **Updating:** copy `d3d8.dll` and the `xiris` folder over the old ones. The first time the new version starts, it
+  moves its shader cache, the lamps it has learned and the headset's settings into the `xiris` folder, and removes
+  the old command files. Nothing you saved is lost.
+- The old `material-labels.bin` and `material-labels-NextHD.bin` beside `d3d8.dll` are left alone and can be deleted.
+
+### Linux
+
+- **XIris runs on Linux through Proton.** Under Wine and Proton, `xiris-helper.exe` stopped at its start, or ran with
+  no shadows and with black floors under path tracing. It now shares its data with the game in a way Wine supports
+  (#8). Tested on Ubuntu with an NVIDIA card and on Fedora with an AMD card, both with Ashita and GE-Proton 11.
+- **A guide:** `docs/LINUX.md` is a short checklist for players who already run FFXI on Linux.
+
+### Headset
+
+These are in XIris's own headset code. They reach headset players with the next XIris VR.
+
+- **Run One Frame Ahead** (VR tab, on at first): the game may start the next frame while the graphics card still
+  draws this one. More frames (8 to 15 % in our tests), each shown one frame later. Switch it off if you feel the delay.
+- **Zoom Moves You Closer** (VR tab, on at first): Page Up and Page Down now move your eyes toward your character.
+  Before, zooming did nothing in the headset.
+- A headset picture that could not be made is no longer tried again 90 times a second, and switching Spacewarp off
+  brings the picture back without restarting XIris VR.
+- A spell's light passes its own caster's body, as on the flat screen.
+- A view read at the wrong moment no longer drops one frame to the flat picture (about twice an hour).
+
+### Fixes
+
+- Windower: no false "this game is not running XIris." after a long frame, such as a zone's load.
+- Waking the PC from sleep no longer ends the lighting for a moment: the helper took the sleep for a stall.
+- When AMD Ray Regeneration refuses frames, the log gets one line when that starts and one when it stops, not one a
+  frame.
+- After a rare failure in NVIDIA's step, bounce light could be marked ready with part of it never lit. It now lights
+  all of it.
+- Texture filtering follows the game's "projected" switch at once, not one draw late.
+
+### For bug reports
+
+- `xiris-helper.log` names a graphics DLL that could not load, and each copy Windows or Wine looked at (#8).
+- `xiris.log` notes path tracing's state at each change, and when a game does not start the helper early because
+  another game runs from its folder.
+
+### Removed
+
+- Typed commands and `xiris.ini` keys that did nothing or that nobody could reach. The lighting always set these 17:
+  `sun cutouts`, `sun characters`, `sun layers`, `sun gamelayers`, `sun everything`, `sun pixel`, `sun plantself`,
+  `lamps place`, `lamps add`, `lamps single`, `lamps models`, `lamps characters`, `traced sky`, `traced dome`,
+  `ao bodies`, `bounce speed`, `bounce lamps`. Unused: `dlss flip`, `sun turned`, `sun path`, `sun lowest`,
+  `sun hold`, `eyes`, and the keys `native.rt_lamp_keep` and `native.vr_name_pass`. A saved look or `xiris.ini` that
+  still holds one loads everything else as before, and `xiris.log` names an `xiris.ini` key that is no longer used.
+- Code nothing used, and copies of the same code written once. Nothing you see changes.
+- **Coming:** the release after this one ends support for the settings add-ons of XIris 1.0.7 and before. If yours is
+  that old, copy the add-on from this download.
+
 ## 1.0.14
 
 ### Caves
