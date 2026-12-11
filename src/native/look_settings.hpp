@@ -376,6 +376,13 @@ struct LookOptions {
     // detail: every scenery piece drawn with its most detailed model at every distance, ours and the game's (no swap to
     // plainer stand-ins farther away; the lodfix add-on built in).
     uint32_t vsync = 0, game_shadows = 0, detail = 0;
+    // HDR output (screen_hdr.hpp; outside the master switch as vsync): on, while Windows shows HDR on the window's screen
+    // the picture goes out as HDR10, the game's white at `hdr_white` nits (0: Windows' own SDR content brightness, else
+    // 80 to 480); off, the 8-bit picture as before. With the helper's light (an HDR world), its light above white goes up to
+    // `hdr_peak` nits (0: the screen's own, as Windows has it; else 200 to 10000), the sun's or moon's share on lit surfaces
+    // at `hdr_sun` times and the open sky at `hdr_sky` times (1 to 3; 1: as the game draws them).
+    uint32_t hdr = 0;
+    float hdr_white = 200.f, hdr_peak = 0.f, hdr_sun = 1.5f, hdr_sky = 1.5f;
     // The frame limit, XIris's own (game_time.cpp; outside the master switch as vsync): 0 off, 1 the screen (with vsync the
     // screen holds it; else a little under its refresh), or 20 to 1000 frames a second; and behind other windows (0 as in
     // front, else 5 to 1000). Out of the world the game is never run faster than 60.
@@ -439,7 +446,7 @@ inline bool LookOptions::operator==(const LookOptions &o) const {
         && bounce_floor == o.bounce_floor && bounce_speed == o.bounce_speed && bounce_lamps == o.bounce_lamps && bounce_lamp_strength == o.bounce_lamp_strength && bounce_caves == o.bounce_caves && bounce_ours == o.bounce_ours && cave_light == o.cave_light && min_light == o.min_light && glow_light == o.glow_light && lamps_own == o.lamps_own && lamp_strength == o.lamp_strength && lamp_reach == o.lamp_reach && lamps_marked == o.lamps_marked && lamp_size == o.lamp_size && sun_darkness == o.sun_darkness && sun_characters_shade == o.sun_characters_shade && sun_tuning == o.sun_tuning
         && game_light == o.game_light && scenery_paint == o.scenery_paint && characters_ambient == o.characters_ambient
         && paint_shade == o.paint_shade && air_fog == o.air_fog && gear_shine == o.gear_shine && traced_dome == o.traced_dome && traced_regen == o.traced_regen && streaks == o.streaks && halos == o.halos
-        && vsync == o.vsync && fps_limit == o.fps_limit && fps_background == o.fps_background && cutscene_speed == o.cutscene_speed && framegen == o.framegen && framegen_by == o.framegen_by && dlss5 == o.dlss5 && dlss5_look == o.dlss5_look && dlss5_amount == o.dlss5_amount
+        && vsync == o.vsync && hdr == o.hdr && hdr_white == o.hdr_white && hdr_peak == o.hdr_peak && hdr_sun == o.hdr_sun && hdr_sky == o.hdr_sky && fps_limit == o.fps_limit && fps_background == o.fps_background && cutscene_speed == o.cutscene_speed && framegen == o.framegen && framegen_by == o.framegen_by && dlss5 == o.dlss5 && dlss5_look == o.dlss5_look && dlss5_amount == o.dlss5_amount
         && dlss5_tone == o.dlss5_tone && dlss5_detail == o.dlss5_detail && dlss5_skin == o.dlss5_skin && dlss5_lights == o.dlss5_lights
         && dlss5_size == o.dlss5_size && dlss5_compare == o.dlss5_compare && dlss5_keep == o.dlss5_keep && dlss5_colors == o.dlss5_colors
         && dlss5_brighten == o.dlss5_brighten && dlss5_darken == o.dlss5_darken && dlss5_characters == o.dlss5_characters

@@ -516,14 +516,14 @@ bool LookLink::publish(const look::Generation &in, Textures &out) {
     // Frame generation's made frame (version 40, flat, when asked): as the result is; without the memory, none.
     if (SUCCEEDED(hr) && !vr && (g.before & look::GenerationBetween)) {
         look::object_name(name, name_, L"between", g.number);
-        if (FAILED(make_shared(dev_, DXGI_FORMAT(g.result_format), g.result_width, g.result_height, D3D12_RESOURCE_FLAG_ALLOW_UNORDERED_ACCESS,
+        if (FAILED(make_shared(dev_, DXGI_FORMAT(look::between_format(g)), g.result_width, g.result_height, D3D12_RESOURCE_FLAG_ALLOW_UNORDERED_ACCESS,
                                name, t.between, handles[11])))
             t.between.Reset();
         // ... and at 3x and 4x the others (handles 12 and 13, free in a flat generation); as many as could be made.
         const unsigned more = (g.before & look::GenerationBetweenMore) >> look::GenerationBetweenShift;
         for (unsigned i = 0; t.between && i < more && i < look::max_between - 1; ++i) {
             look::object_name(name, name_, i ? L"between3" : L"between2", g.number);
-            if (FAILED(make_shared(dev_, DXGI_FORMAT(g.result_format), g.result_width, g.result_height, D3D12_RESOURCE_FLAG_ALLOW_UNORDERED_ACCESS,
+            if (FAILED(make_shared(dev_, DXGI_FORMAT(look::between_format(g)), g.result_width, g.result_height, D3D12_RESOURCE_FLAG_ALLOW_UNORDERED_ACCESS,
                                    name, t.between_more[i], handles[12 + i]))) {
                 t.between_more[i].Reset();
                 break;

@@ -50,7 +50,7 @@ bool Sr::start(Ngx &ngx) {
 }
 
 bool Sr::create(ID3D12GraphicsCommandList *list, unsigned render_w, unsigned render_h, unsigned output_w, unsigned output_h,
-                unsigned mode) {
+                unsigned mode, bool hdr) {
     if (!params_)
         return fail("NGX not started", result_);
     NVSDK_NGX_Parameter *p = P(params_);
@@ -80,14 +80,17 @@ bool Sr::create(ID3D12GraphicsCommandList *list, unsigned render_w, unsigned ren
     c.Feature.InTargetHeight = output_h;
     c.Feature.InPerfQualityValue = quality(mode);
     // Our vectors are at render size (MVLowRes) and unshifted (no MVJittered); depth is near 0, far 1 (no
-    // DepthInverted); the picture is 8-bit, gamma encoded (no IsHDR), with no exposure of its own (AutoExposure).
-    c.InFeatureCreateFlags = NVSDK_NGX_DLSS_Feature_Flags_MVLowRes | NVSDK_NGX_DLSS_Feature_Flags_AutoExposure;
+    // DepthInverted); the picture is gamma encoded, 8-bit or (an HDR world) float past 1 (IsHDR), with no exposure of its
+    // own (AutoExposure).
+    c.InFeatureCreateFlags = NVSDK_NGX_DLSS_Feature_Flags_MVLowRes | NVSDK_NGX_DLSS_Feature_Flags_AutoExposure |
+                             (hdr ? NVSDK_NGX_DLSS_Feature_Flags_IsHDR : 0);
     NVSDK_NGX_Handle *handle = nullptr;
     const NVSDK_NGX_Result r = NGX_D3D12_CREATE_DLSS_EXT(list, 1, 1, &handle, p, &c);
     if (NVSDK_NGX_FAILED(r) || !handle)
         return fail("NGX could not create DLSS", unsigned(r));
     handle_ = handle;
     mode_ = mode;
+    hdr_ = hdr;
     render_w_ = render_w, render_h_ = render_h, output_w_ = output_w, output_h_ = output_h;
     preset_ = mode == SrPerformance ? NVSDK_NGX_DLSS_Hint_Render_Preset_M : NVSDK_NGX_DLSS_Hint_Render_Preset_K;
     result_ = unsigned(r);
