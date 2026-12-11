@@ -927,8 +927,6 @@ void look_lamps_frame(bool own) {
             }
             lights_with_flame_.clear(); added_lamps_.clear(); flame_by_.clear(); lamp_pairing_version_=UINT32_MAX;   // (worked out anew below)
         }
-        // (native.rt_lamp_keep = 0: the behaviour before, for a before-and-after test.)
-        static const bool keep=cfg_int("native.rt_lamp_keep",1)!=0;
         uint32_t kinds[3]{};
         // Each lamp's power is eased over about a third of a second of real time, whatever the frame rate.
         LARGE_INTEGER now,rate;
@@ -957,7 +955,7 @@ void look_lamps_frame(bool own) {
             uint8_t kind=3;
             if (scenery_->registry.lamps && scenery_->registry.lamps->light(key>>16,key&0xFFFF,own_strength) &&
                 own_strength.Type==D3DLIGHT_POINT && own_strength.Range>0) { kind=1; lamp_kept_[key]=own_strength; }
-            else if (const auto kept=lamp_kept_.find(key); keep && kept!=lamp_kept_.end()) { kind=2; own_strength=kept->second; }
+            else if (const auto kept=lamp_kept_.find(key); kept!=lamp_kept_.end()) { kind=2; own_strength=kept->second; }
             ++kinds[kind-1];
             if (uint8_t &was=lamp_kind_[key]; was!=kind) { if (was) ++lamp_kind_changes_; was=kind; }
             if (kind!=3) {
@@ -996,7 +994,7 @@ void look_lamps_frame(bool own) {
             D3DLIGHT8 own_strength{}; uint32_t source=0;
             if (scenery_->registry.lamps->light(pool,id,own_strength,&source)) {
                 if ((source&255)=='c' || own_strength.Type!=D3DLIGHT_POINT || !(own_strength.Range>0)) continue;
-            } else if (const auto kept=lamp_kept_.find(key); keep && kept!=lamp_kept_.end()) own_strength=kept->second;
+            } else if (const auto kept=lamp_kept_.find(key); kept!=lamp_kept_.end()) own_strength=kept->second;
             else continue;
             take(key,own_strength);
         }
