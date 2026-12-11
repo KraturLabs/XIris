@@ -87,7 +87,8 @@ struct LookOptions {
     // With our own light: the sun's and moon's path turned this many degrees toward the south (the world's -z) about the
     // east-west axis, as a sun's path is away from the equator. The game runs them exactly east, overhead, west, so walls
     // facing north or south stand edge-on to the light all day; tilted, south walls are lit and north ones in shade, and
-    // shadows lean. -45 to 45; 0: the game's path.
+    // shadows lean. -45 to 45, typed or in xiris.ini (below 0 toward the north, the same tilt mirrored; the panel's slider
+    // offers 0 to 45); 0: the game's path.
     float sun_tilt = 0.f;
     // Darker nights, with our own light, outdoors (a zone lit by the sun and moon): from 17:00 to 20:00 the ambient light and
     // the moon's fade toward 1 - 0.75 x night and 1 - 0.35 x night, held to 04:00 and back by 07:00 (look_night_share);
@@ -456,7 +457,7 @@ inline constexpr LookSetting kLookSettings[] = {
     look_number("sharpen", "sharpen", "native.sharpen", &LookOptions::sharpen, 0, 1),
     look_switch("sun_horizon", "sun horizon", "native.rt_sun_horizon", &LookOptions::sun_horizon),
     look_number("sun_horizon_height", "sun fadeheight", "native.rt_sun_horizon_height", &LookOptions::sun_horizon_height, 2, 30),
-    look_number("sun_tilt", "sun tilt", "native.rt_sun_tilt", &LookOptions::sun_tilt, -45, 45),
+    look_number("sun_tilt", "sun tilt", "native.rt_sun_tilt", &LookOptions::sun_tilt, -45, 45),   // (the slider: 0 to 45)
     look_number("night", "night", "native.night", &LookOptions::night, 0, 1),
     look_number("mist", "mist", "native.mist", &LookOptions::mist, 0, 1),
     look_number("bounce_lamp_strength", "bounce lampstrength", "native.rt_bounce_lamp_strength", &LookOptions::bounce_lamp_strength, 0, 3),
