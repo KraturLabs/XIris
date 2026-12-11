@@ -301,9 +301,9 @@ struct Trips {
             slot.jitter[1] = halton(seed % 32 + 1, 3) - 0.5f;
         }
         slot.generation = tex.generation;
-        if (nr)   // DLSS 5 this frame, at NVIDIA's own starts with skin detail at 0 (the renderer's)
+        if (nr)   // DLSS 5 this frame, at NVIDIA's own starts with skin detail at 0
             slot.nr = 1, slot.nr_amount = nr_amount, slot.nr_tone = 0.3f, slot.nr_detail = 0.7f, slot.nr_skin = 0.f, slot.nr_look = 0,
-            slot.nr_colours = nr_colours, slot.nr_brighten = slot.nr_darken = nr_limit, slot.nr_keep = 0.5f, slot.nr_characters = 1.f,
+            slot.nr_colours = nr_colours, slot.nr_brighten = slot.nr_darken = nr_limit, slot.nr_keep = nr_keep, slot.nr_characters = 1.f,
             slot.nr_effects = nr_effects, slot.nr_sky = nr_sky, slot.nr_flags = nr_flags;
         slot.render_width = width, slot.output_width = rwidth;
         slot.render_height = height, slot.output_height = rheight;
@@ -416,6 +416,7 @@ struct Trips {
     float nr_limit = 1e6f, nr_colours = 1.f;   // ... no limit on brighter or darker, its colours whole (the renderer's starts)
     float nr_effects = 0.5f, nr_sky = 0.5f;    // ... the share of its change the game's effects and the sky take
     float nr_amount = 1.f;                     // ... how far toward its picture (past 1: past it)
+    float nr_keep = 0.5f;                      // ... how much of our own broad light is kept
     size_t ngx_left = 0;                  // of ngx_changed, those in the left half of the picture
     size_t bright_in = 0, bright_out = 0; // (wide) pixels above white in the picture, and of them those still above it after
     // Frame generation's `index`th made frame as it is now (all frames done): its mean colour, 0 to 765 a pixel.
@@ -4701,8 +4702,8 @@ int wmain(int argc, wchar_t **argv) {
         for (uint32_t f = 23; f <= 26 && all; ++f)
             all = trips.frame(f, look::ModeCopy);
         check(trips.drain() && all && trips.ngx_changed == 0, "dlss5: with no change of brightness or colour allowed, our picture");
-        // An amount past 100 %: NVIDIA's own still gets 100 % (every evaluate taken), and with no pictures that tell
-        // characters (this generation has no sun pass) nothing is laid on past its own picture: the change as at 100 %.
+        // An amount past 100 %: NVIDIA's own still gets 100 % (every evaluate taken), and our mix lays its change on again,
+        // on every pixel, with or without pictures that tell characters (this generation has no sun pass).
         trips.nr_limit = 1e6f, trips.nr_colours = 1.f, trips.ngx_changed = 0, trips.ngx_mean_max = 0;
         for (uint32_t f = 47; f <= 50 && all; ++f)
             all = trips.frame(f, look::ModeCopy);
@@ -4713,9 +4714,21 @@ int wmain(int argc, wchar_t **argv) {
             all = trips.frame(f, look::ModeCopy);
         const bool drained = trips.drain();
         link.nr_status(state, result);
-        printf("dlss5: the largest mean change at 100 %% %.1f of 765, asked for 200 %% without character marks %.1f\n", mean_whole, trips.ngx_mean_max);
-        check(drained && all && state == look::PartReady && trips.ngx_mean_max > 0 && trips.ngx_mean_max < mean_whole * 1.3,
-              "dlss5: 200 % without character marks is 100 %, every evaluate taken");
+        printf("dlss5: the largest mean change at 100 %% %.1f of 765, at 200 %% %.1f\n", mean_whole, trips.ngx_mean_max);
+        check(drained && all && state == look::PartReady && trips.ngx_mean_max > mean_whole * 1.5,
+              "dlss5: 200 % lays its change on again without character marks too, every evaluate taken");
+        // Our own mixing off, as the renderer sends it (nothing kept, every share whole, near-white lights not kept), and
+        // NVIDIA's own skin mask off: every evaluate taken, the picture changed.
+        trips.nr_amount = 1.f, trips.nr_keep = 0.f, trips.nr_sky = trips.nr_effects = 1.f, trips.nr_flags = 4, trips.ngx_changed = 0;
+        for (uint32_t f = 63; f <= 66 && all; ++f)
+            all = trips.frame(f, look::ModeCopy);
+        {
+            const bool drained_open = trips.drain();
+            link.nr_status(state, result);
+            check(drained_open && all && state == look::PartReady && trips.ngx_changed > 0,
+                  "dlss5: our mixing off and NVIDIA's skin mask off: its own picture, every evaluate taken");
+        }
+        trips.nr_keep = 0.5f, trips.nr_sky = trips.nr_effects = 0.5f, trips.nr_flags = 1;
         trips.nr_amount = 1.f, trips.ngx_changed = 0;
         // The share each kind of pixel takes. A picture that is all sky (nothing wrote the depth) with the sky's share at 0:
         // our picture. The same for a picture all effects (the mask full) with the effects' share at 0.
@@ -4753,6 +4766,14 @@ int wmain(int argc, wchar_t **argv) {
         printf("dlss5: at half size %zu pixels changed over 8 frames, the largest mean change %.1f of 765\n", trips.ngx_changed, trips.ngx_mean_max);
         link.nr_status(state, result);
         check(state == look::PartReady, "dlss5: every evaluate taken at half size");
+        // Its first model (A), asked for with the pictures: made again, and it changes the picture.
+        trips.ngx_changed = 0;
+        check(trips.generation(1280, 720, 0, 0, 0, look::GenerationNr | 1u << look::GenerationNrModelShift), "dlss5: pictures for its first model acknowledged");
+        link.nr_status(state, result);
+        check(state == look::PartReady, "dlss5: made again with its first model");
+        for (uint32_t f = 67; f <= 70 && all; ++f)
+            all = trips.frame(f, look::ModeCopy);
+        check(trips.drain() && all && trips.ngx_changed > 0, "dlss5: 4 frames through its first model, each changed");
         // HDR: the light above white goes through it (the pattern's values to 4 times white).
         trips.wide = true, trips.ngx_changed = 0, trips.ngx_mean_max = 0;
         check(trips.generation(1280, 720, 0, 0, 0, look::GenerationNr), "dlss5: HDR pictures acknowledged");
@@ -4764,6 +4785,14 @@ int wmain(int argc, wchar_t **argv) {
         printf("dlss5: HDR: %zu pixels changed over 8 frames, the largest mean change %.1f of 765; %zu of %zu above white still above it\n",
                trips.ngx_changed, trips.ngx_mean_max, trips.bright_out, trips.bright_in);
         check(trips.bright_in > 0 && trips.bright_out * 100 >= trips.bright_in * 99, "dlss5: HDR: the light above white kept above it");
+        // ... and with our own mixing off (nothing kept back, near-white lights not kept): changed, and still above it.
+        trips.nr_keep = 0.f, trips.nr_sky = trips.nr_effects = 1.f, trips.nr_flags = 0, trips.ngx_changed = 0, trips.bright_in = trips.bright_out = 0;
+        for (uint32_t f = 71; f <= 74 && all; ++f)
+            all = trips.frame(f, look::ModeCopy);
+        check(trips.drain() && all && trips.ngx_changed > 0 && trips.bright_in > 0 && trips.bright_out * 100 >= trips.bright_in * 99,
+              "dlss5: HDR with our mixing off: changed, the light above white kept above it");
+        printf("dlss5: HDR, our mixing off: %zu of %zu above white still above it\n", trips.bright_out, trips.bright_in);
+        trips.nr_keep = 0.5f, trips.nr_sky = trips.nr_effects = 0.5f, trips.nr_flags = 1;
         trips.wide = false;
         trips.nr = 0;
         check(trips.generation(1280, 720), "dlss5: pictures that do not ask for it acknowledged");

@@ -99,7 +99,7 @@ bool Nr::evaluate(ID3D12GraphicsCommandList *list, ID3D12Resource *colour, ID3D1
     NVSDK_NGX_Parameter_SetF(p, "DLSSNR.Intensity", c.intensity);
     NVSDK_NGX_Parameter_SetF(p, "DLSSNR.LocalToneStrength", c.tone);
     NVSDK_NGX_Parameter_SetF(p, "DLSSNR.LocalStructureStrength", c.structure);
-    NVSDK_NGX_Parameter_SetF(p, "DLSSNR.SkinStructureStrength", c.auto_mask ? c.skin : 0.f);
+    NVSDK_NGX_Parameter_SetF(p, "DLSSNR.SkinStructureStrength", c.skin);
     NVSDK_NGX_Parameter_SetI(p, "DLSSNR.UseAutoMask", c.auto_mask);
     NVSDK_NGX_Parameter_SetI(p, "DLSSNR.MaskBlendMode", c.blend);
     NVSDK_NGX_Parameter_SetUI(p, "DLSSNR.Style", c.style);

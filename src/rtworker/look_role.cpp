@@ -119,7 +119,7 @@ cbuffer job : register(b0) {
     uint render_width, render_height, flags, unused;   // flags: 1 near-white lights kept, 2 the compare view, 4 effects, 8 marked pixels, 16 HDR
     float colours, brighten, darken, keep;
     float characters, effects_share, sky, depth_step;
-    float depth_x, depth_y, boost, pad1;   // boost: its change laid on this many times, on all but characters (1: as it is)
+    float depth_x, depth_y, boost, pad1;   // boost: its change laid on this many times (1: as it is)
 };
 float luma(float3 c) { return dot(c, float3(0.299, 0.587, 0.114)); }
 // HDR: DLSS 5 takes pictures 0 to 1 only. Ours squeezed under 1 for it: as on an ordinary screen up to 0.8, white at 0.9,
@@ -164,19 +164,15 @@ void mix(uint3 id : SV_DispatchThreadID) {
         for (int i = -1; i <= 1; ++i)
             open += depth[clamp(at + int2(i, j) * 2, 0, last)] >= 1 ? 1.0 / 9 : 0;
     float share = lerp(1, sky, open);
-    float more = boost;   // (past its own picture: never on characters, whose faces it would grey)
     if (flags & 4) share *= lerp(1, effects_share, effects[at]);
     const float d = depth[at];
     if ((flags & 8) && d < 1) {
         const float sd = sun_depth[uint3(at, 0)];
         const float w = depth_x / (d - depth_y);
         if ((asuint(sd) >> 31) != 0 && abs(abs(sd) - d) <= 2 * depth_step && abs(asfloat(sun_surface[uint3(at, 0)].x) - w) > 0.02 * w)
-        {
             share *= characters;
-            more = 1;
-        }
     }
-    share *= more;
+    share *= boost;   // (past its own picture, on every pixel: what a player wants left alone has its own share)
     float3 c = mine.rgb + change * share;
     const float y0 = max(luma(mine.rgb), 1e-4);
     // Its colours: ours at its brightness (0) to its own (1).
@@ -916,7 +912,8 @@ void Helper::open_sr(const Generation &g, unsigned view) {
 // its own list, finished before any evaluate, as the upscaler's is. A failure leaves our picture until the next
 // generation that asks for it (Control::nr_state tells the renderer).
 void Helper::open_nr(const Generation &g) {
-    constexpr unsigned network = 2;   // October 2026's (the first one changes faces more, at twice the time)
+    // Its model as the pictures ask (0: NVIDIA's default, which is its newest in its file of October 2026).
+    const unsigned network = (g.before & GenerationNrModel) >> GenerationNrModelShift;
     const auto failed = [&](unsigned result) {
         InterlockedExchange(&c_->nr_result, LONG(result));
         InterlockedExchange(&c_->nr_state, PartFailed);
@@ -961,7 +958,7 @@ void Helper::open_nr(const Generation &g) {
     InterlockedExchange(&c_->nr_result, LONG(nr_.result()));
     InterlockedExchange(&c_->nr_state, PartReady);
     if (log())
-        fprintf(log_, "nr: DLSS 5 made at %ux%u for pictures of %ux%u, network %u\n", width, height, g.result_width, g.result_height, network),
+        fprintf(log_, "nr: DLSS 5 made at %ux%u for pictures of %ux%u, model %u (0: NVIDIA's default)\n", width, height, g.result_width, g.result_height, network),
             fflush(log_);
 }
 
@@ -997,8 +994,8 @@ void Helper::nr_job(ID3D12GraphicsCommandList2 *list, Opened &g, const Slot &slo
     j.characters = slot.nr_characters, j.effects = slot.nr_effects, j.sky = slot.nr_sky;
     j.depth_step = slot.depth_step > 0 ? slot.depth_step : 1.f / 16777216.f;
     j.depth_x = slot.projection[14], j.depth_y = slot.projection[11] * slot.projection[10];
-    // An amount past 1 is ours to lay on (NVIDIA's own stops at 1), and only where characters can be told and left out.
-    j.boost = (j.flags & 8u) && slot.nr_amount > 1.f ? slot.nr_amount : 1.f;
+    // An amount past 1 is ours to lay on (NVIDIA's own stops at 1: its file gives the same picture for any amount above).
+    j.boost = slot.nr_amount > 1.f ? slot.nr_amount : 1.f;
     const auto pass = [&](unsigned which, uint32_t w, uint32_t h) {   // (NVIDIA's evaluate leaves the list's state its own: set anew each time)
         ID3D12DescriptorHeap *heaps[] = {g.nr_heap.Get()};
         list->SetDescriptorHeaps(1, heaps);
@@ -1019,6 +1016,7 @@ void Helper::nr_job(ID3D12GraphicsCommandList2 *list, Opened &g, const Slot &slo
     }
     NrControls c;
     c.intensity = slot.nr_amount < 1.f ? slot.nr_amount : 1.f, c.tone = slot.nr_tone, c.structure = slot.nr_detail, c.skin = slot.nr_skin, c.style = slot.nr_look;
+    c.auto_mask = slot.nr_flags & 4u ? 0 : 1;
     const bool done = nr_.evaluate(list, g.nr_small ? g.nr_small.Get() : g.nr_in.Get(), g.motion.Get(), g.depth.Get(), g.nr_out.Get(), nullptr,
                                    g.desc.render_width, g.desc.render_height, slot.reset != 0 || nr_missed_, c);
     if (done) {
