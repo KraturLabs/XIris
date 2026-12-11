@@ -89,8 +89,7 @@ bool SunBodyPool::make(Renderer &r, LookLink &link) {
 }
 
 // A body's colour as rays see it (path tracing): its parts' textures' average colours, each by the triangles drawn
-// with it; the grey rays saw before (45 %) where none can be read. A texture is averaged once (the game's own copy of
-// its pixels, as rt_assets.cpp averages a surface's).
+// with it; the grey rays saw before (45 %) where none can be read (texture_colour, as rt_assets.cpp's surfaces).
 uint32_t SunBodyPool::colour(const SunBodySource &b) {
     constexpr uint32_t grey = 0x737373;
     double sum[3]{}, weight = 0;
@@ -98,22 +97,7 @@ uint32_t SunBodyPool::colour(const SunBodySource &b) {
         for (const ActorPass &pass : draw.passes) {
             if (!pass.texture || !pass.count || pass.texture->GetType() != D3DRTYPE_TEXTURE)
                 continue;
-            const Image &image = static_cast<Texture8 *>(pass.texture)->img;
-            uint32_t c = grey;
-            if (const auto known = colours_.find(&image); known != colours_.end())
-                c = known->second;
-            else {
-                UINT level = 0;
-                while (level + 1 < image.levels && (std::min)(image.level_width(level + 1), image.level_height(level + 1)) >= 16)
-                    ++level;
-                const UINT sub = image.sub(0, level);
-                if (sub < image.shadow.size())
-                    c = rt_texture_colour(uint32_t(image.format), image.shadow[sub].data(), image.shadow[sub].size(),
-                                          image.level_width(level), image.level_height(level), false);
-                if (colours_.size() >= 4096)
-                    colours_.clear();   // (a freed image's place is used again: no entry lives for ever)
-                colours_.emplace(&image, c);
-            }
+            const uint32_t c = texture_colour(static_cast<Texture8 *>(pass.texture)->img, false, grey);
             sum[0] += double(pass.count) * (c >> 16 & 255), sum[1] += double(pass.count) * (c >> 8 & 255), sum[2] += double(pass.count) * (c & 255);
             weight += pass.count;
         }

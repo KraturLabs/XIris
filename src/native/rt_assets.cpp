@@ -67,7 +67,6 @@ void RtAssets::clear_assets() {
     for (auto &[key, asset] : assets_)
         release(asset);
     assets_.clear();
-    colours_.clear();
     colour_stats_[0] = colour_stats_[1] = colour_stats_[2] = 0;
     epoch_ = UINT64_MAX;
     worker_ = 0;
@@ -99,24 +98,11 @@ bool RtAssets::send(const std::shared_ptr<SceneryAsset> &asset, uint32_t pose_co
             continue;
         Image &image = static_cast<Texture8 *>(s.texture.Get())->img;
         textures[i].image = surface_images[i] = &image;
-        // Its average colour for bounce light, from the game's own copy of its pixels: the smallest level of at least 16
-        // texels a side (or the last), found once per image, kind of shape (a cut-out's by its alpha) and zone.
-        const std::pair<const Image *, bool> colour_key{&image, alpha};
-        if (const auto known = colours_.find(colour_key); known != colours_.end())
-            textures[i].colour = known->second;
-        else {
-            UINT level = 0;
-            while (level + 1 < image.levels && (std::min)(image.level_width(level + 1), image.level_height(level + 1)) >= 16)
-                ++level;
-            const UINT sub = image.sub(0, level);
-            if (sub < image.shadow.size())
-                textures[i].colour = rt_texture_colour(uint32_t(image.format), image.shadow[sub].data(), image.shadow[sub].size(),
-                                                       image.level_width(level), image.level_height(level), alpha);
-            colours_.emplace(colour_key, textures[i].colour);
-            ++colour_stats_[0];
-            colour_stats_[1] += textures[i].colour == 0;
-            colour_stats_[2] += sub >= image.shadow.size() || textures[i].colour == 0x808080;
-        }
+        // Its average colour for bounce light (a cut-out's by its alpha), from the game's own copy of its pixels.
+        textures[i].colour = texture_colour(image, alpha, 0x808080);
+        ++colour_stats_[0];
+        colour_stats_[1] += textures[i].colour == 0;
+        colour_stats_[2] += textures[i].colour == 0x808080;
         if (!alpha && !ray_textures_)
             continue;
         // (a cut-out cannot go without its texture; an opaque part then keeps its average colour for every ray)

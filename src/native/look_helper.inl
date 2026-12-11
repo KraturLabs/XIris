@@ -3526,7 +3526,7 @@ bool look_sun_frame(const SceneRegistry &scene,const DirectX::XMFLOAT3 &eye,cons
         if (look_used_.sun_bounce && sun_assets_)   // bounce light: what it is doing, its light, the surface colours it bounces off
         {
             log("native: bounce light: %s; the sun or moon (%.3f %.3f %.3f), the sky (%.3f %.3f %.3f); the finest grid's first cell "
-                "(%d %d %d) at %.2f units; %u surface textures averaged in this zone, %u of them black, %u mid grey",bounce_why_,
+                "(%d %d %d) at %.2f units; %u surfaces sent with their texture's colour in this zone, %u of them black, %u mid grey",bounce_why_,
                 bounce_sun_[0],bounce_sun_[1],bounce_sun_[2],bounce_sky_[0],bounce_sky_[1],bounce_sky_[2],bounce_first_[0][0],
                 bounce_first_[0][1],bounce_first_[0][2],bounce_spacing_,sun_assets_->colour_stats()[0],sun_assets_->colour_stats()[1],
                 sun_assets_->colour_stats()[2]);
