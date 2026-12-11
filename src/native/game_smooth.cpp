@@ -18,6 +18,8 @@
 #include <cstdio>
 #include <cstring>
 #include <intrin.h>
+#include <map>
+#include <string>
 #include <vector>
 
 namespace xi12::native {
@@ -1165,9 +1167,18 @@ struct Found {
     float spring_far = 0;
 };
 
-bool locate(const Image &im, const SiteSpec &spec, const uintptr_t (&ticks)[2], Found &f, size_t index, std::string &why) {
+// find_all's searches of the game's code: each pattern once (several sites and routines share one; find_all writes nothing,
+// so a second search of it would give the same answer).
+using Searched = std::map<std::string, uintptr_t>;
+uintptr_t find_once(const ClientText &text, Searched &searched, const char *pattern) {
+    const auto [it, fresh] = searched.try_emplace(pattern, 0);
+    if (fresh) it->second = text.find(pattern);
+    return it->second;
+}
+
+bool locate(const Image &im, Searched &searched, const SiteSpec &spec, const uintptr_t (&ticks)[2], Found &f, size_t index, std::string &why) {
     Site &out = f.sites[index];
-    const uintptr_t hit = im.text.find(spec.locator);
+    const uintptr_t hit = find_once(im.text, searched, spec.locator);
     if (!hit) { why = std::string(spec.name) + " not found (or found more than once)"; return false; }
     const uintptr_t at = hit + uintptr_t(intptr_t(spec.locator_offset));
     if (!im.has(at, spec.length) || spec.length > sizeof out.original) { why = std::string(spec.name) + " is outside the image"; return false; }
@@ -1259,7 +1270,8 @@ Found find_all(ClientText text, const uintptr_t (&ticks)[2]) {
     const Image im = image_of(text);
     Found f;
     std::string site_why[kSiteCount];
-    for (size_t i = 0; i < kSiteCount; ++i) locate(im, kSites[i], ticks, f, i, site_why[i]);
+    Searched searched;
+    for (size_t i = 0; i < kSiteCount; ++i) locate(im, searched, kSites[i], ticks, f, i, site_why[i]);
     // Calls sharing a stub must pass the same factor (the stub compares with one).
     for (size_t i = 0; i < kSiteCount; ++i)
         for (size_t j = i + 1; j < kSiteCount; ++j)
@@ -1277,7 +1289,7 @@ Found find_all(ClientText text, const uintptr_t (&ticks)[2]) {
     for (uint8_t g = 0; g < kGroups; ++g) {
         const GroupSpec &gs = kGroupSpecs[g];
         if (gs.skip) { f.why[g] = gs.skip; continue; }
-        const uintptr_t anchor_hit = text.find(gs.anchor);
+        const uintptr_t anchor_hit = find_once(text, searched, gs.anchor);
         if (gs.marker && !anchor_hit && !game::find_unique(text.rdata_start, text.rdata_size, gs.marker) &&
             !game::find_unique(text.data_start, text.data_size, gs.marker)) {
             f.absent[g] = true; f.why[g] = "not in this client"; continue;
