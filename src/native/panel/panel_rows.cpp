@@ -2,6 +2,7 @@
 #define NOMINMAX
 #include "../../rtworker/look_protocol.hpp"
 #include "panel_i18n.hpp"
+#include "../look_settings.hpp"
 #include <algorithm>
 #include <cctype>
 #include <cmath>
@@ -62,78 +63,35 @@ Form cmd_switch(const char *prefix) { return cmd(prefix, onoff); }
 Form cmd_number(const char *prefix) { return cmd(prefix, decimal); }
 const std::vector<const char *> DLSS = { "off", "dlaa", "quality", "balanced", "performance" };   // from 0
 
+// The settings with a choice of words, and the master (sent as the add-ons sent it: "on", "off"); every other one from its
+// line in the settings' table (look_settings.hpp): a switch's words, or a number.
 const std::unordered_map<std::string, Form> &commands() {
-    static const std::unordered_map<std::string, Form> list = {
-        { "look", onoff },
-        { "preset", cmd("preset", word(1, { "low", "medium", "high", "ultra", "off" }, "off")) },
-        { "world", [](const std::string &s) { const double v = number_or(s, 100); return "world " + (v == 0 ? "game" : v == 100 ? "screen" : tostring(v)); } },
-        { "vsync", cmd_switch("vsync") }, { "hdr", cmd_switch("hdr") }, { "hdr_white", cmd_number("hdr white") }, { "hdr_peak", cmd_number("hdr peak") }, { "hdr_sun", cmd_number("hdr sun") }, { "hdr_sky", cmd_number("hdr sky") }, { "detail", cmd_switch("detail") }, { "aniso", cmd_switch("aniso") }, { "sharpen", cmd_number("sharpen") },
-        { "cel", cmd_switch("cel") }, { "cel_outline", cmd_number("cel outline") }, { "cel_width", cmd_number("cel width") }, { "cel_detail", cmd_number("cel detail") },
-        { "cel_fade", cmd_number("cel fade") }, { "cel_shade", cmd_number("cel shade") }, { "cel_tones", cmd_number("cel tones") },
-        { "fps_limit", [](const std::string &s) { const double v = number_or(s, 1); return "fps " + (v == 0 ? "off" : v == 1 ? "screen" : tostring(v)); } },
-        { "fps_background", [](const std::string &s) { const double v = number_or(s, 0); return "fps background " + (v == 0 ? "off" : tostring(v)); } },
-        { "cutscene_speed", [](const std::string &s) { const double v = number_or(s, 1); return "cutscene " + (v <= 1 ? "off" : tostring(v)); } },
-        { "dlss", cmd("dlss", word(0, DLSS, "off")) }, { "vr_dlss", cmd("dlss vr", word(0, DLSS, "quality")) }, { "vr_edge", cmd_number("vr edge") },
-        { "vr_spacewarp", cmd_switch("spacewarp") },
-        { "dlss_effects", cmd_switch("dlss effects") }, { "upscaler", cmd("upscaler", word(0, { "auto", "dlss", "fsr" }, "auto")) },
-        { "framegen", [](const std::string &s) { const double n = number_or(s, 0); return "framegen " + (n >= 1 && n <= 3 ? tostring(n + 1) + "x" : "off"); } },
-        { "framegen_by", cmd("framegen by", word(0, { "auto", "dlss", "fsr" }, "auto")) },
-        { "sun", cmd_switch("sun") },
-        { "sun_own", cmd_switch("sun own") },
-        { "sun_rock", [](const std::string &s) { return std::string("sun rock ") + (number_or(s, 0) != 0 ? "flat" : "round"); } },
-        { "rock_soft", cmd_number("sun rocksoft") },
-        { "sun_soft", cmd_switch("sun soft") }, { "sun_maps", cmd_switch("sun maps") }, { "sun_size", cmd_number("sun size") }, { "sun_horizon", cmd_switch("sun horizon") },
-        { "sun_horizon_height", cmd_number("sun fadeheight") }, { "sun_tilt", cmd_number("sun tilt") }, { "night", cmd_number("night") },
-        { "sun_bounce", cmd_switch("sun bounce") }, { "bounce_strength", cmd_number("bounce strength") }, { "bounce_sky", cmd_number("bounce sky") },
-        { "bounce_back", cmd_number("bounce back") }, { "bounce_colour", cmd_number("bounce colour") },
-        { "bounce_lamp_strength", cmd_number("bounce lampstrength") },
-        { "cave_light", cmd_number("cave light") }, { "min_light", cmd_number("bounce minimum") },
-        { "glow_light", cmd_number("bounce glowing") },
-        { "sun_darkness", cmd_number("sun darkness") }, { "sun_strength", cmd_number("sun strength") },
-        { "sun_characters_shade", cmd_number("sun characters shade") },
-        { "paint_shade", cmd_number("sun paintshade") }, { "ao", cmd_switch("ao") }, { "ao_strength", cmd_number("ao strength") },
-        { "ao_radius", cmd_number("ao radius") },
-        { "lamps_own", cmd_switch("lamps") },
-        { "lamps_body", cmd_switch("lamps body") }, { "lamps_crystals", cmd_switch("lamps crystals") },
-        { "lamps_windows", cmd_switch("lamps windows") }, { "lamps_plants", cmd_switch("lamps plants") }, { "lamps_all", cmd_switch("lamps all") },
-        { "lamps_flames", cmd_switch("lamps flames") }, { "water", cmd_switch("water") },
-        { "dlss5", cmd_switch("dlss5") }, { "dlss5_look", cmd("dlss5 look", word(0, { "default", "natural", "cinematic" }, "default")) },
-        { "dlss5_amount", cmd_number("dlss5 amount") }, { "dlss5_tone", cmd_number("dlss5 tone") },
-        { "dlss5_detail", cmd_number("dlss5 detail") }, { "dlss5_skin", cmd_number("dlss5 skin") },
-        { "dlss5_preset", cmd("dlss5 preset", word(1, { "faithful", "balanced", "strong", "nvidia", "full" }, "full")) },
-        { "dlss5_passes", cmd_number("dlss5 passes") },
-        { "dlss5_mix", cmd_switch("dlss5 mix") }, { "dlss5_automask", cmd_switch("dlss5 automask") },
-        { "dlss5_model", cmd("dlss5 model", word(0, { "default", "a", "b", "c", "d" }, "default")) },
-        { "dlss5_size", cmd("dlss5 size", word(0, { "full", "high", "balanced", "performance" }, "full")) },
-        { "dlss5_keep", cmd_number("dlss5 keep") }, { "dlss5_colors", cmd_number("dlss5 colors") }, { "dlss5_lights", cmd_switch("dlss5 lights") },
-        { "dlss5_brighten", cmd_number("dlss5 brighten") }, { "dlss5_darken", cmd_number("dlss5 darken") },
-        { "dlss5_characters", cmd_number("dlss5 characters") }, { "dlss5_effects", cmd_number("dlss5 effects") },
-        { "dlss5_sky", cmd_number("dlss5 sky") }, { "dlss5_compare", cmd_switch("dlss5 compare") },
-        { "lamp_strength", cmd_number("lamps strength") }, { "lamp_reach", cmd_number("lamps reach") }, { "lamp_size", cmd_number("lamps size") },
-        { "lamps_far", cmd_number("lamps far") },
-        { "spell_light", cmd_number("lamps spells") }, { "spell_reach", cmd_number("lamps spellreach") }, { "weapon_light", cmd_number("lamps weapons") }, { "spell_most", cmd_number("lamps spellmost") },
-        { "effect_light", cmd_switch("lamps effects") }, { "ability_light", cmd_number("lamps abilities") }, { "skill_light", cmd_number("lamps skills") },
-        { "monster_light", cmd_number("lamps monsters") }, { "pet_light", cmd_number("lamps pets") }, { "item_light", cmd_number("lamps items") },
-        { "craft_light", cmd_number("lamps crafting") }, { "effect_mine", cmd_switch("lamps frommine") }, { "effect_players", cmd_switch("lamps fromplayers") },
-        { "effect_others", cmd_switch("lamps fromothers") }, { "halos", cmd_number("lamps halos") },
-        { "traced", cmd_switch("traced") },
-        { "traced_bounces", cmd_number("traced bounces") }, { "traced_bodies", cmd_number("traced characters") },
-        { "traced_lamps", cmd_number("traced lamps") }, { "traced_preset", cmd("traced preset", word(0, { "default", "d", "e", "f" }, "default")) },
-        { "traced_regen", cmd_switch("traced regen") },
-        { "traced_shine", cmd_number("traced shine") },
-        { "traced_rough", cmd_number("traced rough") }, { "traced_surfaces", cmd_switch("traced surfaces") }, { "traced_water", cmd_number("traced water") },
-        { "traced_screen", cmd_switch("traced screen") }, { "material_maps", cmd_number("traced maps") },
-        { "shafts", cmd_switch("shafts") }, { "glows", cmd_switch("glows") }, { "glows_still", cmd_switch("glows still") },
-        { "lamp_halos", cmd_switch("glows lamps") }, { "shaft_strength", cmd_number("shafts strength") }, { "air_fog", cmd_number("shafts fog") },
-        { "streaks", cmd_number("shafts streaks") }, { "mist", cmd_number("mist") },
-        // diagnostics: sent, never remembered (on or off again at every start)
-        { "traced_view", cmd("traced view", word(0, { "off", "direct", "bounced", "least", "meters", "albedo", "normal" }, "off")) },
-        { "ao_view", cmd_switch("ao view") }, { "lamps_balls", cmd_switch("lamps balls") }, { "sun_tuning", cmd_switch("sun tuning") },
-        { "material_check", cmd_switch("traced mapscheck") }, { "sun_stage", cmd_switch("sun stage") }, { "sun_hour", cmd_number("sun hour") },
-        { "sun_run", cmd_switch("sun run") },
-        { "sun_day_minutes", cmd_number("sun daylength") },
-        { "characters_ambient", cmd_switch("sun charambient") },
-    };
+    static const std::unordered_map<std::string, Form> list = [] {
+        std::unordered_map<std::string, Form> l = {
+            { "look", onoff },
+            { "preset", cmd("preset", word(1, { "low", "medium", "high", "ultra", "off" }, "off")) },
+            { "world", [](const std::string &s) { const double v = number_or(s, 100); return "world " + (v == 0 ? "game" : v == 100 ? "screen" : tostring(v)); } },
+            { "fps_limit", [](const std::string &s) { const double v = number_or(s, 1); return "fps " + (v == 0 ? "off" : v == 1 ? "screen" : tostring(v)); } },
+            { "fps_background", [](const std::string &s) { const double v = number_or(s, 0); return "fps background " + (v == 0 ? "off" : tostring(v)); } },
+            { "cutscene_speed", [](const std::string &s) { const double v = number_or(s, 1); return "cutscene " + (v <= 1 ? "off" : tostring(v)); } },
+            { "dlss", cmd("dlss", word(0, DLSS, "off")) }, { "vr_dlss", cmd("dlss vr", word(0, DLSS, "quality")) },
+            { "upscaler", cmd("upscaler", word(0, { "auto", "dlss", "fsr" }, "auto")) },
+            { "framegen", [](const std::string &s) { const double n = number_or(s, 0); return "framegen " + (n >= 1 && n <= 3 ? tostring(n + 1) + "x" : "off"); } },
+            { "framegen_by", cmd("framegen by", word(0, { "auto", "dlss", "fsr" }, "auto")) },
+            { "dlss5_look", cmd("dlss5 look", word(0, { "default", "natural", "cinematic" }, "default")) },
+            { "dlss5_preset", cmd("dlss5 preset", word(1, { "faithful", "balanced", "strong", "nvidia", "full" }, "full")) },
+            { "dlss5_model", cmd("dlss5 model", word(0, { "default", "a", "b", "c", "d" }, "default")) },
+            { "dlss5_size", cmd("dlss5 size", word(0, { "full", "high", "balanced", "performance" }, "full")) },
+            { "traced_preset", cmd("traced preset", word(0, { "default", "d", "e", "f" }, "default")) },
+            { "traced_view", cmd("traced view", word(0, { "off", "direct", "bounced", "least", "meters", "albedo", "normal" }, "off")) },
+        };
+        for (const native::LookSetting &k : native::kLookSettings) {
+            if (!k.key || !k.command || l.count(k.key)) continue;
+            if (k.off) l.emplace(k.key, cmd(k.command, [off = k.off, on = k.on](const std::string &v) { return std::string(number_or(v, 0) != 0 ? on : off); }));
+            else if (k.lo < k.hi) l.emplace(k.key, cmd_number(k.command));
+        }
+        return l;
+    }();
     return list;
 }
 

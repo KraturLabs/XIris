@@ -3254,7 +3254,7 @@ void look_shape_sun(const D3DVECTOR &d,bool own,uint64_t epoch,float keep,int bl
         float use=90.f+(along-90.f)*0.9f;
         if (90.f-fabsf(use-90.f)<20.f) use=use<90.f ? 20.f : 180.f-20.f;
         if (use!=along) { ray[0]=cosf(use/degrees)*length; ray[1]=sinf(use/degrees)*length; shaped=true; }
-        if (look_used_.sun_tilt!=0.f) {   // the path turned toward the south (-z): the light travels north as it comes down
+        if (look_used_.sun_tilt!=0.f) {   // the path turned toward the south (-z): the light travels north as it comes down (below 0: north, mirrored)
             const float tilt=look_used_.sun_tilt/degrees,down=ray[1];
             ray[1]=down*cosf(tilt); ray[2]=down*sinf(tilt); shaped=true;
         }

@@ -493,9 +493,9 @@ namespace xi12::native
 			if (scenery_ && scenery_on && environment_installed_)
 				start_scenery();
 			// Full detail (the lodfix add-on built in): the game's detail choice, found once our scenery has read it as
-			// the game wrote it, then switched (native.full_detail at start, /look detail and the options window after).
+			// the game wrote it. The settings switch it from the end of the first frame on, as the others (look_frame_end:
+			// on at start, native.full_detail, the panel and the typed "detail").
 			discover_scenery_detail();
-			set_scenery_detail(cfg_int("native.full_detail",0)!=0);
             // The lamp registry feeds the eyes and our own light (each lamp at its own strength for the light meters and for lamps as our own lights: the game's own record dims a lamp by the camera's distance; a lamp's light at
             // its visible flame; a lamp given a light). Installed at every start: XIris starts at Preset Off, and a preset or a character's saved settings switch the sun on only later, when it can no longer be installed.
             if(scenery_ && scenery_->enabled && cfg_int("native.m2_lamps",1) && scenery_->lamps.init(r_))
