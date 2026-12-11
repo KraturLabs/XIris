@@ -13,7 +13,7 @@
 #include <windows.h>
 
 namespace xi12::look {
-constexpr uint32_t magic = 0x4B4F4F4C, version = 56;   // 32:the effects mask; 33: the true picture; 34: path tracing; 35: each area's fog; 36: the air, the painted colours' dial; 37: the sky's rings; 38: which surfaces mirror, lamp halos, still water; 39: path tracing and streaks in the eyes; 40: frame generation; 41: its answer on a fence of its own ("<mapping>-between"); 42: FSR; 43: FSR frame generation; 44: AMD's Ray Regeneration; 45: sun capabilities; 46: a cave's light; 48: no shared fences under Wine (cpu_fences, look_relay.hpp); 49: DLSS 5; 50: each lamp's own body (lamp_own); 51: the game's sky round the eye; 52: an HDR world (its sunlight and sky dials; NVIDIA's made frames in HDR10's form); 53: DLSS 5's model, its passes, its own skin mask's switch, its amount past 1 on every pixel; 54: the light's parts made at their first use (Generation::sun, bits 1 to 3; XI12_LIGHT_EARLY); 55: the fields nothing read taken out; 56: the plant self-pass (plant_pass), the meters' speed (bounce_speed) and path tracing's sky dial taken out (each was always the same)   // 'LOOK'; the parked ray role's block has its own magic
+constexpr uint32_t magic = 0x4B4F4F4C, version = 57;   // 32:the effects mask; 33: the true picture; 34: path tracing; 35: each area's fog; 36: the air, the painted colours' dial; 37: the sky's rings; 38: which surfaces mirror, lamp halos, still water; 39: path tracing and streaks in the eyes; 40: frame generation; 41: its answer on a fence of its own ("<mapping>-between"); 42: FSR; 43: FSR frame generation; 44: AMD's Ray Regeneration; 45: sun capabilities; 46: a cave's light; 48: no shared fences under Wine (cpu_fences, look_relay.hpp); 49: DLSS 5; 50: each lamp's own body (lamp_own); 51: the game's sky round the eye; 52: an HDR world (its sunlight and sky dials; NVIDIA's made frames in HDR10's form); 53: DLSS 5's model, its passes, its own skin mask's switch, its amount past 1 on every pixel; 54: the light's parts made at their first use (Generation::sun, bits 1 to 3; XI12_LIGHT_EARLY); 55: the fields nothing read taken out; 56: the plant self-pass (plant_pass), the meters' speed (bounce_speed) and path tracing's sky dial taken out (each was always the same); 57: the eyes that adapt (eye, eye_strength, eye_speed) taken out (never on)   // 'LOOK'; the parked ray role's block has its own magic
 enum : LONG { Starting = 0, Ready = 1, Failed = 2, Stopped = 3 };
 constexpr DWORD exit_other_version = 4;   // the helper's exit code when this block is another XIris version's
 constexpr DWORD exit_dll_missing = 6;     // ... when one of its graphics DLLs could not be loaded (main.cpp; xiris-helper.log names it)
@@ -280,13 +280,6 @@ struct alignas(8) Slot {
     float bounce_sun[3], bounce_sky[3];
     float bounce_back, bounce_colour, bounce_fill, bounce_fill_edge;
     uint32_t bounce_view;
-    // Eyes that adapt to brightness: the helper measures the picture's overall
-    // brightness each hand-off, lets a slow "eye" follow it, and scales the result by how far the two differ at the
-    // moment (to the power `eye_strength`, 0 to 1; half that into the dark), so stepping into bright light dazzles and
-    // settles, and a steady scene is left exactly as it is. `eye_speed`: the seconds the eye takes to follow (toward the dark, twice that). 0: off.
-    // Before `body`, as `sun_view`.
-    uint32_t eye;
-    float eye_strength, eye_speed;
     // Soft shadow edges, with our own sun and moon light: the light's size in
     // degrees (0: off, the hard shadow as before; the real sun and moon: 0.53). The sun pass then finds each pixel's
     // nearest blocker, and a filter widens the shadow's edge by that blocker's distance. Before `body`, as `sun_view`.
@@ -491,10 +484,10 @@ static_assert(sizeof(Generation) == 48, "the generation's layout is part of the 
 static_assert(offsetof(Slot, sr) == 304 && offsetof(Slot, sun_strength) == 336 && offsetof(Slot, scene_frame) == 344 &&
               sizeof(Body) == 24 && offsetof(Slot, bodies_pool) == 352 && offsetof(Slot, sun_view) == 364 &&
               offsetof(Slot, sun_turned) == 368 && offsetof(Slot, sun_own) == 372 && offsetof(Slot, bounce) == 376 &&
-              offsetof(Slot, bounce_first) == 384 && offsetof(Slot, bounce_fill) == 452 && offsetof(Slot, bounce_view) == 460 && offsetof(Slot, eye) == 464 &&
-              offsetof(Slot, lamp_count) == 480 && offsetof(Slot, lamp_direct) == 488 && offsetof(Slot, ao_strength) == 496 && offsetof(Slot, shaft_strength) == 508 && offsetof(Slot, bounce_middle) == 524 && offsetof(Slot, right) == 540 && sizeof(Slot::Eye) == 296 &&
-              offsetof(Slot, lamp_kinds) == 836 && offsetof(Slot, edge) == 972 && offsetof(Slot, traced) == 980 && offsetof(Slot, mist) == 1044 && offsetof(Slot, sky_rings) == 1060 && offsetof(Slot, halos) == 1196 && offsetof(Slot, water) == 1204 && offsetof(Slot, nr) == 1536 && offsetof(Slot, nr_colours) == 1560 && offsetof(Slot, lamp_own) == 1592 && offsetof(Slot, hdr_sun) == 2104 && offsetof(Slot, lamp) == 2112 &&
-              sizeof(Lamp) == 32 && offsetof(Slot, body) == 18496 && sizeof(Slot) == 21568,
+              offsetof(Slot, bounce_first) == 384 && offsetof(Slot, bounce_fill) == 452 && offsetof(Slot, bounce_view) == 460 &&
+              offsetof(Slot, lamp_count) == 468 && offsetof(Slot, lamp_direct) == 476 && offsetof(Slot, ao_strength) == 484 && offsetof(Slot, shaft_strength) == 496 && offsetof(Slot, bounce_middle) == 512 && offsetof(Slot, right) == 528 && sizeof(Slot::Eye) == 296 &&
+              offsetof(Slot, lamp_kinds) == 824 && offsetof(Slot, edge) == 960 && offsetof(Slot, traced) == 968 && offsetof(Slot, mist) == 1032 && offsetof(Slot, sky_rings) == 1048 && offsetof(Slot, halos) == 1184 && offsetof(Slot, water) == 1192 && offsetof(Slot, nr) == 1524 && offsetof(Slot, nr_colours) == 1548 && offsetof(Slot, lamp_own) == 1580 && offsetof(Slot, hdr_sun) == 2092 && offsetof(Slot, lamp) == 2100 &&
+              sizeof(Lamp) == 32 && offsetof(Slot, body) == 18484 && sizeof(Slot) == 21560,
               "the slot's layout is part of the ABI");
 static_assert(offsetof(Control, sr_state) == 56 && offsetof(Control, link_serial) == 80 && offsetof(Control, generation) == 88 &&
               offsetof(Control, published) == 136, "the control block's layout is part of the ABI");

@@ -1027,8 +1027,8 @@ namespace xi12::native
 
 	D3D12_GPU_DESCRIPTOR_HANDLE Renderer::gpu_sampler_table(const D3D12_SAMPLER_DESC *descs, UINT count)
 	{
-		std::string key(reinterpret_cast<const char *>(descs), sizeof(D3D12_SAMPLER_DESC) * count);
-		auto it = sampler_cache_.find(key);
+		sampler_key_.assign(reinterpret_cast<const char *>(descs), sizeof(D3D12_SAMPLER_DESC) * count);
+		auto it = sampler_cache_.find(sampler_key_);
 		if (it == sampler_cache_.end())
 		{
 			if (sampler_next_ + count > 2048)
@@ -1047,7 +1047,7 @@ namespace xi12::native
 				d.ptr += SIZE_T(slot + i) * smp_inc_;
 				dev->CreateSampler(&descs[i], d);
 			}
-			it = sampler_cache_.emplace(std::move(key), slot).first;
+			it = sampler_cache_.emplace(sampler_key_, slot).first;
 		}
 		D3D12_GPU_DESCRIPTOR_HANDLE g = sampler_gpu->GetGPUDescriptorHandleForHeapStart();
 		g.ptr += UINT64(it->second) * smp_inc_;
