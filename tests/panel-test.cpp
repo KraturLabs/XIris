@@ -109,6 +109,35 @@ int main() {
         CHECK(from_code("format=3;preset=4").empty() && from_code("XIris:preset=4").empty() && from_code("").empty());
         CHECK(shared("sharpen") && !shared("framegen_by") && !shared("show_fps") && !shared("headset_level"));
     }
+    // Every setting on the Experimental tab travels in a settings code (a check and a state line are no settings): a new
+    // row whose setting is not remembered, or is left out of a code, fails here. A setting that is this PC's own on
+    // purpose is named in `pc_only`: HDR's switch and its two brightness values, which describe the player's screen.
+    // Those three stay out of a code made here and are dropped from one pasted in, so an import leaves them alone;
+    // HDR's two look dials travel.
+    {
+        const std::vector<std::string> pc_only = { "hdr", "hdr_white", "hdr_peak" };
+        CHECK(!shared("hdr") && !shared("hdr_white") && !shared("hdr_peak") && shared("hdr_sun") && shared("hdr_sky") &&
+              remembered("hdr") && remembered("hdr_white") && remembered("hdr_peak"));
+        CHECK(to_code({ { "hdr", "1" }, { "hdr_white", "300" }, { "hdr_peak", "1000" }, { "hdr_sun", "1.5" }, { "hdr_sky", "2" } }, 3) ==
+              "XIris:format=3;hdr_sun=1.5;hdr_sky=2");
+        CHECK(from_code("XIris:format=3;hdr=1;hdr_white=300;hdr_peak=1000;hdr_sun=1.5;dlss5=1;dlss5_passes=2") ==
+              "format=3\nhdr_sun=1.5\ndlss5=1\ndlss5_passes=2\n");
+        Values all;
+        unsigned seen = 0;
+        for (const Row &r : rows("experimental", all)) {
+            if (r.key.empty() || r.check || r.kind == Kind::State || r.kind == Kind::Heading || r.kind == Kind::Button) continue;
+            ++seen;
+            const bool own = std::find(pc_only.begin(), pc_only.end(), r.key) != pc_only.end();
+            const std::string code = to_code({ { r.key, "1" } }, 3);
+            const bool in_code = code.find(";" + r.key + "=1") != std::string::npos && from_code(code).find(r.key + "=1\n") != std::string::npos;
+            if (shared(r.key) == own || in_code == own) {
+                std::printf("FAIL %d: the Experimental setting %s is %s a settings code\n", __LINE__, r.key.c_str(), own ? "in" : "missing from");
+                return 1;
+            }
+            ++checks;
+        }
+        CHECK(seen >= 27);   // HDR's five, Flame-First Lamps, Water, DLSS 5 and its nineteen
+    }
     for (const char *vr : { "0", "1" })
         for (const char *traced : { "0", "1" })
             for (const std::string &page : pages()) {
@@ -244,12 +273,20 @@ int main() {
         // DLSS 5, a trial: its switch and five dials on the Experimental tab, remembered, each with its command; never greyed
         // for the lighting (any card's rule), greyed with its reason where it cannot run, its dials greyed while it is off.
         for (const char *k : { "dlss5", "dlss5_look", "dlss5_amount", "dlss5_tone", "dlss5_detail", "dlss5_skin", "dlss5_size", "dlss5_keep",
-                               "dlss5_colors", "dlss5_lights", "dlss5_brighten", "dlss5_darken", "dlss5_characters", "dlss5_effects", "dlss5_sky" })
+                               "dlss5_colors", "dlss5_lights", "dlss5_brighten", "dlss5_darken", "dlss5_characters", "dlss5_effects", "dlss5_sky",
+                               "dlss5_mix", "dlss5_automask", "dlss5_model", "dlss5_passes" })
             CHECK(has("experimental", v, k) && !has("dlss", v, k) && remembered(k));
-        // Amount reaches 200 % and NVIDIA's two dials 150 % (past NVIDIA's own range); Faces and Skin stops at 100 %.
-        CHECK(find(rows("experimental", v), "dlss5_amount").hi == 200 && find(rows("experimental", v), "dlss5_tone").hi == 150 &&
-              find(rows("experimental", v), "dlss5_detail").hi == 150 && find(rows("experimental", v), "dlss5_skin").hi == 100 &&
-              command("dlss5_amount", "2") == "dlss5 amount 2.000");
+        // NVIDIA's own four dials reach 800 % (as far as its file gives a picture); our own tools are shares, to 100 %.
+        CHECK(find(rows("experimental", v), "dlss5_amount").hi == 800 && find(rows("experimental", v), "dlss5_tone").hi == 800 &&
+              find(rows("experimental", v), "dlss5_detail").hi == 800 && find(rows("experimental", v), "dlss5_skin").hi == 800 &&
+              find(rows("experimental", v), "dlss5_keep").hi == 100 && command("dlss5_amount", "8") == "dlss5 amount 8.000");
+        // Its model, NVIDIA's own skin mask and our own mixing: each a setting with its command; the preset NVIDIA's Own.
+        CHECK(command("dlss5_model", "0") == "dlss5 model default" && command("dlss5_model", "1") == "dlss5 model a" &&
+              command("dlss5_model", "4") == "dlss5 model d" && command("dlss5_automask", "0") == "dlss5 automask off" &&
+              command("dlss5_mix", "1") == "dlss5 mix on" && command("dlss5_mix", "0") == "dlss5 mix off" &&
+              command("dlss5_preset", "4") == "dlss5 preset nvidia" && command("dlss5_preset", "2") == "dlss5 preset balanced" &&
+              command("dlss5_preset", "5") == "dlss5 preset full" && command("dlss5_passes", "2") == "dlss5 passes 2.000" &&
+              find(rows("experimental", v), "dlss5_passes").items.size() == 4 && find(rows("experimental", v), "dlss5_preset").items.size() == 5);
         // ... its preset (remembered before the three dials it sets, which then say what they were) and the compare view (a check) too.
         CHECK(has("experimental", v, "dlss5_preset") && remembered("dlss5_preset") && has("experimental", v, "dlss5_compare") &&
               !remembered("dlss5_compare") && find(rows("experimental", v), "dlss5_compare").check);
@@ -267,8 +304,18 @@ int main() {
             Values n = v;
             n["sun"] = "0", n["dlss5"] = "0";
             CHECK(!find(rows("experimental", n), "dlss5").off && find(rows("experimental", n), "dlss5_skin").off);
-            n["dlss5"] = "1", n["state_dlss5"] = "on";
+            n["dlss5"] = "1", n["state_dlss5"] = "on", n["dlss5_automask"] = "1", n["dlss5_mix"] = "0";
             CHECK(!find(rows("experimental", n), "dlss5_skin").off && !find(rows("experimental", n), "dlss5_amount").off);
+            // Faces and Skin works only through NVIDIA's own skin mask (in NVIDIA's file itself); our own tools only with
+            // our own mixing on, and none of NVIDIA's dials waits for it.
+            n["dlss5_automask"] = "0";
+            CHECK(find(rows("experimental", n), "dlss5_skin").off && !find(rows("experimental", n), "dlss5_detail").off);
+            n["dlss5_automask"] = "1";
+            for (const char *k : { "dlss5_keep", "dlss5_colors", "dlss5_brighten", "dlss5_darken", "dlss5_characters", "dlss5_effects", "dlss5_sky", "dlss5_lights" })
+                CHECK(find(rows("experimental", n), k).off && find(rows("experimental", n), k).indent == 2);
+            for (const char *k : { "dlss5_amount", "dlss5_tone", "dlss5_detail", "dlss5_look", "dlss5_model", "dlss5_size", "dlss5_preset", "dlss5_mix", "dlss5_compare" })
+                CHECK(!find(rows("experimental", n), k).off);
+            n["dlss5_mix"] = "1";
             // The share characters take is told only where our own lighting draws; the effects' only with DLSS's effects mask.
             n["dlss_effects"] = "0";
             CHECK(find(rows("experimental", n), "dlss5_characters").off && find(rows("experimental", n), "dlss5_effects").off &&

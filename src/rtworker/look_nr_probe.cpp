@@ -1,6 +1,7 @@
 // DLSS 5 on one saved picture, without the game (look_nr.hpp's nr_probe): a developer's tool, built into the helper only
 // with -DXIRIS_NR_PROBE=ON (it reads and writes PNGs through Windows' codecs, which a shipped helper has no use for).
 #include "look_nr.hpp"
+#include <nvsdk_ngx.h>
 #include <dxgi1_6.h>
 #include <wincodec.h>
 #include <wrl/client.h>
@@ -109,6 +110,8 @@ int nr_probe(int argc, wchar_t **argv) {
     int frames = 8;
     float amount = 1.f;
     std::wstring mask_path, folder;
+    struct Extra { wchar_t kind; std::string name; double value; };
+    std::vector<Extra> extras;   // any NGX parameter by its name: f:NAME=1.5, i:NAME=1, u:NAME=2 (set once; the map keeps them)
     wchar_t own[MAX_PATH];
     GetModuleFileNameW(nullptr, own, MAX_PATH);
     if (wchar_t *slash = wcsrchr(own, L'\\'))
@@ -121,7 +124,8 @@ int nr_probe(int argc, wchar_t **argv) {
             continue;
         const std::wstring key = a.substr(0, eq), value = a.substr(eq + 1);
         const float f = float(_wtof(value.c_str()));
-        if (key == L"intensity") controls.intensity = f;
+        if (key.size() > 2 && key[1] == L':' && wcschr(L"fiu", key[0])) extras.push_back({key[0], std::string(key.begin() + 2, key.end()), _wtof(value.c_str())});
+        else if (key == L"intensity") controls.intensity = f;
         else if (key == L"tone") controls.tone = f;
         else if (key == L"structure") controls.structure = f;
         else if (key == L"skin") controls.skin = f;
@@ -180,12 +184,32 @@ int nr_probe(int argc, wchar_t **argv) {
     Nr nr;
     const wchar_t *folders[] = {folder.c_str()};
     printf("nr probe: NVIDIA's DLLs searched in %ls\n", folder.c_str());
-    const bool ngx_ok = ngx.init(g.dev.Get(), folders, 1, stdout);
+    const bool ngx_ok = ngx.init(g.dev.Get(), folders, 1, stdout, true);
     const bool started = ngx_ok && nr.start(ngx);
     printf("1. NGX start and DLSS 5 available: %s, %s\n", started ? "yes" : "no", ngx_ok ? nr.why() : ngx.why());
     if (!started) {
         ngx.shutdown(g.dev.Get());
         return 3;
+    }
+    {   // what NVIDIA's own map holds before we set anything (its defaults, where it has them), then the extras
+        NVSDK_NGX_Parameter *p = static_cast<NVSDK_NGX_Parameter *>(nr.params());
+        for (const char *name : {"DLSSNR.Intensity", "DLSSNR.LocalToneStrength", "DLSSNR.LocalStructureStrength", "DLSSNR.SkinStructureStrength",
+                                 "DLSSNR.ScalingRatio"}) {
+            float v = -999.f;
+            const NVSDK_NGX_Result r = NVSDK_NGX_Parameter_GetF(p, name, &v);
+            printf("   default %s: %g (0x%08X)\n", name, v, unsigned(r));
+        }
+        for (const char *name : {"DLSSNR.UseAutoMask", "DLSSNR.MaskBlendMode", "DLSSNR.Style", "DLSSNR.Hint.Render.Preset", "DLSSNR.Enabled"}) {
+            int v = -999;
+            const NVSDK_NGX_Result r = NVSDK_NGX_Parameter_GetI(p, name, &v);
+            printf("   default %s: %d (0x%08X)\n", name, v, unsigned(r));
+        }
+        for (const Extra &e : extras) {
+            if (e.kind == L'f') NVSDK_NGX_Parameter_SetF(p, e.name.c_str(), float(e.value));
+            else if (e.kind == L'i') NVSDK_NGX_Parameter_SetI(p, e.name.c_str(), int(e.value));
+            else NVSDK_NGX_Parameter_SetUI(p, e.name.c_str(), unsigned(e.value));
+            printf("   set %s = %g\n", e.name.c_str(), e.value);
+        }
     }
     const bool created = nr.create(g.list.Get(), w, h, preset);
     printf("2. DLSS 5 made at %ux%u, network %u: %s, %s\n", w, h, preset, created ? "yes" : "no", nr.why());
