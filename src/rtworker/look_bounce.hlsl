@@ -33,7 +33,6 @@
 // instance has mask 2, the frame's own pose mask 1, a still shape both): a meter keeps what its rays met for sixteen
 // turns, and must not keep the pose its turn happened to fall on.
 #define METER_RAYS 2
-#define PICTURE_RAYS 1   // (the pose the picture shows: the true picture's rays)
 RaytracingAccelerationStructure scene : register(t0);
 Texture2D<float4> bounce_light : register(t1);   // the meters' light as it was before this job
 Texture2D<float2> bounce_reach : register(t2);   // and how far they see
@@ -97,6 +96,8 @@ cbuffer job : register(b0) {
                              // path tracing: an HDR world's dials (1: as the game draws it), y the sun's or moon's share
                              // on a lit surface, z the open sky
 };
+#define LOOK_VIEW
+#include "look_common.hlsli"   // (view_w, point_at, card_shown, unoct, hash, effects; PICTURE_RAYS: the pose the picture shows)
 #include "look_lamps.hlsli"   // the lamps and torches, as the picture has them (b1; the meters' dial: lamp_more.y)
 #include "look_bounce_read.hlsli"
 
@@ -469,43 +470,6 @@ void wipe(uint3 id : SV_DispatchThreadID) {   // over the reach picture's size (
     reach_out[id.xy] = 0;
 }
 
-float view_w(float d) { return depth_map.x / (d - depth_map.y); }
-// A cut-out's stored card distance (scenery_renderer.cpp's ps_sun_cut) is the surface shown when it is the depth's own
-// within a fiftieth. A character writes none: what is stored under it is the scenery behind, farther off. Within a
-// thousandth, whole trees and patches of grass came out up to a hundredth off in some frames while walking, were taken
-// for characters, and flashed to the picture without path tracing.
-bool card_shown(float exact, float w) { return abs(exact - w) <= 0.02 * w; }
-// The world point pixel `px` shows at view distance `w` (look_sun.hlsl's).
-float3 point_at(int2 px, float w) {
-    const float2 at = float2(px) - jitter.xy;
-    const float2 ndc = float2(2 * at.x * size.z - 1, 1 - 2 * at.y * size.w);
-    const float z = depth_map.z * w;
-    const float3 p = float3((ndc.x * w - z * projection.z) / projection.x, (ndc.y * w - z * projection.w) / projection.y, z);
-    return mul(float4(p, 1), inverse_view).xyz;
-}
-// The check (lamp_more.x): each lamp as a ball (look_sun.hlsl's, for path tracing, which runs in the sun pass's place).
-bool lamp_ball(uint2 px, out float3 colour) {
-    colour = 0;
-    const float3 eye = inverse_view[3].xyz;
-    const float3 way = normalize(point_at(int2(px), 1) - eye);
-    const float d = depth[px];
-    const float scene = d < 1 ? length(point_at(int2(px), view_w(d)) - eye) : 1e9;
-    float nearest_ball = 1e9;
-    for (uint i = 0; i < lamp_set.x; ++i) {
-        const float3 to = lamp_at[i].xyz - eye;
-        const float along = dot(to, way), off2 = dot(to, to) - along * along;
-        if (along <= 0 || off2 > 0.35 * 0.35) continue;
-        const float t = along - sqrt(0.35 * 0.35 - off2);
-        if (t >= nearest_ball) continue;
-        nearest_ball = t;
-        const float facing = saturate(dot(normalize(eye + way * t - lamp_at[i].xyz), -way));
-        const float3 own = lamp_colour[i].rgb / max(max(lamp_colour[i].r, max(lamp_colour[i].g, lamp_colour[i].b)), 1e-4);
-        const uint kind = lamp_kind(i);
-        const float3 c = facing < 0.45 ? (kind >= 2 ? float3(0.15, 1, 0.25) : kind == 1 ? float3(1, 1, 1) : float3(0.03, 0.03, 0.03)) : own * (0.5 + 0.5 * facing);
-        colour = t > scene ? c * 0.45 : c;
-    }
-    return nearest_ball < 1e9;
-}
 [numthreads(8, 8, 1)]
 void view(uint3 id : SV_DispatchThreadID) {
     if (id.x >= (uint)size.x || id.y >= (uint)size.y) return;
@@ -571,17 +535,9 @@ RWStructuredBuffer<float4> truth_sum : register(u0, space4);  // per pixel: the 
 RaytracingAccelerationStructure truth_bodies : register(t0, space4);   // this job's bodies (show.w: characters cast)
 ByteAddressBuffer truth_fades : register(t1, space4);         // their fades by geometry (255 solid, 0 nothing)
 static const uint kTruthBounces = 3;
-uint truth_hash(uint x) {
-    x ^= x >> 16;
-    x *= 0x7feb352d;
-    x ^= x >> 15;
-    x *= 0x846ca68b;
-    x ^= x >> 16;
-    return x;
-}
 float truth_random(inout uint state) {   // [0, 1)
     state = state * 747796405u + 2891336453u;
-    return (truth_hash(state) >> 8) * (1.0 / 16777216);
+    return (hash(state) >> 8) * (1.0 / 16777216);
 }
 // `local` (x, y across, z along) turned onto `n`.
 float3 truth_around(float3 n, float3 local) {
@@ -600,14 +556,6 @@ float3 truth_cone(float3 axis, float radius, inout uint rng) {   // a random way
 float3 truth_ball(float radius, inout uint rng) {   // a random point of a ball of `radius`
     const float z = 2 * truth_random(rng) - 1, turn = 6.2831853 * truth_random(rng), r = sqrt(saturate(1 - z * z));
     return float3(r * cos(turn), r * sin(turn), z) * (radius * pow(truth_random(rng), 1.0 / 3));
-}
-// Our raster's true face normal (view space), from its octahedral 16 + 16 bits (look_sun.hlsl's unoct).
-float3 surface_unoct(uint q) {
-    const float2 e = float2(asint(uint2(q << 16, q)) >> 16) / 32767;
-    float3 n = float3(e, 1 - abs(e.x) - abs(e.y));
-    const float t = saturate(-n.z);
-    n.xy += float2(n.x >= 0 ? -t : t, n.y >= 0 ? -t : t);
-    return normalize(n);
 }
 // Something stands between `from` and `reach` units along `way`: the scenery as the picture shows it (cut-outs by
 // their rule), and with characters casting, the bodies past `body_gap` (a character's own limb near its own pixel), a
@@ -665,10 +613,7 @@ float3 truth_lamp_gives(uint i, float3 p, float3 n, float3 face, bool along) {
     const float ball = truth_spell_ball(i, gap);
     const float toward = body ? 1 : max(dot(n, way), ball);
     if (toward <= 0 || (!body && !along && dot(face, way) <= 0)) return 0;
-    const float edge = gap / reach, window = saturate(1 - edge * edge * edge * edge);
-    const float3 gives = lamp_colour[i].rgb * (window * window / (body ? max(max(lamp_colour[i].r, max(lamp_colour[i].g, lamp_colour[i].b)), 1e-4)
-                                                                     : max(d2, 1e-2) / toward));
-    return gives / max(1, max(gives.r, max(gives.g, gives.b))) * (ball > 0 ? spell_ball_share(i, ball) : 1);
+    return lamp_gives(i, gap, d2, reach, toward, body) * (ball > 0 ? spell_ball_share(i, ball) : 1);
 }
 bool truth_lamp_blocked(uint i, float3 p, float3 face, float lift, bool along, float body_gap, inout uint rng) {
     const float3 to = lamp_at[i].xyz - p;
@@ -792,14 +737,6 @@ RWTexture2D<float4> trace_under : register(u6, space3);      // the traced pictu
 RWTexture2D<float4> trace_mirror : register(u7, space3);     // what its mirror ray saw, and that light's share of trace_under (a); our own grain remover's (none with DLSS)
 // The game's picture without its effects, where the renderer kept it.
 float3 truth_base(uint2 px) { return (true_job.w & 1) ? view_before[px].rgb : view_colour[px].rgb; }
-// The game's effects at pixel `px` laid over light `under` (true_job.w bit 0: the picture before them is there): what
-// they added, as light (exact for an effect that adds light, a spell's glow), and what they darkened, by the share they
-// darkened it (exact for one that darkens, smoke). Taken as one difference, a spell's dark smoke over shade took more
-// than the traced light held there (the picture before effects has no shadow under path tracing) and went black.
-float3 truth_effects(float3 under, uint2 px) {
-    const float3 v = view_colour[px].rgb, b = view_before[px].rgb;
-    return under * lerp(1, min(v, b) / max(b, 1e-4), step(1.0 / 255, b)) + max(v - b, 0);   // (untouched: the same to the bit)
-}
 // NVIDIA's fit for a surface's mean specular reflection (the DLSS Ray Reconstruction guide's appendix; Ray Tracing Gems,
 // chapter 32): what its guide picture of the specular colour holds.
 float3 truth_specular(float3 f0, float alpha, float n_v) {
@@ -1062,7 +999,7 @@ bool truth_pixel(uint2 px, inout uint rng, uint bounces, bool cached, out float3
     // (a character's, a tree's or a fence's pixel, marked: the lamp surface's, as they are never layered)
     const float3 own = 2 * (!marked && (traced_job.x & 256) ? view_paint[uint3(px, 0)].rgb : float3(l.x & 255, (l.x >> 8) & 255, (l.x >> 16) & 255) / 255);
     const float keep = character ? 1 : top / 255.0;   // the share of the surface's own light the fog leaves (a character's: in its colour)
-    const float3 n = normalize(mul(float4(surface_unoct(l.y), 0), inverse_view).xyz);   // its smooth normal
+    const float3 n = normalize(mul(float4(unoct(l.y), 0), inverse_view).xyz);   // its smooth normal
     float3 p, face;
     float lift;
     float map_rough = 0;       // the surface's own roughness here, its material's or its maps' (0: none, the dial's)
@@ -1081,7 +1018,7 @@ bool truth_pixel(uint2 px, inout uint rng, uint bounces, bool cached, out float3
         const float exact = asfloat(s.x);
         if (card_shown(exact, w)) {
             p = point_at(int2(px), exact);
-            card = normalize(mul(float4(surface_unoct(s.y), 0), inverse_view).xyz);
+            card = normalize(mul(float4(unoct(s.y), 0), inverse_view).xyz);
             lift = 0.02 + 1e-5 * exact;
         }
         // A character's shiny gear (plate, helmets: pipeline.cpp writes the strength the game adds its reflection picture
@@ -1094,7 +1031,7 @@ bool truth_pixel(uint2 px, inout uint rng, uint bounces, bool cached, out float3
         const uint2 s = view_surface[uint3(px, 0)];
         const float w = asfloat(s.x);
         p = point_at(int2(px), w);
-        face = normalize(mul(float4(surface_unoct(s.y), 0), inverse_view).xyz);
+        face = normalize(mul(float4(unoct(s.y), 0), inverse_view).xyz);
         lift = 0.02 + 1e-5 * w;
         const uint b = (s.y & 15) | ((s.y >> 12) & 0xF0);   // (in the true face's lowest bits: scenery_renderer.cpp)
         map_rough = (b & 63) / 63.0;
@@ -1371,7 +1308,7 @@ bool truth_pixel(uint2 px, inout uint rng, uint bounces, bool cached, out float3
 void truth(uint3 id : SV_DispatchThreadID) {
     if (id.x >= (uint)size.x || id.y >= (uint)size.y) return;
     const uint2 px = id.xy;
-    uint rng = truth_hash(px.x | (px.y << 16)) ^ truth_hash(show.z * 0x9e3779b9u + 0x632be5abu);
+    uint rng = hash(px.x | (px.y << 16)) ^ hash(show.z * 0x9e3779b9u + 0x632be5abu);
     float3 colour, albedo, normal, specular, mirrored;   // (the water's mirror stays under the effects in this view)
     float4 mirror_light;
     float rough, far;
@@ -1382,7 +1319,7 @@ void truth(uint3 id : SV_DispatchThreadID) {
     truth_sum[i] = total;
     // The game's effects over our surface (spells, glows, particles), laid over the light.
     const float3 mean = total.rgb / total.w;
-    lit[px] = float4(saturate(ours && (true_job.w & 1) ? truth_effects(mean, px) : mean), 1);
+    lit[px] = float4(saturate(ours && (true_job.w & 1) ? effects(mean, view_colour, view_before, px) : mean), 1);
 }
 
 // ---- Path tracing (Slot::traced) -----------------------------------------------------------------------------------
@@ -1392,7 +1329,7 @@ void truth(uint3 id : SV_DispatchThreadID) {
 // pixel's surface by the pictures written beside the light (a surface is matte unless surface shine gives it a mirror:
 // truth_pixel's shine). The game's effects are not in our light (the picture before them is the base
 // wherever a pixel is not ours: water, the sky, the game's own draws, a fading character): they are laid over it here,
-// before the grain is removed (truth_effects: exact for effects that add light and for those that darken, close for
+// before the grain is removed (look_common.hlsli's effects: exact for effects that add light and for those that darken, close for
 // those that blend), and Ray Reconstruction gets the picture without them beside it (trace_under), which tells it what
 // is an effect. (Added after it, by the helper's last step, one frame's hard edge of the water lay on the smoothed edge of
 // whatever stood before it, and flashed.)
@@ -1400,7 +1337,7 @@ void truth(uint3 id : SV_DispatchThreadID) {
 void traced(uint3 id : SV_DispatchThreadID) {
     if (id.x >= (uint)size.x || id.y >= (uint)size.y) return;
     const uint2 px = id.xy;
-    uint rng = truth_hash(px.x | (px.y << 16)) ^ truth_hash(show.z * 0x9e3779b9u + 0x632be5abu);
+    uint rng = hash(px.x | (px.y << 16)) ^ hash(show.z * 0x9e3779b9u + 0x632be5abu);
     float3 colour, albedo, normal, specular, mirrored = 0;
     float4 mirror_light = 0;
     float rough, far;
@@ -1426,6 +1363,6 @@ void traced(uint3 id : SV_DispatchThreadID) {
     trace_mirror[px] = mirror_light;
     // (The water's mirror lies on the water the game draws as an effect, not under it: darkened by the sea's sheet, the
     // open sea mirrored nothing beside a lagoon that did.)
-    if ((true_job.w & 1) && !balled) colour = truth_effects(colour - mirrored, px) + mirrored;
+    if ((true_job.w & 1) && !balled) colour = effects(colour - mirrored, view_colour, view_before, px) + mirrored;
     trace_colour[px] = float4(colour, 1);
 }
