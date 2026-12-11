@@ -779,6 +779,7 @@ namespace xi12::native
 				log("native: window: %s (frame %llu, frame generation %s)", words[place], static_cast<unsigned long long>(r_.frame),
 					presenter_.running() ? "on" : "off");
 			}
+			r_.headset_ahead = stereo_.mode && look_.vr_ahead;   // (the headset's allocator ring and throttle: native.vr_ahead)
 			{
 				HitchScope hitch(g_hitch.present);
 				if (presenter_.running()) framegen_present(bb, producer);

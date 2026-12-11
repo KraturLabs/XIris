@@ -762,6 +762,8 @@ std::vector<Row> vr(const C &c) {
         toggle("vr_spacewarp", "Spacewarp", "A new picture at every headset refresh, also between the game's frames: the "
             "last one moved to where your head is and the world carried along its own motion, so turning, walking and "
             "moving characters glide."),
+        toggle("vr_ahead", "Run One Frame Ahead", "The game makes its next frame while the card still draws this one: "
+            "more frames in the headset, each shown one frame later. Off: each frame waits for the last one to finish."),
         slider("headset_scale", "VR Render Scale", 25, 150, PCT, 100, "The headset's image resolution compared with "
             "SteamVR's recommended size. Applied when the headset program restarts (the button below).").headset(),
         button("Restart Headset Program", "Applies VR Render Scale: the headset goes black for a "
@@ -1082,7 +1084,7 @@ const std::vector<std::string> &order() {
         "craft_light", "weapon_light", "effect_mine", "effect_players", "effect_others", "spell_reach", "spell_most", "paint_shade", "air_fog", "streaks", "halos", "mist",
         "traced_surfaces", "traced_screen", "traced_water", "traced_regen", "material_maps", "ao", "shaft_strength", "shafts",
         "glows_still", "glows", "lamp_halos", "sun_own",
-        "sun_strength", "sun_darkness", "sun_characters_shade", "sun", "upscaler", "dlss", "vr_dlss", "vr_edge", "vr_spacewarp", "framegen_by",
+        "sun_strength", "sun_darkness", "sun_characters_shade", "sun", "upscaler", "dlss", "vr_dlss", "vr_edge", "vr_spacewarp", "vr_ahead", "framegen_by",
         "framegen", "dlss5_preset", "dlss5_mix", "dlss5_model", "dlss5_passes", "dlss5_size", "dlss5_look", "dlss5_amount", "dlss5_tone", "dlss5_detail", "dlss5_automask", "dlss5_skin", "dlss5_keep", "dlss5_colors",
         "dlss5_lights", "dlss5_brighten", "dlss5_darken", "dlss5_characters", "dlss5_effects", "dlss5_sky", "dlss5", "show_fps", "panel_size" };
     return list;
@@ -1093,7 +1095,7 @@ bool local(const std::string &key) { return key == "show_fps" || key == "panel_s
 // HDR's switch and two brightness values, which describe the player's screen; the two HDR look dials are shared).
 bool shared(const std::string &key) {
     static const std::vector<std::string> own = { "vsync", "hdr", "hdr_white", "hdr_peak", "fps_limit", "fps_background", "upscaler", "dlss", "dlss_effects",
-        "vr_dlss", "vr_edge", "vr_spacewarp", "framegen_by", "framegen" };
+        "vr_dlss", "vr_edge", "vr_spacewarp", "vr_ahead", "framegen_by", "framegen" };
     return remembered(key) && !local(key) && std::find(own.begin(), own.end(), key) == own.end();
 }
 std::string to_code(const std::unordered_map<std::string, std::string> &saved, int format) {

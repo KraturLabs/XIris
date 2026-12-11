@@ -495,6 +495,7 @@ std::string look_describe(const LookOptions &o) {
         s += text;
     }
     s += o.vr_spacewarp ? ", spacewarp in the headset" : ", no spacewarp in the headset";
+    s += o.vr_ahead ? ", the headset one frame ahead" : ", the headset not ahead";
     if (o.sun && o.sun_strength < 1.f) {
         char text[64];
         snprintf(text, sizeof text, ", sun shadows on (strength %.2f)", o.sun_strength);

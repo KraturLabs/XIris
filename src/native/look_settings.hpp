@@ -54,6 +54,10 @@ struct LookOptions {
     // (XIris VR's warp). Needs the look in the eyes (the helper's step makes the eyes' depth and motion; spacewarp keeps it
     // on, with or without DLSS). "spacewarp on|off", native.vr_spacewarp.
     uint32_t vr_spacewarp = 1;
+    // VR: the CPU may make the next frame while the card still draws this one, one frame ahead at most (Renderer::
+    // headset_ahead): about 10 % more frames in the synthetic headset, the picture one frame older. Off: as flat play's
+    // rule, which in the headset let the CPU start a frame only as the card ended the last. "vr ahead on|off", native.vr_ahead.
+    uint32_t vr_ahead = 1;
     // the sun's and moon's shadows, ray-traced in the helper on our scenery before DLSS
     uint32_t sun = 0;
     float sun_strength = 1.f;   // how much of the sun's share a shadow takes off: 1 all of it, 0.5 half (a lighter shadow)
@@ -535,6 +539,7 @@ inline constexpr LookSetting kLookSettings[] = {
     look_choice("cutscene_speed", &LookOptions::cutscene_speed),   // "cutscene off|2 to 6"
     look_choice("framegen", &LookOptions::framegen),   // off, 2x, 3x, 4x (a new try of the helper)
     look_switch("vr_spacewarp", "spacewarp", "native.vr_spacewarp", &LookOptions::vr_spacewarp).whole(),
+    look_switch("vr_ahead", "vr ahead", "native.vr_ahead", &LookOptions::vr_ahead).whole(),
     look_switch("hdr", "hdr", "native.hdr", &LookOptions::hdr).whole(),
     look_number("hdr_white", "hdr white", "native.hdr_white", &LookOptions::hdr_white, 0, 480, 0).own(),   // typed: 0 or 80 and up
     look_number("hdr_peak", "hdr peak", "native.hdr_peak", &LookOptions::hdr_peak, 0, 10000, 0).own(),   // typed: 0 or 200 and up

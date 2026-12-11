@@ -372,6 +372,16 @@ int main() {
         r = look_start();
         look_read_ini(r, get, complain);
         CHECK(r.vr_spacewarp == 0 && told.empty());
+        // One frame ahead in the headset: on at start, live, in the values, the description and the ini.
+        LookOptions ahead = look_start();
+        CHECK(ahead.vr_ahead == 1 && look_values(ahead).find("\nvr_ahead=1\n") != std::string::npos);
+        CHECK(look_apply_command(ahead, "vr ahead off") && ahead.vr_ahead == 0 && !(ahead == look_start()));
+        CHECK(look_describe(ahead).find("the headset not ahead") != std::string::npos && look_values(ahead).find("\nvr_ahead=0\n") != std::string::npos);
+        CHECK(look_apply_command(ahead, "vr ahead toggle") && ahead.vr_ahead == 1);
+        ini = {{"native.vr_ahead", "0"}};
+        r = look_start();
+        look_read_ini(r, get, complain);
+        CHECK(r.vr_ahead == 0 && told.empty());
         ini = {{"native.fps_limit", "off"}, {"native.max_fps", "400"}};   // the new key wins
         r = look_start();
         look_read_ini(r, get, complain);
