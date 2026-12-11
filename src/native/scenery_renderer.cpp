@@ -353,15 +353,15 @@ OwnOut ps_sun_own(OwnVertex o) {
   // The base texture wraps, except for clamped scenery. The matching cell's kind stays hard (the check view); its
   // roughness blends between the four nearest cells' centres (hard, each cell showed as a square of shine on the ground).
   const float2 uv=maps.w<0 ? saturate(o.v.uv) : frac(o.v.uv);
-  const int top=(int(abs(maps.w))-1)*32;
+  const int t=int(abs(maps.w))-1, left=(t>>9)*32, top=(t&511)*32;   // (material_maps.cpp: columns of 512 grids)
   const int2 at=min(int2(uv*32),31);
-  cell.y=uint(mat_rm.Load(int3(at.x,at.y+top,0)).a*255+.5);
+  cell.y=uint(mat_rm.Load(int3(at.x+left,at.y+top,0)).a*255+.5);
   const float2 f=uv*32-.5,w=f-floor(f);
   int2 lo=int2(floor(f)),hi=lo+1;
   if(maps.w<0) { lo=clamp(lo,0,31); hi=clamp(hi,0,31); } else { lo&=31; hi&=31; }
   // (an unassigned cell takes the texture's label, or none's 1 without one: matte, fading softly into its neighbours)
-  const float4 rs=float4(mat_rm.Load(int3(lo.x,lo.y+top,0)).r,mat_rm.Load(int3(hi.x,lo.y+top,0)).r,
-                         mat_rm.Load(int3(lo.x,hi.y+top,0)).r,mat_rm.Load(int3(hi.x,hi.y+top,0)).r);
+  const float4 rs=float4(mat_rm.Load(int3(lo.x+left,lo.y+top,0)).r,mat_rm.Load(int3(hi.x+left,lo.y+top,0)).r,
+                         mat_rm.Load(int3(lo.x+left,hi.y+top,0)).r,mat_rm.Load(int3(hi.x+left,hi.y+top,0)).r);
   const float label=float(uint(maps.z)&255)/255;
   const float4 q=rs>0 ? rs : (label>0 ? label : 1);
   const float r=lerp(lerp(q.x,q.y,w.x),lerp(q.z,q.w,w.x),w.y);

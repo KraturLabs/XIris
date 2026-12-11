@@ -21,7 +21,11 @@ constexpr Grid grids[] = {
 // ice and ceramic sharper; wood about three quarters of the dial; sand, soil and snow about two fifths; vegetation,
 // fabric and paper none. Scenery with no kind is matte (the shine's rule by surface).
 static constexpr uint8_t roughness[] = {0, 107, 139, 34, 198, 198, 198, 255, 255, 255, 48, 82, 18};
-static_assert(std::size(grids) * 32 <= D3D12_REQ_TEXTURE2D_U_OR_V_DIMENSION);
+// The grids lie in columns of 512 (32 cells a side each; scenery_renderer.cpp's ps_sun_own finds grid t at column
+// t / 512, row t % 512): Direct3D 12's 16384 a side holds 512 columns of them.
+constexpr UINT kGridColumn = 512;
+constexpr UINT kGridColumns = UINT((std::size(grids) + kGridColumn - 1) / kGridColumn);
+static_assert(kGridColumns * 32 <= D3D12_REQ_TEXTURE2D_U_OR_V_DIMENSION);
 constexpr uint64_t kBudget = 24ull << 20;   // map bytes read and sent in one frame (a zone's first frames spread over a few)
 constexpr uint64_t kUnused = 3600;          // frames: a map no draw needed for that long is let go
 bool read_file(const std::wstring &path, std::vector<uint8_t> &out) {
@@ -95,14 +99,17 @@ int material_grid_tile(Image &image) {
 
 void prepare_material_grids(Image &atlas, Device *device) {
     if (!atlas.res) {
-        if (!atlas.create(device, 32, UINT(std::size(grids)) * 32, 1, 1, 0, D3DFMT_A8L8, D3DPOOL_MANAGED, false))
+        const UINT rows = UINT(std::min<size_t>(std::size(grids), kGridColumn));
+        if (!atlas.create(device, kGridColumns * 32, rows * 32, 1, 1, 0, D3DFMT_A8L8, D3DPOOL_MANAGED, false))
             return;
-        auto *pixel = atlas.shadow.front().data();
-        for (const Grid &grid : grids)
+        auto *pixels = atlas.shadow.front().data();
+        for (size_t t = 0; t < std::size(grids); ++t)
             for (size_t i = 0; i < 1024; ++i) {
-                const unsigned kind = grid.cells[i] - '0';
-                *pixel++ = roughness[kind];
-                *pixel++ = uint8_t(kind);
+                const unsigned kind = grids[t].cells[i] - '0';
+                const size_t x = t / kGridColumn * 32 + i % 32, y = t % kGridColumn * 32 + i / 32;
+                uint8_t *pixel = pixels + (y * kGridColumns * 32 + x) * 2;
+                pixel[0] = roughness[kind];
+                pixel[1] = uint8_t(kind);
             }
     }
     atlas.upload_dirty(device);
