@@ -489,6 +489,14 @@ HRESULT make_root(ID3D12Device *dev, const D3D12_ROOT_SIGNATURE_DESC &desc, ComP
     return hr;
 }
 
+// A compute pipeline: `code` on `root`.
+HRESULT make_pipeline(ID3D12Device *dev, ID3D12RootSignature *root, D3D12_SHADER_BYTECODE code, ComPtr<ID3D12PipelineState> &out) {
+    D3D12_COMPUTE_PIPELINE_STATE_DESC d{};
+    d.pRootSignature = root;
+    d.CS = code;
+    return dev->CreateComputePipelineState(&d, IID_PPV_ARGS(&out));
+}
+
 struct Opened {   // one generation's textures, as this process sees them
     Generation desc{};
     ComPtr<ID3D12Resource> colour, motion, depth, result;
@@ -1553,21 +1561,15 @@ HRESULT Helper::start() {
         rd.pParameters = params;
         hr = make_root(dev_.Get(), rd, root_, &errors);
     }
-    if (SUCCEEDED(hr)) {
-        D3D12_COMPUTE_PIPELINE_STATE_DESC pd{};
-        pd.pRootSignature = root_.Get();
-        pd.CS = {code->GetBufferPointer(), code->GetBufferSize()};
-        hr = dev_->CreateComputePipelineState(&pd, IID_PPV_ARGS(&pso_));
-    }
+    if (SUCCEEDED(hr))
+        hr = make_pipeline(dev_.Get(), root_.Get(), {code->GetBufferPointer(), code->GetBufferSize()}, pso_);
     step(hr, "the eye's measure");
     if (SUCCEEDED(hr)) {   // the eye's measure: its program, its cells per job slot and their copy for the CPU
         ComPtr<ID3DBlob> measure;
         const UINT64 cells = kRing * kEyeCells * sizeof(float);
-        D3D12_COMPUTE_PIPELINE_STATE_DESC pd{};
-        pd.pRootSignature = root_.Get();
         if (SUCCEEDED(D3DCompile(kShader, sizeof kShader - 1, "look_copy", nullptr, nullptr, "measure", "cs_5_0", D3DCOMPILE_OPTIMIZATION_LEVEL3, 0,
                                  &measure, nullptr)) &&
-            (pd.CS = {measure->GetBufferPointer(), measure->GetBufferSize()}, SUCCEEDED(dev_->CreateComputePipelineState(&pd, IID_PPV_ARGS(&eye_pso_)))) &&
+            SUCCEEDED(make_pipeline(dev_.Get(), root_.Get(), {measure->GetBufferPointer(), measure->GetBufferSize()}, eye_pso_)) &&
             SUCCEEDED(make_buffer(dev_.Get(), cells, D3D12_HEAP_TYPE_DEFAULT, D3D12_RESOURCE_STATE_UNORDERED_ACCESS, eye_seen_)) &&
             SUCCEEDED(make_buffer(dev_.Get(), cells, D3D12_HEAP_TYPE_READBACK, D3D12_RESOURCE_STATE_COPY_DEST, eye_seen_back_)) &&
             SUCCEEDED(eye_seen_back_->Map(0, nullptr, reinterpret_cast<void **>(const_cast<float **>(&eye_seen_values_))))) {
@@ -1752,21 +1754,13 @@ void Helper::open_sun() {
         if (FAILED(hr) && errors && log())
             fprintf(log_, "sun: root signature: %.*s\n", int(errors->GetBufferSize()), static_cast<const char *>(errors->GetBufferPointer()));
     }
-    if (SUCCEEDED(hr) && rays) {
-        D3D12_COMPUTE_PIPELINE_STATE_DESC pd{};
-        pd.pRootSignature = sun_root_.Get();
-        pd.CS = {kLookSunCs, sizeof kLookSunCs};
-        dev_->CreateComputePipelineState(&pd, IID_PPV_ARGS(&sun_pso_));   // the map pipeline can still serve if this one fails
-    }
+    if (SUCCEEDED(hr) && rays)
+        make_pipeline(dev_.Get(), sun_root_.Get(), {kLookSunCs, sizeof kLookSunCs}, sun_pso_);   // the map pipeline can still serve if this one fails
     if (SUCCEEDED(hr)) {   // the shadow maps on every card (without them and without rays: no sun)
-        D3D12_COMPUTE_PIPELINE_STATE_DESC pd{};
-        pd.pRootSignature = sun_root_.Get();
-        pd.CS = {kLookSunMaps_main, sizeof kLookSunMaps_main};
-        HRESULT maps = dev_->CreateComputePipelineState(&pd, IID_PPV_ARGS(&map_sun_pso_));
+        HRESULT maps = make_pipeline(dev_.Get(), sun_root_.Get(), {kLookSunMaps_main, sizeof kLookSunMaps_main}, map_sun_pso_);
         if (SUCCEEDED(maps) && !sun_pso_)
             maps = maps_.open(dev_.Get(), scene_);   // ray tracing can start without the four depth maps
-        pd.CS = {kLookSunMaps_shafts, sizeof kLookSunMaps_shafts};
-        if (SUCCEEDED(maps) && FAILED(dev_->CreateComputePipelineState(&pd, IID_PPV_ARGS(&map_shaft_pso_))))
+        if (SUCCEEDED(maps) && FAILED(make_pipeline(dev_.Get(), sun_root_.Get(), {kLookSunMaps_shafts, sizeof kLookSunMaps_shafts}, map_shaft_pso_)))
             map_shaft_pso_.Reset();   // (no light shafts from the maps)
         if (FAILED(maps)) {
             maps_.close();
@@ -1781,14 +1775,11 @@ void Helper::open_sun() {
         // Lamps and torches as our own lights (not needed for the sun: without it the game's lamp light stays). The
         // program reads the picture it writes, which this format allows only on some hardware.
         D3D12_FEATURE_DATA_FORMAT_SUPPORT support{DXGI_FORMAT_R8G8B8A8_UNORM};
-        D3D12_COMPUTE_PIPELINE_STATE_DESC pd{};
-        pd.pRootSignature = sun_root_.Get();
-        pd.CS = {kLookSunLampsCs, sizeof kLookSunLampsCs};
         HRESULT lamps = rays ? dev_->CheckFeatureSupport(D3D12_FEATURE_FORMAT_SUPPORT, &support, sizeof support) : E_NOTIMPL;
         if (SUCCEEDED(lamps) && !(support.Support2 & D3D12_FORMAT_SUPPORT2_UAV_TYPED_LOAD))
             lamps = E_NOTIMPL;
         if (SUCCEEDED(lamps))
-            lamps = dev_->CreateComputePipelineState(&pd, IID_PPV_ARGS(&lamp_pso_));
+            lamps = make_pipeline(dev_.Get(), sun_root_.Get(), {kLookSunLampsCs, sizeof kLookSunLampsCs}, lamp_pso_);
         if (SUCCEEDED(lamps))
             lamps = make_buffer(dev_.Get(), kRing * kLampBlock, D3D12_HEAP_TYPE_UPLOAD, D3D12_RESOURCE_STATE_GENERIC_READ, lamp_constants_);
         if (SUCCEEDED(lamps))
@@ -1803,13 +1794,9 @@ void Helper::open_sun() {
         }
     }
     if (SUCCEEDED(hr) && rays) {   // contact shading's ray pass; without it, none
-        D3D12_COMPUTE_PIPELINE_STATE_DESC pd{};
-        pd.pRootSignature = sun_root_.Get();
-        pd.CS = {kLookSunOcclusionCs, sizeof kLookSunOcclusionCs};
-        if (FAILED(dev_->CreateComputePipelineState(&pd, IID_PPV_ARGS(&ao_pso_))))
+        if (FAILED(make_pipeline(dev_.Get(), sun_root_.Get(), {kLookSunOcclusionCs, sizeof kLookSunOcclusionCs}, ao_pso_)))
             ao_pso_.Reset();
-        pd.CS = {kLookSunShaftsCs, sizeof kLookSunShaftsCs};   // ... and light shafts' walk
-        if (FAILED(dev_->CreateComputePipelineState(&pd, IID_PPV_ARGS(&shaft_pso_))))
+        if (FAILED(make_pipeline(dev_.Get(), sun_root_.Get(), {kLookSunShaftsCs, sizeof kLookSunShaftsCs}, shaft_pso_)))   // ... and light shafts' walk
             shaft_pso_.Reset();
     }
     if (SUCCEEDED(hr)) {
@@ -1834,12 +1821,8 @@ void Helper::open_sun() {
                                                {kLookSoft_across, sizeof kLookSoft_across},
                                                {kLookSoft_occlude_across, sizeof kLookSoft_occlude_across},
                                                {kLookSoft_compose, sizeof kLookSoft_compose}, {kLookSoft_air, sizeof kLookSoft_air}};
-        for (unsigned i = 0; i < 6 && SUCCEEDED(soft); ++i) {
-            D3D12_COMPUTE_PIPELINE_STATE_DESC pd{};
-            pd.pRootSignature = soft_root_.Get();
-            pd.CS = code[i];
-            soft = dev_->CreateComputePipelineState(&pd, IID_PPV_ARGS(&soft_pso_[i]));
-        }
+        for (unsigned i = 0; i < 6 && SUCCEEDED(soft); ++i)
+            soft = make_pipeline(dev_.Get(), soft_root_.Get(), code[i], soft_pso_[i]);
         if (SUCCEEDED(soft)) {
             soft = make_buffer(dev_.Get(), kRing * kComposeSlots * kComposeBlock, D3D12_HEAP_TYPE_UPLOAD, D3D12_RESOURCE_STATE_GENERIC_READ,
                                compose_constants_);
@@ -2377,16 +2360,10 @@ void Helper::open_bounce() {
         if (FAILED(hr) && errors && log())
             fprintf(log_, "bounce: root signature: %.*s\n", int(errors->GetBufferSize()), static_cast<const char *>(errors->GetBufferPointer()));
     }
-    const auto pipeline = [&](const BYTE *code, size_t size, ComPtr<ID3D12PipelineState> &out) {
-        D3D12_COMPUTE_PIPELINE_STATE_DESC pd{};
-        pd.pRootSignature = bounce_root_.Get();
-        pd.CS = {code, size};
-        return dev_->CreateComputePipelineState(&pd, IID_PPV_ARGS(&out));
-    };
     if (SUCCEEDED(hr))
-        hr = pipeline(kLookBounce_meters, sizeof kLookBounce_meters, bounce_pso_);
+        hr = make_pipeline(dev, bounce_root_.Get(), {kLookBounce_meters, sizeof kLookBounce_meters}, bounce_pso_);
     if (SUCCEEDED(hr))
-        hr = pipeline(kLookBounce_wipe, sizeof kLookBounce_wipe, bounce_wipe_pso_);
+        hr = make_pipeline(dev, bounce_root_.Get(), {kLookBounce_wipe, sizeof kLookBounce_wipe}, bounce_wipe_pso_);
     // (the check views, the true picture and path tracing, on this root: open_views and open_traced, at their first use)
     if (SUCCEEDED(hr)) {
         step = "its views";
@@ -2462,17 +2439,11 @@ void Helper::open_parts(bool sun, bool bounce, bool traced, bool views) {
 // picture through an unordered-access view (without it, no check views; the rest works).
 void Helper::open_views() {
     views_tried_ = true;
-    const auto pipeline = [&](const BYTE *code, size_t size, ComPtr<ID3D12PipelineState> &out) {
-        D3D12_COMPUTE_PIPELINE_STATE_DESC pd{};
-        pd.pRootSignature = bounce_root_.Get();
-        pd.CS = {code, size};
-        return dev_->CreateComputePipelineState(&pd, IID_PPV_ARGS(&out));
-    };
     D3D12_FEATURE_DATA_FORMAT_SUPPORT f{DXGI_FORMAT_R8G8B8A8_UNORM};
     if (SUCCEEDED(dev_->CheckFeatureSupport(D3D12_FEATURE_FORMAT_SUPPORT, &f, sizeof f)) && (f.Support2 & D3D12_FORMAT_SUPPORT2_UAV_TYPED_LOAD) &&
-        FAILED(pipeline(kLookBounce_view, sizeof kLookBounce_view, bounce_view_pso_)))
+        FAILED(make_pipeline(dev_.Get(), bounce_root_.Get(), {kLookBounce_view, sizeof kLookBounce_view}, bounce_view_pso_)))
         bounce_view_pso_.Reset();
-    if (bounce_view_pso_ && FAILED(pipeline(kLookBounce_truth, sizeof kLookBounce_truth, truth_pso_)))
+    if (bounce_view_pso_ && FAILED(make_pipeline(dev_.Get(), bounce_root_.Get(), {kLookBounce_truth, sizeof kLookBounce_truth}, truth_pso_)))
         truth_pso_.Reset();
     if (log())
         fprintf(log_, "bounce: check views %s%s\n", bounce_view_pso_ ? "made" : "unavailable on this card", bounce_view_pso_ && !truth_pso_ ? " (not the true picture)" : ""),
@@ -2483,10 +2454,8 @@ void Helper::open_views() {
 // asks for path tracing (Generation::before's bit 1), or at the start (XI12_LIGHT_EARLY).
 void Helper::open_traced() {
     traced_tried_ = true;
-    D3D12_COMPUTE_PIPELINE_STATE_DESC traced{};
-    traced.pRootSignature = bounce_root_.Get();
-    traced.CS = {kLookBounce_traced, sizeof kLookBounce_traced};
-    if (!bounce_root_ || FAILED(dev_->CreateComputePipelineState(&traced, IID_PPV_ARGS(&traced_pso_))))   // (it writes pictures of its own)
+    if (!bounce_root_ ||
+        FAILED(make_pipeline(dev_.Get(), bounce_root_.Get(), {kLookBounce_traced, sizeof kLookBounce_traced}, traced_pso_)))   // (it writes pictures of its own)
         traced_pso_.Reset();
     // Path tracing's own grain remover: its constants (12 values) and one table (t0 to t8, u0 to u14). Its pictures
     // are read back while written (a typed load of half floats), which every card with ray tracing does; a card that
@@ -2509,12 +2478,8 @@ void Helper::open_traced() {
     const D3D12_SHADER_BYTECODE clean_code[5] = {{kLookClean_gather, sizeof kLookClean_gather}, {kLookClean_spread, sizeof kLookClean_spread},
                                                  {kLookClean_smooth, sizeof kLookClean_smooth}, {kLookClean_finish, sizeof kLookClean_finish},
                                                  {kLookClean_prepare, sizeof kLookClean_prepare}};
-    for (unsigned i = 0; i < 5 && SUCCEEDED(clean); ++i) {
-        D3D12_COMPUTE_PIPELINE_STATE_DESC pd{};
-        pd.pRootSignature = clean_root_.Get();
-        pd.CS = clean_code[i];
-        clean = dev_->CreateComputePipelineState(&pd, IID_PPV_ARGS(&clean_pso_[i]));
-    }
+    for (unsigned i = 0; i < 5 && SUCCEEDED(clean); ++i)
+        clean = make_pipeline(dev_.Get(), clean_root_.Get(), clean_code[i], clean_pso_[i]);
     if (FAILED(clean)) {
         for (auto &p : clean_pso_)
             p.Reset();
@@ -2540,12 +2505,8 @@ void Helper::open_pq() {
     pq_rd.NumParameters = 2;
     pq_rd.pParameters = pq_params;
     HRESULT pq = make_root(dev_.Get(), pq_rd, pq_root_);
-    if (SUCCEEDED(pq)) {
-        D3D12_COMPUTE_PIPELINE_STATE_DESC pd{};
-        pd.pRootSignature = pq_root_.Get();
-        pd.CS = {kLookPq, sizeof kLookPq};
-        pq = dev_->CreateComputePipelineState(&pd, IID_PPV_ARGS(&pq_pso_));
-    }
+    if (SUCCEEDED(pq))
+        pq = make_pipeline(dev_.Get(), pq_root_.Get(), {kLookPq, sizeof kLookPq}, pq_pso_);
     if (FAILED(pq)) {
         pq_root_.Reset(), pq_pso_.Reset();
         if (log())
