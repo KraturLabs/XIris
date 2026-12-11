@@ -3487,9 +3487,8 @@ void sun_test(Gpu &gpu) {
 // up (the sky above it), a floor 3 units down, test 12's square, a block against the wall, a post near the camera, a
 // cut-out with a clear half, a body; a patch of the wall marked (a character's pixels); six lamps with a width, two
 // behind the square, one at the marked patch. On: soft edges (0.53 degrees), soft lamp shadows, contact shading
-// (strength 1, radius 2.5), light shafts at 50 %, the bodies, the light meters (spacing 1) and eyes that adapt. Their
-// factor follows the clock, so after a dark start the bright picture holds it at its top, exactly 2, the same in every
-// run. Each case's two results and the meters' two pictures after 40 jobs are reference pictures (--golden), and each
+// (strength 1, radius 2.5), light shafts at 50 %, the bodies and the light meters (spacing 1), after a dark start. Each
+// case's two results and the meters' two pictures after 40 jobs are reference pictures (--golden), and each
 // feature is shown to change them, so a match cannot hold by default. With --nvidia, the same start and 8 frames
 // through DLAA for both eyes, each frame its own shift.
 constexpr uint32_t kLookW = 640, kLookH = 480;
@@ -3568,7 +3567,7 @@ LookQuad look_quad(const float (&p)[4][3]) {
 // One case of test 27: what its slot has on.
 struct LookOn {
     const char *name;
-    bool sun = true, soft = true, lamps = true, lamp_soft = true, balls = false, ao = true, ao_view = false, shafts = true, eye = true,
+    bool sun = true, soft = true, lamps = true, lamp_soft = true, balls = false, ao = true, ao_view = false, shafts = true,
          bodies = true;
     uint32_t view = 0;   // Slot::sun_view
 };
@@ -3730,7 +3729,6 @@ void whole_look_test(Gpu &gpu) {
         std::memcpy(s.bounce_sky, sky, sizeof s.bounce_sky);
         s.bounce_back = 0.6f, s.bounce_colour = 1, s.bounce_fill = 1, s.bounce_fill_edge = 0.3f;
         s.bounce_middle[0] = middle[0], s.bounce_middle[1] = middle[1], s.bounce_middle[2] = middle[2], s.bounce_middle[3] = -1;
-        s.eye = on.eye, s.eye_strength = 1, s.eye_speed = 20;
         s.sun_soft = on.soft ? 0.53f : 0.f;
         s.lamp_count = 6, s.lamp_gain = 1, s.lamp_direct = on.lamps ? 1.f : 0.f, s.lamp_marked = 1;
         s.ao_strength = on.ao ? 1.f : 0.f, s.ao_radius = 2.5f, s.ao_view = on.ao_view;
@@ -3805,10 +3803,8 @@ void whole_look_test(Gpu &gpu) {
             link.poll();
         return made && link.usable(t.generation, why);
     };
-    // The start every run shares, on pictures uploaded dark: the eye on (its measures come back four jobs late), then off
-    // for one job (it starts afresh) and on again; then the bright picture, the first jobs 30 ms apart, so the eye's
-    // quick half has caught up with it while the slow eye is still near the dark: the factor at its top. `frame_shift(n)`:
-    // job n's shifts (with DLSS each job's own, its pictures uploaded for it).
+    // The start every run shares: 8 jobs on pictures uploaded dark without the sun, then the bright picture, those jobs
+    // 30 ms apart. `frame_shift(n)`: job n's shifts (with DLSS each job's own, its pictures uploaded for it).
     const LookOn all{"everything"};
     LookOn dark = all;
     dark.sun = false;
@@ -3819,8 +3815,7 @@ void whole_look_test(Gpu &gpu) {
             frame_shift(n, shift);
             if (k == 8 || sr)
                 upload(t, shift, k < 8 ? 0.07f : 1.f);
-            LookOn on = k < 8 ? dark : all;
-            on.eye = k != 5;
+            const LookOn &on = k < 8 ? dark : all;
             if (k >= 8)
                 Sleep(30);
             ok = job(t, slot_of(on, 2, shift, t.generation, sr, n == 0 && sr)) && ok;
@@ -3875,9 +3870,8 @@ void whole_look_test(Gpu &gpu) {
            100.0 * double(lit[0]) / double(texels[0]), static_cast<unsigned long long>(lit[1]), static_cast<unsigned long long>(texels[1]),
            100.0 * double(lit[1]) / double(texels[1]));
     check(lit[0] * 4 > texels[0] && lit[1] * 4 > texels[1], "whole look: the light meters change their two pictures from the emptied ones");
-    // The cases, each one job: everything, then each feature off or in its other form, the eye's cases before the views
-    // (which, like the eye off, start it afresh).
-    std::vector<LookOn> cases(13, all);
+    // The cases, each one job: everything, then each feature off or in its other form, then the views.
+    std::vector<LookOn> cases(12, all);
     cases[1].name = "lamps-hard", cases[1].lamp_soft = false;
     cases[2].name = "lamp-balls", cases[2].balls = true;
     cases[3].name = "ao-view", cases[3].ao_view = true;
@@ -3886,9 +3880,8 @@ void whole_look_test(Gpu &gpu) {
     cases[6].name = "shafts-off", cases[6].shafts = false;
     cases[7].name = "lamps-off", cases[7].lamps = false;
     cases[8].name = "bodies-off", cases[8].bodies = false;
-    cases[9].name = "eyes-off", cases[9].eye = false;
     for (uint32_t v = 1; v <= 3; ++v)
-        cases[9 + v].name = v == 1 ? "sun-view-1" : v == 2 ? "sun-view-2" : "sun-view-3", cases[9 + v].view = v;
+        cases[8 + v].name = v == 1 ? "sun-view-1" : v == 2 ? "sun-view-2" : "sun-view-3", cases[8 + v].view = v;
     std::vector<std::vector<uint8_t>> pictures[2];
     for (const LookOn &c : cases) {
         ok = job(t, slot_of(c, 2, shift, t.generation, 0, false)) && ok;
@@ -3909,24 +3902,14 @@ void whole_look_test(Gpu &gpu) {
     const unsigned eyes = apart(pictures[0][0], pictures[1][0]);
     printf("whole look: the two eyes' pictures of everything differ in %u of %u pixels\n", eyes, kLookW * kLookH);
     check(eyes > 1000 && eyes != ~0u, "whole look: the two eyes see different pictures (two cameras)");
-    const char *covers[13] = {nullptr, "soft lamp shadows (hard lamps)", "lamp balls", "contact shading's check view", "soft sun edges (off)",
-                              "contact shading (off)", "light shafts (off)", "lamps (off)", "the bodies (off)", "eyes that adapt (off)",
+    const char *covers[12] = {nullptr, "soft lamp shadows (hard lamps)", "lamp balls", "contact shading's check view", "soft sun edges (off)",
+                              "contact shading (off)", "light shafts (off)", "lamps (off)", "the bodies (off)",
                               "the sun check view (sun view 1)", "sun only (sun view 2)", "no sun (sun view 3)"};
     for (unsigned k = 1; k < cases.size(); ++k) {
         const unsigned left = apart(pictures[0][k], pictures[0][0]), right = apart(pictures[1][k], pictures[1][0]);
         printf("whole look: %s: %u and %u pixels differ from everything's (left, right eye)\n", cases[k].name, left, right);
         check(left > 0 && right > 0 && left != ~0u && right != ~0u, (std::string("whole look: the case changes the picture: ") + covers[k]).c_str());
     }
-    // The eye's factor exactly 2 in every case before it was switched off: everything's picture is twice the eye-off one's
-    // (and white past the top), alpha alone untouched.
-    unsigned not_twice = 0;
-    for (unsigned e = 0; e < 2; ++e)
-        for (size_t i = 0; i < pictures[e][0].size(); ++i) {
-            const unsigned off = pictures[e][9][i], on = pictures[e][0][i];
-            not_twice += i % 4 == 3 ? on != off : on != (std::min)(255u, 2 * off);
-        }
-    printf("whole look: with the eyes adapting, %u bytes are not twice the picture's without (the factor held at 2)\n", not_twice);
-    check(!not_twice, "whole look: the eyes' factor is exactly 2 (held at its top by the dark start)");
     const auto halton = [](uint32_t i, uint32_t b) { float f = 1, r = 0; for (; i; i /= b) { f /= float(b); r += f * float(i % b); } return r; };
     const auto halton_shift = [&](unsigned j, float (&s)[2][2]) {
         for (unsigned e = 0; e < 2; ++e)
@@ -3957,28 +3940,26 @@ void whole_look_test(Gpu &gpu) {
                     changed += apart(out[e], pictures[e][0]);
                 }
             }
-            // Then 4 frames with the eyes not adapting (the usual look): DLAA's picture is then the result itself (the
-            // direct path), against the reference's final copy of it.
-            LookOn still = all;
-            still.eye = false;
+            // Then 4 frames more: DLAA's picture is the result itself (the direct path), against the reference's final
+            // copy of it.
             for (unsigned f = 0; f < 4; ++f, ++j) {
                 halton_shift(j, shift);
                 upload(d, shift, 1.f);
-                fine = job(d, slot_of(still, 2, shift, d.generation, 1, false)) && fine;
+                fine = job(d, slot_of(all, 2, shift, d.generation, 1, false)) && fine;
                 for (unsigned e = 0; e < 2; ++e) {
                     char name[48];
                     snprintf(name, sizeof name, "look-dlaa-still-%u-%s.rgba", f, e ? "right" : "left");
                     Golden(std::wstring(name, name + std::strlen(name)), 4, kLookW).add(out[e].data(), out[e].size());
-                    changed += apart(out[e], pictures[e][9]);
+                    changed += apart(out[e], pictures[e][0]);
                 }
             }
             link.sr_status(sr_state, code);
-            printf("whole look + dlaa: 8 frames through DLAA and 4 without the eyes adapting, %u pixels apart from the pictures "
+            printf("whole look + dlaa: 8 frames through DLAA and 4 more, %u pixels apart from the pictures "
                    "without it, the eyes %u apart\n", changed, eyes_apart);
             check(fine && changed > 0 && eyes_apart > 0 && sr_state == look::PartReady, "whole look + dlaa: DLAA ran on both eyes in every frame");
         }
     }
-    // Path tracing with the eyes not adapting (the usual look): Ray Reconstruction's picture (--nvidia), or FSR's after our
+    // Path tracing: Ray Reconstruction's picture (--nvidia), or FSR's after our
     // own grain remover (AMD's DLLs beside the helper), is the result itself, with no final copy of it (the direct path).
     // Eight frames: four with the colour as the picture before effects (look::TracedBefore unset, "before" never
     // written), four with an effect over a darker "before". Path tracing lays the effect over its own light, so those
@@ -3991,8 +3972,7 @@ void whole_look_test(Gpu &gpu) {
         check(made, (std::string(name) + ": two eyes' pictures for path tracing acknowledged").c_str());
         if (!made)
             return;
-        LookOn still = all;
-        still.eye = false;
+        const LookOn &still = all;
         bool fine = true;
         uint64_t bright[2] = {};
         for (unsigned f = 0; f < 8; ++f) {

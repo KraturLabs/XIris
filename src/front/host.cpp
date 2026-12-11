@@ -185,6 +185,7 @@ namespace xi12
 		{"native.rt_traced_sky", "always", 0}, {"native.rt_traced_dome", "always", 0},
 		{"native.rt_sun_turned", "always", 0}, {"native.rt_sun_turned_gate", "always", 0},
 		{"native.rt_sun_path", "always", 0}, {"native.rt_sun_lowest", "always", 0}, {"native.rt_sun_hold", "removed", 0},
+		{"native.eyes", "removed", 0}, {"native.eyes_strength", "removed", 0}, {"native.eyes_speed", "removed", 0},
 	};
 	static void name_settings_that_changed_class()
 	{

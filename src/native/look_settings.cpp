@@ -234,7 +234,7 @@ void look_read_ini(LookOptions &o, const std::function<std::string(const char *k
         {"native.rt_traced_screen", "off", "on", &LookOptions::traced_screen},
         {"native.gear_shine", "off", "on", &LookOptions::gear_shine}, {"native.cel", "off", "on", &LookOptions::cel},
         {"native.rt_shafts", "off", "on", &LookOptions::shafts}, {"native.glows", "off", "on", &LookOptions::glows},
-        {"native.glows_still", "off", "on", &LookOptions::glows_still}, {"native.lamp_halos", "off", "on", &LookOptions::lamp_halos}, {"native.eyes", "off", "on", &LookOptions::eyes},
+        {"native.glows_still", "off", "on", &LookOptions::glows_still}, {"native.lamp_halos", "off", "on", &LookOptions::lamp_halos},
     };
     for (const auto &w : words) {
         const std::string text = get(w.key);
@@ -270,8 +270,7 @@ void look_read_ini(LookOptions &o, const std::function<std::string(const char *k
         {"native.rt_cave_light", 0, 2, &LookOptions::cave_light}, {"native.rt_min_light", 0, 3, &LookOptions::min_light}, {"native.rt_glow_light", 0, 1, &LookOptions::glow_light}, {"native.rt_lamps_strength", 0, 3, &LookOptions::lamp_strength},
         {"native.rt_lamps_reach", 1, 4, &LookOptions::lamp_reach}, {"native.rt_lamps_size", 0, 1, &LookOptions::lamp_size}, {"native.rt_lamps_far", 1, 5, &LookOptions::lamps_far},
         {"native.rt_ao_strength", 0, 1, &LookOptions::ao_strength}, {"native.rt_ao_radius", 0.25f, 4, &LookOptions::ao_radius},
-        {"native.rt_shafts_strength", 0, 2, &LookOptions::shaft_strength}, {"native.eyes_strength", 0, 1, &LookOptions::eyes_strength},
-        {"native.eyes_speed", 0.5f, 10, &LookOptions::eyes_speed},
+        {"native.rt_shafts_strength", 0, 2, &LookOptions::shaft_strength},
         {"native.dlss5_amount", 0, look_dlss5_top, &LookOptions::dlss5_amount}, {"native.dlss5_tone", 0, look_dlss5_top, &LookOptions::dlss5_tone},
         {"native.dlss5_detail", 0, look_dlss5_top, &LookOptions::dlss5_detail}, {"native.dlss5_skin", 0, look_dlss5_top, &LookOptions::dlss5_skin},
         {"native.dlss5_keep", 0, 1, &LookOptions::dlss5_keep}, {"native.dlss5_colors", 0, 1, &LookOptions::dlss5_colors},
@@ -393,9 +392,6 @@ bool look_apply_command(LookOptions &o, const char *line, bool rays) {
             if (ok && next.helper) ++next.helper_serial;   // asking for it again is a new try after a failure
         } else if (is(verb, "sun")) {   // the ray-traced sun and moon shadows
             ok = flag(word, "off", "on", next.sun);
-        } else if (is(verb, "eyes")) {   // eyes that adapt to brightness (the helper's last step)
-            ok = flag(word, "off", "on", next.eyes);
-            if (ok && next.eyes) ++next.helper_serial;   // it needs the helper: a new try after a failure too
         } else if (is(verb, "lamps")) {   // lamps and torches as our own lights (with our own sun light)
             ok = flag(word, "off", "on", next.lamps_own);
         } else if (is(verb, "ao")) {   // contact shading (ambient occlusion; with our own sun light)
@@ -482,8 +478,6 @@ bool look_apply_command(LookOptions &o, const char *line, bool rays) {
         ok = flag(count, "off", "on", next.sun_own);
     } else if (n == 3 && is(verb, "sun") && is(word, "rock")) {   // its rounded-rock mode: round, flat, or toggle
         ok = flag(count, "round", "flat", next.sun_rock);
-    } else if (n == 3 && is(verb, "eyes")) {   // their dials: how strong the passing effect is, the seconds the eye takes
-        ok = is(word, "strength") ? number(count, 0, 1, next.eyes_strength) : is(word, "speed") && number(count, 0.5f, 10, next.eyes_speed);
     } else if (n == 3 && is(verb, "sun") && is(word, "soft")) {   // with it: soft shadow edges
         ok = flag(count, "off", "on", next.sun_soft);
     } else if (n == 3 && is(verb, "sun") && is(word, "maps")) {   // shadow maps in place of rays
@@ -863,12 +857,7 @@ std::string look_describe(const LookOptions &o) {
     if (!o.lamp_halos) s += ", the game's glow cards at lamps not drawn";
     if (!o.glows) s += ", the game's big far glows not drawn";
     else if (!o.glows_still) s += ", the game's big far glows turning with the camera as the game draws them";
-    if (o.eyes) {
-        char text[96];
-        snprintf(text, sizeof text, ", eyes that adapt to brightness (strength %.2f, %.1f seconds)", o.eyes_strength, o.eyes_speed);
-        s += text;
-    }
-    if (!o.dlss && !o.sun && !o.eyes)   // DLSS, the sun and the eyes run in the helper, whatever its own switch says
+    if (!o.dlss && !o.sun)   // DLSS and the sun run in the helper, whatever its own switch says
         s += o.helper == HelperMark ? ", the helper's round trip with its marked corner" : o.helper ? ", the helper's round trip" : ", no helper";
     // (Each view holds what it needs: look_hold_for_check.)
     const char *views[ViewCount] = {"", ", showing the motion view", ", showing the motion error view",
@@ -1046,13 +1035,13 @@ std::string look_values(const LookOptions &o) {
     snprintf(s, sizeof s,
              "look=%u\nworld=%u\nresize=%u\nnames=%u\ndlss=%u\nsun=%u\nsun_strength=%.3f\nsun_smooth=%u\n"
              "sun_own=%u\nsun_rock=%u\nsun_soft=%u\nsun_size=%.3f\nsun_bounce=%u\nbounce_strength=%.3f\n"
-             "bounce_sky=%.3f\nbounce_back=%.3f\nbounce_colour=%.3f\nbounce_floor=%.3f\neyes=%u\neyes_strength=%.3f\neyes_speed=%.3f\nsun_darkness=%.3f\nsun_characters_shade=%.3f\n"
+             "bounce_sky=%.3f\nbounce_back=%.3f\nbounce_colour=%.3f\nbounce_floor=%.3f\nsun_darkness=%.3f\nsun_characters_shade=%.3f\n"
              "sun_tuning=%u\nview=%u\ngame_light=%u\nscenery_paint=%u\ncharacters_ambient=%u\nvsync=%u\ngameshadows=%u\n"
              "detail=%u\naniso=%u\nsharpen=%.3f\n"
              "sun_horizon=%u\nsun_horizon_height=%.3f\nsun_tilt=%.3f\nnight=%.3f\nmist=%.3f\nbounce_lamp_strength=%.3f\nlamps_own=%u\nlamp_strength=%.3f\nlamp_reach=%.3f\nbounce_caves=%u\nlamp_size=%.3f\nao=%u\nao_strength=%.3f\nao_radius=%.3f\nao_view=%u\ndlss_effects=%u\nshafts=%u\nshaft_strength=%.3f\nglows=%u\nglows_still=%u\nlamp_halos=%u\nrock_soft=%.3f\nlamps_balls=%u\nlamps_all=%u\nlamps_plants=%u\nlamps_crystals=%u\nlamps_windows=%u\nlamps_body=%u\nlamps_enclosed=%u\nbounce_ours=%u\ncave_light=%.3f\nvr_dlss=%u\nvr_edge=%.3f\nmin_light=%.3f\nglow_light=%.3f\n",
              o.look, o.world, o.resize, o.names_after, o.dlss, o.sun, o.sun_strength, o.sun_smooth,
              o.sun_own, o.sun_rock, o.sun_soft, o.sun_size, o.sun_bounce, o.bounce_strength, o.bounce_sky,
-             o.bounce_back, o.bounce_colour, o.bounce_floor, o.eyes, o.eyes_strength, o.eyes_speed, o.sun_darkness,
+             o.bounce_back, o.bounce_colour, o.bounce_floor, o.sun_darkness,
              o.sun_characters_shade, o.sun_tuning, o.view,
              o.game_light, o.scenery_paint, o.characters_ambient,
              o.vsync, o.game_shadows, o.detail, o.aniso, o.sharpen,

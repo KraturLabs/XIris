@@ -128,7 +128,7 @@ int main() {
               s.bounce_lamp_strength == 1.5f && s.bounce_caves == 1 && s.bounce_ours == 1 && s.cave_light == 1.f && s.min_light == 0.75f && s.glow_light == 0.5f);
         CHECK(s.lamps_own == 1 && s.lamp_strength == 1.75f && s.lamp_reach == 3.f && s.lamp_size == 0.f &&
               s.lamps_body == 1 && s.lamps_all == 0 && s.lamps_balls == 0 && s.lamps_plants == 0);
-        CHECK(s.ao == 1 && s.ao_strength == 1.f && s.ao_radius == 2.5f && s.shafts == 0 && s.glows == 0 && s.glows_still == 1 && s.eyes == 0);
+        CHECK(s.ao == 1 && s.ao_strength == 1.f && s.ao_radius == 2.5f && s.shafts == 0 && s.glows == 0 && s.glows_still == 1);
         // The quality presets: each sets only its own keys (never DLSS, path tracing's switch, the frame limit or a look
         // dial); a change to one of them is "custom" (0); Off switches the sun off and back on with the next; an unknown
         // name changes nothing.
@@ -705,7 +705,7 @@ int main() {
               look_values(LookOptions{}).find("\ndlss5=0\ndlss5_amount=1.000\ndlss5_tone=1.000\ndlss5_detail=1.000\ndlss5_skin=0.000\ndlss5_look=0\n") != npos);
         {
             LookOptions n = s;
-            n.helper = 0, n.dlss = 0, n.sun = 0, n.framegen = 0, n.eyes = 0, n.view = 0;
+            n.helper = 0, n.dlss = 0, n.sun = 0, n.framegen = 0, n.view = 0;
             const uint32_t serial = n.helper_serial;
             CHECK(look_apply_command(n, "dlss5 on") && n.dlss5 == 1 && n.helper_serial == serial + 1 && look_effective(n).helper && look_effective(n).motion &&
                   look_describe(n).find("DLSS 5 (a trial; 100 %)") != npos && look_values(n).find("\ndlss5=1\n") != npos);
@@ -924,25 +924,11 @@ int main() {
             CHECK(look_effective(without).lamps_own == 0 && without.lamps_own == 1);
             CHECK(look_apply_command(lo, "lamps toggle") && lo.lamps_own == 0);
         }
-        // Eyes that adapt to brightness: off at start, a switch and two dials of their own, independent of the sun; they
-        // need the helper; the master off switches them off.
-        CHECK(LookOptions{}.eyes == 0 && LookOptions{}.eyes_strength == 0.5f && LookOptions{}.eyes_speed == 2.f);
-        {
-            LookOptions ey;   // the master on, nothing else
-            ey.look = 1;
-            CHECK(look_effective(ey).helper == HelperOff && look_values(ey).find("eyes=0\neyes_strength=0.500\neyes_speed=2.000\n") != npos);
-            const uint32_t serial = ey.helper_serial;
-            CHECK(look_apply_command(ey, "eyes on") && ey.eyes == 1 && ey.helper_serial == serial + 1 && look_effective(ey).helper == HelperOn &&
-                  look_effective(ey).eyes == 1 && look_describe(ey).find("eyes that adapt to brightness (strength 0.50, 2.0 seconds)") != npos);
-            CHECK(look_apply_command(ey, "eyes strength 1") && ey.eyes_strength == 1.f && look_apply_command(ey, "eyes speed 0.5") && ey.eyes_speed == 0.5f &&
-                  look_values(ey).find("eyes=1\neyes_strength=1.000\neyes_speed=0.500\n") != npos);
-            for (auto bad : {"eyes", "eyes maybe", "eyes on now", "eye on", "eyes strength", "eyes strength 1.1", "eyes strength -0.1",
-                             "eyes speed 0.4", "eyes speed 11", "eyes size 1"}) {
-                LookOptions before = ey; CHECK(!look_apply_command(ey, bad) && ey == before);
-            }
-            LookOptions off = ey; off.look = 0;   // the game's picture: no eyes, and no helper for them
-            CHECK(look_effective(off).eyes == 0 && look_effective(off).helper == HelperOff && off.eyes == 1);
-            CHECK(look_apply_command(ey, "eyes toggle") && ey.eyes == 0 && look_describe(ey).find("eyes that adapt") == npos);
+        // Eyes that adapt to brightness (never on, and gone): their old commands are refused and the helper stays off.
+        for (auto bad : {"eyes on", "eyes off", "eyes strength 1", "eyes speed 0.5"}) {
+            LookOptions ey; ey.look = 1;
+            const LookOptions before = ey;
+            CHECK(!look_apply_command(ey, bad) && ey == before && look_effective(ey).helper == HelperOff);
         }
         // Bounce light: off at start, a switch of its own, its six dials, nothing without our own light; its three check
         // views need it.
@@ -950,7 +936,7 @@ int main() {
         {
             LookOptions bo = s; bo.sun_own = 1;
             CHECK(look_values(bo).find("sun_size=0.530\nsun_bounce=0\nbounce_strength=1.000\nbounce_sky=1.000\nbounce_back=1.000\n"
-                                       "bounce_colour=1.000\nbounce_floor=0.400\neyes=0\neyes_strength=0.500\neyes_speed=2.000\nsun_darkness=") != npos);
+                                       "bounce_colour=1.000\nbounce_floor=0.400\nsun_darkness=") != npos);
             CHECK(look_describe(bo).find("bounce light") == npos);
             CHECK(look_apply_command(bo, "sun bounce on") && bo.sun_bounce == 1 && look_effective(bo).sun_bounce == 1 &&
                   look_describe(bo).find("bounce light (strength 1.00, sky 1.00, further bounces 1.00, colour 1.00, least light 0.40 of the game's ambient") != npos);
@@ -958,7 +944,7 @@ int main() {
                   look_apply_command(bo, "bounce back 0.5") && bo.bounce_back == 0.5f && look_apply_command(bo, "bounce colour 0.25") && bo.bounce_colour == 0.25f &&
                   look_apply_command(bo, "bounce floor 1") && bo.bounce_floor == 1.f);
             CHECK(look_values(bo).find("sun_bounce=1\nbounce_strength=2.500\nbounce_sky=0.000\nbounce_back=0.500\nbounce_colour=0.250\n"
-                                       "bounce_floor=1.000\neyes=") != npos);
+                                       "bounce_floor=1.000\nsun_darkness=") != npos);
             // Lamps and torches in the meters: on with bounce light at start, a dial (0: none).
             CHECK(LookOptions{}.bounce_lamp_strength == 1.f &&
                   look_values(bo).find("\nbounce_lamp_strength=1.000\n") != npos && look_describe(bo).find("lamps and torches bouncing (1.00)") != npos);
@@ -1136,8 +1122,7 @@ int main() {
         const struct { const char *line, *value; } older[] = {
             {"resize game", "resize=0\n"}, {"resize sharp", "resize=1\n"}, {"names before", "names=0\n"}, {"names after", "names=1\n"},
             {"sun smooth off", "sun_smooth=0\n"}, {"sun smooth on", "sun_smooth=1\n"},
-            {"eyes on", "eyes=1\n"}, {"eyes off", "eyes=0\n"}, {"eyes strength 0.250", "eyes_strength=0.250\n"},
-            {"eyes speed 3.500", "eyes_speed=3.500\n"}, {"lamps enclosed off", "lamps_enclosed=0\n"}, {"lamps enclosed on", "lamps_enclosed=1\n"},
+            {"lamps enclosed off", "lamps_enclosed=0\n"}, {"lamps enclosed on", "lamps_enclosed=1\n"},
             {"vr edge 40", "vr_edge=40.000\n"}, {"vr edge 0", "vr_edge=0.000\n"}, {"gameshadows on", "gameshadows=1\n"},
             {"gameshadows off", "gameshadows=0\n"},
         };
@@ -1610,6 +1595,7 @@ int main() {
             {"native.rt_traced_sky", "0.25"}, {"native.rt_traced_dome", "off"}});
         old.insert({{"native.rt_sun_turned", "off"}, {"native.rt_sun_turned_gate", "5"}});   // (the turned faces' rule: always on)
         old.insert({{"native.rt_sun_path", "0.6"}, {"native.rt_sun_lowest", "5"}, {"native.rt_sun_hold", "on"}});   // (the path's shape: fixed)
+        old.insert({{"native.eyes", "on"}, {"native.eyes_strength", "1"}, {"native.eyes_speed", "5"}});   // (eyes that adapt: gone)
         const auto read = [](const std::map<std::string, std::string> &ini, std::vector<std::string> &said) {
             LookOptions o = look_start();
             look_read_ini(o, [&](const char *k) { const auto it = ini.find(k); return it == ini.end() ? std::string() : it->second; },

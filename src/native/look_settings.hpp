@@ -215,13 +215,6 @@ struct LookOptions {
     // The air, with light shafts or ground mist: `air_fog` (0 to 1) lets the air's thickness follow the game's fog range
     // (thick on a foggy day, thin on a clear one); 0: the same air everywhere, as before.
     float air_fog = 0.f;
-    // Eyes that adapt to brightness, in the helper's last step: stepping from
-    // a dark place into bright light dazzles for a moment and settles, stepping into the dark is dim at first and
-    // recovers; a steady scene is left exactly as it is (night stays night). Independent of the sun; it needs the
-    // helper (look_effective turns it on). `eyes_strength` 0 to 1 (how strong the passing effect is; into the dark half
-    // of it), `eyes_speed` 0.5 to 10 seconds (how long the eye takes toward the light; toward the dark, twice that).
-    uint32_t eyes = 0;
-    float eyes_strength = 0.5f, eyes_speed = 2.f;
     // Contact shading (ambient occlusion), with our own sun light:
     // corners, creases and the ground at a character's feet lose `ao_strength` (0 to 1) of their light other than the
     // sun's and the lamps', by how closed-in they are within `ao_radius` units (0.25 to 4). `ao_view`: the shading
@@ -390,7 +383,7 @@ inline bool LookOptions::operator==(const LookOptions &o) const {
     return look_same_picture(*this, o) && vr_dlss == o.vr_dlss && vr_edge == o.vr_edge && vr_spacewarp == o.vr_spacewarp && view == o.view && jitter_frames == o.jitter_frames
         && dlss_last == o.dlss_last && sun == o.sun && sun_strength == o.sun_strength
         && sun_smooth == o.sun_smooth
-        && sun_stage == o.sun_stage && sun_hour == o.sun_hour && sun_run == o.sun_run && sun_day_minutes == o.sun_day_minutes && eyes == o.eyes && eyes_strength == o.eyes_strength && eyes_speed == o.eyes_speed
+        && sun_stage == o.sun_stage && sun_hour == o.sun_hour && sun_run == o.sun_run && sun_day_minutes == o.sun_day_minutes
         && ao == o.ao && ao_strength == o.ao_strength && ao_radius == o.ao_radius && ao_view == o.ao_view
         && shafts == o.shafts && shaft_strength == o.shaft_strength && glows == o.glows && glows_still == o.glows_still && lamp_halos == o.lamp_halos
         && water == o.water && sun_own == o.sun_own && sun_rock == o.sun_rock && rock_soft == o.rock_soft && lamps_balls == o.lamps_balls && lamps_all == o.lamps_all && lamps_flames == o.lamps_flames && lamps_plants == o.lamps_plants && lamps_crystals == o.lamps_crystals && lamps_windows == o.lamps_windows && lamps_body == o.lamps_body && lamps_far == o.lamps_far && lamps_enclosed == o.lamps_enclosed
@@ -499,7 +492,7 @@ inline LookOptions look_effective(const LookOptions &o) {
     // is off, also where a check would hold it on; the views of it fall back to the picture below.
     if (e.sun_maps) e.sun_bounce = e.lamps_own = e.ao = e.ao_view = e.traced = e.traced_view = 0;
     // The master off: the game's picture, the game's stepped sun and moon included (sun_smooth does not need `sun`).
-    if (!o.look) e.world = e.resize = e.names_after = e.motion = e.jitter = e.mip_bias = e.aniso = e.helper = e.view = e.dlss = e.sun = e.sun_smooth = e.eyes = e.framegen = e.dlss5 = 0;
+    if (!o.look) e.world = e.resize = e.names_after = e.motion = e.jitter = e.mip_bias = e.aniso = e.helper = e.view = e.dlss = e.sun = e.sun_smooth = e.framegen = e.dlss5 = 0;
     if (!o.look) { e.glows = 1; e.glows_still = 0; e.lamp_halos = 1; e.sharpen = 0.f; e.cel = 0; e.mist = 0.f; e.gear_shine = 0; }   // the game's own glow cards, as it turns them
     if (!e.sun) {   // only with the sun: switching them meanwhile changes nothing on screen
         e.sun_cutouts = e.sun_characters = e.sun_own = 0;
@@ -546,7 +539,6 @@ inline LookOptions look_effective(const LookOptions &o) {
         if (!e.helper) e.helper = HelperOn;
         e.motion = 1;
     }
-    if (e.eyes && !e.helper) e.helper = HelperOn;   // the eyes' step is the helper's last
     if (e.jitter == JitterBig) e.dlss = DlssOff;   // the big test shift checks the raw picture: DLSS pauses meanwhile
     if (e.dlss) {   // DLSS also takes Stage 3's shift and texture sharpness (while it runs), and the names drawn after it
         e.jitter = JitterOn;
