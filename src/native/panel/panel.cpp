@@ -8,6 +8,7 @@
 #include "panel_rows.hpp"
 #include "../look_settings.hpp"
 #include "xi.hpp"
+#include "file_layout.hpp"
 #include "imgui.h"
 #include "imgui_internal.h"   // (ImGuiWindow: the panel window's hidden frames)
 #include <algorithm>
@@ -323,7 +324,7 @@ void import_from(const std::wstring &from) {
     if (any && !character.empty() && saved.empty()) { load_saved(character); applied = false, next_try = 0; }
 }
 
-// A setting from the chat: "on" and "off" (or "graphics on|off") switch XIris Graphics, "cel on|off" Cel Shading, "pt
+// A setting from the chat: "on" and "off" (or "graphics on|off") switch XIris Graphics, "cel on|off" Cel Shading, "hdr on|off" HDR, "pt
 // on|off" Path Tracing (on: the Lighting choice's; off: back to ray tracing), "preset off|low|medium|high|ultra" the Quality
 // Preset (off: the Lighting choice's Off). Set as its row in the panel sets it, so it is kept for the character. False for
 // any other words.
@@ -331,7 +332,7 @@ bool chat_setting(const std::string &words) {
     char a[16]{}, b[16]{}, extra[2]{};
     const int n = std::sscanf(words.c_str(), "%15s %15s %1s", a, b, extra);
     const std::string name = n == 2 ? a : n == 1 ? "graphics" : "", word = n == 2 ? b : a;
-    static const std::unordered_map<std::string, std::string> switches = { { "graphics", "look" }, { "cel", "cel" }, { "pt", "traced" } };
+    static const std::unordered_map<std::string, std::string> switches = { { "graphics", "look" }, { "cel", "cel" }, { "pt", "traced" }, { "hdr", "hdr" } };
     if (const auto s = switches.find(name); s != switches.end() && (word == "on" || word == "off")) {
         if (name == "pt" && word == "on") set("lighting", "3");
         else set(s->second, word == "on" ? "1" : "0");
@@ -951,7 +952,7 @@ void init(HWND w, const std::wstring &dll_folder) {
     CreateDirectoryW(folder.c_str(), nullptr);
     CreateDirectoryW((folder + L"characters").c_str(), nullptr);
     init_i18n(dll_folder);
-    mouse_file_name = dll_folder + L"\\look-command-" + std::to_wstring(GetCurrentProcessId()) + L".txt.mouse";   // (look_settings.cpp's own_file)
+    mouse_file_name = xi12::layout::folder(dll_folder, L"commands") + L"look-command-" + std::to_wstring(GetCurrentProcessId()) + L".txt.mouse";   // (look_settings.cpp's own_file)
     follow_game_mouse();
     xi12::native::look_settings_panel(&command);
     applied = false, next_try = 0;   // a new graphics device starts from the start values: the character's are sent again

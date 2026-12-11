@@ -44,7 +44,7 @@ RWTexture2D<float2> moments[4] : register(u4);  // its brightness and brightness
 RWTexture2D<float4> surface[2] : register(u8);  // the world normal and 1 / the view distance (0: not ours)
 RWTexture2D<float4> smoothed[2] : register(u10); // the light (rgb) and its grain (a; under 0: no such light here), one
                                                  // smoothing step to the next (the mirror light's steps, then the matte's)
-RWTexture2D<unorm float4> picture : register(u12);
+RWTexture2D<float4> picture : register(u12);   // 8-bit, or float in an HDR world
 RWTexture2D<float> regen_depth : register(u13);  // (AMD's Ray Regeneration only: `prepare`)
 // What each pixel's mirror ray saw (rgb) and that light's share of the traced picture (a; 0: no mirror), as
 // look_bounce.hlsl wrote it; the mirror light's last smoothing step leaves its result here (rgb) for `finish`.
@@ -253,12 +253,12 @@ void smooth(uint3 id : SV_DispatchThreadID) {
 void finish(uint3 id : SV_DispatchThreadID) {
     if (id.x >= (uint)job.size.x || id.y >= (uint)job.size.y) return;
     const uint2 px = id.xy;
-    if (!ours(px)) { picture[px] = float4(saturate(traced[px].rgb), 1); return; }
+    if (!ours(px)) { picture[px] = float4(max(traced[px].rgb, 0), 1); return; }   // (an 8-bit store clamps at white)
     const float4 m = mirror[px];
     float3 c = smoothed[(job.step.w >> 2) & 1][px].rgb;
     c = (job.step.w & 16) ? c * matte(px) + m.a * m.rgb : c * reflects(px);   // (as one light: AMD's Ray Regeneration's result)
     if (job.step.w & 2) c = effects(c, px);
-    picture[px] = float4(saturate(c), 1);
+    picture[px] = float4(max(c, 0), 1);
 }
 
 // AMD's pictures from ours: the light without the pixel's colour and a typical bounce's reach (history[0]: rgb, a), the

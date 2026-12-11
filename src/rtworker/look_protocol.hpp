@@ -13,7 +13,7 @@
 #include <windows.h>
 
 namespace xi12::look {
-constexpr uint32_t magic = 0x4B4F4F4C, version = 51;   // 32: the effects mask; 33: the true picture; 34: path tracing; 35: each area's fog; 36: the air, the painted colours' dial; 37: the sky's rings; 38: which surfaces mirror, lamp halos, still water; 39: path tracing and streaks in the eyes; 40: frame generation; 41: its answer on a fence of its own ("<mapping>-between"); 42: FSR; 43: FSR frame generation; 44: AMD's Ray Regeneration; 45: sun capabilities; 46: a cave's light; 48: no shared fences under Wine (cpu_fences, look_relay.hpp); 49: DLSS 5; 50: each lamp's own body (lamp_own); 51: the game's sky round the eye   // 'LOOK'; the parked ray role's block has its own magic
+constexpr uint32_t magic = 0x4B4F4F4C, version = 52;   // 32: the effects mask; 33: the true picture; 34: path tracing; 35: each area's fog; 36: the air, the painted colours' dial; 37: the sky's rings; 38: which surfaces mirror, lamp halos, still water; 39: path tracing and streaks in the eyes; 40: frame generation; 41: its answer on a fence of its own ("<mapping>-between"); 42: FSR; 43: FSR frame generation; 44: AMD's Ray Regeneration; 45: sun capabilities; 46: a cave's light; 48: no shared fences under Wine (cpu_fences, look_relay.hpp); 49: DLSS 5; 50: each lamp's own body (lamp_own); 51: the game's sky round the eye; 52: an HDR world (its sunlight and sky dials; NVIDIA's made frames in HDR10's form)   // 'LOOK'; the parked ray role's block has its own magic
 enum : LONG { Starting = 0, Ready = 1, Failed = 2, Stopped = 3 };
 constexpr DWORD exit_other_version = 4;   // the helper's exit code when this block is another XIris version's
 constexpr DWORD exit_dll_missing = 6;     // ... when one of its graphics DLLs could not be loaded (main.cpp; xiris-helper.log names it)
@@ -35,7 +35,7 @@ static_assert(slot_count >= max_in_flight + 1, "a slot must not be overwritten b
 // One generation of shared textures, published by the renderer (read by the helper when `published` changes).
 struct alignas(8) Generation {
     uint64_t number;
-    uint32_t colour_format;              // DXGI_FORMAT of colour in (the world picture's own: B8G8R8A8 or B8G8R8X8 UNORM)
+    uint32_t colour_format;              // DXGI_FORMAT of colour in (the world picture's own: B8G8R8A8 or B8G8R8X8 UNORM; R16G16B16A16 FLOAT in an HDR world)
     uint32_t render_width, render_height;   // colour, motion and depth in
     uint32_t result_width, result_height;   // the result (render size for the copy; the window's from Stage 5)
     uint32_t result_format;              // R8G8B8A8_UNORM, unordered access
@@ -56,7 +56,7 @@ struct alignas(8) Generation {
     // bits 4 and 5: its model (0 NVIDIA's default, 1 D, 2 E, 3 F). Switching either publishes a new generation, as a
     // DLSS mode does.
     // Bit 8 (version 40, flat only): frame generation on these pictures: the generation has "<mapping>-g<n>-between" (the
-    // result's format and size, unordered access) and the helper makes NVIDIA's frame generation for them before it
+    // result's size, between_format, unordered access) and the helper makes NVIDIA's frame generation for them before it
     // acknowledges the generation (Control::between_state says how that went).
     // Bits 9 and 10 (version 41): the frames it makes between two, less one (0: 2x; 1: 3x, with "between2"; 2: 4x, with
     // "between2" and "between3"), each a picture as "between" is.
@@ -85,6 +85,18 @@ inline void nr_model_size(const Generation &g, uint32_t &width, uint32_t &height
     const uint32_t *part = parts[(g.before & GenerationNrSize) >> GenerationNrSizeShift];
     width = (g.result_width * part[0] / part[1] + 1) & ~1u, height = (g.result_height * part[0] / part[1] + 1) & ~1u;   // (even)
 }
+// Bit 18 (version 52, flat only): an HDR world: the result is R16G16B16A16_FLOAT and the light above white is kept in it
+// (the sun pass's picture float too, DLSS and FSR told the picture is HDR); the renderer sends it to an HDR screen.
+constexpr uint32_t GenerationHdr = 1u << 18;
+// With bit 8 too: frame generation's made frames keep that light. AMD's maker takes the float result as it is; NVIDIA's
+// keeps nothing above white in float, so it gets the result in HDR10's own form, as an HDR game's screen picture is:
+// R10G10B10A2, PQ of the light at between_pq_white nits for 1 (the helper's copy), and its made frames ("between") come out
+// so; the renderer's window pass reads them back.
+inline bool between_pq(uint32_t before) {
+    return (before & GenerationHdr) && (before & GenerationBetween) && !(before & GenerationBetweenFsr);
+}
+constexpr float between_pq_white = 203.f;
+inline uint32_t between_format(const Generation &g) { return between_pq(g.before) ? 24u /* DXGI_FORMAT_R10G10B10A2_UNORM */ : g.result_format; }
 inline uint32_t generation_upscaler(const Generation &g) { return g.before & GenerationFsr ? UpscalerFsr : UpscalerDlss; }
 // The game's sky round the eye (version 51, path tracing's, with the paint: "sky"): six faces of this many pixels square,
 // a cube's in D3D's order, in the colour's format; Slot::traced_flags' TracedSkyRound says it holds this frame's sky.
@@ -383,6 +395,9 @@ struct alignas(8) Slot {
     // Each lamp's own body (50): the number of the body in `body` that does not block its light (255: none). An effect's
     // light sits inside its caster or target, whose body would shadow everything round it (effect_lights.inl).
     uint8_t lamp_own[max_lamps];
+    // An HDR world's dials (52; read only with GenerationHdr, 1 to 3, 1: as the game draws it): `hdr_sun` the sun's or
+    // moon's share on each lit surface (its shadow as before), `hdr_sky` the open sky (where nothing was drawn).
+    float hdr_sun, hdr_sky;
     // (The renderer copies a slot only up to its last body in use: nothing follows the bodies.)
     Lamp lamp[max_lamps];
     Body body[max_bodies];
@@ -466,8 +481,8 @@ static_assert(offsetof(Slot, sr) == 312 && offsetof(Slot, sun_strength) == 344 &
               offsetof(Slot, sun_turned) == 380 && offsetof(Slot, sun_own) == 384 && offsetof(Slot, bounce) == 388 &&
               offsetof(Slot, bounce_first) == 396 && offsetof(Slot, bounce_fill) == 468 && offsetof(Slot, bounce_view) == 476 && offsetof(Slot, eye) == 480 &&
               offsetof(Slot, lamp_count) == 496 && offsetof(Slot, lamp_direct) == 504 && offsetof(Slot, ao_strength) == 512 && offsetof(Slot, shaft_strength) == 528 && offsetof(Slot, bounce_middle) == 544 && offsetof(Slot, right) == 560 && sizeof(Slot::Eye) == 296 &&
-              offsetof(Slot, lamp_kinds) == 856 && offsetof(Slot, edge) == 992 && offsetof(Slot, traced) == 1000 && offsetof(Slot, mist) == 1064 && offsetof(Slot, sky_rings) == 1080 && offsetof(Slot, halos) == 1216 && offsetof(Slot, water) == 1224 && offsetof(Slot, nr) == 1556 && offsetof(Slot, nr_colours) == 1580 && offsetof(Slot, lamp_own) == 1612 && offsetof(Slot, lamp) == 2124 &&
-              sizeof(Lamp) == 32 && offsetof(Slot, body) == 18508 && sizeof(Slot) == 21584,
+              offsetof(Slot, lamp_kinds) == 856 && offsetof(Slot, edge) == 992 && offsetof(Slot, traced) == 1000 && offsetof(Slot, mist) == 1064 && offsetof(Slot, sky_rings) == 1080 && offsetof(Slot, halos) == 1216 && offsetof(Slot, water) == 1224 && offsetof(Slot, nr) == 1556 && offsetof(Slot, nr_colours) == 1580 && offsetof(Slot, lamp_own) == 1612 && offsetof(Slot, hdr_sun) == 2124 && offsetof(Slot, lamp) == 2132 &&
+              sizeof(Lamp) == 32 && offsetof(Slot, body) == 18516 && sizeof(Slot) == 21592,
               "the slot's layout is part of the ABI");
 static_assert(offsetof(Control, sr_state) == 64 && offsetof(Control, link_serial) == 88 && offsetof(Control, generation) == 96 &&
               offsetof(Control, published) == 144, "the control block's layout is part of the ABI");

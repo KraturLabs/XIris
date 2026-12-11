@@ -205,6 +205,22 @@ namespace xi12::native
 			frame_end();
 		}
 		bool resize(UINT w, UINT h);
+		// HDR output (screen_hdr.hpp): the swap chain in HDR10 (true) or 8-bit SDR as before. set_hdr switches it once our
+		// queue is idle (frame generation's presenter stopped first by the caller); false: not switched (SDR kept, logged).
+		bool hdr = false;
+		float hdr_white = 203.f;   // paper white in nits: where the game's white goes on the screen
+		float hdr_peak = 1000.f;   // the brightest the world's light goes, in nits (the screen's)
+		// This frame's HDR world (the window pass's floats, the window's size, ready to read; {}: none) and the tint the game's
+		// copy put the window image on the frame with: present() shows the world's light wherever the frame is that copy.
+		D3D12_CPU_DESCRIPTOR_HANDLE hdr_world{};
+		float hdr_tint[3]{1.f, 1.f, 1.f};
+		bool set_hdr(bool on);
+		// The finished picture (`picture`: a view on `l`'s shader-visible heap, in PIXEL_SHADER_RESOURCE) drawn as HDR10 into
+		// the swap chain's buffer `target` (in PRESENT, left so), on `l` through the caller's own RTV descriptor `rtv`.
+		// `world` (or {}): the HDR world under it (hdr_world's view, with `tint`, else hdr_tint), its light above white where
+		// the picture is the world as the game copied it, rolled off toward hdr_peak.
+		void to_screen(ID3D12GraphicsCommandList *l, ID3D12Resource *target, D3D12_CPU_DESCRIPTOR_HANDLE rtv,
+		               D3D12_GPU_DESCRIPTOR_HANDLE picture, D3D12_GPU_DESCRIPTOR_HANDLE world = {}, const float *tint = nullptr);
 		// The swap chain made again on `onto` (a swap chain presents on the queue it was made on; frame generation's own),
 		// the same size, buffers and flags, once the game's queue is idle; nothing of the old one may be held. False: it
 		// could not be made there (then it is made again on our own queue; failing that there is none and Present reports
@@ -248,6 +264,10 @@ namespace xi12::native
 		uint64_t stats_buffer_renames = 0;   // static buffers changed after a draw from them in the same submission
 
 	private:
+		HRESULT hdr_space();   // the swap chain's colour space for `hdr`
+		ID3D12RootSignature *screen_root_ = nullptr;
+		ID3D12PipelineState *screen_pso_ = nullptr;
+		UINT screen_srv_ = UINT_MAX, screen_rtv_ = UINT_MAX;   // present()'s own view of the frame, and of the swap chain's buffer
 		void frame_end();   // after a frame's Present: its waits counted, the frame counted on, the throttle
 		ID3D12Fence *fence_ = nullptr;
 		ID3D12InfoQueue *info_ = nullptr;
@@ -415,6 +435,10 @@ namespace xi12::native
 		uint64_t material_map = 0;
 		uint8_t material_state = 0;
 		int material_grid = -1;   // one-based tile; -1 until this top mip has been identified
+		// Its average colour, plain and by alpha (texture_colour, rt_pack.hpp), kept from first use; bit 1 plain, bit 2 by
+		// alpha. Cleared wherever its CPU copy is written. A texture made later at a freed one's address is a new Image.
+		uint32_t colour[2]{};
+		uint8_t colour_known = 0;
 
 		bool create(Device *d, UINT w, UINT h, UINT levels, UINT faces, DWORD usage, D3DFORMAT fmt, D3DPOOL pool,
 			bool lockable_rt, const D3D12_CLEAR_VALUE *clear_value = nullptr);
@@ -425,8 +449,10 @@ namespace xi12::native
 		UINT real_width() const { return res_w ? res_w : width; }
 		UINT real_height() const { return res_h ? res_h : height; }
 		// Recreate only the D3D12 resource at w x h (the believed size when w,h equal width,height), keeping the image's
-		// identity and every answer the game sees. Single-level, non-lockable render targets and depths only.
-		bool reback(Device *d, UINT w, UINT h);
+		// identity and every answer the game sees. Single-level, non-lockable render targets and depths only. `as_float`:
+		// in 16-bit floats (an HDR world's world picture: what the game's effects add past white is kept), else its own.
+		bool reback(Device *d, UINT w, UINT h, bool as_float = false);
+		bool wide() const { return res && res->GetDesc().Format == DXGI_FORMAT_R16G16B16A16_FLOAT; }
 		void upload_dirty(Device *d);                // CPU copy -> GPU for dirty subresources (on the open list)
 		void readback(Device *d, UINT subresource);  // GPU -> CPU copy (waits for the GPU)
 		D3D12_CPU_DESCRIPTOR_HANDLE rtv_handle(Device *d, UINT subresource);

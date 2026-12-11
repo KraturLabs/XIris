@@ -159,7 +159,7 @@ private:
     uint32_t flames_version_=0,next_flame_=0;
     uint64_t restarts_=0;
     unsigned setup_checked_=0,setup_odd_=0;
-    // What earlier sessions learned of each zone's parts (lamp-places.txt beside the DLL): a part's data file is loaded
+    // What earlier sessions learned of each zone's parts (lamp-places.txt in xiris\cache): a part's data file is loaded
     // only at the part's line, so in a first visit its lamps are known only from there on. By the zone's own data file
     // (its name and what was read of it: `zone_key_`, 0 until that file is read whole).
     struct Learned { uint32_t shown=0; bool sheet=false,switched=false,always=false; DirectX::XMFLOAT3 at{}; float range=0,power=0,colour[3]{}; };

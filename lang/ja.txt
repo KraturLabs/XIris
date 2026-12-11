@@ -63,7 +63,7 @@ Off also turns Path Tracing off=オフにするとパストレーシングも無
 
 # ---- Tab: Display ----
 XIris Graphics=XIris グラフィック有効化
-All of XIris's improvements to the picture. Off shows the game's original look, for comparing; everything else waits while it is off, except V-Sync and Maximum LOD.=XIris のすべての画質向上機能のマスタースイッチです。オフにすると比較用に元の画面を表示します（V-Sync と最大 LOD 以外は一時停止）。
+All of XIris's improvements to the picture. Off shows the game's original look, for comparing; everything else waits while it is off, except V-Sync, HDR and Maximum LOD.=XIris のすべての画質向上機能のマスタースイッチです。オフにすると比較用に元の画面を表示します（V-Sync、HDR、最大 LOD 以外は一時停止）。
 Quality Preset=品質プリセット
 Off (Game's Lighting)=オフ（元のライティング）
 Low=低
@@ -558,6 +558,20 @@ VR only: start XIris VR to use these.=VR 専用：使用するには XIris VR �
 Ray-traced lighting and upscaling have stopped: xiris-helper.exe is not in the xiris folder beside d3d8.dll. Copy that folder there from the XIris download (or restore the file if your antivirus removed it), then press Restart Lighting & Upscaling.=レイトレース照明と超解像が停止しました：d3d8.dll 横の xiris フォルダに xiris-helper.exe が見つかりません。復元後に再起動を押してください。
 Ray-traced lighting and upscaling have stopped: xiris-helper.exe and d3d8.dll are from different XIris versions. Close the game, copy both from one download, and start it again.=レイトレース照明と超解像が停止しました：xiris-helper.exe と d3d8.dll のバージョンが一致しません。同じ配布物から両方コピーして再起動してください。
 Ray-traced lighting and upscaling have stopped. They restart by themselves within a minute.=レイトレース照明と超解像が停止しました。1 分以内に自動で再起動を試みます。
+HDR (Trial)=HDR（試験）
+Not finished. Sends the picture as HDR when Windows' HDR is on for this screen (Settings > System > Display). Menus, chat and names stay at Brightness (Paper White). XIris lighting (sun, lamps, path tracing) and the game's spells, fires and glows can shine brighter, up to Peak Brightness. Off: the picture as before.=未完成です。Windows でこの画面の HDR がオンのとき、画像を HDR で出力します（設定 > システム > ディスプレイ）。メニュー、チャット、名前は「明るさ（ペーパーホワイト）」のままです。XIris のライティング（太陽、ランプ、パストレーシング）とゲームの魔法、炎、光のエフェクトはピーク輝度まで明るく輝きます。オフ：これまでどおりの画像。
+Windows' HDR is off for this screen: the picture stays as before.=この画面では Windows の HDR がオフです。画像はこれまでどおりです。
+This screen refused HDR: the picture stays as before.=この画面は HDR を受け付けませんでした。画像はこれまでどおりです。
+Brightness (Paper White)=明るさ（ペーパーホワイト）
+Windows' Setting=Windows の設定
+How bright the whole picture is: the game's whites, menus and chat. Sunlight, the sky, lamps and spells can shine brighter, up to Peak Brightness. Windows' Setting follows the SDR content brightness slider in Windows' HDR settings instead.=画面全体の明るさです（ゲームの白、メニュー、チャット）。日光、空、ランプ、魔法はピーク輝度までさらに明るく輝きます。「Windows の設定」を選ぶと、代わりに Windows の HDR 設定にある SDR コンテンツの明るさスライダーに従います。
+Peak Brightness=ピーク輝度
+Screen's Own=画面の値
+How bright the world's brightest light may get: sunlit stone, lamps, the sun's glare. Screen's Own uses the peak your screen reports to Windows; set it lower if highlights look harsh, higher if they look clipped.=世界の最も明るい光（日の当たる石、ランプ、太陽のまぶしさ）がどこまで明るくなるかです。「画面の値」は画面が Windows に伝えるピーク輝度を使います。ハイライトがきつく見えるなら下げ、白飛びして見えるなら上げてください。
+Sunlight Brightness=日光の明るさ
+How bright sunlit and moonlit surfaces get in HDR, against the game's own. Shadows stay as they are. 100%: as the game draws it.=HDR で日光や月光の当たる面を、ゲーム本来と比べてどれだけ明るくするかです。影はそのままです。100%：ゲームの描画どおり。
+Sky Brightness=空の明るさ
+How bright the sky gets in HDR, against the game's own. 100%: as the game draws it.=HDR で空を、ゲーム本来と比べてどれだけ明るくするかです。100%：ゲームの描画どおり。
 
 # ---- the lighting choice, its tabs and sections ----
 Lighting=ライティング

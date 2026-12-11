@@ -237,7 +237,7 @@ void look_read_ini(LookOptions &o, const std::function<std::string(const char *k
         {"native.rt_sun_size", 0.1f, 2, &LookOptions::sun_size}, {"native.vr_edge", 0, 60, &LookOptions::vr_edge},
         {"native.rt_sun_rocksoft", 0, 1, &LookOptions::rock_soft}, {"native.rt_sun_plantself", 0, 1, &LookOptions::plant_self},
         {"native.rt_sun_horizon_height", 2, 30, &LookOptions::sun_horizon_height}, {"native.rt_sun_path", 0.3f, 1, &LookOptions::sun_path},
-        {"native.rt_sun_tilt", -45, 45, &LookOptions::sun_tilt}, {"native.night", 0, 1, &LookOptions::night}, {"native.mist", 0, 1, &LookOptions::mist}, {"native.sharpen", 0, 1, &LookOptions::sharpen},
+        {"native.rt_sun_tilt", -45, 45, &LookOptions::sun_tilt}, {"native.night", 0, 1, &LookOptions::night}, {"native.mist", 0, 1, &LookOptions::mist}, {"native.sharpen", 0, 1, &LookOptions::sharpen}, {"native.hdr_white", 0, 480, &LookOptions::hdr_white}, {"native.hdr_peak", 0, 10000, &LookOptions::hdr_peak}, {"native.hdr_sun", 1, 3, &LookOptions::hdr_sun}, {"native.hdr_sky", 1, 3, &LookOptions::hdr_sky},
         {"native.cel_outline", 0, 1, &LookOptions::cel_outline}, {"native.cel_width", 0.5f, 4, &LookOptions::cel_width},
         {"native.cel_detail", 0, 1, &LookOptions::cel_detail}, {"native.cel_fade", 0, 200, &LookOptions::cel_fade},
         {"native.cel_shade", 0, 1, &LookOptions::cel_shade}, {"native.cel_tones", 2, 8, &LookOptions::cel_tones},
@@ -287,7 +287,7 @@ void look_read_ini(LookOptions &o, const std::function<std::string(const char *k
     }
     // Whole numbers, 0 off and anything else on (as the renderer's other integer keys).
     static const struct { const char *key; uint32_t LookOptions::*field; } whole[] = {
-        {"native.vsync", &LookOptions::vsync}, {"native.legacy_shadows", &LookOptions::game_shadows},
+        {"native.vsync", &LookOptions::vsync}, {"native.hdr", &LookOptions::hdr}, {"native.legacy_shadows", &LookOptions::game_shadows},
         {"native.full_detail", &LookOptions::detail}, {"native.vr_spacewarp", &LookOptions::vr_spacewarp},
     };
     for (const auto &w : whole) {
@@ -397,6 +397,8 @@ bool look_apply_command(LookOptions &o, const char *line, bool rays) {
             ok = flag(word, "off", "on", next.glows);
         } else if (is(verb, "vsync")) {   // vertical sync, live (outside the master)
             ok = flag(word, "off", "on", next.vsync);
+        } else if (is(verb, "hdr")) {   // HDR output, live (outside the master)
+            ok = flag(word, "off", "on", next.hdr);
         } else if (is(verb, "spacewarp")) {   // VR: the headset program's warp of the eyes, live
             ok = flag(word, "off", "on", next.vr_spacewarp);
         } else if (is(verb, "cutscene")) {   // cutscenes played faster: off (1) or 2 to 6 times, live
@@ -605,6 +607,16 @@ bool look_apply_command(LookOptions &o, const char *line, bool rays) {
         for (uint32_t i = 0; i < sizeof views / sizeof *views; ++i)   // (look_protocol.hpp's TracedView...)
             if (is(count, views[i])) { next.traced_view = i; ok = true; }
         if (ok && next.traced_view) next.view = next.ao_view = 0;   // (one view at a time)
+    } else if (n == 3 && is(verb, "hdr") && is(word, "white")) {   // paper white: 0 (Windows' own) or 80 to 480 nits
+        float white = 0;
+        ok = number(count, 0, 480, white) && (white == 0 || white >= 80);
+        if (ok) next.hdr_white = white;
+    } else if (n == 3 && is(verb, "hdr") && is(word, "peak")) {   // the world's brightest: 0 (the screen's own) or 200 to 10000 nits
+        float peak = 0;
+        ok = number(count, 0, 10000, peak) && (peak == 0 || peak >= 200);
+        if (ok) next.hdr_peak = peak;
+    } else if (n == 3 && is(verb, "hdr") && (is(word, "sun") || is(word, "sky"))) {   // the sunlight's or the sky's dial: 1 to 3
+        ok = number(count, 1, 3, is(word, "sun") ? next.hdr_sun : next.hdr_sky);
     } else if (n == 3 && is(verb, "fps") && is(word, "background")) {   // behind other windows: off or 5 to 1000
         ok = look_parse_fps(count, 5, next.fps_background);
     } else if (n == 3 && is(verb, "dlss") && is(word, "effects")) {   // DLSS's effects mask
@@ -922,6 +934,14 @@ std::string look_describe(const LookOptions &o) {
     if (!held_on.empty()) s += " (held on for it: " + held_on + ")";
     if (!held_off.empty()) s += " (held off for it: " + held_off + ")";
     s += o.vsync ? ". Vsync on" : ". Vsync off";
+    if (o.hdr) {
+        char white[32] = "as Windows has it", peak[32] = "the screen's own", both[160];
+        if (o.hdr_white > 0) std::snprintf(white, sizeof white, "%.0f nits", o.hdr_white);
+        if (o.hdr_peak > 0) std::snprintf(peak, sizeof peak, "%.0f nits", o.hdr_peak);
+        std::snprintf(both, sizeof both, ", HDR on an HDR screen (paper white %s, peak %s, sunlight %.0f %%, sky %.0f %%)", white, peak,
+                      o.hdr_sun * 100.f, o.hdr_sky * 100.f);
+        s += both;
+    }
     char fps[96];
     if (o.fps_limit >= 20) std::snprintf(fps, sizeof fps, ", the frame rate held at %u", unsigned(o.fps_limit));
     else std::snprintf(fps, sizeof fps, "%s", o.fps_limit ? ", the frame rate held to the screen" : ", no frame limit");
@@ -1013,7 +1033,7 @@ void look_settings_init(const LookOptions &defaults, const std::wstring &command
     ready = true;
 }
 
-// The Windower panel finds the command file beside d3d8.dll by XIRIS_DIR (host.cpp); panels from 1.0.7 and before look only
+// The Windower panel finds the command file in xiris\commands by XIRIS_DIR (host.cpp); panels from 1.0.7 and before look only
 // in Windower's own folder. Where Windower runs in this game (its Hook.dll beside Windower.exe), the command file is served
 // there too. Looked for every 2 s until Windower is found or known not to be there.
 // shortcut: misses where another Hook.dll comes first or Windower.exe is renamed (KraturLabs/XIris#22); delete once
@@ -1044,8 +1064,7 @@ void find_windower() {
     if (slash == std::wstring::npos) return;
     dir.resize(slash);
     if (GetFileAttributesW((dir + L"\\Windower.exe").c_str()) == INVALID_FILE_ATTRIBUTES) return;
-    const std::wstring file = dir + L"\\look-command.txt";
-    if (_wcsicmp(file.c_str(), commands.file.c_str()) == 0) return;   // (XIris sits in Windower's folder already)
+    const std::wstring file = dir + L"\\look-command.txt";   // (never our own: that one is in xiris\commands)
     windower_commands.open(file);
     open_own(windower_game_commands, file);
     log("native: look: Windower runs in this game: its panel's command files are served in Windower's folder too");
@@ -1105,13 +1124,13 @@ std::string look_values(const LookOptions &o) {
     snprintf(effects, sizeof effects, "effect_light=%u\neffect_mine=%u\neffect_players=%u\neffect_others=%u\nability_light=%.3f\nskill_light=%.3f\n"
              "monster_light=%.3f\npet_light=%.3f\nitem_light=%.3f\ncraft_light=%.3f\n", o.effect_light, o.effect_mine, o.effect_players,
              o.effect_others, o.ability_light, o.skill_light, o.monster_light, o.pet_light, o.item_light, o.craft_light);
-    char maps[1200];   // (the held time of day and DLSS 5 added: room to spare)
-    snprintf(maps, sizeof maps, "material_maps=%.3f\nmaterial_check=%u\nfps_limit=%u\nfps_background=%u\ncutscene_speed=%u\nframegen=%u\nvr_spacewarp=%u\n"
+    char maps[1280];   // (the held time of day, DLSS 5 and HDR's dials added: room to spare)
+    snprintf(maps, sizeof maps, "material_maps=%.3f\nmaterial_check=%u\nfps_limit=%u\nfps_background=%u\ncutscene_speed=%u\nframegen=%u\nvr_spacewarp=%u\nhdr=%u\nhdr_white=%.0f\nhdr_peak=%.0f\nhdr_sun=%.2f\nhdr_sky=%.2f\n"
              "preset=%u\npreset_keys=%s\nupscaler=%u\nframegen_by=%u\ntraced_regen=%u\nsun_stage=%u\nsun_hour=%.3f\nsun_run=%u\nsun_day_minutes=%.3f\nsun_maps=%u\nlamps_flames=%u\nwater=%u\n"
              "dlss5=%u\ndlss5_amount=%.3f\ndlss5_tone=%.3f\ndlss5_detail=%.3f\ndlss5_skin=%.3f\ndlss5_look=%u\n"
              "dlss5_preset=%u\ndlss5_size=%u\ndlss5_keep=%.3f\ndlss5_colors=%.3f\ndlss5_lights=%u\ndlss5_brighten=%.3f\ndlss5_darken=%.3f\n"
              "dlss5_characters=%.3f\ndlss5_effects=%.3f\ndlss5_sky=%.3f\ndlss5_compare=%u\n",
-             o.material_maps, o.material_check, o.fps_limit, o.fps_background, o.cutscene_speed, o.framegen, o.vr_spacewarp,
+             o.material_maps, o.material_check, o.fps_limit, o.fps_background, o.cutscene_speed, o.framegen, o.vr_spacewarp, o.hdr, o.hdr_white, o.hdr_peak, o.hdr_sun, o.hdr_sky,
              look_preset_of(o), look_preset_keys(), o.upscaler, o.framegen_by, o.traced_regen, o.sun_stage, o.sun_hour, o.sun_run, o.sun_day_minutes,
              o.sun_maps, o.lamps_flames, o.water, o.dlss5, o.dlss5_amount, o.dlss5_tone, o.dlss5_detail, o.dlss5_skin, o.dlss5_look,
              look_dlss5_preset_of(o), o.dlss5_size, o.dlss5_keep, o.dlss5_colors, o.dlss5_lights, o.dlss5_brighten, o.dlss5_darken,

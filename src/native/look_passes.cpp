@@ -22,6 +22,7 @@ cbuffer C : register(b0) { float2 src_size; float2 dst_size; float sharp; float 
                            // a made frame's -share: on to the real frame); the move pass moves the depth by motion_step (the
                            // share) x the motion. history_blend: the steady pass's weight of this frame's lines (0: no history).
                            float motion_step; float history_blend;
+                           float pq;   // NVIDIA's made frames with an HDR world: their white over 10000 nits (0: none)
                            float frosted; };   // the window pass: an Invisible body's layer (body_layer) is bound
 // Frame generation's names (names_moved of them): each name's window rectangle in the names layer and where a made frame
 // moves it (xy).
@@ -43,10 +44,20 @@ float4 vs_main(uint id : SV_VertexID) : SV_Position {
 }
 // Catmull-Rom (B = 0, C = 0.5): sharp, interpolating, the usual "sharp" resize kernel.
 float cr(float x) { x = abs(x); return x < 1 ? (1.5 * x - 2.5) * x * x + 1 : x < 2 ? ((-0.5 * x + 2.5) * x - 4) * x + 2 : 0; }
+// The source as the result is: NVIDIA's made frames with an HDR world come in HDR10's form (look_protocol.hpp,
+// between_pq; the helper's look_pq.hlsl), turned back to the result's gamma-encoded light.
+float4 from_pq(float4 c) {
+    if (pq <= 0) return c;
+    const float3 p = pow(saturate(c.rgb), 1 / 78.84375);
+    const float3 l = pow(max(p - 0.8359375, 0) / (18.8515625 - 18.6875 * p), 1 / 0.1593017578125);
+    return float4(pow(l / pq, 1 / 2.2), c.a);
+}
+float4 src_at(int2 p) { return from_pq(src.Load(int3(p, 0))); }
+float4 src_near(float2 uv) { return from_pq(src.SampleLevel(lin, uv, 0)); }
 float4 resized(float2 pos) {
-    if (all(src_size == dst_size)) return src.Load(int3(pos, 0));            // 1:1: an exact copy
+    if (all(src_size == dst_size)) return src_at(int2(pos));                 // 1:1: an exact copy
     const float2 uv = pos / dst_size;
-    if (sharp == 0) return src.SampleLevel(lin, uv, 0);                      // the game's own copy is bilinear
+    if (sharp == 0) return src_near(uv);                                     // the game's own copy is bilinear
     // Widen the kernel by the ratio when shrinking, so every source pixel is weighed (no aliasing).
     const float2 ratio = max(src_size / dst_size, 1);
     const float2 p = uv * src_size - 0.5, base = floor(p);
@@ -56,17 +67,17 @@ float4 resized(float2 pos) {
     [loop] for (int x = 1 - reach.x; x <= reach.x; ++x) {
         const float2 t = base + float2(x, y), d = (t - p) / ratio;
         const float w = cr(d.x) * cr(d.y);
-        sum += w * src.Load(int3(clamp(t, 0, src_size - 1), 0));
+        sum += w * src_at(int2(clamp(t, 0, src_size - 1)));
         weight += w;
     }
-    return saturate(sum / weight);
+    return max(sum / weight, 0);   // (the caller clamps: an HDR world keeps what is above white)
 }
 // Contrast-adaptive sharpening (after AMD's FidelityFX CAS, MIT): the pixel pushed away from its four neighbours by a
 // share that shrinks where the neighbourhood is already near black or white, so edges sharpen without clipping halos.
 float3 sharpened(int2 p, float3 e) {
     const int2 hi = int2(src_size) - 1;
-    const float3 b = saturate(src.Load(int3(clamp(p + int2(0, -1), 0, hi), 0)).rgb), d = saturate(src.Load(int3(clamp(p + int2(-1, 0), 0, hi), 0)).rgb);
-    const float3 f = saturate(src.Load(int3(clamp(p + int2(1, 0), 0, hi), 0)).rgb), h = saturate(src.Load(int3(clamp(p + int2(0, 1), 0, hi), 0)).rgb);
+    const float3 b = saturate(src_at(clamp(p + int2(0, -1), 0, hi)).rgb), d = saturate(src_at(clamp(p + int2(-1, 0), 0, hi)).rgb);
+    const float3 f = saturate(src_at(clamp(p + int2(1, 0), 0, hi)).rgb), h = saturate(src_at(clamp(p + int2(0, 1), 0, hi)).rgb);
     const float3 lo = min(e, min(min(b, d), min(f, h))), top = max(e, max(max(b, d), max(f, h)));
     const float3 w = sqrt(saturate(min(lo, 1 - top) / max(top, 1e-5))) * (-1 / lerp(8.0, 5.0, sharpen));
     return saturate((e + (b + d + f + h) * w) / (1 + 4 * w));
@@ -109,16 +120,16 @@ float view_distance(float d) {
 // keeps its hue and its texture. Below the darkest tone and above the brightest nothing changes (nights stay dark,
 // lights stay bright), and the sky keeps its gradients.
 float brightness(float3 c) { return dot(saturate(c), float3(0.299, 0.587, 0.114)); }
-float3 toned(float2 pos, float3 colour) {
+float toned(float2 pos, float3 colour) {   // the factor the colour is multiplied by
     const float c = depth_at(pos);
-    if (c >= 1) return colour;
+    if (c >= 1) return 1;
     const float here = brightness(colour), nearness = max(1 - c, 1e-7), reach = 5.0 * dst_size.y / 1080.0;
     static const float2 ring[8] = { float2(1, 0), float2(0.7071, 0.7071), float2(0, 1), float2(-0.7071, 0.7071),
                                     float2(-1, 0), float2(-0.7071, -0.7071), float2(0, -1), float2(0.7071, -0.7071) };
     float sum = here, weight = 1;
     for (int k = 0; k < 16; ++k) {
         const float2 p = clamp(pos + ring[k & 7] * (k < 8 ? reach : 0.5 * reach), 0.5, dst_size - 0.5);
-        const float l = brightness(src.SampleLevel(lin, p / dst_size, 0).rgb);
+        const float l = brightness(src_near(p / dst_size).rgb);
         const float same = saturate(1 - 8 * abs(depth_at(p) - c) / nearness), apart = (l - here) / 0.1;
         const float w = same / (1 + apart * apart);
         sum += l * w; weight += w;
@@ -129,7 +140,7 @@ float3 toned(float2 pos, float3 colour) {
         const float u = t - 0.5, f = floor(u);
         tone = (f + 0.5 + smoothstep(0.42, 0.58, u - f)) / bands;
     }
-    return saturate(colour * lerp(1.0, clamp(tone / max(smooth, 1e-3), 0.25, 4.0), cel));
+    return lerp(1.0, clamp(tone / max(smooth, 1e-3), 0.25, 4.0), cel);
 }
 // One direction: x, a break in depth with this pixel on its far side (the line lies on the background, around the nearer
 // shape); y, a fold in one surface (a ledge, a plate's edge, a crest in the ground).
@@ -256,25 +267,33 @@ float ps_steady(float4 pos : SV_Position) : SV_Target {
     const float blend = lerp(history_blend, 1, saturate(length(step) / 8));
     return lerp(clamp(ink_before_at(from), lo, top), ink, blend);
 }
-)" R"(
-float4 ps_window(float4 pos : SV_Position) : SV_Target {
+)" R"(   // (another literal: the compiler's limit for one)
+// world: an HDR world's light (the helper's float result, above white kept), taken through the same multiplies as the
+// picture up to the game's interface (none in it: the screen pass shows it where the finished frame is that light as the
+// game copied it, a made frame's as its real frame's); the picture itself is the same as without it.
+float4 window_colour(float4 pos, out float3 world) {
     float4 c = resized(pos.xy);
-    if (sharpen > 0 && all(src_size == dst_size)) c.rgb = sharpened(int2(pos.xy), saturate(c.rgb));   // (1:1: DLSS's output)
-    if (cel > 0) c.rgb = toned(pos.xy, c.rgb);
-    if (outline > 0) c.rgb *= 1 - ink_picture.Load(int3(pos.xy, 0));
+    float3 above = max(c.rgb - 1, 0);
+    c = saturate(c);
+    if (sharpen > 0 && all(src_size == dst_size)) c.rgb = sharpened(int2(pos.xy), c.rgb);   // (1:1: DLSS's output)
+    if (cel > 0) { const float f = toned(pos.xy, c.rgb); c.rgb = saturate(c.rgb * f); above *= f; }
+    if (outline > 0) { const float f = 1 - ink_picture.Load(int3(pos.xy, 0)); c.rgb *= f; above *= f; }
     if (frosted != 0) {   // an Invisible body over the picture, what shows through it frosted (issue 98)
         const float4 b = body_layer.Load(int3(pos.xy, 0));
         if (b.a > 0) {
             // Twelve taps on two rings, about 6 pixels across at 1080 lines: a hard shadow's edge behind the body goes soft.
             // The world picture holds no body, so only what is behind it is blurred. The body's own alpha is about 0.38;
-            // its outline's thinner pixels take less of the blur.
+            // its outline's thinner pixels take less of the blur. (An HDR world's light above white is blurred alike.)
             const float2 uv = pos.xy / dst_size, step = 3 * dst_size.y / 1080 / dst_size;
-            float3 sum = c.rgb;
+            float3 sum = c.rgb, sum_above = above;
             [unroll] for (int k = 0; k < 12; ++k) {
                 const float a = k * 0.5236 + (k & 1) * 0.2618, r = k < 6 ? 1.0 : 2.0;
-                sum += src.SampleLevel(lin, uv + r * step * float2(cos(a), sin(a)), 0).rgb;
+                const float3 t = src.SampleLevel(lin, uv + r * step * float2(cos(a), sin(a)), 0).rgb;
+                sum += saturate(t); sum_above += max(t - 1, 0);
             }
-            c.rgb = lerp(c.rgb, sum / 13, saturate(b.a * 4));
+            const float blur = saturate(b.a * 4);
+            c.rgb = lerp(c.rgb, sum / 13, blur);
+            above = lerp(above, sum_above / 13, blur) * (1 - b.a);
             c = float4(c.rgb * (1 - b.a) + b.rgb, c.a * (1 - b.a) + b.a);
         }
     }
@@ -297,14 +316,26 @@ float4 ps_window(float4 pos : SV_Position) : SV_Target {
             if (!found && owner(pos.xy, count) < 0) n = layer.Load(int3(pos.xy, 0));
         } else n = layer.Load(int3(pos.xy, 0));
         c = float4(c.rgb * (1 - n.a) + n.rgb, c.a * (1 - n.a) + n.a);
+        above *= 1 - n.a;
     }
     c.rgb = saturate(c.rgb * tint);
+    world = c.rgb + above * tint;
     if (layers != 0) {   // the game's interface over this picture as it went over the real frame's (every blend linear in it)
         const int3 p = int3(pos.xy, 0);
-        const float3 b = on_black.Load(p).rgb;
-        c.rgb = saturate(b + (on_white.Load(p).rgb - b) * c.rgb);
+        const float3 b = on_black.Load(p).rgb, w = on_white.Load(p).rgb;
+        c.rgb = saturate(b + (w - b) * c.rgb);
     }
     return c;
+}
+float4 ps_window(float4 pos : SV_Position) : SV_Target { float3 world; return window_colour(pos, world); }
+// With an HDR world: the picture, and the world's own light beside it.
+struct Both { float4 picture : SV_Target0; float4 world : SV_Target1; };
+Both ps_window_hdr(float4 pos : SV_Position) {
+    Both o;
+    float3 world;
+    o.picture = window_colour(pos, world);
+    o.world = float4(world, 1);
+    return o;
 }
 // DLSS's effects mask: where the finished world picture (src) differs from the picture before the game's first effect
 // (layer), by its largest channel less a step of 8 bits, times the gain (`sharp`). None where nothing wrote the depth
@@ -434,7 +465,7 @@ bool LookPasses::init(Renderer &r) {
     params[3].Descriptor = {1, 0};
     params[3].ShaderVisibility = D3D12_SHADER_VISIBILITY_PIXEL;
     D3D12_ROOT_SIGNATURE_DESC desc{4, params, 0, nullptr, D3D12_ROOT_SIGNATURE_FLAG_NONE};
-    ComPtr<ID3DBlob> blob, error, vs, ps_window, ps_depth, ps_mask, ps_interface, ps_ink, ps_steady, cs_clear, cs_move, cs_fill;
+    ComPtr<ID3DBlob> blob, error, vs, ps_window, ps_window_hdr, ps_depth, ps_mask, ps_interface, ps_ink, ps_steady, cs_clear, cs_move, cs_fill;
     if (FAILED(D3D12SerializeRootSignature(&desc, D3D_ROOT_SIGNATURE_VERSION_1, &blob, &error)) ||
         FAILED(r.dev->CreateRootSignature(0, blob->GetBufferPointer(), blob->GetBufferSize(), IID_PPV_ARGS(&root_)))) {
         log("native: look passes root signature failed");
@@ -462,6 +493,16 @@ bool LookPasses::init(Renderer &r) {
     p.NumRenderTargets = 1;
     p.RTVFormats[0] = DXGI_FORMAT_B8G8R8A8_UNORM;   // W is the game's A8R8G8B8
     if (FAILED(r.dev->CreateGraphicsPipelineState(&p, IID_PPV_ARGS(&window_pso_)))) { log("native: look window pass failed"); return false; }
+    if (compile("ps_window_hdr", "ps_5_0", ps_window_hdr)) {   // with an HDR world: its light beside the picture
+        p.PS = {ps_window_hdr->GetBufferPointer(), ps_window_hdr->GetBufferSize()};
+        p.BlendState.RenderTarget[1].RenderTargetWriteMask = D3D12_COLOR_WRITE_ENABLE_ALL;
+        p.NumRenderTargets = 2;
+        p.RTVFormats[1] = DXGI_FORMAT_R16G16B16A16_FLOAT;
+        if (FAILED(r.dev->CreateGraphicsPipelineState(&p, IID_PPV_ARGS(&window_hdr_pso_)))) log("native: the HDR world's window pass failed; the world at white");
+        p.BlendState.RenderTarget[1].RenderTargetWriteMask = 0;
+        p.NumRenderTargets = 1;
+        p.RTVFormats[1] = DXGI_FORMAT_UNKNOWN;
+    }
     p.PS = {ps_interface->GetBufferPointer(), ps_interface->GetBufferSize()};
     if (FAILED(r.dev->CreateGraphicsPipelineState(&p, IID_PPV_ARGS(&interface_pso_)))) log("native: frame generation's interface pass failed; no made frames");
     p.PS = {ps_mask->GetBufferPointer(), ps_mask->GetBufferSize()};
@@ -566,7 +607,7 @@ bool LookPasses::lay_interface(D3D12_CPU_DESCRIPTOR_HANDLE target, UINT width, U
 void LookPasses::window(D3D12_CPU_DESCRIPTOR_HANDLE target, UINT width, UINT height, D3D12_CPU_DESCRIPTOR_HANDLE world,
                         UINT world_width, UINT world_height, const D3D12_CPU_DESCRIPTOR_HANDLE *names, bool sharp, const float *tint,
                         float sharpen, const D3D12_CPU_DESCRIPTOR_HANDLE *layers, const MovedNames *moved, const Outline *outline,
-                        const D3D12_CPU_DESCRIPTOR_HANDLE *body) {
+                        const D3D12_CPU_DESCRIPTOR_HANDLE *body, Picture *hdr, float pq) {
     const bool move = names && moved && moved->count;
     float c[kConstants]{float(world_width), float(world_height), float(width), float(height), sharp ? 1.f : 0.f, names ? 1.f : 0.f,
                       sharpen, layers ? 1.f : 0.f, tint ? tint[0] : 1.f, tint ? tint[1] : 1.f, tint ? tint[2] : 1.f,
@@ -577,18 +618,28 @@ void LookPasses::window(D3D12_CPU_DESCRIPTOR_HANDLE target, UINT width, UINT hei
                       outline ? outline->cel : 0.f,
                       outline ? outline->depth_map[0] : 0.f, outline ? outline->depth_map[1] : 0.f, outline ? outline->depth_map[2] : 0.f,
                       outline ? outline->cel_bands : 0.f};
-    c[26] = body ? 1.f : 0.f;   // (frosted)
+    c[27] = body ? 1.f : 0.f;   // (frosted)
     // Cel Shading's pictures are dropped when it is off (at 5120 x 2160 with frame generation they come to about 130 MB).
     if (!outline || outline->strength <= 0.f)
         for (Picture *p : {&ink_, &steady_[0], &steady_[1]}) drop(*p);
     if (!outline) for (Picture *p : {&shapes_, &moved_depth_, &moved_kind_}) drop(*p);
     D3D12_CPU_DESCRIPTOR_HANDLE ink{};
     if (outline && outline->strength > 0.f && !lines(*outline, width, height, c, ink)) c[12] = 0;   // (no lines this frame)
-    r_->list->OMSetRenderTargets(1, &target, FALSE, nullptr);
+    c[26] = pq;
+    if (hdr && !(window_hdr_pso_ && make(*hdr, width, height, DXGI_FORMAT_R16G16B16A16_FLOAT, false))) hdr = nullptr;
+    if (hdr) r_->transition(hdr->res.Get(), hdr->state, D3D12_RESOURCE_STATE_RENDER_TARGET);
+    const D3D12_CPU_DESCRIPTOR_HANDLE targets[2]{target, hdr ? r_->rtv_cpu.at(hdr->view) : target};
+    r_->list->OMSetRenderTargets(hdr ? 2 : 1, targets, FALSE, nullptr);
     bind(width, height, world, names ? *names : r_->null_srv_2d, c, layers, move ? moved : nullptr, outline ? &outline->depth : nullptr,
          outline && outline->has_kind ? &outline->kind : nullptr, nullptr, ink.ptr ? &ink : nullptr, nullptr, body);
-    r_->list->SetPipelineState(window_pso_.Get());
+    r_->list->SetPipelineState(hdr ? window_hdr_pso_.Get() : window_pso_.Get());
     r_->list->DrawInstanced(3, 1, 0, 0);
+}
+
+D3D12_CPU_DESCRIPTOR_HANDLE LookPasses::read(Picture &p) {
+    if (!p.res) return {};
+    r_->transition(p.res.Get(), p.state, D3D12_RESOURCE_STATE_PIXEL_SHADER_RESOURCE);
+    return r_->srv_cpu.at(p.srv);
 }
 
 bool LookPasses::make(Picture &p, UINT w, UINT h, DXGI_FORMAT format, bool writes) {
@@ -601,7 +652,7 @@ bool LookPasses::make(Picture &p, UINT w, UINT h, DXGI_FORMAT format, bool write
     d.Flags = writes ? D3D12_RESOURCE_FLAG_ALLOW_UNORDERED_ACCESS : D3D12_RESOURCE_FLAG_ALLOW_RENDER_TARGET;
     p.state = writes ? D3D12_RESOURCE_STATE_UNORDERED_ACCESS : D3D12_RESOURCE_STATE_RENDER_TARGET;
     if (FAILED(r_->dev->CreateCommittedResource(&heap, D3D12_HEAP_FLAG_NONE, &d, p.state, nullptr, IID_PPV_ARGS(&p.res)))) {
-        log("native: Cel Shading's picture %ux%u (format %d) could not be made", w, h, int(format));
+        log("native: a look picture %ux%u (format %d) could not be made", w, h, int(format));
         p = {};
         return false;
     }
