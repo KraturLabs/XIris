@@ -12,12 +12,7 @@ NVSDK_NGX_Parameter *P(void *p) { return static_cast<NVSDK_NGX_Parameter *>(p); 
 
 bool Fg::fail(const char *what, unsigned result) {
     result_ = result;
-    snprintf(why_text_, sizeof why_text_, "%s (0x%08X)", what, result);
-    if (FILE *log = ngx_log()) {
-        fprintf(log, "fg: %s\n", why_text_);
-        fflush(log);
-    }
-    return false;
+    return ngx_failed("fg", what, result, why_text_);
 }
 
 bool Fg::start(Ngx &ngx) {
@@ -39,11 +34,9 @@ bool Fg::start(Ngx &ngx) {
     }
     if (!available)
         return fail("NGX says frame generation is not available (is nvngx_dlssg.dll beside nvngx_dlss.dll?)", unsigned(init_result));
-    NVSDK_NGX_Parameter *params = nullptr;
-    const NVSDK_NGX_Result r = NVSDK_NGX_D3D12_AllocateParameters(&params);
-    if (NVSDK_NGX_FAILED(r))
-        return fail("NGX gave no parameter block", unsigned(r));
-    params_ = params;
+    unsigned r = 0;
+    if (!ngx_params(params_, r))
+        return fail("NGX gave no parameter block", r);
     return true;
 }
 
@@ -129,9 +122,7 @@ void Fg::release() {
 
 void Fg::shutdown() {
     release();
-    if (params_)
-        NVSDK_NGX_D3D12_DestroyParameters(P(params_));
-    params_ = nullptr;
+    ngx_params_free(params_);
     ngx_ = nullptr;
 }
 }
