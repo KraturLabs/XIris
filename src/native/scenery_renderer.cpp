@@ -1155,7 +1155,7 @@ bool SceneryRenderer::render(const SceneRegistry &scene,const SceneryTarget &tar
                 // keeps its brightness.
                 float *zone_light=c.shadow_flags.y<.5f ? nullptr : c.shadow_flags.z>.5f ? &c.diffuse.x : !s.bump && c.shadow_flags.w>.5f ? &c.diffuse2.x : nullptr;
                 // The zone's light as we shade with it (sun_shape): faded at the horizon, and toward our ray where the
-                // crawl's try-outs move it (the piece's own rounded light then follows the ray the helper traces).
+                // path's shape moves it (the piece's own rounded light then follows the ray the helper traces).
                 const XMVECTOR travels=sun_ray_set_ ? XMVectorSet(sun_ray_[0],sun_ray_[1],sun_ray_[2],0) : XMVectorSet(light->light.Direction.x,light->light.Direction.y,light->light.Direction.z,0);
                 if(zone_light) {
                     zone_light[0]*=sun_fade_; zone_light[1]*=sun_fade_; zone_light[2]*=sun_fade_;
