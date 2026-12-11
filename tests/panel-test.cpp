@@ -237,6 +237,52 @@ int main() {
         CHECK(find(rows("shadows", moved), "sun_darkness").reset && !find(rows("shadows", v), "sun_darkness").reset);
         CHECK(!find(rows("top", moved), "preset").reset && !find(rows("checks", moved), "view").reset);
         CHECK(changed({ { "panel_size", "150" } }, "panel_size") && !changed({ { "panel_size", "100" } }, "panel_size"));
+        // A row with settings under it (every depth, greyed ones too): its mark shows while one of them is away from its
+        // default, the row itself at its default too, and its reset sets each of them back to its own default and nothing
+        // else: not the switch (one click from its default), not a setting outside it. HDR off, two of its four changed:
+        using Defaults = std::vector<std::pair<std::string, std::string>>;
+        {
+            Values hdr = v;
+            hdr["hdr"] = "0", hdr["hdr_white"] = "300", hdr["default_hdr_white"] = "0", hdr["hdr_sky"] = "2.00", hdr["default_hdr_sky"] = "1.00";
+            hdr["sharpen"] = "0.300", hdr["default_sharpen"] = "0.100";   // (outside it)
+            const Row h = find(rows("experimental", hdr), "hdr");
+            CHECK(h.reset && h.resets == (std::vector<std::string>{ "hdr_white", "hdr_peak", "hdr_sun", "hdr_sky" }) && find(rows("experimental", hdr), "hdr_white").off);
+            CHECK(section_defaults(h, hdr) == (Defaults{ { "hdr_white", "0" }, { "hdr_sky", "1.00" } }));
+            CHECK(!find(rows("experimental", v), "hdr").reset && find(rows("experimental", hdr), "hdr_sun").resets.empty());
+            hdr = v, hdr["hdr"] = "1", hdr["default_hdr"] = "0";   // (the switch alone: nothing under it to put back)
+            CHECK(!find(rows("experimental", hdr), "hdr").reset);
+        }
+        // DLSS 5 holds a preset that moves others: Balanced picked (Light and Color, Detail, Mixing, Keep), Keep moved after.
+        // The preset is not sent, so the order of the rows makes no difference and it follows the dials back to its own
+        // default; XIris's Mixing, under it, puts back its own tools only; the compare view is a check.
+        {
+            Values d = v;
+            d["dlss5"] = "1", d["dlss5_preset"] = "2", d["default_dlss5_preset"] = "5", d["dlss5_mix"] = "1", d["default_dlss5_mix"] = "0";
+            d["dlss5_tone"] = "0.300", d["default_dlss5_tone"] = "1.000", d["dlss5_keep"] = "0.200", d["default_dlss5_keep"] = "0.500";
+            d["dlss5_compare"] = "1", d["default_dlss5_compare"] = "0", d["hdr_sky"] = "2.00", d["default_hdr_sky"] = "1.00";
+            const std::vector<Row> list = rows("experimental", d);
+            const Row r = find(list, "dlss5"), mix = find(list, "dlss5_mix");
+            CHECK(r.reset && r.resets.front() == "dlss5_preset" && std::count(r.resets.begin(), r.resets.end(), "dlss5_compare") == 0);
+            CHECK(section_defaults(r, d) == (Defaults{ { "dlss5_tone", "1.000" }, { "dlss5_mix", "0" }, { "dlss5_keep", "0.500" } }));
+            CHECK(mix.reset && section_defaults(mix, d) == (Defaults{ { "dlss5_keep", "0.500" } }));
+        }
+        // A slider puts itself back too (hard to put back by hand); a switch that holds its whole section (Cel Shading) puts
+        // back the rows beside it; Effect Lighting those in its own window.
+        {
+            Values s = pt;
+            s["traced_shine"] = "0.500", s["default_traced_shine"] = "0.300";
+            const Row shine = find(rows("surfaces", s), "traced_shine");
+            CHECK(shine.reset && shine.resets == (std::vector<std::string>{ "traced_rough", "traced_surfaces", "traced_shine" }));
+            CHECK(section_defaults(shine, s) == (Defaults{ { "traced_shine", "0.300" } }));
+            Values cel = v;
+            cel["cel_tones"] = "3.000", cel["default_cel_tones"] = "4.000";
+            const Row c = find(rows("effects", cel), "cel");
+            CHECK(c.reset && c.resets.size() == 6 && section_defaults(c, cel) == (Defaults{ { "cel_tones", "4.000" } }));
+            Values fx = v;
+            fx["effect_light"] = "1", fx["spell_most"] = "128", fx["default_spell_most"] = "256";
+            const Row e = find(rows("light", fx), "effect_light");
+            CHECK(e.reset && section_defaults(e, fx) == (Defaults{ { "spell_most", "256" } }));
+        }
         // Cave Brightness on the brightness tab, with a line saying what XIris takes the zone to be; path tracing runs in
         // caves too, so its Character Brightness is never greyed for one. The old indoor switch and sliders are gone.
         Values cave = v;

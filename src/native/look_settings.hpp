@@ -102,7 +102,7 @@ struct LookOptions {
     // them in place of the game's flat ambient light. Only where the zone's light is the sun or moon. Off is exactly the
     // picture before it. The dials: `bounce_strength` scales the meters' light in the picture (0 to 3); `bounce_sky` the
     // open sky's light, the game's ambient colour times it (0 to 3); `bounce_back` how much of the further bounces is
-    // kept (0: one bounce; 1: all); `bounce_colour` 0 grey to 1 the full colour of what the light bounced off;
+    // kept (0: one bounce; 1: all; under path tracing, after its last traced bounce); `bounce_colour` 0 grey to 1 the full colour of what the light bounced off;
     // `bounce_floor` the least light anywhere, as a share of the game's flat ambient, so dark places stay readable (0 to
     // 1; never added on top: a place the meters light better keeps their light alone).
     uint32_t sun_bounce = 0;
@@ -127,7 +127,7 @@ struct LookOptions {
     // characters.
     float cave_light = 1.f;
     // The least light in our own light ("Minimum brightness", the players' choice), with the game's
-    // light made ours: no place, scenery or character, gets less of the light from all around than this many times (0 to 3)
+    // light made ours: no place, scenery or character, gets less of the light from all around, before AO, than this many times (0 to 3)
     // the zone's own ambient colour (the colour the sky light uses), the meters' light or not. 0: as before. (Up to 3: at 1
     // it barely lifts a closed-in dungeon, whose meters' light is above the zone's flat colour nearly everywhere.)
     float min_light = 0.f;
@@ -252,7 +252,7 @@ struct LookOptions {
     // figure in one colour and no effects, as before.
     uint32_t traced_screen = 1;
     // Water that mirrors, with path tracing: the sky, the shore and the buildings, more the flatter you look across it.
-    // The water itself stays the game's. Only where a zone's scenery holds the game's own water planes (models named
+    // The water itself stays the game's. Without Water (Trial), only where a zone's scenery holds the game's own water planes (models named
     // "water...": Bastok Markets); where the water is the game's effect alone (Windurst Waters) there is no mirror yet.
     // 0 none (the start), to 1.
     float traced_water = 0.f;
@@ -267,7 +267,7 @@ struct LookOptions {
     // Effect Lighting: light from the game's effects, with lamps as our own lights (effect_lights.inl): a spell, an
     // ability, a weapon skill, a monster's or a pet's move, an item, a synthesis, a glowing weapon lights what is around it,
     // with shadows, in the frame it shows. `effect_light` the switch; each group's strength (0: none; to 3; effect_kinds.hpp):
-    // `spell_light` spells (with casting circles and cures' sparkles), `ability_light` job abilities (Dancer's and Rune
+    // `spell_light` spells (with casting circles), `ability_light` job abilities (Dancer's and Rune
     // Fencer's too), `skill_light` weapon skills, `monster_light` monsters' moves, `pet_light` pets', avatars' and trusts',
     // `item_light` items, `craft_light` synthesis, `weapon_light` the glow a level-119 Relic, Mythic or Empyrean weapon puts
     // round its wielder (each character's its own light; issue 135). Whose light: `effect_mine` yours, `effect_players`
@@ -284,7 +284,7 @@ struct LookOptions {
     float shaft_strength = 0.5f;
     // Far glow cards: the game draws its glows as cards kept flat to the
     // screen, and a big one standing in the scenery swings through it as the camera tips. `glows_still`: a big card
-    // that stands still in the world is turned toward the character instead, at the lean it has from the usual camera
+    // that stands still in the world is turned toward the character (else the eye) instead, at the lean it has from the usual camera
     // height, so it holds still;
     // `glows` off: such cards are not drawn. Both need only the look; small glows (flames, sparks, spells) are the game's.
     uint32_t glows = 1, glows_still = 1;
