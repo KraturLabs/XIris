@@ -2312,8 +2312,9 @@ void helper_after_hand_off(const look::Slot &slot) {
     if (r_.frame_times) { r_.gpu_mark_first(FrameTimes::HandoffEnd); r_.frame_times->handoff(slot.n); }
 }
 
-// At the cut, after the motion picture, before W: the gate, then list A (the world picture, motion and depth into the
-// shared textures), the hand-off, and list B begins. W is then made from the helper's result.
+// At the cut, after the motion picture, before W: the gate, then list A (the world picture into the shared colour; motion
+// and depth are in the shared pair already, drawn in place), the hand-off, and list B begins. W is then made from the
+// helper's result.
 // DLSS's effects mask (look_protocol.hpp version 32, flat): at the game's first effect draw into the world picture this
 // frame (effect_scope_, the game's effect dispatch), the picture as it is then is copied into the helper's colour (it is
 // overwritten at the hand-off; the queue waits for the helper's last job before anything after it); at the hand-off, where
@@ -2525,7 +2526,10 @@ void helper_round_trip() {
     else if (motion_view_srv_.ptr) why="a check view is shown (it replaces the picture)";
     else if (!helper_source(d)) why="the world picture's format is not one the helper takes";
     else if (helper_tex_.generation && (helper_size_[0]!=w || helper_size_[1]!=h || helper_format_!=d.Format)) why="the helper is opening new pictures";
-    else if (helper_usable(why)) {
+    else if (!helper_usable(why)) {}
+    // (The helper opened these pictures after this frame's motion was drawn into our own: its first frame is the next.)
+    else if (motion_made_frame_==r_.frame && !motion_.in_place()) why="the helper is opening new pictures";
+    else {
         flush_ui();
         r_.ensure_open();
         if (r_.frame_times) r_.frame_times->gpu_mark(r_.list,FrameTimes::HandoffBegin);
@@ -2537,7 +2541,7 @@ void helper_round_trip() {
         r_.list->CopyResource(helper_tex_.colour.Get(),world_picture_->res);
         r_.transition(helper_tex_.colour.Get(),colour,D3D12_RESOURCE_STATE_COMMON);
         look::Slot slot{};
-        slot.motion_valid=motion_made_frame_==r_.frame && motion_.copy_out(helper_tex_.motion.Get(),helper_tex_.depth.Get(),w,h);
+        slot.motion_valid=motion_.hand_over() && motion_made_frame_==r_.frame;   // (drawn in place: motion_frame)
         // the sun check view. The helper draws the sun pass's classes where the pass runs, and keeps DLSS off
         // them (and starts it afresh after); this slot asks for it as usual.
         // With our own sun light also the sun-only (2) and no-sun (3) views, the same way (below, once it is known to draw).

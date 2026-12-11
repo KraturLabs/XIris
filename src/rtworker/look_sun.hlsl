@@ -251,7 +251,8 @@ bool in_picture(uint2 px) { return px.x < uint(size.x) && px.y < uint(size.y); }
 
 // The game's cut-out rule (scenery_renderer.cpp): round(saturate(4 x vertex alpha x texel alpha) x 255) above 96, on
 // triangle `primitive_index` of part `part` of the shape whose views start at `first`, at `bary`. `footprint`: the
-// receiving pixel's width across the light in the shape's own units, which picks the texture's level.
+// receiving pixel's width across the light in the shape's own units, which picks the texture's level. (The light meters
+// keep a quarter of a unit and half the fade on purpose: no pixel, and what they meet is kept: look_bounce.hlsl.)
 bool casts(uint first, uint part, uint primitive_index, float2 bary, float footprint) {
     const ByteAddressBuffer b = shapes[NonUniformResourceIndex(first)];
     const uint4 r = b.Load4(part * 32);   // its record: vertices, indices, stride, texture

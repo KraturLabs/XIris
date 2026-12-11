@@ -409,7 +409,7 @@ static HRESULT make_set(ID3D12Device *dev, const wchar_t *mapping, const look::G
     named(L"colour");
     HRESULT hr = make_shared(dev, DXGI_FORMAT(g.colour_format), g.render_width, g.render_height, D3D12_RESOURCE_FLAG_NONE,
                              name, t.colour, handles[0]);
-    // Motion and depth: render targets too, VR's eyes' motion passes drawing them in place (LookMotion::size).
+    // Motion and depth: render targets too, the motion passes (flat's and VR's eyes') drawing them in place (LookMotion::size).
     if (SUCCEEDED(hr)) {
         named(L"motion");
         hr = make_shared(dev, DXGI_FORMAT_R16G16_FLOAT, g.render_width, g.render_height, D3D12_RESOURCE_FLAG_ALLOW_RENDER_TARGET, name,
