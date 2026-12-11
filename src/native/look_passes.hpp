@@ -81,7 +81,7 @@ private:
     bool lines(const Outline &o, UINT w, UINT h, const float *constants, D3D12_CPU_DESCRIPTOR_HANDLE &out);
     Renderer *r_ = nullptr;
     Microsoft::WRL::ComPtr<ID3D12RootSignature> root_, move_root_;
-    Microsoft::WRL::ComPtr<ID3D12PipelineState> window_pso_, window_hdr_pso_, across_pso_, depth_pso_, mask_pso_, interface_pso_, ink_pso_,
+    Microsoft::WRL::ComPtr<ID3D12PipelineState> window_pso_, same_pso_, window_hdr_pso_, across_pso_, depth_pso_, mask_pso_, interface_pso_, ink_pso_,
         steady_pso_, clear_pso_, move_pso_, fill_pso_;
     Picture ink_, steady_[2], shapes_, moved_depth_, moved_kind_;   // Cel Shading's
     Picture across_;                           // the sharp shrink's rows (window, two_pass)

@@ -44,8 +44,9 @@ SamplerState lin : register(s0);
 float cr(float x) { x = abs(x); return x < 1 ? (1.5 * x - 2.5) * x * x + 1 : x < 2 ? ((-0.5 * x + 2.5) * x - 4) * x + 2 : 0; }
 // The source as the result is: NVIDIA's made frames with an HDR world come in HDR10's form (look_protocol.hpp,
 // between_pq; the helper's look_pq.hlsl), turned back to the result's gamma-encoded light.
+static bool one_to_one = false;
 float4 from_pq(float4 c) {
-    if (pq <= 0) return c;
+    if (one_to_one || pq <= 0) return c;
     const float3 p = pow(saturate(c.rgb), 1 / 78.84375);
     const float3 l = pow(max(p - 0.8359375, 0) / (18.8515625 - 18.6875 * p), 1 / 0.1593017578125);
     return float4(pow(l / pq, 1 / 2.2), c.a);
@@ -53,7 +54,7 @@ float4 from_pq(float4 c) {
 float4 src_at(int2 p) { return from_pq(src.Load(int3(p, 0))); }
 float4 src_near(float2 uv) { return from_pq(src.SampleLevel(lin, uv, 0)); }
 float4 resized(float2 pos) {
-    if (all(src_size == dst_size)) return src_at(int2(pos));                 // 1:1: an exact copy
+    if (one_to_one || all(src_size == dst_size)) return src_at(int2(pos));                 // 1:1: an exact copy
     const float2 uv = pos / dst_size;
     if (sharp == 0) return src_near(uv);                                     // the game's own copy is bilinear
     // Widen the kernel by the ratio when shrinking, so every source pixel is weighed (no aliasing).
@@ -295,9 +296,9 @@ float4 window_colour(float4 pos, out float3 world) {
     float3 above = max(c.rgb - 1, 0);
     c = saturate(c);
     if (sharpen > 0 && all(src_size == dst_size)) c.rgb = sharpened(int2(pos.xy), c.rgb);   // (1:1: DLSS's output)
-    if (cel > 0) { const float f = toned(pos.xy, c.rgb); c.rgb = saturate(c.rgb * f); above *= f; }
-    if (outline > 0) { const float f = 1 - ink_picture.Load(int3(pos.xy, 0)); c.rgb *= f; above *= f; }
-    if (frosted != 0) {   // an Invisible body over the picture, what shows through it frosted (issue 98)
+    if (!one_to_one && cel > 0) { const float f = toned(pos.xy, c.rgb); c.rgb = saturate(c.rgb * f); above *= f; }
+    if (!one_to_one && outline > 0) { const float f = 1 - ink_picture.Load(int3(pos.xy, 0)); c.rgb *= f; above *= f; }
+    if (!one_to_one && frosted != 0) {   // an Invisible body over the picture, what shows through it frosted (issue 98)
         const float4 b = body_layer.Load(int3(pos.xy, 0));
         if (b.a > 0) {
             // Twelve taps on two rings, about 6 pixels across at 1080 lines: a hard shadow's edge behind the body goes soft.
@@ -347,6 +348,12 @@ float4 window_colour(float4 pos, out float3 world) {
     return c;
 }
 float4 ps_window(float4 pos : SV_Position) : SV_Target { float3 world; return window_colour(pos, world); }
+// Ordinary 1:1 SDR frames need neither the resize kernel nor HDR conversion or the extra effect layers.
+float4 ps_same(float4 pos : SV_Position) : SV_Target {
+    one_to_one = true;
+    float3 world;
+    return window_colour(pos, world);
+}
 // With an HDR world: the picture, and the world's own light beside it.
 struct Both { float4 picture : SV_Target0; float4 world : SV_Target1; };
 Both ps_window_hdr(float4 pos : SV_Position) {
@@ -484,7 +491,7 @@ bool LookPasses::init(Renderer &r) {
     params[3].Descriptor = {1, 0};
     params[3].ShaderVisibility = D3D12_SHADER_VISIBILITY_PIXEL;
     D3D12_ROOT_SIGNATURE_DESC desc{4, params, 0, nullptr, D3D12_ROOT_SIGNATURE_FLAG_NONE};
-    ComPtr<ID3DBlob> blob, error, vs, ps_window, ps_window_hdr, ps_across, ps_depth, ps_mask, ps_interface, ps_ink, ps_steady, cs_clear,
+    ComPtr<ID3DBlob> blob, error, vs, ps_window, ps_same, ps_window_hdr, ps_across, ps_depth, ps_mask, ps_interface, ps_ink, ps_steady, cs_clear,
         cs_move, cs_fill;
     if (FAILED(D3D12SerializeRootSignature(&desc, D3D_ROOT_SIGNATURE_VERSION_1, &blob, &error)) ||
         FAILED(r.dev->CreateRootSignature(0, blob->GetBufferPointer(), blob->GetBufferSize(), IID_PPV_ARGS(&root_)))) {
@@ -513,6 +520,10 @@ bool LookPasses::init(Renderer &r) {
     p.NumRenderTargets = 1;
     p.RTVFormats[0] = DXGI_FORMAT_B8G8R8A8_UNORM;   // W is the game's A8R8G8B8
     if (FAILED(r.dev->CreateGraphicsPipelineState(&p, IID_PPV_ARGS(&window_pso_)))) { log("native: look window pass failed"); return false; }
+    if (compile("ps_same", "ps_5_0", ps_same)) {
+        p.PS = {ps_same->GetBufferPointer(), ps_same->GetBufferSize()};
+        if (FAILED(r.dev->CreateGraphicsPipelineState(&p, IID_PPV_ARGS(&same_pso_)))) log("native: 1:1 window pass unavailable");
+    }
     if (compile("ps_window_hdr", "ps_5_0", ps_window_hdr)) {   // with an HDR world: its light beside the picture
         p.PS = {ps_window_hdr->GetBufferPointer(), ps_window_hdr->GetBufferSize()};
         p.BlendState.RenderTarget[1].RenderTargetWriteMask = D3D12_COLOR_WRITE_ENABLE_ALL;
@@ -678,7 +689,8 @@ void LookPasses::window(D3D12_CPU_DESCRIPTOR_HANDLE target, UINT width, UINT hei
     bind(width, height, world, names ? *names : r_->null_srv_2d, c, layers, move ? moved : nullptr, outline ? &outline->depth : nullptr,
          outline && outline->has_kind ? &outline->kind : nullptr, nullptr, ink.ptr ? &ink : nullptr, nullptr, body,
          across.ptr ? &across : nullptr);
-    r_->list->SetPipelineState(hdr ? window_hdr_pso_.Get() : window_pso_.Get());
+    const bool same = width == world_width && height == world_height && !pq && !outline && !body && same_pso_;
+    r_->list->SetPipelineState(hdr ? window_hdr_pso_.Get() : same ? same_pso_.Get() : window_pso_.Get());
     r_->list->DrawInstanced(3, 1, 0, 0);
 }
 

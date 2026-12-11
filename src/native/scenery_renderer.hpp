@@ -202,7 +202,7 @@ private:
     void record_motion(const SceneObject &o, const Draw &draw, const SurfaceBuffer &b, unsigned bias, D3D12_CPU_DESCRIPTOR_HANDLE texture);
     Microsoft::WRL::ComPtr<ID3D12RootSignature> root_;
     Microsoft::WRL::ComPtr<ID3DBlob> vs_, ps_,sun_ps_;
-    Microsoft::WRL::ComPtr<ID3DBlob> own_vs_,own_ps_;   // our own sun light's pair (null: unavailable)
+    Microsoft::WRL::ComPtr<ID3DBlob> own_vs_,own_ps_,layer_ps_;   // our own sun light's shaders (null: unavailable)
     Microsoft::WRL::ComPtr<ID3DBlob> cut_ps_;           // ... and a cut-out's, writing the lamp surface (null: cut-outs write none)
     bool sun_=false,sun_cutouts_=false;           // the next render writes the sun term and its depth (sun_targets)
     bool sun_own_=false,sun_only_=false,sun_flat_=false;   // ... lit by our own sun light (sun_targets)
