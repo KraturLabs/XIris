@@ -340,8 +340,11 @@ bool eyes_label_draw(D3DPRIMITIVETYPE type,UINT prims,const void *data,UINT stri
         (vs_ & D3DFVF_POSITION_MASK)!=D3DFVF_XYZRHW || !look_in_eyes() || !prepare_stereo_label()) return false;
     // The frame's first: what the eyes still have to draw comes before their depth is copied.
     if (eye_names_frame_[0]!=r_.frame || eye_names_frame_[1]!=r_.frame) { if (r_.eye_commands) r_.submit(); r_.ensure_open(); }
+    // Once both layers are ready this frame, the later labels skip the two checks (each asks whether the helper is still
+    // running: 2 to 3 us); eyes_label_flush checks again before they are drawn.
+    const bool ready=eye_names_frame_[0]==r_.frame && eye_names_frame_[1]==r_.frame && eyes_frame_==r_.frame && eyes_cut_frame_!=r_.frame;
     SceneryTarget target[2];
-    if (!eyes_names_target(0,target[0]) || !eyes_names_target(1,target[1])) return false;
+    if (!ready && (!eyes_names_target(0,target[0]) || !eyes_names_target(1,target[1]))) return false;
     label_flat_=true; draw_up(type,prims,data,stride); label_flat_=false;
     EyeLabel l;
     memcpy(l.rs,rs_,sizeof l.rs); memcpy(l.tss,tss_,sizeof l.tss);
