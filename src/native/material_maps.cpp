@@ -4,6 +4,7 @@
 #include "xi.hpp"
 #include <algorithm>
 #include <cstdio>
+#include <cstring>
 #include <cwchar>
 #include <fstream>
 
@@ -114,6 +115,15 @@ int material_grid_tile(Image &image) {
             image.material_grid = int(found - std::begin(grids)) + 1;
     }
     return image.material_grid;
+}
+
+bool material_grid_has_metal(int tile) {
+    static const auto metal = [] {   // (once for all grids)
+        std::vector<bool> v;
+        for (const Grid &grid : grids) v.push_back(std::memchr(grid.cells, '0' + 3, 1024) != nullptr);
+        return v;
+    }();
+    return tile > 0 && size_t(tile) <= metal.size() && metal[size_t(tile) - 1];
 }
 
 void prepare_material_grids(Image &atlas, Device *device) {

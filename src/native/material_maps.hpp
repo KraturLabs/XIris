@@ -50,6 +50,9 @@ const std::wstring &material_pack_dir();
 struct Image;
 class Device;
 int material_grid_tile(Image &image);
+// Whether finish grid `tile` (one-based, as material_grid_tile gives it) has a metal cell: a cut-out reads its grid only
+// then (scenery_renderer.cpp's ps_sun_cut marks its metal alone).
+bool material_grid_has_metal(int tile);
 // A character's picture (gear, a face, an NPC, a monster: a body draw's texture): its material by its content, from
 // the same label tables (their entries keyed by a picture's content key, besides scenery's by model and identity) and
 // the finish grids, once per picture. 0: none known; else the grid's one-based tile (0: none) times 16, plus the kind.
