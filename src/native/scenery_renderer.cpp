@@ -294,14 +294,7 @@ OwnVertex vs_own(Input i) {
   o.sun=saturate(float3(dot(i.t,own_local.xyz),dot(cross(i.n,i.t),own_local.xyz),dot(i.n,own_local.xyz))*.5+.5);
  return o;
 }
-// A unit vector in 16 + 16 bits, octahedral (x low, y high; look_sun.hlsl's unoct reads it).
-uint oct16(float3 n) {
- n/=abs(n.x)+abs(n.y)+abs(n.z);
- const float2 e=n.z>=0 ? n.xy : (1-abs(n.yx))*float2(n.x>=0 ? 1 : -1,n.y>=0 ? 1 : -1);
- const int2 q=int2(round(clamp(e,-1,1)*32767));
- return (uint(q.x)&0xFFFF)|(uint(q.y)<<16);
-}
-// Material maps (material_maps.hpp): `base` tilted by the map (`tilt`: its x and y, DirectX's way, green toward +v) on a
+)" XI12_HLSL_OCT16 R"(// Material maps (material_maps.hpp): `base` tilted by the map (`tilt`: its x and y, DirectX's way, green toward +v) on a
 // frame made from the screen slopes of the point (dp1, dp2) and of its uv (du1, du2): the game's meshes carry no tangents
 // (Vana Client's zone.wgsl surface()). The frame's sign from the slopes' own turn against `base`, so it holds whichever
 // way a face is wound or turned. No tilt: `base`.

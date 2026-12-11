@@ -276,6 +276,16 @@ int main() {
         r = look_start();
         look_read_ini(r, get, complain);
         CHECK(r.glow_light == 1.f && told.empty());
+        // DLSS 5's dials in the ini: 800 % stored comes in at each top, untold; below 0 or not a number is told.
+        ini = {{"native.dlss5_amount", "8"}, {"native.dlss5_tone", "8.000"}, {"native.dlss5_detail", "8"}, {"native.dlss5_skin", "8"}};
+        r = look_start();
+        look_read_ini(r, get, complain);
+        CHECK(r.dlss5_amount == 8.f && r.dlss5_tone == 3.f && r.dlss5_detail == 1.5f && r.dlss5_skin == 4.f && told.empty());
+        ini = {{"native.dlss5_tone", "2.5"}, {"native.dlss5_detail", "-1"}, {"native.dlss5_skin", "lots"}};
+        r = look_start();
+        look_read_ini(r, get, complain);
+        CHECK(r.dlss5_tone == 2.5f && r.dlss5_detail == look_start().dlss5_detail && r.dlss5_skin == look_start().dlss5_skin && told.size() == 2);
+        told.clear();
         // The frame limit: the screen at start, live, in the values and the ini; the old test aid read where it is alone.
         LookOptions fl = look_start();
         CHECK(fl.fps_limit == 1 && fl.fps_background == 0 && look_values(fl).find("\nfps_limit=1\nfps_background=0\n") != std::string::npos);
@@ -715,7 +725,7 @@ int main() {
                   look_values(n).find("\ndlss5=1\ndlss5_amount=0.500\ndlss5_tone=1.000\ndlss5_detail=0.000\ndlss5_skin=0.250\ndlss5_look=1\n") != npos);
             LookOptions other = n;
             CHECK(look_apply_command(other, "dlss5 skin 0") && !(other == n) && look_apply_command(other, "dlss5 toggle") && other.dlss5 == 0);
-            for (auto bad : {"dlss5", "dlss5 maybe", "dlss5 amount", "dlss5 amount 8.5", "dlss5 tone 9", "dlss5 detail -1", "dlss5 skin 8.1",
+            for (auto bad : {"dlss5", "dlss5 maybe", "dlss5 amount", "dlss5 amount -0.5", "dlss5 tone x", "dlss5 detail -1", "dlss5 skin -0.1",
                              "dlss5 look", "dlss5 look 3", "dlss5 strength 1", "dlss5 model", "dlss5 model e", "dlss5 automask maybe", "dlss5 mix",
                              "dlss5 passes", "dlss5 passes 0", "dlss5 passes 5", "dlss5 passes 1.5"}) {
                 LookOptions before = n; CHECK(!look_apply_command(n, bad) && n == before);
@@ -777,13 +787,19 @@ int main() {
                 LookOptions before = n;
                 CHECK(look_apply_command(n, sizes[i]) && n.dlss5_size == i && (i == before.dlss5_size || !(n == before)));
             }
-            // NVIDIA's own four dials go to 800 % (its file refuses no number; the picture is noise by 1600 %); our own
-            // tools are shares and stop at 100 %.
-            CHECK(look_dlss5_top == 8.f && look_apply_command(n, "dlss5 amount 8") && n.dlss5_amount == 8.f &&
-                  look_apply_command(n, "dlss5 tone 8") && n.dlss5_tone == 8.f && look_apply_command(n, "dlss5 detail 8") &&
-                  n.dlss5_detail == 8.f && look_apply_command(n, "dlss5 skin 8") && n.dlss5_skin == 8.f &&
-                  !look_apply_command(n, "dlss5 detail 8.1") && !look_apply_command(n, "dlss5 keep 1.5") &&
-                  !look_apply_command(n, "dlss5 characters 2") && look_apply_command(n, "dlss5 amount 1"));
+            // NVIDIA's own four dials: Amount to 800 % (its file refuses no number; the picture is noise by 1600 %), Light
+            // and Color to 300 %, Detail to 150 %, Faces and Skin to 400 %. Above its top a value comes in at the top (a
+            // saved look and a settings code arrive as these commands); below 0 is refused. Our own tools are shares and
+            // stop at 100 %.
+            CHECK(look_dlss5_top == 8.f && look_dlss5_tone_top == 3.f && look_dlss5_detail_top == 1.5f && look_dlss5_skin_top == 4.f);
+            CHECK(look_apply_command(n, "dlss5 amount 8") && n.dlss5_amount == 8.f && look_apply_command(n, "dlss5 amount 9") && n.dlss5_amount == 8.f &&
+                  look_apply_command(n, "dlss5 tone 3") && n.dlss5_tone == 3.f && look_apply_command(n, "dlss5 tone 8.000") && n.dlss5_tone == 3.f &&
+                  look_apply_command(n, "dlss5 detail 1.5") && n.dlss5_detail == 1.5f && look_apply_command(n, "dlss5 detail 8.000") && n.dlss5_detail == 1.5f &&
+                  look_apply_command(n, "dlss5 skin 4") && n.dlss5_skin == 4.f && look_apply_command(n, "dlss5 skin 8.000") && n.dlss5_skin == 4.f &&
+                  look_apply_command(n, "dlss5 tone 2.5") && n.dlss5_tone == 2.5f && look_values(n).find("\ndlss5_amount=8.000\ndlss5_tone=2.500\ndlss5_detail=1.500\ndlss5_skin=4.000\n") != npos);
+            CHECK(!look_apply_command(n, "dlss5 tone -0.1") && !look_apply_command(n, "dlss5 detail nan") && !look_apply_command(n, "dlss5 skin x") &&
+                  n.dlss5_tone == 2.5f && !look_apply_command(n, "dlss5 keep 1.5") && !look_apply_command(n, "dlss5 characters 2") &&
+                  look_apply_command(n, "dlss5 amount 1"));
             // The limits as the helper takes them: none at 100 %, not at all at 0 %, 1.75 times at 50 %.
             CHECK(look_dlss5_limit(0.f) == 1.f && look_dlss5_limit(1.f) > 1e5f && look_dlss5_limit(0.5f) == 1.75f);
             for (auto bad : {"dlss5 preset", "dlss5 preset custom", "dlss5 size", "dlss5 size ultra", "dlss5 keep 2", "dlss5 colors -1",

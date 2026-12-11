@@ -124,7 +124,16 @@ bool read_values() {
     return value("ready") == "1";
 }
 
-std::wstring character_file(const std::string &name) { return folder + L"characters\\" + wide(name) + L".txt"; }
+// A name Windows keeps for a device, in any case: Windows 10 reads Con.txt as the console. Such a character's file is
+// Con_.txt (no character's name has a "_", so no other file is named so).
+bool device_name(std::string name) {
+    for (char &c : name) c = char(std::toupper(static_cast<unsigned char>(c)));
+    return name == "CON" || name == "PRN" || name == "AUX" || name == "NUL" ||
+           (name.size() == 4 && (!name.compare(0, 3, "COM") || !name.compare(0, 3, "LPT")) && std::isdigit(static_cast<unsigned char>(name[3])));
+}
+std::wstring character_file(const std::string &name) {
+    return folder + L"characters\\" + wide(name) + (device_name(name) ? L"_" : L"") + L".txt";
+}
 // A file from before the lighting choice (no format line): what its values meant then.
 void from_older(Saved &s) {
     // Sharpening started at 30 %, now 10 %: the old start moves with it, any other value stays.
@@ -195,6 +204,8 @@ void write_saved() {
 }
 void load_saved(const std::string &name) {
     saved.clear();
+    // (a file saved before under the device's own name, where Windows allows one: moved to the name used now, kept if one is there)
+    if (device_name(name)) MoveFileExW((folder + L"characters\\" + wide(name) + L".txt").c_str(), character_file(name).c_str(), 0);
     if (read_into(character_file(name), saved)) return;
     read_into(folder + L"settings.txt", saved);
     if (!saved.empty()) write_saved();
@@ -290,7 +301,8 @@ const std::vector<std::string> &others(ULONGLONG now) {
     if (h == INVALID_HANDLE_VALUE) return others_list;
     do {
         std::wstring file = d.cFileName;
-        const std::string name = narrow(file.substr(0, file.size() - 4));
+        std::string name = narrow(file.substr(0, file.size() - 4));
+        if (!name.empty() && name.back() == '_' && device_name(name.substr(0, name.size() - 1))) name.pop_back();   // (character_file)
         if (valid_name(name) && name != character) others_list.push_back(name);
     } while (FindNextFileW(h, &d));
     FindClose(h);
