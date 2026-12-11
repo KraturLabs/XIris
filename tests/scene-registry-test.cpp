@@ -279,7 +279,7 @@ int main(int argc,char **argv) {
         CHECK(lamp_glass_surfaces({hood,glass,far_glass},{{0,0,0},{5,0,0}})==6);   // each lamp its own glass
         CHECK(lamp_glass_surfaces({},{{0,0,0}})==0);
     }
-    // A dark copy's glass (lamps_models): found around a lamp of ours as around the game's flame; found again when they change.
+    // A dark copy's glass (lit with lamps as our own lights): found around a lamp of ours as around the game's flame; found again when they change.
     {
         const auto lamps=std::make_unique<LampRegistry>(); const auto registry=std::make_unique<SceneRegistry>();   // (too big for the stack)
         SceneRegistry &r=*registry; r.lamps=lamps.get(); r.lamp_glass_on=true;

@@ -2680,7 +2680,7 @@ namespace xi12::native
 				s.color.rock_soft(look_used_.rock_soft); s.color.night(night_ambient_,night_moon_);
 				s.color.material_maps(look_used_.material_maps,material_pack_dir(),look_used_.material_check!=0,
 				    look_traced_wanted() && look_used_.traced_surfaces && look_used_.traced_shine>0);
-				s.color.sun_targets(sun_targets,look_used_.sun_cutouts!=0,look_used_.view==ViewSunOnly,look_used_.sun_rock==RockFlat,look_used_.sun_darkness,
+				s.color.sun_targets(sun_targets,true,look_used_.view==ViewSunOnly,look_used_.sun_rock==RockFlat,look_used_.sun_darkness,
 					look_used_.game_light!=0,1.f-look_used_.paint_shade,sun_all_on_,sun_fixed_kept_,
 					sun_fixed_kept_ ? look_used_.cave_light : 1.f,sun_areas_);
 				s.color.sun_shape(sun_fade_,sun_ray_shaped_ ? sun_ray_ : nullptr);
@@ -4939,8 +4939,8 @@ namespace xi12::native
 			bool layer_kind = false;   // (this draw's own answer: a character's draw is never of the layers' kind)
 			if (!sun_draw_mask_ && !sun_draw_kind_)   // or one of the game's sun-lit scenery layers, with our own light
 				sun_draw_mask_ = sun_layer_draw(*decl, vso != nullptr, layer_kind);
-			// "sun gamelayers off" (ray and path tracing: look_always_on): a draw of the layers' kind is not drawn at all.
-			if (!look_used_.sun_layers_drawn && layer_kind) { sun_layer_ = false; sun_draw_mask_ = 0; sun_draw_kind_ = SunDrawNone; ++layers_hidden_; return false; }
+			// Outside shadow maps (ray and path tracing): a draw of the layers' kind is not drawn at all.
+			if (!look_used_.sun_maps && layer_kind) { sun_layer_ = false; sun_draw_mask_ = 0; sun_draw_kind_ = SunDrawNone; ++layers_hidden_; return false; }
 			// Lamps and torches as our own lights on characters: such a draw (never a layer) writes the lamp surface too.
 			sun_draw_lamps_ = sun_draw_mask_ && !sun_layer_ && lamps_marked_ && frame_lamps_frame_ == r_.frame &&
 				(independent_view_target_ ? sun_targets_for(*independent_view_target_) : sun_targets_).lamps(r_.frame);
@@ -5222,7 +5222,7 @@ namespace xi12::native
 				// (A character in a zone whose fixed light the game keeps takes only our lamps: sun_lamps_only_.)
 				if (!eye_layer_)   // (VR's layer: the light split for the eyes' copy alone, below)
 					k.ff_vs |= FFVS_SUN_TERM | (!sun_layer_ && sun_body_fade_ < 1.f ? FFVS_SUN_TERM_FADED : 0u) |
-						(!sun_layer_ && !sun_lamps_only_ && look_used_.bodies_pixel ? FFVS_SUN_PIXEL : 0u);   // (a character: its sun and moon per pixel)
+						(!sun_layer_ && !sun_lamps_only_ && look_used_.sun ? FFVS_SUN_PIXEL : 0u);   // (a character: its sun and moon per pixel)
 				// Bounce light: such a draw (a character, one of the game's sun-lit layers) reads the light meters too, in
 				// a frame our scenery does.
 				if (bounce_ff_frame_ == r_.frame && !sun_lamps_only_ && !vso && (k.ff_vs & FFVS_LIGHTING) && !(k.ff_vs & FFVS_RHW))
@@ -5351,7 +5351,7 @@ namespace xi12::native
 				// go: the covered light with "no painted sunlight under roofs"; a lamp's directional light while our own
 				// lamps light the character, and anything else unmatched during the hand-over's swing.
 				const uint32_t body_rule = !(sun_draw_mask_ && !sun_layer_ && sun_all_on_) ? 0u :
-					(look_used_.sun_layers ? 1u : 0u) | (sun_draw_lamps_ || sun_swinging_ ? 2u : 0u);
+					(look_used_.sun_own ? 1u : 0u) | (sun_draw_lamps_ || sun_swinging_ ? 2u : 0u);
 				if (dirty_ & DIRTY_FFVS || !ffvs_addr_ || !ff_bound_ || ff_sun_bound_ != sun_draw_mask_ || ff_lamps_bound_ != own_lamps || ff_body_rule_bound_ != body_rule ||
 					ff_shade_bound_ != body_shade || ff_shade_sources_ != shade_sources || ff_ambient_off_bound_ != body_ambient_off || ff_fixed_bound_ != body_fixed ||
 					ff_layer_off_bound_ != layer_light_off || (sun_draw_mask_ && ff_shape_bound_ != sun_shape_serial_))
