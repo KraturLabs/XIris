@@ -13,13 +13,8 @@ constexpr NVSDK_NGX_Feature kFeature = NVSDK_NGX_Feature_Reserved18;   // NGX's 
 
 bool Nr::fail(const char *what, unsigned result) {
     result_ = result;
-    snprintf(why_text_, sizeof why_text_, "%s (0x%08X)", what, result);
     why_ = why_text_;
-    if (FILE *log = ngx_log()) {
-        fprintf(log, "nr: %s\n", why_text_);
-        fflush(log);
-    }
-    return false;
+    return ngx_failed("nr", what, result, why_text_);
 }
 
 bool Nr::start(Ngx &ngx) {
@@ -38,11 +33,9 @@ bool Nr::start(Ngx &ngx) {
     }
     if (!available)
         return fail("NGX says DLSS 5 is not available (is nvngx_dlssnr.dll beside nvngx_dlss.dll, on an RTX 50 card?)", unsigned(init_result));
-    NVSDK_NGX_Parameter *params = nullptr;
-    const NVSDK_NGX_Result r = NVSDK_NGX_D3D12_AllocateParameters(&params);
-    if (NVSDK_NGX_FAILED(r))
-        return fail("NGX gave no parameter block", unsigned(r));
-    params_ = params;
+    unsigned r = 0;
+    if (!ngx_params(params_, r))
+        return fail("NGX gave no parameter block", r);
     why_ = "started";
     return true;
 }
@@ -123,9 +116,7 @@ void Nr::release() {
 
 void Nr::shutdown() {
     release();
-    if (params_)
-        NVSDK_NGX_D3D12_DestroyParameters(P(params_));
-    params_ = nullptr;
+    ngx_params_free(params_);
     ngx_ = nullptr;
     why_ = "not started";
 }
