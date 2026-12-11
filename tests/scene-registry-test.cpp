@@ -585,11 +585,12 @@ int main(int argc,char **argv) {
         };
         fade(1.f,1.f);
         SceneObject o{};o.family=SceneFamily::Actor;o.actor=uintptr_t(actor.data());o.native_ready=true;
+        o.view_fade=std::make_unique<ActorViewFadeState>();o.owned_materials=std::make_unique<OwnedActorMaterials>();   // (as touch() makes a character's)
         o.owned_assets_model=o.owned_pose_model=0x200;o.actor_ticks=o.owned_pose_tick=7;
         o.owned_assets_owner=9;o.owned_assets_revision=2;
         o.owned_assets=std::make_shared<OwnedActorAssets>();o.owned_deformation=std::make_shared<OwnedActorDeformation>();
         o.owned_deformation->pose_tick=7;o.owned_deformation->assets_owner=9;o.owned_deformation->assets_revision=2;
-        CHECK(o.owned_materials.begin(o.actor,o.owned_assets_model,11));o.owned_materials.tick=11;o.owned_materials.publications=1;
+        CHECK(o.owned_materials->begin(o.actor,o.owned_assets_model,11));o.owned_materials->tick=11;o.owned_materials->publications=1;
         CHECK(owned_actor_current(scene,o));
         CHECK(owned_actor_alpha(0)==128);
         // A fading body stays ours (drawn the game's offscreen way); its alpha byte follows the game's arithmetic:
@@ -710,6 +711,17 @@ int main(int argc,char **argv) {
             for (unsigned i=0;i<3;++i) CHECK(steady.capture(addr(actor),addr(model),addr(manager),0x123456));
             const unsigned before=allocations;
             CHECK(steady.capture(addr(actor),addr(model),addr(manager),0x123456) && allocations==before);
+        }
+        {   // Another clip at a freed one's address: the kept copy goes when the clip's own bytes (from +0x30) change, and
+            // stays when only the game's bookkeeping before them does (+0x18 changes in play; code review finding 13).
+            OwnedActorAnimation kept; CHECK(kept.capture(addr(actor),addr(model),addr(manager),0x123456));
+            const auto first=kept.inputs().nodes[0].clip;
+            put(clip,0x18,uint32_t(7));
+            CHECK(kept.capture(addr(actor),addr(model),addr(manager),0x123456) && kept.inputs().nodes[0].clip==first);
+            put(clip,0x3a+48,3.f);
+            CHECK(kept.capture(addr(actor),addr(model),addr(manager),0x123456) && kept.inputs().nodes[0].clip!=first);
+            float now; memcpy(&now,kept.inputs().nodes[0].clip->bytes.data()+0x3a+48,sizeof now); CHECK(now==3.f);
+            put(clip,0x3a+48,2.f); put(clip,0x18,uint32_t(0));
         }
         CHECK(owned_animation.capture(addr(actor),addr(model),addr(manager),0x123456));
         float sentinel; memcpy(&sentinel,model.data()+0xbc,sizeof sentinel); CHECK(sentinel==-1.f);
@@ -1094,6 +1106,25 @@ int main(int argc,char **argv) {
         put(object.data(),l.object_subarea,zero);CHECK(scene_view_refresh(uintptr_t(owner.data()),l,copied));
         const uint32_t other_area=100;put(owner.data(),4,other_area);CHECK(!scene_view_refresh(uintptr_t(owner.data()),l,copied));
         CHECK(scene_view_snapshot(uintptr_t(owner.data()),l,uintptr_t(placement.data()),4,32,copied));
+        {   // The zone's water map is made only while it is wanted (Water (Trial)): not at a zone's first read without it,
+            // at once when it is wanted in the middle of the zone, once, and gone when it no longer is.
+            std::vector<uint8_t> wet_owner(0x100),wet_object(0xc0),wet_geometry(16),wet_cell(16);
+            uint16_t wet_triangles[]{0x8000,1,2,0x8000};   // (surface type 9: water)
+            uint32_t wet_cells[]{uint32_t(uintptr_t(wet_cell.data()))},renderer[8]{};
+            put(wet_owner.data(),l.width,one);put(wet_owner.data(),l.height,one);put(wet_owner.data(),4,excluded);pointer(wet_owner.data(),l.grid,wet_cells);
+            put(wet_object.data(),0,identity);put(wet_object.data(),0x40,identity);
+            pointer(wet_geometry.data(),0,vertices);pointer(wet_geometry.data(),4,normals);pointer(wet_geometry.data(),8,wet_triangles);put(wet_geometry.data(),12,one_triangle);
+            put(wet_cell.data(),0,one);pointer(wet_cell.data(),4,wet_object.data());pointer(wet_cell.data(),8,wet_geometry.data());put(wet_cell.data(),12,zero);
+            auto held=std::make_unique<SceneRegistry>(); auto &r=*held;   // (on the heap: main's stack is full)
+            r.layout.placement_step=1;r.layout.pool_step=16;r.view_requested=true;r.view_layout=l;
+            r.view_layout.collision_owner=uint32_t(uintptr_t(wet_owner.data())-uintptr_t(renderer));
+            ZoneLight zone{};zone.player=1;zone.renderer=uintptr_t(renderer);
+            r.begin(&zone,1);CHECK(r.view_ready && r.view_grid.collisions.size()==1 && r.water_map.empty() && !r.water_read);
+            auto made=r.water_generation;
+            r.water_wanted=true;r.begin(&zone,2);CHECK(r.view_ready && r.water_read && r.water_map.faces==1 && r.water_generation!=made);
+            made=r.water_generation;r.begin(&zone,3);CHECK(r.water_generation==made && r.water_map.faces==1);
+            r.water_wanted=false;r.begin(&zone,4);CHECK(r.view_ready && r.water_map.empty() && !r.water_read && r.water_generation!=made);
+        }
         l.own_flag=1;l.own_distance=4;l.placement_position=8;
         for(unsigned i=0;i<4;++i) {placement[i*32]=2;const XMFLOAT3 origin{0,0,0};put(placement.data(),i*32+8,origin);}
         SceneRegistry audit;audit.view_requested=audit.view_ready=audit.view_compare=audit.view_has_lists=true;audit.view_layout=l;audit.view_grid=copied;

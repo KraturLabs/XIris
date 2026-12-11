@@ -24,9 +24,10 @@ bool FramePresenter::start(Renderer &r) {
         rtv_ = r.rtv_cpu.alloc();
     }
     fence_event_ = CreateEventW(nullptr, FALSE, FALSE, nullptr);
+    slot_event_ = CreateEventW(nullptr, FALSE, FALSE, nullptr);
     game_event_ = CreateEventW(nullptr, FALSE, FALSE, nullptr);
     timer_ = CreateWaitableTimerExW(nullptr, nullptr, CREATE_WAITABLE_TIMER_HIGH_RESOLUTION, TIMER_ALL_ACCESS);
-    if (!made || !fence_event_ || !game_event_) {
+    if (!made || !fence_event_ || !slot_event_ || !game_event_) {
         why_ = "its queue could not be made";
         release();
         return false;
@@ -78,7 +79,7 @@ void FramePresenter::release() {
     if (fence_) fence_->Release();
     if (queue_) queue_->Release();
     list_ = nullptr, fence_ = nullptr, queue_ = nullptr;
-    for (HANDLE *h : {&fence_event_, &game_event_, &timer_}) { if (*h) CloseHandle(*h); *h = nullptr; }
+    for (HANDLE *h : {&fence_event_, &slot_event_, &game_event_, &timer_}) { if (*h) CloseHandle(*h); *h = nullptr; }
 }
 
 bool FramePresenter::vsync() const { return renderer_ && (renderer_->sync_interval != 0 || vblank_); }
@@ -92,8 +93,8 @@ unsigned FramePresenter::next() {
     }
     const uint64_t v = slot_value_[k];   // ... and done on the GPU
     while (v != UINT64_MAX && fence_->GetCompletedValue() < v) {
-        fence_->SetEventOnCompletion(v, fence_event_);
-        WaitForSingleObject(fence_event_, 100);
+        fence_->SetEventOnCompletion(v, slot_event_);
+        WaitForSingleObject(slot_event_, 100);
     }
     return k;
 }
