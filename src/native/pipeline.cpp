@@ -934,8 +934,7 @@ cbuffer VSCommon : register(b3) {
 
 	ID3D12PipelineState *Pipeline::get(const DrawKey &k, const VertexDecl &decl, ShaderObj *vs, ShaderObj *ps)
 	{
-		const uint64_t h = fnv1a(&k, sizeof(k));
-		auto it = psos_.find(h);
+		auto it = psos_.find(k);
 		if (it != psos_.end())
 			return it->second;
 
@@ -945,7 +944,7 @@ cbuffer VSCommon : register(b3) {
 			k.stereo ? "ps_6_1" : "ps_5_0", k.stereo ? L"ps_6_1" : nullptr);
 		if (!vsb || !psb)
 		{
-			psos_[h] = nullptr;
+			psos_[k] = nullptr;
 			return nullptr;
 		}
 		std::vector<D3D12_INPUT_ELEMENT_DESC> il;
@@ -1062,7 +1061,7 @@ cbuffer VSCommon : register(b3) {
 			if (logged++ < 20)
 				log("native: PSO failed 0x%08X (rtv %d dsv %d, %zu inputs, vs %s, ps %s, stereo %u)", hr, k.rtv, k.dsv, il.size(), vs ? "translated" : "ff", ps ? "translated" : "ff", k.stereo);
 		}
-		psos_[h] = pso;
+		psos_[k] = pso;
 		return pso;
 	}
 }

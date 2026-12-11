@@ -161,6 +161,7 @@ namespace xi12
 		{"native.vr_eye_fog", "gone", 1}, {"native.vr_query_state_restore", "gone", 1}, {"native.scene_wind_group", "gone", 1},
 		{"native.actor_handoff", "removed", 0}, {"native.object_visibility", "removed", 0}, {"native.visibility_async", "removed", 0},
 		{"native.visibility_async_audit", "removed", 0}, {"native.effect_probe_reuse", "removed", 0}, {"native.vr_head_camera", "removed", 0},
+		{"native.vr_name_pass", "removed", 0}, {"native.vr_names_timing", "removed", 0},
 		{"native.effect_billboards", "inspection", 1}, {"native.effect_crossfade", "inspection", 1}, {"native.effect_depth", "inspection", 1},
 		{"native.effect_distortion", "inspection", 1}, {"native.effect_eye_batches", "inspection", 1},
 		{"native.effect_eye_texcoords", "inspection", 1}, {"native.effect_full_distortion", "inspection", 1},
@@ -183,6 +184,9 @@ namespace xi12
 		{"native.rt_bounce_speed", "always", 0}, {"native.rt_lamps_characters", "always", 0}, {"native.rt_lamps_place", "always", 0},
 		{"native.rt_lamps_add", "always", 0}, {"native.rt_lamps_single", "always", 0}, {"native.rt_lamps_models", "always", 0},
 		{"native.rt_traced_sky", "always", 0}, {"native.rt_traced_dome", "always", 0},
+		{"native.rt_sun_turned", "always", 0}, {"native.rt_sun_turned_gate", "always", 0},
+		{"native.rt_sun_path", "always", 0}, {"native.rt_sun_lowest", "always", 0}, {"native.rt_sun_hold", "removed", 0},
+		{"native.rt_lamp_keep", "gone", 1}, {"native.eyes", "removed", 0}, {"native.eyes_strength", "removed", 0}, {"native.eyes_speed", "removed", 0},
 	};
 	static void name_settings_that_changed_class()
 	{
