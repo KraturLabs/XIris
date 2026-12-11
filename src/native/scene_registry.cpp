@@ -4,6 +4,8 @@
 #endif
 #include "scene_actor_visibility.hpp"
 #include "lamps.hpp"
+#include "guarded_read.hpp"
+#include "memory_reader.hpp"
 #include "xi.hpp"
 #include <algorithm>
 #include <new>
@@ -18,13 +20,6 @@ namespace xi12::native {
 using namespace DirectX;
 SceneRegistry *scene_registry = nullptr;
 namespace {
-template<class T> T rd(uintptr_t p) { T v; memcpy(&v, reinterpret_cast<const void *>(p), sizeof v); return v; }
-// Debug dumps follow game pointers only after VirtualQuery says the bytes are committed and readable.
-bool readable(uintptr_t p, size_t n) {
-    MEMORY_BASIC_INFORMATION m{};
-    return p && VirtualQuery(reinterpret_cast<const void *>(p), &m, sizeof m) && m.State == MEM_COMMIT &&
-        !(m.Protect & (PAGE_NOACCESS | PAGE_GUARD)) && p + n <= uintptr_t(m.BaseAddress) + m.RegionSize;
-}
 // The largest piece of the process's address space one reservation could still take. Walks every region (up to a few
 // milliseconds in a busy game): for rare log lines only.
 size_t largest_free_block() {

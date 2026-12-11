@@ -10,7 +10,6 @@
 
 namespace xi12::native {
 namespace {
-uint32_t word(uintptr_t a) { uint32_t v; std::memcpy(&v, reinterpret_cast<const void *>(a), 4); return v; }
 std::vector<uint8_t> with_word(std::vector<uint8_t> bytes, uint32_t value) {
     for (int k = 0; k < 4; ++k) bytes.push_back(uint8_t(value >> (8 * k)));
     return bytes;

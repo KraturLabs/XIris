@@ -1,5 +1,6 @@
 #include "lamps.hpp"
 #include "memory_reader.hpp"
+#include "guarded_read.hpp"
 #include "client_discovery.hpp"
 #include "native.hpp"
 #include "game.hpp"
@@ -15,7 +16,6 @@
 
 namespace xi12::native {
 namespace {
-template<class T> T rd(uintptr_t p) { T v;memcpy(&v,reinterpret_cast<const void *>(p),sizeof v);return v; }
 bool finite(const DirectX::XMFLOAT3 &v) { return std::isfinite(v.x)&&std::isfinite(v.y)&&std::isfinite(v.z); }
 // Memory is asked about before a structure new to us is read from it; the stretches already asked about answer for
 // all that lies in them (memory_reader.hpp). Windows answers this game's process slowly, and a town part's new lamps
