@@ -497,6 +497,19 @@ HRESULT make_pipeline(ID3D12Device *dev, ID3D12RootSignature *root, D3D12_SHADER
     return dev->CreateComputePipelineState(&d, IID_PPV_ARGS(&out));
 }
 
+// All of `r` from one state to another.
+D3D12_RESOURCE_BARRIER transition(ID3D12Resource *r, D3D12_RESOURCE_STATES from, D3D12_RESOURCE_STATES to) {
+    return {D3D12_RESOURCE_BARRIER_TYPE_TRANSITION, D3D12_RESOURCE_BARRIER_FLAG_NONE, {r, D3D12_RESOURCE_BARRIER_ALL_SUBRESOURCES, from, to}};
+}
+
+// ... recorded on `list` at once (nothing for a picture not made).
+void turn(ID3D12GraphicsCommandList *list, ID3D12Resource *r, D3D12_RESOURCE_STATES from, D3D12_RESOURCE_STATES to) {
+    if (!r)
+        return;
+    const D3D12_RESOURCE_BARRIER t = transition(r, from, to);
+    list->ResourceBarrier(1, &t);
+}
+
 struct Opened {   // one generation's textures, as this process sees them
     Generation desc{};
     ComPtr<ID3D12Resource> colour, motion, depth, result;
@@ -1342,10 +1355,7 @@ void Helper::between_job() {
         D3D12_RESOURCE_BARRIER b[3 + max_between]{};
         ID3D12Resource *read[3] = {g.result.Get(), g.motion.Get(), g.depth.Get()};
         unsigned n = 0;
-        const auto to = [&](ID3D12Resource *res, D3D12_RESOURCE_STATES state) {
-            b[n].Type = D3D12_RESOURCE_BARRIER_TYPE_TRANSITION;
-            b[n++].Transition = {res, D3D12_RESOURCE_BARRIER_ALL_SUBRESOURCES, D3D12_RESOURCE_STATE_COMMON, state};
-        };
+        const auto to = [&](ID3D12Resource *res, D3D12_RESOURCE_STATES state) { b[n++] = transition(res, D3D12_RESOURCE_STATE_COMMON, state); };
         for (ID3D12Resource *res : read)
             to(res, D3D12_RESOURCE_STATE_NON_PIXEL_SHADER_RESOURCE);
         for (unsigned i = 0; i < job.count; ++i)
@@ -1355,9 +1365,7 @@ void Helper::between_job() {
             skip_to(D3D12_RESOURCE_STATE_COPY_DEST, D3D12_RESOURCE_STATE_UNORDERED_ACCESS);
         // NVIDIA's with an HDR world: the result in HDR10's form (look_pq.hlsl) is what it reads.
         ID3D12Resource *picture = g.result.Get();
-        D3D12_RESOURCE_BARRIER pq_read{D3D12_RESOURCE_BARRIER_TYPE_TRANSITION, D3D12_RESOURCE_BARRIER_FLAG_NONE,
-                                       {g.pq.Get(), D3D12_RESOURCE_BARRIER_ALL_SUBRESOURCES, D3D12_RESOURCE_STATE_UNORDERED_ACCESS,
-                                        D3D12_RESOURCE_STATE_NON_PIXEL_SHADER_RESOURCE}};
+        D3D12_RESOURCE_BARRIER pq_read = transition(g.pq.Get(), D3D12_RESOURCE_STATE_UNORDERED_ACCESS, D3D12_RESOURCE_STATE_NON_PIXEL_SHADER_RESOURCE);
         if (between_pq(g.desc.before)) {
             ID3D12DescriptorHeap *own[] = {g.pq_heap.Get()};
             list->SetDescriptorHeaps(1, own);
@@ -1980,12 +1988,6 @@ bool Helper::sun_pass(ID3D12GraphicsCommandList2 *list, Opened &g, const Slot &s
         fflush(log_);
     }
     SoftJob sj{};
-    const auto move = [&](ID3D12Resource *what, D3D12_RESOURCE_STATES from, D3D12_RESOURCE_STATES to) {
-        D3D12_RESOURCE_BARRIER t{};
-        t.Type = D3D12_RESOURCE_BARRIER_TYPE_TRANSITION;
-        t.Transition = {what, D3D12_RESOURCE_BARRIER_ALL_SUBRESOURCES, from, to};
-        list->ResourceBarrier(1, &t);
-    };
     const D3D12_RESOURCE_STATES kRead = D3D12_RESOURCE_STATE_NON_PIXEL_SHADER_RESOURCE, kWrite = D3D12_RESOURCE_STATE_UNORDERED_ACCESS;
     const UINT tiles_x = ((g.desc.render_width + 15) / 16 + 7) / 8, tiles_y = ((g.desc.render_height + 15) / 16 + 7) / 8;
     std::memcpy(sj.depth_map, j.depth_map, sizeof sj.depth_map);
@@ -2040,16 +2042,9 @@ bool Helper::sun_pass(ID3D12GraphicsCommandList2 *list, Opened &g, const Slot &s
     const D3D12_RESOURCE_STATES during[6] = {D3D12_RESOURCE_STATE_NON_PIXEL_SHADER_RESOURCE, D3D12_RESOURCE_STATE_NON_PIXEL_SHADER_RESOURCE,
                                              D3D12_RESOURCE_STATE_UNORDERED_ACCESS, D3D12_RESOURCE_STATE_UNORDERED_ACCESS,
                                              D3D12_RESOURCE_STATE_NON_PIXEL_SHADER_RESOURCE, D3D12_RESOURCE_STATE_NON_PIXEL_SHADER_RESOURCE};
-    for (unsigned i = 0; i < 6; ++i) {
-        b[i].Type = D3D12_RESOURCE_BARRIER_TYPE_TRANSITION;
-        b[i].Transition.pResource = res[i];
-        b[i].Transition.Subresource = D3D12_RESOURCE_BARRIER_ALL_SUBRESOURCES;
-        b[i].Transition.StateBefore = before[i];
-        b[i].Transition.StateAfter = during[i];
-    }
-    D3D12_RESOURCE_BARRIER counts = b[3];
-    counts.Transition.StateBefore = D3D12_RESOURCE_STATE_COMMON;
-    counts.Transition.StateAfter = D3D12_RESOURCE_STATE_COPY_DEST;
+    for (unsigned i = 0; i < 6; ++i)
+        b[i] = transition(res[i], before[i], during[i]);
+    D3D12_RESOURCE_BARRIER counts = transition(res[3], D3D12_RESOURCE_STATE_COMMON, D3D12_RESOURCE_STATE_COPY_DEST);
     list->ResourceBarrier(1, &counts);
     // The sun's span from here (VR's right eye: the left eye's final stamped first): with the tiles' clears and every
     // ray pass but split lamps'.
@@ -2115,16 +2110,16 @@ bool Helper::sun_pass(ID3D12GraphicsCommandList2 *list, Opened &g, const Slot &s
     };
     // The tiles emptied (the sun's, the lamps'), then written with the hard shadows by the ray passes.
     if (soft) {
-        move(g.soft_tiles.Get(), kRead, kWrite);
-        move(g.soft_shade.Get(), kRead, kWrite);
+        turn(list, g.soft_tiles.Get(), kRead, kWrite);
+        turn(list, g.soft_shade.Get(), kRead, kWrite);
         filters(g.soft_heap.Get(), sj);
         list->SetPipelineState(soft_pso_[0].Get());
         list->Dispatch(tiles_x, tiles_y, 1);
     }
     if (lamp_soft) {
-        move(g.lamp_tiles.Get(), kRead, kWrite);
-        move(g.lamp_shade.Get(), kRead, kWrite);
-        move(g.lamp_term.Get(), kRead, kWrite);
+        turn(list, g.lamp_tiles.Get(), kRead, kWrite);
+        turn(list, g.lamp_shade.Get(), kRead, kWrite);
+        turn(list, g.lamp_term.Get(), kRead, kWrite);
         filters(g.lamp_soft_heap.Get(), lsj);
         list->SetPipelineState(soft_pso_[0].Get());
         list->Dispatch(tiles_x, tiles_y, 1);
@@ -2139,9 +2134,9 @@ bool Helper::sun_pass(ID3D12GraphicsCommandList2 *list, Opened &g, const Slot &s
     if (cleared)
         list->ResourceBarrier(cleared, emptied);
     if (ao)
-        move(g.ao_shade.Get(), kRead, kWrite);
+        turn(list, g.ao_shade.Get(), kRead, kWrite);
     if (shafts)
-        move(g.shaft_raw.Get(), kRead, kWrite);
+        turn(list, g.shaft_raw.Get(), kRead, kWrite);
     // The ray passes, back to back: the sun's (into the picture without soft edges), the lamps' (unless they write the
     // picture), contact shading's one short ray a pixel, light shafts' walks through the air.
     sun_root(kSunTable);
@@ -2164,32 +2159,32 @@ bool Helper::sun_pass(ID3D12GraphicsCommandList2 *list, Opened &g, const Slot &s
     }
     // Their pictures to the filters (each transition waits for its writer).
     if (soft) {
-        move(g.soft_tiles.Get(), kWrite, kRead);
-        move(g.soft_shade.Get(), kWrite, kRead);
+        turn(list, g.soft_tiles.Get(), kWrite, kRead);
+        turn(list, g.soft_shade.Get(), kWrite, kRead);
     }
     if (lamp_soft && !split) {
-        move(g.lamp_tiles.Get(), kWrite, kRead);
-        move(g.lamp_shade.Get(), kWrite, kRead);
-        move(g.lamp_term.Get(), kWrite, kRead);
+        turn(list, g.lamp_tiles.Get(), kWrite, kRead);
+        turn(list, g.lamp_shade.Get(), kWrite, kRead);
+        turn(list, g.lamp_term.Get(), kWrite, kRead);
     }
     if (ao)
-        move(g.ao_shade.Get(), kWrite, kRead);
+        turn(list, g.ao_shade.Get(), kWrite, kRead);
     if (shafts)
-        move(g.shaft_raw.Get(), kWrite, kRead);
+        turn(list, g.shaft_raw.Get(), kWrite, kRead);
     if (!soft)
         lit_written();   // (the sun pass wrote the picture)
     mark(list, r, eye + EyeSunRays);
     if (soft) {
         // The sun's filter: the edge tiles, the shadow softened along the rows (down the columns in `compose`).
-        move(g.soft_edges.Get(), kRead, kWrite);
-        move(g.soft_crossed.Get(), kRead, kWrite);
+        turn(list, g.soft_edges.Get(), kRead, kWrite);
+        turn(list, g.soft_crossed.Get(), kRead, kWrite);
         filters(g.soft_heap.Get(), sj);
         list->SetPipelineState(soft_pso_[1].Get());
         list->Dispatch(tiles_x, tiles_y, 1);
-        move(g.soft_edges.Get(), kWrite, kRead);
+        turn(list, g.soft_edges.Get(), kWrite, kRead);
         list->SetPipelineState(soft_pso_[2].Get());
         list->Dispatch((width + 7) / 8, (height + 7) / 8, 1);
-        move(g.soft_crossed.Get(), kWrite, kRead);
+        turn(list, g.soft_crossed.Get(), kWrite, kRead);
         mark(list, r, eye + EyeSunSoft);
     }
     // Without soft edges the sun pass wrote the picture; with them `compose` writes it from the colour, unless lamps
@@ -2203,34 +2198,34 @@ bool Helper::sun_pass(ID3D12GraphicsCommandList2 *list, Opened &g, const Slot &s
         }
         lamp_rays();
         if (lamp_soft) {
-            move(g.lamp_tiles.Get(), kWrite, kRead);
-            move(g.lamp_shade.Get(), kWrite, kRead);
-            move(g.lamp_term.Get(), kWrite, kRead);
+            turn(list, g.lamp_tiles.Get(), kWrite, kRead);
+            turn(list, g.lamp_shade.Get(), kWrite, kRead);
+            turn(list, g.lamp_term.Get(), kWrite, kRead);
         }
         lit_written();
         mark(list, r, eye + EyeLampRays);
     }
     if (lamp_soft) {
         // The lamps' filter: the edge tiles, along the rows (down the columns, adding the light that is left, in `compose`).
-        move(g.lamp_edges.Get(), kRead, kWrite);
-        move(g.lamp_crossed.Get(), kRead, kWrite);
+        turn(list, g.lamp_edges.Get(), kRead, kWrite);
+        turn(list, g.lamp_crossed.Get(), kRead, kWrite);
         filters(g.lamp_soft_heap.Get(), lsj);
         list->SetPipelineState(soft_pso_[1].Get());
         list->Dispatch(tiles_x, tiles_y, 1);
-        move(g.lamp_edges.Get(), kWrite, kRead);
+        turn(list, g.lamp_edges.Get(), kWrite, kRead);
         list->SetPipelineState(soft_pso_[2].Get());
         list->Dispatch((width + 7) / 8, (height + 7) / 8, 1);
-        move(g.lamp_crossed.Get(), kWrite, kRead);
+        turn(list, g.lamp_crossed.Get(), kWrite, kRead);
         mark(list, r, eye + EyeLampSoft);
     }
     if (ao) {
         // Contact shading's filter: the mean of the 8 x 8 along the rows (down the columns, darkening its light other than
         // the sun's and the lamps', in `compose`).
-        move(g.ao_crossed.Get(), kRead, kWrite);
+        turn(list, g.ao_crossed.Get(), kRead, kWrite);
         filters(g.ao_heap.Get(), aj);
         list->SetPipelineState(soft_pso_[3].Get());
         list->Dispatch((width + 7) / 8, (height + 7) / 8, 1);
-        move(g.ao_crossed.Get(), kWrite, kRead);
+        turn(list, g.ao_crossed.Get(), kWrite, kRead);
         mark(list, r, eye + EyeAoFilter);
     }
     // The picture's last steps, at once.
@@ -2788,13 +2783,9 @@ bool Helper::bounce_pass(ID3D12GraphicsCommandList2 *list, const Slot &slot, uns
     std::memcpy(bounce_constant_values_ + r * kBounceBlock, &j, sizeof j);
     D3D12_RESOURCE_BARRIER b[4]{};
     ID3D12Resource *res[4] = {bounce_light_.Get(), bounce_reach_.Get(), bounce_light_was_.Get(), bounce_reach_was_.Get()};
-    for (unsigned i = 0; i < 4; ++i) {
-        b[i].Type = D3D12_RESOURCE_BARRIER_TYPE_TRANSITION;
-        b[i].Transition.pResource = res[i];
-        b[i].Transition.Subresource = D3D12_RESOURCE_BARRIER_ALL_SUBRESOURCES;
-        b[i].Transition.StateBefore = i < 2 ? D3D12_RESOURCE_STATE_COMMON : D3D12_RESOURCE_STATE_NON_PIXEL_SHADER_RESOURCE;
-        b[i].Transition.StateAfter = i < 2 ? D3D12_RESOURCE_STATE_UNORDERED_ACCESS : D3D12_RESOURCE_STATE_COPY_DEST;
-    }
+    for (unsigned i = 0; i < 4; ++i)
+        b[i] = i < 2 ? transition(res[i], D3D12_RESOURCE_STATE_COMMON, D3D12_RESOURCE_STATE_UNORDERED_ACCESS)
+                     : transition(res[i], D3D12_RESOURCE_STATE_NON_PIXEL_SHADER_RESOURCE, D3D12_RESOURCE_STATE_COPY_DEST);
     list->ResourceBarrier(2, b);
     mark(list, r, TimeMetersBegin);
     ID3D12DescriptorHeap *heaps[] = {scene_.heap()};
@@ -2889,12 +2880,7 @@ bool Helper::bounce_view(ID3D12GraphicsCommandList2 *list, Opened &g, const Slot
     // The true picture: the flat view only (one sum), its sum made at the picture's size on first use.
     if (truth && (g.view || slot.right.present || !truth_pso_ || !truth_start(g, slot, width, height, j, at)))
         return false;
-    D3D12_RESOURCE_BARRIER b{};
-    b.Type = D3D12_RESOURCE_BARRIER_TYPE_TRANSITION;
-    b.Transition.pResource = g.sun_lit.Get();
-    b.Transition.Subresource = D3D12_RESOURCE_BARRIER_ALL_SUBRESOURCES;
-    b.Transition.StateBefore = D3D12_RESOURCE_STATE_NON_PIXEL_SHADER_RESOURCE;
-    b.Transition.StateAfter = D3D12_RESOURCE_STATE_UNORDERED_ACCESS;
+    D3D12_RESOURCE_BARRIER b = transition(g.sun_lit.Get(), D3D12_RESOURCE_STATE_NON_PIXEL_SHADER_RESOURCE, D3D12_RESOURCE_STATE_UNORDERED_ACCESS);
     list->ResourceBarrier(1, &b);
     ID3D12DescriptorHeap *heaps[] = {scene_.heap()};
     list->SetDescriptorHeaps(1, heaps);
@@ -3026,11 +3012,8 @@ bool Helper::traced_pass(ID3D12GraphicsCommandList2 *list, Opened &g, const Slot
     D3D12_RESOURCE_BARRIER b[6]{};
     ID3D12Resource *written[6] = {g.trace_colour.Get(), g.trace_albedo.Get(), g.trace_normal.Get(), g.trace_specular.Get(), g.trace_far.Get(),
                                   g.trace_under.Get()};
-    for (unsigned i = 0; i < 6; ++i) {
-        b[i].Type = D3D12_RESOURCE_BARRIER_TYPE_TRANSITION;
-        b[i].Transition = {written[i], D3D12_RESOURCE_BARRIER_ALL_SUBRESOURCES, D3D12_RESOURCE_STATE_NON_PIXEL_SHADER_RESOURCE,
-                           D3D12_RESOURCE_STATE_UNORDERED_ACCESS};
-    }
+    for (unsigned i = 0; i < 6; ++i)
+        b[i] = transition(written[i], D3D12_RESOURCE_STATE_NON_PIXEL_SHADER_RESOURCE, D3D12_RESOURCE_STATE_UNORDERED_ACCESS);
     list->ResourceBarrier(6, b);
     const unsigned eye = TimeEye + (g.view & 1) * kEyePoints;   // this eye's timestamps
     mark(list, r, eye + EyeSunBegin);
@@ -3104,15 +3087,9 @@ bool Helper::traced_air(ID3D12GraphicsCommandList2 *list, Opened &g, const Slot 
     steps.mask[1] = width, steps.mask[2] = height;
     const UINT64 offset = (UINT64(r) * kComposeSlots + (g.view & 1) * 2) * kComposeBlock;   // (this view's first block: no `compose` ran)
     std::memcpy(compose_constant_values_ + offset, &steps, sizeof steps);
-    const auto move = [&](ID3D12Resource *what, D3D12_RESOURCE_STATES from, D3D12_RESOURCE_STATES to) {
-        D3D12_RESOURCE_BARRIER t{};
-        t.Type = D3D12_RESOURCE_BARRIER_TYPE_TRANSITION;
-        t.Transition = {what, D3D12_RESOURCE_BARRIER_ALL_SUBRESOURCES, from, to};
-        list->ResourceBarrier(1, &t);
-    };
     const D3D12_RESOURCE_STATES kRead = D3D12_RESOURCE_STATE_NON_PIXEL_SHADER_RESOURCE, kWrite = D3D12_RESOURCE_STATE_UNORDERED_ACCESS;
     // The walk (the sun pass's own bindings: the same depth and casters).
-    move(g.shaft_raw.Get(), kRead, kWrite);
+    turn(list, g.shaft_raw.Get(), kRead, kWrite);
     ID3D12DescriptorHeap *heaps[] = {scene_.heap()};
     const D3D12_GPU_DESCRIPTOR_HANDLE start = scene_.heap()->GetGPUDescriptorHandleForHeapStart();
     list->SetDescriptorHeaps(1, heaps);
@@ -3128,9 +3105,9 @@ bool Helper::traced_air(ID3D12GraphicsCommandList2 *list, Opened &g, const Slot 
     list->SetComputeRootConstantBufferView(8, lamp_constants_ ? lamp_constants_->GetGPUVirtualAddress() + r * kLampBlock : 0);
     list->SetPipelineState(shaft_pso_.Get());
     list->Dispatch(((width + 3) / 4 + 7) / 8, ((height + 3) / 4 + 7) / 8, 1);
-    move(g.shaft_raw.Get(), kWrite, kRead);
+    turn(list, g.shaft_raw.Get(), kWrite, kRead);
     // Its last step, in place on the picture.
-    move(onto, kRead, kWrite);
+    turn(list, onto, kRead, kWrite);
     ID3D12DescriptorHeap *own[] = {heap};
     list->SetDescriptorHeaps(1, own);
     list->SetComputeRootSignature(soft_root_.Get());
@@ -3139,7 +3116,7 @@ bool Helper::traced_air(ID3D12GraphicsCommandList2 *list, Opened &g, const Slot 
     list->SetComputeRootConstantBufferView(2, compose_constants_->GetGPUVirtualAddress() + offset);
     list->SetPipelineState(soft_pso_[5].Get());
     list->Dispatch((width + 7) / 8, (height + 7) / 8, 1);
-    move(onto, kWrite, kRead);
+    turn(list, onto, kWrite, kRead);
     return true;
 }
 
@@ -3236,10 +3213,7 @@ bool Helper::clean_pass(ID3D12GraphicsCommandList2 *list, Opened &g, const Slot 
             }
         }
     }
-    D3D12_RESOURCE_BARRIER t{};
-    t.Type = D3D12_RESOURCE_BARRIER_TYPE_TRANSITION;
-    t.Transition = {g.sun_lit.Get(), D3D12_RESOURCE_BARRIER_ALL_SUBRESOURCES, D3D12_RESOURCE_STATE_NON_PIXEL_SHADER_RESOURCE,
-                    D3D12_RESOURCE_STATE_UNORDERED_ACCESS};
+    D3D12_RESOURCE_BARRIER t = transition(g.sun_lit.Get(), D3D12_RESOURCE_STATE_NON_PIXEL_SHADER_RESOURCE, D3D12_RESOURCE_STATE_UNORDERED_ACCESS);
     list->ResourceBarrier(1, &t);
     j.step[3] = effects | (amd ? 0u : 16u);   // finish: from the first smoothing picture (AMD's: the two lights as one)
     run(3);
@@ -3952,11 +3926,8 @@ bool Helper::record(Opened &g, const Slot *slot, uint32_t width, uint32_t height
     for (unsigned i = 0; i < barriers; ++i) {
         Opened &o = i < 4 ? g : *right;
         ID3D12Resource *inputs[4] = {o.colour.Get(), o.motion.Get(), o.depth.Get(), o.result.Get()};
-        b[i].Type = D3D12_RESOURCE_BARRIER_TYPE_TRANSITION;
-        b[i].Transition.pResource = inputs[i % 4];
-        b[i].Transition.Subresource = D3D12_RESOURCE_BARRIER_ALL_SUBRESOURCES;
-        b[i].Transition.StateBefore = D3D12_RESOURCE_STATE_COMMON;
-        b[i].Transition.StateAfter = i % 4 < 3 ? D3D12_RESOURCE_STATE_NON_PIXEL_SHADER_RESOURCE : D3D12_RESOURCE_STATE_UNORDERED_ACCESS;
+        b[i] = transition(inputs[i % 4], D3D12_RESOURCE_STATE_COMMON,
+                          i % 4 < 3 ? D3D12_RESOURCE_STATE_NON_PIXEL_SHADER_RESOURCE : D3D12_RESOURCE_STATE_UNORDERED_ACCESS);
     }
     list->ResourceBarrier(barriers, b);
     mark(list, r, TimeStart);
@@ -4176,10 +4147,7 @@ void Helper::view_job(ID3D12GraphicsCommandList2 *list, Opened &g, const Slot *s
     bool held = false;   // Ray Reconstruction refused this frame: its output still holds the last one, shown again
 #ifdef XI12_NGX
     if (traced && !cleaned) {   // Ray Reconstruction on the traced picture, into the result or DLSS's own output
-        D3D12_RESOURCE_BARRIER t{};
-        t.Type = D3D12_RESOURCE_BARRIER_TYPE_TRANSITION;
-        t.Transition = {g.sr_out.Get(), D3D12_RESOURCE_BARRIER_ALL_SUBRESOURCES, D3D12_RESOURCE_STATE_NON_PIXEL_SHADER_RESOURCE,
-                        D3D12_RESOURCE_STATE_UNORDERED_ACCESS};
+        D3D12_RESOURCE_BARRIER t = transition(g.sr_out.Get(), D3D12_RESOURCE_STATE_NON_PIXEL_SHADER_RESOURCE, D3D12_RESOURCE_STATE_UNORDERED_ACCESS);
         if (!direct)
             list->ResourceBarrier(1, &t);
         mark(list, r, eye + EyeDlssBegin);
@@ -4219,19 +4187,12 @@ void Helper::view_job(ID3D12GraphicsCommandList2 *list, Opened &g, const Slot *s
 #endif
     // DLSS or FSR, whichever these pictures were made for.
     if (Upscaler *up = up_[v]; (!traced || cleaned) && sr_wanted && g.sr_out && up && up->fits(g.desc)) {
-        D3D12_RESOURCE_BARRIER t{};
-        t.Type = D3D12_RESOURCE_BARRIER_TYPE_TRANSITION;
-        t.Transition.pResource = g.sr_out.Get();
-        t.Transition.Subresource = D3D12_RESOURCE_BARRIER_ALL_SUBRESOURCES;
-        t.Transition.StateBefore = D3D12_RESOURCE_STATE_NON_PIXEL_SHADER_RESOURCE;
-        t.Transition.StateAfter = D3D12_RESOURCE_STATE_UNORDERED_ACCESS;
+        D3D12_RESOURCE_BARRIER t = transition(g.sr_out.Get(), D3D12_RESOURCE_STATE_NON_PIXEL_SHADER_RESOURCE, D3D12_RESOURCE_STATE_UNORDERED_ACCESS);
         if (!direct)
             list->ResourceBarrier(1, &t);
         mark(list, r, eye + EyeDlssBegin);
-        D3D12_RESOURCE_BARRIER m{};   // the effects mask, read by the upscaler
-        m.Type = D3D12_RESOURCE_BARRIER_TYPE_TRANSITION;
-        m.Transition = {g.effects.Get(), D3D12_RESOURCE_BARRIER_ALL_SUBRESOURCES, D3D12_RESOURCE_STATE_COMMON,
-                        D3D12_RESOURCE_STATE_NON_PIXEL_SHADER_RESOURCE};
+        // the effects mask, read by the upscaler
+        D3D12_RESOURCE_BARRIER m = transition(g.effects.Get(), D3D12_RESOURCE_STATE_COMMON, D3D12_RESOURCE_STATE_NON_PIXEL_SHADER_RESOURCE);
         if (g.effects)
             list->ResourceBarrier(1, &m);
         Upscaler::Inputs in{picture, g.motion.Get(), g.depth.Get(), direct ? g.result.Get() : g.sr_out.Get(), g.effects.Get(),
@@ -4289,9 +4250,7 @@ void Helper::view_job(ID3D12GraphicsCommandList2 *list, Opened &g, const Slot *s
             list->SetComputeRootUnorderedAccessView(2, eye_seen_->GetGPUVirtualAddress());
             list->SetPipelineState(eye_pso_.Get());
             list->Dispatch(1, 1, 1);
-            D3D12_RESOURCE_BARRIER t{};
-            t.Type = D3D12_RESOURCE_BARRIER_TYPE_TRANSITION;
-            t.Transition = {eye_seen_.Get(), D3D12_RESOURCE_BARRIER_ALL_SUBRESOURCES, D3D12_RESOURCE_STATE_UNORDERED_ACCESS, D3D12_RESOURCE_STATE_COPY_SOURCE};
+            D3D12_RESOURCE_BARRIER t = transition(eye_seen_.Get(), D3D12_RESOURCE_STATE_UNORDERED_ACCESS, D3D12_RESOURCE_STATE_COPY_SOURCE);
             list->ResourceBarrier(1, &t);
             list->CopyBufferRegion(eye_seen_back_.Get(), r * kEyeCells * sizeof(float), eye_seen_.Get(), r * kEyeCells * sizeof(float), kEyeCells * sizeof(float));
             std::swap(t.Transition.StateBefore, t.Transition.StateAfter);
