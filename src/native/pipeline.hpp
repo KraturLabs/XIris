@@ -69,7 +69,7 @@ namespace xi12::native
 		uint8_t cull = 0, fill = 0, topology = 0;
 		int8_t zbias = 0;
 		uint8_t panel = 0;      // transparent VR UI output, otherwise the reference blend contract
-		// A name's glyphs in one eye (VR's per-eye name pass, pretransformed): a card in the world, its pixels mapped to
+		// A label's glyphs in one eye's names layer (the look in the eyes, pretransformed): a card in the world, its pixels mapped to
 		// the eye's clip space by the VR constants' label_from_screen (Device's name card).
 		uint8_t name_card = 0;
 		uint8_t reserved[7] = {};   // (no implicit padding: the key is hashed byte for byte)

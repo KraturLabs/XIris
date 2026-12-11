@@ -141,14 +141,9 @@ void SceneDebugView::command(const char *line) {
         else if (!strcmp(op,"viewspace-game")) effect_viewspace=0;
         else if (!strcmp(op,"viewspace-eye")) effect_viewspace=1;
         else if (!strcmp(op,"viewspace-configured")) effect_viewspace=-1;
-        else if (!strcmp(op,"names-game")) name_pass=0;
-        else if (!strcmp(op,"names-own")) name_pass=1;
-        else if (!strcmp(op,"names-configured")) name_pass=-1;
         else if (!strcmp(op,"invisible-game")) invisible_body=0;
         else if (!strcmp(op,"invisible-own")) invisible_body=1;
         else if (!strcmp(op,"invisible-configured")) invisible_body=-1;
-        else if (!strcmp(op,"name-scale") && sscanf(line,"%*s %f",&a)==1) name_scale=a;
-        else if (!strcmp(op,"cursor-scale") && sscanf(line,"%*s %f",&a)==1) cursor_scale=a;
         else if (!strcmp(op,"m1-original")) { camera_=false; original_color=true; reject_owned_frame=false; game_only=false; }
         else if (!strcmp(op,"m1-owned")) { camera_=false; original_color=false; reject_owned_frame=false; game_only=false; }
         else if (!strcmp(op,"m1-pair")) { capture_pair=true; dump_=true; }

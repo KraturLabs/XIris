@@ -280,8 +280,10 @@ float3 fill_given(float3 facing, float3 colour, uint2 fill, float4 met, float op
                  max(dot(facing, bounce_unoct(float2(fill.y & 255, (fill.y >> 8) & 255) / 255 * 2 - 1)), 0);
     return given;
 }
+// The colour light takes from what it bounced off, toward grey by the colour dial (Color Bleeding: sky.w).
+float3 bleed(float3 colour) { return lerp(dot(colour, float3(0.299, 0.587, 0.114)), colour, sky.w); }
 float3 spot_light(float3 at, float3 facing, float3 colour, float t, uint2 fill) {
-    colour = lerp(dot(colour, float3(0.299, 0.587, 0.114)), colour, sky.w);
+    colour = bleed(colour);
     float3 light = 0, given = 0;
     const float toward = dot(facing, sun.xyz);
     if (sun.w > 0.5 && toward > 0 && !shaded(at + facing * (0.02 + 0.002 * t), sun.xyz))
@@ -1223,7 +1225,7 @@ bool truth_pixel(uint2 px, inout uint rng, uint bounces, bool cached, out float3
         float3 tint;
         const bool figure = truth_body(from, way, !k && marked ? 0.25 : 0.05, s.met ? s.t : 4000, body, tint);
         if (figure) {
-            bounced += through * tint * sun_colour.w * bounce_read(from + way * body, -way, -way).rgb;
+            bounced += through * bleed(tint) * sun_colour.w * bounce_read(from + way * body, -way, -way).rgb;
             break;
         }
         if (!s.met) {
@@ -1240,6 +1242,7 @@ bool truth_pixel(uint2 px, inout uint rng, uint bounces, bool cached, out float3
             break;
         }
         if (s.back) break;   // the inside of a wall or of the ground: no light
+        const float3 hit = bleed(s.colour);   // (what the light takes from it, as the meters' spots do)
         at = from + way * s.t;
         facing = side = s.facing;
         along = false;
@@ -1257,7 +1260,7 @@ bool truth_pixel(uint2 px, inout uint rng, uint bounces, bool cached, out float3
             float open_here;
             const float4 m = bounce_read(at, facing, side, open_here);
             if (gives) {
-                given = fill_given(facing, s.colour, s.fill, m, open_here);
+                given = fill_given(facing, hit, s.fill, m, open_here);
                 // ... and its directional part on this pixel, as a meter takes it (meters()): the first ray's piece's
                 // directional game light, from that light's way, where the pixel sees no open sky (a floor under a light
                 // from above: all of it)
@@ -1271,8 +1274,8 @@ bool truth_pixel(uint2 px, inout uint rng, uint bounces, bool cached, out float3
         // What the spot reflects and the game's light it gives, together, never below none, as a meter's spot sends them
         // (spot_light): the given light takes off the game's directional light the spot already reflects from the
         // meters. (Each clamped apart, that light came twice: Fei'Yin a fifth brighter than ray tracing.)
-        bounced += through * max(s.colour * here + given, 0);
-        through *= s.colour;
+        bounced += through * max(hit * here + given, 0);
+        through *= hit;
     }
     // Contact shading on all the bounced light, as ray tracing takes it off all but the sun; never on the sun, moon or
     // lamps on the pixel itself (`direct`, `sunlit`). (On the meters' share alone, covered streets' corners hardly changed:
