@@ -192,23 +192,40 @@ int32_t effect_crystal_=-1;                       // the zone's glowing crystal 
 // What each kind of glowing crystal (what its pictures show, sheet or flat: as look_lamps_frame's kind_of) looks like as
 // the game draws it: its draws' colours, weighed (effect_crystal_note), and their weight. For this zone (sun_epoch_).
 std::unordered_map<uint64_t,std::array<float,4>> crystal_kind_colours_;
-std::unordered_map<const void *,uint32_t> effect_light_colours_;   // each effect texture's mean colour (0xRRGGBB), by its picture
 uint32_t effect_light_said_=0,effect_light_draws_=0,effect_light_most_=0;
 // The draw's own corners, where the caller has them in memory (a draw from memory, or from a buffer we keep a copy of):
 // set around prepare() by the draw calls while such an element draws.
 const uint8_t *effect_light_vertices_=nullptr; UINT effect_light_stride_=0,effect_light_vertex_count_=0;
-void effect_light_corners(const void *data,UINT stride,UINT count) {
-    effect_light_vertices_=effect_light_kind_ || effect_crystal_>=0 || effect_flame_>=0 ? static_cast<const uint8_t *>(data) : nullptr; effect_light_stride_=stride; effect_light_vertex_count_=count;
+bool effect_light_upload_=false;   // the corners lie in upload memory (a dynamic buffer's slice): read with upload_read
+mutable std::vector<uint8_t> effect_light_copy_;   // ... copied out at the draw's first read (effect_light_corner)
+mutable bool effect_light_copied_=false;
+void effect_light_corners(const void *data,UINT stride,UINT count,bool upload=false) {
+    effect_light_vertices_=effect_light_kind_ || effect_crystal_>=0 || effect_flame_>=0 || effect_sea_ ? static_cast<const uint8_t *>(data) : nullptr; effect_light_stride_=stride; effect_light_vertex_count_=count;
+    effect_light_upload_=upload; effect_light_copied_=false;
 }
-// ... from stream 0's buffer, `first` corners in.
+// `size` bytes of corner v, `at` bytes in. In upload memory, the draw's first read copies all its corners out in whole
+// lines and the rest read the copy, up to 32 KB (past that, copying costs more than the reads it saves: the cover reads
+// at most 256 corners).
+void effect_light_corner(UINT v,UINT at,void *out,UINT size) const {
+    const uint8_t *from=effect_light_vertices_+size_t(v)*effect_light_stride_+at;
+    const size_t all=size_t(effect_light_vertex_count_)*effect_light_stride_;
+    if(!effect_light_upload_) memcpy(out,from,size);
+    else if(all>32768) upload_read(from,out,size);
+    else {
+        if(!effect_light_copied_) { effect_light_copy_.resize(all); upload_copy(effect_light_vertices_,effect_light_copy_.data(),all); effect_light_copied_=true; }
+        memcpy(out,effect_light_copy_.data()+(from-effect_light_vertices_),size);
+    }
+}
+// ... from stream 0's buffer, `first` corners in. (Not stream_vertices(): a draw whose corner count runs past the buffer's
+// end, as the game's count for an indexed draw can, still lights by the corners there.)
 void effect_light_corners_stream(UINT first,UINT count) {
     effect_light_vertices_=nullptr;
-    if((!effect_light_kind_ && effect_crystal_<0 && effect_flame_<0) || !streams_[0].vb || !streams_[0].stride) return;
+    if((!effect_light_kind_ && effect_crystal_<0 && effect_flame_<0 && !effect_sea_) || !streams_[0].vb || !streams_[0].stride) return;
     const auto &b=streams_[0].vb->buf;
     const uint8_t *bytes=b.dynamic ? b.slice.cpu : (b.shadow.empty() ? nullptr : b.shadow.data());
     const UINT64 from=UINT64(first)*streams_[0].stride;
     if(!bytes || from>=b.size) return;
-    effect_light_corners(bytes+from,streams_[0].stride,UINT((std::min)(UINT64(count),(b.size-from)/streams_[0].stride)));
+    effect_light_corners(bytes+from,streams_[0].stride,UINT((std::min)(UINT64(count),(b.size-from)/streams_[0].stride)),b.dynamic);
 }
 // Each group's strength (Effect Lighting's sliders), 0 for none.
 float effect_group_dial(uint32_t group) const {
@@ -227,7 +244,7 @@ bool effect_lights_wanted() const {
 }
 EffectWho effect_who_of(uintptr_t actor) const {
     const auto &r=GameTime::entity_ranges();
-    return effect_who(effect_actor_index(actor),player_id_ ? player_index_ : UINT32_MAX,r.players,r.players_end);
+    return effect_who(effect_actor_index(actor),environment_installed_ ? environment_.local_index() : UINT32_MAX,r.players,r.players_end);
 }
 // From the game's element dispatch: the element about to draw (its group and a glow's script kept while it draws), and
 // after it.
@@ -299,6 +316,58 @@ int32_t effect_crystal_enter(uintptr_t element) {
 // the game has run it in view without drawing it, in seconds (a fire's pictures come in bursts); `seen_from`: the farthest from the camera it has been drawn
 // (look_lamps_frame).
 int32_t effect_flame_=-1;
+// The sea the game draws past the water it marks (Water (Trial): water_map.hpp's WaterSheets): the generator of the
+// zone's own placed picture being drawn, while it is one whose draws are still looked at (0: none), and each such
+// generator's draws looked at in its first three frames drawn (for the zone's water map's generation).
+uintptr_t effect_sea_=0;
+struct SeaSeen { uint64_t frame=0; uint8_t frames=0; };
+std::unordered_map<uintptr_t,SeaSeen> effect_sea_seen_; uint64_t effect_sea_zone_=UINT64_MAX; unsigned effect_sea_said_=0;
+uintptr_t effect_sea_enter(uintptr_t element) {
+    const uintptr_t prior=effect_sea_;
+    effect_sea_=0;
+    if(!look_used_.water || !scenery_ || scenery_->registry.water_map.empty()) return prior;
+    if(effect_sea_zone_!=scenery_->registry.water_generation) { effect_sea_seen_.clear(); effect_sea_zone_=scenery_->registry.water_generation; effect_sea_said_=0; }
+    const uintptr_t g=effect_generator(element);
+    if(!g) return prior;
+    const auto found=effect_sea_seen_.find(g);
+    if(found!=effect_sea_seen_.end() && found->second.frames>=3 && found->second.frame!=r_.frame) return prior;
+    if(LampRegistry::zone_lamp(g)) effect_sea_=g;
+    else effect_sea_seen_[g].frames=3;   // (not one: never looked at again)
+    return prior;
+}
+// One draw of such a picture into the world picture (Device::prepare): a sheet lying level (its corners within 0.05 of
+// one height), at least 32 units each way, within a unit of a level the zone's water gives, is the sea there.
+void effect_sea_note() {
+    SeaSeen &seen=effect_sea_seen_[effect_sea_];
+    if(seen.frame!=r_.frame) { seen.frame=r_.frame; ++seen.frames; }
+    if(glow_view_frame_!=r_.frame || !effect_light_vertices_ || effect_light_vertex_count_<3 || (vs_&0x80000000) ||
+       (vs_&D3DFVF_POSITION_MASK)==D3DFVF_XYZRHW || effect_light_stride_<12) return;
+    using namespace DirectX;
+    XMVECTOR det;
+    const XMMATRIX to=XMLoadFloat4x4(reinterpret_cast<const XMFLOAT4X4 *>(&xf_[10]))*XMLoadFloat4x4(reinterpret_cast<const XMFLOAT4X4 *>(&xf_[0]))*
+        XMMatrixInverse(&det,XMLoadFloat4x4(reinterpret_cast<const XMFLOAT4X4 *>(&glow_view_)));
+    WaterSheet s{0,1e30f,1e30f,-1e30f,-1e30f};
+    float low=1e30f,high=-1e30f;
+    static float points[1024][2];
+    size_t count=0;
+    for(UINT v=0,step=(effect_light_vertex_count_+1023)/1024;v<effect_light_vertex_count_ && count<1024;v+=step) {
+        XMFLOAT3 p; effect_light_corner(v,0,&p,12);
+        XMFLOAT3 w; XMStoreFloat3(&w,XMVector3TransformCoord(XMLoadFloat3(&p),to));
+        if(!(std::isfinite(w.x) && std::isfinite(w.y) && std::isfinite(w.z))) return;
+        low=(std::min)(low,w.y); high=(std::max)(high,w.y);
+        s.x0=(std::min)(s.x0,w.x); s.z0=(std::min)(s.z0,w.z); s.x1=(std::max)(s.x1,w.x); s.z1=(std::max)(s.z1,w.z);
+        points[count][0]=w.x; points[count][1]=w.z; ++count;
+    }
+    // (a strip narrower than 32 units is a wave along a shore, not the sea: Valkurm's at 3.87, 24 wide, lay on its beach)
+    if(!(high-low<0.05f) || s.x1-s.x0<32 || s.z1-s.z0<32) return;
+    s.height=0.5f*(low+high);
+    auto &scene=scenery_->registry;
+    bool near_level=false;
+    for(const float l:scene.water_map.marked) near_level=near_level || std::fabs(l-s.height)<=1.f;
+    if(!near_level || !water_sheet_past_marked(scene.water_map,points,count,s.height) || !scene.note_water_sheet(s)) return;
+    if(effect_sea_said_<16) log("native: water: the game's sea sheet at %.2f over %.0f %.0f to %.0f %.0f taken as water (%zu sheets, the map %d x %d squares of %.0f units)%s",
+        s.height,s.x0,s.z0,s.x1,s.z1,scene.water_sheet_list.size(),scene.water_sheets.width,scene.water_sheets.height,WaterSheets::kCell,++effect_sea_said_==16 ? "; no more said this zone" : "");
+}
 struct FlameDrawn { uint64_t frame=0; float colour[3]{},now=0,size=0,seen_from=0,missed=0,off[3]{}; bool placed=false; uint32_t elsewhere=0; };
 std::unordered_map<uint32_t,FlameDrawn> flame_drawn_;
 int32_t effect_flame_enter(uintptr_t element) {
@@ -330,7 +399,7 @@ void effect_flame_note() {
         XMMatrixInverse(&det,XMLoadFloat4x4(reinterpret_cast<const XMFLOAT4X4 *>(&glow_view_)));
     XMFLOAT3 from[64]; UINT n=0; float sum[3]{};
     for(UINT v=0,step=(effect_light_vertex_count_+63)/64;v<effect_light_vertex_count_ && n<64;v+=step) {
-        XMFLOAT3 p; memcpy(&p,effect_light_vertices_+size_t(v)*effect_light_stride_,12);
+        XMFLOAT3 p; effect_light_corner(v,0,&p,12);
         XMFLOAT3 w; XMStoreFloat3(&w,XMVector3TransformCoord(XMLoadFloat3(&p),to));
         const XMFLOAT3 o{w.x-f.at.x,w.y-f.at.y,w.z-f.at.z};
         if(!(o.x*o.x+o.y*o.y+o.z*o.z<=16.f*16.f)) continue;   // (also one that is no number)
@@ -372,7 +441,7 @@ float effect_light_cover(const DirectX::XMMATRIX &to,float corner_alpha,float mi
     using namespace DirectX;
     float lo[3]{FLT_MAX,FLT_MAX,FLT_MAX},hi[3]{-FLT_MAX,-FLT_MAX,-FLT_MAX};
     for(UINT v=0,step=(std::max)(1u,effect_light_vertex_count_/256);v<effect_light_vertex_count_;v+=step) {
-        XMFLOAT3 p; memcpy(&p,effect_light_vertices_+size_t(v)*effect_light_stride_,12);
+        XMFLOAT3 p; effect_light_corner(v,0,&p,12);
         XMFLOAT3 w; XMStoreFloat3(&w,XMVector3TransformCoord(XMLoadFloat3(&p),to));
         const float c[3]{w.x,w.y,w.z};
         for(int i=0;i<3;++i) { lo[i]=(std::min)(lo[i],c[i]); hi[i]=(std::max)(hi[i],c[i]); }
@@ -439,18 +508,7 @@ void effect_crystal_note(UINT primitives) {
 // texture.
 bool effect_draw_colour(float colour[3],float &amount,float &corner_alpha) {
     if(!tex_[0] || tex_[0]->GetType()!=D3DRTYPE_TEXTURE) return false;
-    auto &image=static_cast<Texture8 *>(tex_[0])->img;
-    uint32_t mean=0x808080;
-    if(const auto known=effect_light_colours_.find(image.res); known!=effect_light_colours_.end()) mean=known->second;
-    else {
-        UINT level=0;
-        while(level+1<image.levels && (std::min)(image.level_width(level+1),image.level_height(level+1))>=16) ++level;
-        const UINT sub=image.sub(0,level);
-        if(sub<image.shadow.size())
-            mean=rt_texture_colour(uint32_t(image.format),image.shadow[sub].data(),image.shadow[sub].size(),image.level_width(level),image.level_height(level),true);
-        if(effect_light_colours_.size()>4096) effect_light_colours_.clear();
-        effect_light_colours_.emplace(image.res,mean);
-    }
+    const uint32_t mean=texture_colour(static_cast<Texture8 *>(tex_[0])->img,true,0x808080);
     colour[0]=float((mean>>16)&255)/255; colour[1]=float((mean>>8)&255)/255; colour[2]=float(mean&255)/255;
     amount=1; corner_alpha=1;
     bool factor=false;
@@ -477,7 +535,7 @@ bool effect_draw_colour(float colour[3],float &amount,float &corner_alpha) {
             const UINT step=(std::max)(1u,effect_light_vertex_count_/32);
             float sum[4]{}; UINT n=0;
             for(UINT v=0;v<effect_light_vertex_count_;v+=step,++n) {
-                DWORD c; memcpy(&c,effect_light_vertices_+size_t(v)*effect_light_stride_+at_colour,4);
+                DWORD c; effect_light_corner(v,at_colour,&c,4);
                 sum[0]+=float((c>>16)&255); sum[1]+=float((c>>8)&255); sum[2]+=float(c&255); sum[3]+=float(c>>24);
             }
             if(n) { for(int i=0;i<3;++i) colour[i]*=sum[i]/(255*n); corner_alpha=sum[3]/(255*n); amount*=corner_alpha; }

@@ -1,5 +1,7 @@
 #include "scene_view_query.hpp"
 #include "client_discovery.hpp"
+#include "guarded_read.hpp"
+#include "memory_reader.hpp"
 #include <algorithm>
 #include <cmath>
 #include <cstring>
@@ -10,22 +12,8 @@
 namespace xi12::native {
 using namespace DirectX;
 namespace {
-template<class T> T rd(uintptr_t p) { T value; std::memcpy(&value,reinterpret_cast<const void *>(p),sizeof value); return value; }
 XMVECTOR load(const XMFLOAT3 &v) { return XMLoadFloat3(&v); }
 float dot(FXMVECTOR a, FXMVECTOR b) { return XMVectorGetX(XMVector3Dot(a,b)); }
-bool readable(uintptr_t address,size_t bytes) {
-    if (!address || bytes > UINTPTR_MAX-address) return false;
-    const auto end=address+bytes;
-    while(address<end) {
-        MEMORY_BASIC_INFORMATION info{};
-        if (!VirtualQuery(reinterpret_cast<const void *>(address),&info,sizeof info) || info.State!=MEM_COMMIT ||
-            (info.Protect & (PAGE_NOACCESS|PAGE_GUARD))) return false;
-        const uintptr_t next=uintptr_t(info.BaseAddress)+uintptr_t(info.RegionSize);
-        if(next<=address) return false;
-        address=(std::min)(next,end);
-    }
-    return true;
-}
 // A snapshot touches tens of thousands of records in a few allocation
 // regions. Reuse VirtualQuery results only during that single snapshot;
 // the per-frame refresh reads under a structured exception guard instead.
@@ -171,7 +159,9 @@ const char *discover_scene_view_layout(ClientText text,SceneViewLayout &out) {
        l.pool_list_count_field+4!=rd<uint8_t>(list_init+8)) return "view distance / camera / pool field relationships unresolved";
     out=l; return nullptr;
 }
-bool scene_view_native_members(uintptr_t list,uintptr_t pool,uint32_t count,uint32_t stride,std::vector<uint8_t> &out) {
+namespace {
+// `readable`: the snapshot's own region cache, or the uncached question for the inspection build's one-off compare.
+template<class Readable> bool native_members(Readable &&readable,uintptr_t list,uintptr_t pool,uint32_t count,uint32_t stride,std::vector<uint8_t> &out) {
     if(!stride) return false;
     std::vector<uint8_t> members(count,list?0:1);
     if(list) {
@@ -185,6 +175,10 @@ bool scene_view_native_members(uintptr_t list,uintptr_t pool,uint32_t count,uint
         }
     }
     out=std::move(members);return true;
+}
+}
+bool scene_view_native_members(uintptr_t list,uintptr_t pool,uint32_t count,uint32_t stride,std::vector<uint8_t> &out) {
+    return native_members(readable,list,pool,count,stride,out);
 }
 bool scene_view_snapshot(uintptr_t owner,const SceneViewLayout &l,uintptr_t pool,uint32_t count,uint32_t stride,SceneViewGrid &out,const char **why) {
     const auto fail=[why](const char *reason) { if(why) *why=reason; return false; };
@@ -234,7 +228,7 @@ bool scene_view_snapshot(uintptr_t owner,const SceneViewLayout &l,uintptr_t pool
                             const auto list_index=lists.insert(native_list,uint32_t(next.lists.size()+1));
                             if(list_index.second) {
                                 SceneViewList list;list.source=native_list;
-                                if(!scene_view_native_members(native_list,pool,count,stride,list.members)) return fail("a camera list outside the placement pool");
+                                if(!native_members([&](uintptr_t a,size_t n) { return memory.contains(a,n); },native_list,pool,count,stride,list.members)) return fail("a camera list outside the placement pool");
                                 next.lists.push_back(std::move(list));
                             }
                             c.list=list_index.first;

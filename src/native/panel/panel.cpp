@@ -2,12 +2,14 @@
 // xiris\settings\characters\<name>.txt beside d3d8.dll and sent again when that character logs in (one with no file of
 // their own starts from settings.txt beside it); everything else is the renderer's own start values. Copy From takes
 // another character's. Reset to Defaults puts every setting back to the start values (the renderer's "defaults"), a
-// right-click one setting (default_<key> in the values). The headset's own settings are the renderer's (vr-settings.ini).
+// right-click one setting, or the settings under a row (default_<key> in the values). The headset's own settings are the
+// renderer's (vr-settings.ini).
 #include "panel.hpp"
 #include "panel_i18n.hpp"
 #include "panel_rows.hpp"
 #include "../look_settings.hpp"
 #include "xi.hpp"
+#include "file_layout.hpp"
 #include "imgui.h"
 #include "imgui_internal.h"   // (ImGuiWindow: the panel window's hidden frames)
 #include <algorithm>
@@ -242,6 +244,15 @@ void to_default(const std::string &key) {
     if (!start.empty() && start != value(key)) set(key, start);
     if (key != "preset" && saved.erase(key)) write_saved();   // (the saved preset stays under Off, as when Off is picked)
 }
+// A row's reset (its mark, its right-click): a row with settings under it puts back what its `resets` names (rows()), the
+// file written once; any other row its own.
+void reset(const Row &r) {
+    if (r.resets.empty()) return to_default(r.key);
+    for (const auto &[k, v] : section_defaults(r, values)) set(k, v, false);
+    bool forgot = false;
+    for (const std::string &k : r.resets) forgot |= saved.erase(k) > 0;
+    if (forgot) write_saved();
+}
 void reset_all() {
     send("defaults");
     saved.clear();
@@ -296,7 +307,7 @@ void copy_settings(const std::string &name) {
     Saved s;
     if (read_into(character_file(name), s)) use_settings(std::move(s));
 }
-// A settings code from someone else: their look, with this PC's own settings (frame rate, upscaling, VR) kept.
+// A settings code from someone else: their look, with this PC's own settings (frame rate, upscaling, VR, the screen's HDR) kept.
 bool import_code(const std::string &code) {
     const std::string lines = from_code(code);
     if (lines.empty()) return false;
@@ -323,7 +334,7 @@ void import_from(const std::wstring &from) {
     if (any && !character.empty() && saved.empty()) { load_saved(character); applied = false, next_try = 0; }
 }
 
-// A setting from the chat: "on" and "off" (or "graphics on|off") switch XIris Graphics, "cel on|off" Cel Shading, "pt
+// A setting from the chat: "on" and "off" (or "graphics on|off") switch XIris Graphics, "cel on|off" Cel Shading, "hdr on|off" HDR, "pt
 // on|off" Path Tracing (on: the Lighting choice's; off: back to ray tracing), "preset off|low|medium|high|ultra" the Quality
 // Preset (off: the Lighting choice's Off). Set as its row in the panel sets it, so it is kept for the character. False for
 // any other words.
@@ -331,7 +342,7 @@ bool chat_setting(const std::string &words) {
     char a[16]{}, b[16]{}, extra[2]{};
     const int n = std::sscanf(words.c_str(), "%15s %15s %1s", a, b, extra);
     const std::string name = n == 2 ? a : n == 1 ? "graphics" : "", word = n == 2 ? b : a;
-    static const std::unordered_map<std::string, std::string> switches = { { "graphics", "look" }, { "cel", "cel" }, { "pt", "traced" } };
+    static const std::unordered_map<std::string, std::string> switches = { { "graphics", "look" }, { "cel", "cel" }, { "pt", "traced" }, { "hdr", "hdr" } };
     if (const auto s = switches.find(name); s != switches.end() && (word == "on" || word == "off")) {
         if (name == "pt" && word == "on") set("lighting", "3");
         else set(s->second, word == "on" ? "1" : "0");
@@ -594,7 +605,8 @@ std::string shown(const Row &r, const std::string &v) {
     default: return v;
     }
 }
-// The reset mark beside a setting changed from its default: a small circling arrow; a click puts the default back.
+// The reset mark beside a setting changed from its default, or beside a row with settings under it changed: a small
+// circling arrow; a click puts the default back (reset).
 void reset_mark(const Row &r) {
     if (!r.reset) return;
     ImGui::SameLine();
@@ -616,11 +628,13 @@ void reset_mark(const Row &r) {
                             ImVec2(tip.x - out.x * a * 0.7f, tip.y - out.y * a * 0.7f), colour);
     const std::string start = local(r.key) ? local_start(r.key) : r.key == "panel_lang" ? "0" : value("default_" + r.key);
     if (hover) {
+        const bool own = std::find(r.resets.begin(), r.resets.end(), r.key) != r.resets.end();   // (a slider's)
         char tip_text[256];
-        snprintf(tip_text, sizeof tip_text, tr("Reset to %s"), shown(r, start).c_str());
+        if (r.resets.empty()) snprintf(tip_text, sizeof tip_text, tr("Reset to %s"), shown(r, start).c_str());
+        else snprintf(tip_text, sizeof tip_text, own ? tr("Reset %s and the settings under it") : tr("Reset the settings under %s"), r.label.c_str());
         ImGui::SetTooltip("%s", tip_text);
     }
-    if (hit) to_default(r.key);
+    if (hit) reset(r);
 }
 const Set set_fn = [](const std::string &key, const std::string &v) { set(key, v); };
 const Send send_fn = [](const std::string &line) { send(line); };
@@ -671,7 +685,7 @@ void row(const Row &r) {
     case Kind::Toggle: {
         bool on = current != 0;
         if (ImGui::Checkbox(r.label.c_str(), &on)) set(r.key, on ? "1" : "0");
-        if (right_clicked(r)) to_default(r.key);
+        if (right_clicked(r)) reset(r);
         break;
     }
     case Kind::Slider: {
@@ -679,7 +693,7 @@ void row(const Row &r) {
         if (ImGui::SliderFloat(r.label.c_str(), &t, float(r.lo), float(r.hi), r.fmt.empty() ? nullptr : r.fmt.c_str(), ImGuiSliderFlags_AlwaysClamp))
             set(r.key, text(t / r.scale), false);
         if (ImGui::IsItemDeactivatedAfterEdit()) remember(r.key);
-        if (right_clicked(r)) to_default(r.key);
+        if (right_clicked(r)) reset(r);
         break;
     }
     case Kind::Choice: {
@@ -687,7 +701,7 @@ void row(const Row &r) {
         for (const Item &it : r.items) if (it.value == current) preview = it.label;
         ImGui::SetNextItemWidth(combo_width());
         const bool opened = ImGui::BeginCombo(r.label.c_str(), preview.c_str());
-        if (right_clicked(r)) to_default(r.key);
+        if (right_clicked(r)) reset(r);
         if (opened) {
             for (const Item &it : r.items)
                 if (ImGui::Selectable(it.label.c_str(), it.value == current, it.off ? ImGuiSelectableFlags_Disabled : 0)) pick(r.key, it.value);
@@ -700,7 +714,7 @@ void row(const Row &r) {
         for (int i = r.first; i < 5; ++i) {
             const std::string name = (i == 1 && !r.dlaa.empty() ? r.dlaa : std::string(tr(DLSS_NAMES[i]))) + "##" + r.key;   // (FSR's Native AA in DLAA's place)
             if (ImGui::RadioButton(name.c_str(), current == i)) pick(r.key, i);
-            if (right_clicked(r)) to_default(r.key);
+            if (right_clicked(r)) reset(r);
             if (i < 4) ImGui::SameLine();
         }
         break;
@@ -758,14 +772,14 @@ void copy_row(ULONGLONG now) {
     // A settings code to post online, and one from someone else: through the clipboard.
     ImGui::SameLine();
     if (ImGui::Button((std::string(tr("Share")) + "##xiris_share").c_str())) ImGui::SetClipboardText(to_code(saved, 3).c_str());
-    help(tr("Puts a settings code for your look on the clipboard, to post for others. Frame rate, upscaling, DLSS, frame generation and VR settings are left out."));
+    help(tr("Puts a settings code for your look on the clipboard, to post for others. Frame rate, upscaling, DLSS, frame generation and VR settings are left out, and so are HDR's switch and its two brightness values, which are your screen's."));
     ImGui::SameLine();
     // Import reads the clipboard only when Paste is pressed, keeps only the code's own settings (never other text that was
     // copied), and shows them before anything changes.
     static std::string pasted;
     static bool no_code = false;
     if (ImGui::Button((std::string(tr("Import")) + "##xiris_import").c_str())) pasted.clear(), no_code = false, ImGui::OpenPopup("##xiris_import");
-    help(tr("Takes a settings code someone posted: copy it, press Import, then Paste. Your frame rate, upscaling, DLSS, frame generation and VR settings are kept."));
+    help(tr("Takes a settings code someone posted: copy it, press Import, then Paste. Your frame rate, upscaling, DLSS, frame generation and VR settings are kept, and so are HDR's switch and its two brightness values."));
     footer_end();
     if (ImGui::BeginPopup("##xiris_import")) {
         if (pasted.empty()) {
@@ -881,7 +895,7 @@ void panel_window(ULONGLONG now) {
             if (sub_drawn || !mode) select_sub = -1;
             ImGui::Separator();
             ImGui::TextDisabled("%s", save_failed ? tr("Changes could not be saved for the next start.")
-                                      : character.empty() ? tr("Changes apply at once. Log in to save them for your character.")
+                                      : character.empty() ? tr("Changes apply at once, until you log in: then your character's saved settings load.")
                                       : tr("Changes apply at once and are saved. Right-click a setting to reset it."));
             ImGui::SameLine();
             if (ImGui::Button(tr("Reset to Defaults"))) ImGui::OpenPopup("##xiris_reset");
@@ -951,7 +965,7 @@ void init(HWND w, const std::wstring &dll_folder) {
     CreateDirectoryW(folder.c_str(), nullptr);
     CreateDirectoryW((folder + L"characters").c_str(), nullptr);
     init_i18n(dll_folder);
-    mouse_file_name = dll_folder + L"\\look-command-" + std::to_wstring(GetCurrentProcessId()) + L".txt.mouse";   // (look_settings.cpp's own_file)
+    mouse_file_name = xi12::layout::folder(dll_folder, L"commands") + L"look-command-" + std::to_wstring(GetCurrentProcessId()) + L".txt.mouse";   // (look_settings.cpp's own_file)
     follow_game_mouse();
     xi12::native::look_settings_panel(&command);
     applied = false, next_try = 0;   // a new graphics device starts from the start values: the character's are sent again
@@ -966,6 +980,8 @@ void shutdown() {
     if (context) ImGui::DestroyContext(context);
     context = nullptr, font_en = font_zh = font_ja = nullptr, scale_now = 0, window = nullptr;
 }
+
+bool character_applied() { return applied && !character.empty(); }
 
 int command(const char *words) {
     std::string w = words ? words : "";

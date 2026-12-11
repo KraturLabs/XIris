@@ -2,6 +2,7 @@
 
 #include "pipeline.hpp"
 #include "xi.hpp"
+#include "file_layout.hpp"
 #include "sm1.hpp"
 #include <sstream>
 #include <string_view>
@@ -176,15 +177,6 @@ cbuffer VSCommon : register(b3) {
 	}
 
 	// ---- shader compilation ---------------------------------------------------------------------------------------
-	// One entry of the shader cache pack: key, size, bytes.
-	static void append_entry(std::vector<uint8_t> &out, uint64_t key, const void *bytes, uint32_t size)
-	{
-		const auto *k = reinterpret_cast<const uint8_t *>(&key), *n = reinterpret_cast<const uint8_t *>(&size);
-		out.insert(out.end(), k, k + 8);
-		out.insert(out.end(), n, n + 4);
-		out.insert(out.end(), static_cast<const uint8_t *>(bytes), static_cast<const uint8_t *>(bytes) + size);
-	}
-
 	bool Pipeline::init(Renderer *r)
 	{
 		r_ = r;
@@ -193,44 +185,18 @@ cbuffer VSCommon : register(b3) {
 		d3dcompile_ = m ? reinterpret_cast<pD3DCompile>(GetProcAddress(m, "D3DCompile")) : nullptr;
 		create_blob_ = m ? reinterpret_cast<HRESULT(WINAPI *)(SIZE_T, ID3DBlob **)>(GetProcAddress(m, "D3DCreateBlob")) : nullptr;
 
-		// Shader cache pack: "XI12SC1\0", then (u64 key, u32 size, bytes) per compiled shader. The key hashes the
-		// full HLSL source, entry point and target, so a changed generator simply misses and appends.
-		const std::wstring path = dll_dir() + L"\\shader-cache.bin";
-		static const char kMagic[8] = { 'X', 'I', '1', '2', 'S', 'C', '1', 0 };
-		bool clean = true;   // the whole file parsed; otherwise (e.g. the game died mid-write) it is rewritten
-		if (FILE *f = _wfopen(path.c_str(), L"rb"))
-		{
-			char magic[8] = {};
-			clean = fread(magic, 1, 8, f) == 8 && memcmp(magic, kMagic, 8) == 0;
-			while (clean)
-			{
-				uint64_t key = 0;
-				uint32_t size = 0;
-				if (fread(&key, 8, 1, f) != 1)
-					break;   // end of file at an entry boundary
-				if (fread(&size, 4, 1, f) != 1 || size < 4 || size > (16u << 20))
-				{
-					clean = false;
-					break;
-				}
-				std::vector<uint8_t> bytes(size);
-				if (fread(bytes.data(), 1, size, f) != size || memcmp(bytes.data(), "DXBC", 4) != 0)
-				{
-					clean = false;
-					break;
-				}
-				disk_[key] = std::move(bytes);
-			}
-			fclose(f);
-		}
+		// Shader cache pack (xiris\cache\shader-cache.bin; its layout: file_layout.hpp). The key hashes the full HLSL
+		// source, entry point and target, so a changed generator simply misses and appends.
+		const std::wstring path = layout::folder(dll_dir(), L"cache") + L"shader-cache.bin";
+		const bool clean = layout::read_shaders(path, disk_);   // the whole file parsed; otherwise (e.g. the game died mid-write) it is rewritten
 		// Several games started from one folder (multiboxing) add to the same file: it is opened for appending only and each
 		// shader goes in with one write, which Windows puts whole at the end, so two games' shaders never interleave.
 		const DWORD share = FILE_SHARE_READ | FILE_SHARE_WRITE;
 		if (disk_.empty() || !clean)
 		{
-			std::vector<uint8_t> all(kMagic, kMagic + 8);
+			std::vector<uint8_t> all(layout::kCacheMagic, layout::kCacheMagic + 8);
 			for (const auto &e : disk_)
-				append_entry(all, e.first, e.second.data(), static_cast<uint32_t>(e.second.size()));
+				layout::append_shader(all, e.first, e.second.data(), static_cast<uint32_t>(e.second.size()));
 			HANDLE f = CreateFileW(path.c_str(), GENERIC_WRITE, share, nullptr, CREATE_ALWAYS, FILE_ATTRIBUTE_NORMAL, nullptr);
 			DWORD written = 0;
 			if (f != INVALID_HANDLE_VALUE)
@@ -310,7 +276,7 @@ cbuffer VSCommon : register(b3) {
 		auto it = blobs_.find(h);
 		if (it != blobs_.end())
 			return it->second;
-		// Compiled earlier (this run or a previous one): the shader cache pack beside the DLL.
+		// Compiled earlier (this run or a previous one): the shader cache pack.
 		auto dk = disk_.find(h);
 		if (dk != disk_.end() && create_blob_)
 		{
@@ -336,7 +302,7 @@ cbuffer VSCommon : register(b3) {
 		if (SUCCEEDED(hr) && code && pack_ != INVALID_HANDLE_VALUE)
 		{
 			std::vector<uint8_t> entry;
-			append_entry(entry, h, code->GetBufferPointer(), static_cast<uint32_t>(code->GetBufferSize()));
+			layout::append_shader(entry, h, code->GetBufferPointer(), static_cast<uint32_t>(code->GetBufferSize()));
 			DWORD written = 0;
 			WriteFile(pack_, entry.data(), static_cast<DWORD>(entry.size()), &written, nullptr);
 		}
@@ -970,8 +936,7 @@ cbuffer VSCommon : register(b3) {
 
 	ID3D12PipelineState *Pipeline::get(const DrawKey &k, const VertexDecl &decl, ShaderObj *vs, ShaderObj *ps)
 	{
-		const uint64_t h = fnv1a(&k, sizeof(k));
-		auto it = psos_.find(h);
+		auto it = psos_.find(k);
 		if (it != psos_.end())
 			return it->second;
 
@@ -981,7 +946,7 @@ cbuffer VSCommon : register(b3) {
 			k.stereo ? "ps_6_1" : "ps_5_0", k.stereo ? L"ps_6_1" : nullptr);
 		if (!vsb || !psb)
 		{
-			psos_[h] = nullptr;
+			psos_[k] = nullptr;
 			return nullptr;
 		}
 		std::vector<D3D12_INPUT_ELEMENT_DESC> il;
@@ -1098,7 +1063,7 @@ cbuffer VSCommon : register(b3) {
 			if (logged++ < 20)
 				log("native: PSO failed 0x%08X (rtv %d dsv %d, %zu inputs, vs %s, ps %s, stereo %u)", hr, k.rtv, k.dsv, il.size(), vs ? "translated" : "ff", ps ? "translated" : "ff", k.stereo);
 		}
-		psos_[h] = pso;
+		psos_[k] = pso;
 		return pso;
 	}
 }
