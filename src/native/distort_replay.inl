@@ -372,28 +372,10 @@ bool replay_draw(const std::vector<ReplayStep> &steps,Image *w,Image *pic) {
 // puts the element's own matrix back first): every call of a walk makes the same step. A call the same as the last in
 // the same walk (same element, the last call made exactly one held step and nothing came between) is not made; its
 // step is held again (each still changes the world, so each is still drawn).
-struct ReplayPatch { uintptr_t site=0,trampoline=0,hook=0; unsigned size=0; uint8_t saved[8]{}; };
-static inline ReplayPatch replay_walk_patch_, replay_particle_patch_;
+static inline game::Detour replay_walk_patch_, replay_particle_patch_;
 static inline Device *replay_device_=nullptr;
 uint64_t replay_walk_=0, replay_rep_walk_=UINT64_MAX, replay_flushes_=0, replay_rep_flushes_=0, replay_repeats_=0;
 uintptr_t replay_rep_element_=0; size_t replay_rep_size_=0;
-static void replay_jump(uint8_t *at,uintptr_t site,uintptr_t to) { at[0]=0xe9; const uint32_t d=uint32_t(to-site-5); memcpy(at+1,&d,4); }
-static bool replay_patch(ReplayPatch &p,uintptr_t entry,unsigned bytes,uintptr_t hook) {   // (the first `bytes` move as they are)
-    auto *m=static_cast<uint8_t *>(VirtualAlloc(nullptr,32,MEM_COMMIT|MEM_RESERVE,PAGE_EXECUTE_READWRITE));
-    if (!m) return false;
-    memcpy(p.saved,reinterpret_cast<const void *>(entry),bytes); memcpy(m,p.saved,bytes); replay_jump(m+bytes,uintptr_t(m+bytes),entry+bytes);
-    FlushInstructionCache(GetCurrentProcess(),m,32);
-    uint8_t patch[8]; memset(patch,0x90,sizeof patch); replay_jump(patch,entry,hook);
-    if (!game::write_code(entry,patch,bytes)) { VirtualFree(m,0,MEM_RELEASE); return false; }
-    p.site=entry; p.trampoline=uintptr_t(m); p.hook=hook; p.size=bytes;
-    return true;
-}
-static void replay_unpatch(ReplayPatch &p) {   // (the trampoline stays: a call may still be inside it)
-    if (!p.site) return;
-    uint8_t patch[8]; memset(patch,0x90,sizeof patch); replay_jump(patch,p.site,p.hook);
-    if (!memcmp(reinterpret_cast<const void *>(p.site),patch,p.size)) game::write_code(p.site,p.saved,p.size);
-    p={};
-}
 static uint32_t __fastcall replay_walk_hook(uintptr_t element,void *) {
     if (Device *d=replay_device_) ++d->replay_walk_;
     const uint32_t r=reinterpret_cast<uint32_t(__thiscall *)(uintptr_t)>(replay_walk_patch_.trampoline)(element);
@@ -433,9 +415,9 @@ void replay_hooks() {   // once, from the first draw the replay sees
         log("native: spell distortion: VuDist's walk not found; each particle's call made"); return;
     }
     replay_device_=this;
-    if (!replay_patch(replay_walk_patch_,walk,6,uintptr_t(&replay_walk_hook)) ||
-        !replay_patch(replay_particle_patch_,particle,5,uintptr_t(&replay_particle_hook))) {
-        replay_unpatch(replay_walk_patch_); replay_device_=nullptr; log("native: spell distortion: could not hook VuDist; each particle's call made"); return;
+    if (!game::install(replay_walk_patch_,walk,reinterpret_cast<void *>(&replay_walk_hook),6) ||
+        !game::install(replay_particle_patch_,particle,reinterpret_cast<void *>(&replay_particle_hook),5)) {
+        game::remove(replay_walk_patch_); replay_device_=nullptr; log("native: spell distortion: could not hook VuDist; each particle's call made"); return;
     }
     log("native: spell distortion: VuDist at %08x, its particle call at %08x",unsigned(walk),unsigned(particle));
 }
@@ -474,5 +456,5 @@ void replay_teardown() {
         log("native: spell distortion: %llu runs, %llu steps (%llu held again without the game's call, %llu blending nothing left out, "
             "%llu lost), %llu in the longest run",replay_runs_,replay_steps_n_,replay_repeats_,replay_still_,replay_lost_,replay_most_);
     for (const auto &[why,n]:replay_why_) log("native: spell distortion: %llu draws not a step (%s)",n,why.c_str());
-    if (replay_device_==this) { replay_unpatch(replay_particle_patch_); replay_unpatch(replay_walk_patch_); replay_device_=nullptr; }
+    if (replay_device_==this) { game::remove(replay_particle_patch_); game::remove(replay_walk_patch_); replay_device_=nullptr; }
 }

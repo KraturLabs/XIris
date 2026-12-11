@@ -141,6 +141,9 @@ int main(int argc,char **argv) {
         CHECK(!xi12::game::remove(d) && d.installed);
         memcpy(code,ours,5);
         CHECK(xi12::game::remove(d) && plus(1)==2);
+        CHECK(xi12::game::install(d,uintptr_t(code),hook,6) && code[5]==0x90 && plus(1)==102);   // six bytes moved: a jump, a nop
+        CHECK(xi12::game::remove(d) && !memcmp(code,plus_one,sizeof plus_one) && plus(1)==2);
+        CHECK(!xi12::game::install(d,0,hook) && !xi12::game::install(d,uintptr_t(code),hook,4) && !d.installed);   // (none found; too few)
         // Code that cannot be made writable (a read-only view: VirtualProtect refuses it)
         const HANDLE mapping=CreateFileMappingW(INVALID_HANDLE_VALUE,nullptr,PAGE_READWRITE,0,4096,nullptr);
         CHECK(mapping!=nullptr);
