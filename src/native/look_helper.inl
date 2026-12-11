@@ -20,6 +20,7 @@ UINT helper_between_srv_=UINT_MAX;
 bool helper_between_shown_=false;
 bool helper_between_made_=false;   // the helper made this frame's `between` (the check view or frame generation shows it)
 long helper_between_logged_=look::PartOff;
+long helper_traced_logged_=look::PartOff;   // (path tracing's, as the others': one log line at each change)
 // Frame generation (LookOptions::framegen, flat): the screen is the presenter's while it is on (frame_presenter.hpp); each
 // frame's real picture and the made one finished for the screen, two pairs (one being shown while the next is drawn).
 FramePresenter presenter_;
@@ -2078,7 +2079,7 @@ void helper_frame_end(const LookOptions &want) {
         } else if (link.rearm()) {   // a new helper: DLSS is made again only once it is asked for
             helper_rearm_=false; helper_drop(); helper_gate_="starting";
             helper_sr_armed_=helper_sr_published_=helper_sr_retry_=false; helper_sr_logged_=look::PartOff;
-            helper_sun_logged_=look::PartOff;
+            helper_sun_logged_=helper_traced_logged_=look::PartOff;
             log("native: look helper: a new try");
         }
     }
@@ -2112,7 +2113,7 @@ void helper_frame_end(const LookOptions &want) {
             helper_ahead_=false;
             log("native: look helper: started ahead, but this character's look does not use it: stopped");
             link.stop(0);
-            helper_sr_logged_=helper_sun_logged_=helper_between_logged_=look::PartOff;
+            helper_sr_logged_=helper_sun_logged_=helper_between_logged_=helper_traced_logged_=look::PartOff;
         }
     }
     // The note for the next game: what a look that is known to be the player's wants (one that wants the helper, or a
@@ -2147,6 +2148,12 @@ void helper_frame_end(const LookOptions &want) {
             log("native: look helper: %s frame generation %s (0x%08X)",upscaler_name(helper_framegen_by_),state==look::PartReady ? "in use" :
                 state==look::PartFailed ? "failed; the real frames instead" : state==look::PartStalled ? "made, but its last evaluate was refused" :
                 "off",result);
+        }
+        link.traced_status(state,result);
+        if (state!=helper_traced_logged_) {
+            helper_traced_logged_=state;
+            log("native: look helper: path tracing %s (0x%08X)",state==look::PartReady ? "in use" : state==look::PartFailed ?
+                "could not start (xiris-helper.log says why)" : "off",result);
         }
     }
     helper_sr_armed_=helper_sr_armed_ || want.dlss;
@@ -2337,7 +2344,10 @@ void helper_after_hand_off(const look::Slot &slot) {
         bounce_spacing_=slot.bounce_spacing; bounce_epoch_=sun_epoch_; bounce_frame_=r_.frame;
     }
     helper_last_frame_=r_.frame;
-    if (slot.traced && !slot.sun_view && !slot.bounce_view) traced_frame_=r_.frame;   // (the helper's own rule: a check view stops it)
+    // (the helper's own rule: a check view stops it, and without its parts made it keeps today's light)
+    long traced=look::PartOff; unsigned traced_code=0;
+    r_.look_link.traced_status(traced,traced_code);
+    if (slot.traced && !slot.sun_view && !slot.bounce_view && traced==look::PartReady) traced_frame_=r_.frame;
     // (HandoffEnd first after the queue's wait, before the buffer copies recorded from here)
     if (r_.frame_times) { r_.gpu_mark_first(FrameTimes::HandoffEnd); r_.frame_times->handoff(slot.n); }
 }
@@ -3102,9 +3112,16 @@ std::string look_values_state(const LookOptions &want) const {
     const bool headset=stereo_.mode || stereo_.producer.configured();
     LookOptions asked=look_; asked.upscaler=want.upscaler;   // (the choice, with the upscaler in use)
     const std::string needs=look_traced_needs(asked,headset);   // (gated off: only what it still lacks)
+    // "failed": the helper could not make its parts for the pictures in use (Ray Reconstruction, its pictures; while new
+    // ones are made, "starting"), and keeps ray tracing's light. A card without rays runs Shadow Maps in its place
+    // (state_rt=maps), the choice kept for a card that can.
+    long traced_part=look::PartOff; unsigned traced_code=0;
+    link.traced_status(traced_part,traced_code);
     const char *traced=!want.look || !look_.traced ? "off" : traced_frame_+1==r_.frame ? "on" :
+        !strcmp(rt,"maps") ? "no ray tracing on this graphics card" :
         !want.traced ? (needs.empty() ? "starting" : needs.c_str()) :
-        want.view && want.view!=ViewBounce ? "a diagnostic view is shown" : "starting";
+        want.view && want.view!=ViewBounce ? "a diagnostic view is shown" : traced_part==look::PartFailed && link.state()==LookLink::Ready &&
+        link.acknowledged(helper_tex_.generation) ? "failed" : "starting";   // (a stopped helper's last word is not today's light)
     char s[2048];
     snprintf(s,sizeof s,"state_look=%s\nstate_look_reason=%s\nstate_helper=%s\nstate_dlss=%s\nstate_dlss_code=0x%08X\n"
         "state_sun=%s\nstate_sun_code=0x%08X\nstate_sun_why=%s\nstate_sun_casters=%u\n"

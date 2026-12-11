@@ -673,6 +673,7 @@ class Helper {
     // made: the flat view's or the left eye's, and the right eye's (each its own history); the camera's last place for it.
     FsrRegen regen_[2];
     float regen_camera_[2][3]{};
+    bool regen_refused_[2]{};   // its last evaluate was refused (one log line at each change)
     void open_regen(const Generation &g, Opened &out, unsigned view);
 #endif
     uint32_t truth_frames_ = 0;
@@ -3276,8 +3277,14 @@ bool Helper::clean_pass(ID3D12GraphicsCommandList2 *list, Opened &g, const Slot 
         list->SetComputeRootSignature(clean_root_.Get());
         list->SetComputeRootDescriptorTable(1, g.clean_heap->GetGPUDescriptorHandleForHeapStart());
         list->ResourceBarrier(1, &between);
-        if (!amd && log())
-            fprintf(log_, "regen: AMD's Ray Regeneration refused this frame (%u); our own grain remover for it\n", regen.result()), fflush(log_);
+        if (amd == regen_refused_[v]) {   // one line at each change, never one a frame
+            regen_refused_[v] = !amd;
+            if (log() && amd)
+                fprintf(log_, "regen: AMD's Ray Regeneration takes its frames again\n"), fflush(log_);
+            else if (log())
+                fprintf(log_, "regen: AMD's Ray Regeneration refused a frame (%u); our own grain remover until it takes one\n", regen.result()),
+                    fflush(log_);
+        }
     }
 #endif
     if (!amd) {
@@ -3339,6 +3346,7 @@ void Helper::open_regen(const Generation &g, Opened &out, unsigned view) {
     }
     if (!regen.create(g.render_width, g.render_height))
         return failed(regen.why());
+    regen_refused_[view & 1] = false;
     InterlockedExchange(&c_->regen_state, PartReady);
     if (log())
         fprintf(log_, "regen: AMD's Ray Regeneration made%s, %ux%u, %.0f MB of video memory\n", eye, g.render_width, g.render_height,
@@ -3879,8 +3887,12 @@ HRESULT Helper::open_generation(const Generation &g, Opened &out, unsigned view)
             InterlockedExchange(&c_->traced_state, PartOff);
             if (log())
                 fprintf(log_, "rr: Ray Reconstruction let go (path tracing is off on these pictures, or FSR upscales them)\n"), fflush(log_);
-        } else if ((g.before & 2) && generation_upscaler(g) != UpscalerFsr && log())
-            fprintf(log_, "rr: not made: these pictures have no room for path tracing's own\n"), fflush(log_);
+        } else if ((g.before & 2) && generation_upscaler(g) != UpscalerFsr) {   // (today's light: the renderer is told)
+            InterlockedExchange(&c_->traced_result, LONG(E_OUTOFMEMORY));
+            InterlockedExchange(&c_->traced_state, PartFailed);
+            if (log())
+                fprintf(log_, "rr: not made: these pictures have no room for path tracing's own\n"), fflush(log_);
+        }
     }
 #endif
 #ifdef XI12_SUN
