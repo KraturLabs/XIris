@@ -1235,7 +1235,9 @@ bool truth_pixel(uint2 px, inout uint rng, uint bounces, bool cached, out float3
         const Spot s = nearest(from, way, traced_dials.y, PICTURE_RAYS, plant);
         float body;
         float3 tint;
-        const float closing = truth_body(from, way, marked ? 0.25 : 0.05, s.met ? s.t : traced_dials.y, body, tint) ? body : s.sight;
+        // (bodies within 0.05 units passed, as ao_pixel's: a limb's neighbouring facets; a character's own arms and clothes
+        // further off shade it. The 0.25 of the light's rays from its pixel is for its own limb toward a light.)
+        const float closing = truth_body(from, way, 0.05, s.met ? s.t : traced_dials.y, body, tint) ? body : s.sight;
         if (closing < traced_dials.y) {
             const float far = closing / traced_dials.y;
             open = 1 - ao_strength * (1 - far * far);
