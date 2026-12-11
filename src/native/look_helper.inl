@@ -730,7 +730,7 @@ void look_bounce_slot(look::Slot &slot) {
         }
     }
     memcpy(slot.bounce_sun,bounce_sun_,sizeof slot.bounce_sun); memcpy(slot.bounce_sky,bounce_sky_,sizeof slot.bounce_sky);
-    slot.bounce_back=look_used_.bounce_back; slot.bounce_colour=look_used_.bounce_colour; slot.bounce_speed=0.5f;
+    slot.bounce_back=look_used_.bounce_back; slot.bounce_colour=look_used_.bounce_colour;
     // The game's own light made ours: how much of each piece's game light a closed-in surface takes (Cave Brightness, in
     // caves only: open zones are lit as before it), the share of open sky round it at which it takes none, and how much of a
     // cave the zone is (every spot closed in there).
@@ -2239,7 +2239,6 @@ void helper_slot_light(look::Slot &slot) {
     // Contact shading (ambient occlusion), with our own light; one line at each change (cost runs split by it).
     slot.ao_strength=slot.sun_own && look_used_.ao ? look_used_.ao_strength : 0.f;
     slot.ao_radius=look_used_.ao_radius; slot.ao_view=(look_used_.ao_view ? 1u : 0u) | (look_used_.ao_view && !look_.ao ? 2u : 0u);   // (bit 1: characters left out, in the check view of AO switched off)
-    slot.plant_pass=0.f;
     // Lens-edge lighting, in the headset's eyes only: the tangent of the angle it starts at.
     slot.edge=(stereo_.mode || stereo_.producer.configured()) && look_used_.vr_edge>0 ? std::tan(look_used_.vr_edge*3.14159265f/180) : 0.f;
     slot.fog_colour=scenery_ ? scenery_->color.fog_colour() : 0u;   // (the true picture's fog)
@@ -2256,7 +2255,6 @@ void helper_slot_light(look::Slot &slot) {
                       (look_used_.traced_screen ? uint32_t(look::TracedScreen) : 0u) |
                       (look_used_.water && slot.sun_own ? uint32_t(look::TracedWaterDepth) : 0u) |   // (our scenery writes it: scenery_renderer.cpp)
                       (sky_cube_frame_==r_.frame ? uint32_t(look::TracedSkyRound) : 0u) |   // (the sky drawn round the eye: sky_cube_draws)
-                      255u<<look::TracedSkyShift |
                       (bounce_ff_frame_==r_.frame && bounce_ff_.closed[0]>0 && bounce_ff_.closed[0]<=0.5f ?   // (closed-in places, where drawn so)
                            uint32_t(bounce_ff_.closed[0]*100000.f+.5f)<<look::TracedClosedShift : 0u);
     for (int i=0;i<3;++i) slot.traced_least[i]=bounce_least_[i];

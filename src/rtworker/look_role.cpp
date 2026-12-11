@@ -226,11 +226,11 @@ struct SunJob {
     float inverse_view[16], projection[4], depth_map[4], size[4], jitter[4], light[4];
     uint32_t casters[4];
     float gate[4];
-    float self_pass, edge;
+    float edge;
     float streaks;                      // screen streaks from the sun (its `shafts` program): 0 none
     float halos;                        // halos round lamps and torches (`shafts`): their strength, 0 none
 };
-static_assert(sizeof(SunJob) == 192, "look_sun.hlsl's job; the root signature holds it as constants (64 values at most with its other parameters)");
+static_assert(sizeof(SunJob) == 188, "look_sun.hlsl's job; the root signature holds it as constants (64 values at most with its other parameters)");
 // Soft shadow edges' constants (look_soft.hlsl `job`).
 struct SoftJob {
     float depth_map[4], size[4], soft[4], pixel[4];
@@ -252,7 +252,7 @@ struct BounceJob {
     uint32_t traced[4];                 // path tracing: the bounces traced before the meters are read, a check view, the dial
                                         // on characters' light (a float's bits), lamps picked a pixel
     float traced_dials[4];              // contact shading's strength and reach on the light from all round; surface shine and its roughness
-    float traced_more[4];               // how much of a plant's shadow on its own cards is left out; the areas' fog colours (bits)
+    float traced_more[4];               // x unused; the areas' fog colours (bits)
     float sky_ring[16][4];              // the game's sky by height: each ring's colour over the dome's mean; w: its elevation, 0 to 1
     float water_box[16][4];             // the water's surface: each piece's box on the ground; water_height: their
     float water_height[16];             // heights; water_set: how many, the mirror's strength
@@ -1960,8 +1960,6 @@ bool Helper::sun_pass(ID3D12GraphicsCommandList2 *list, Opened &g, const Slot &s
     // Its value: 2 tan(half the light's size), which the shadow maps' build needs too (look_sun.hlsl's map_shadow).
     const float soft_degrees = slot.sun_soft < 2.f ? slot.sun_soft : 2.f;
     j.gate[1] = soft ? 2 * tanf(soft_degrees * 0.00872664626f) : 0.f;
-    // A plant's shadow on its own cards, left out by this much (our own light only: the exact point comes from its surface).
-    j.self_pass = slot.sun_own && slot.plant_pass > 0.f ? (slot.plant_pass < 1.f ? slot.plant_pass : 1.f) : 0.f;
     // Lens-edge lighting (VR): the sun's, lamps' and contact shading's rays where their filter fills the pixels between,
     // light shafts' walks (look_sun.hlsl's thin()); never in a check view.
     j.edge = slot.edge > 0.f && j.casters[2] == 0 ? slot.edge * slot.edge : 0.f;
@@ -2738,7 +2736,7 @@ bool Helper::bounce_pass(ID3D12GraphicsCommandList2 *list, const Slot &slot, uns
     }
     j.sun_colour[3] = unit(slot.bounce_back);
     j.sky[3] = unit(slot.bounce_colour);
-    j.tune[0] = slot.bounce_speed > 0.02f ? unit(slot.bounce_speed) : 0.02f;
+    j.tune[0] = 0.5f;   // (a meter moves half way toward its new light each time it is re-lit)
     j.tune[1] = slot.bounce_fill > 0.f ? (slot.bounce_fill < 3.f ? slot.bounce_fill : 3.f) : 0.f;   // the game's light made ours
     j.tune[2] = slot.bounce_fill_edge > 0.005f ? (slot.bounce_fill_edge < 1.f ? slot.bounce_fill_edge : 1.f) : 0.005f;
     j.cave[0] = unit(slot.cave);   // (a cave's light: every spot closed in by that share)
@@ -2776,7 +2774,7 @@ bool Helper::bounce_pass(ID3D12GraphicsCommandList2 *list, const Slot &slot, uns
     // the least light (minimum brightness) for the true picture and path tracing, bounced light at its full strength
     // (path tracing sets its own dial).
     j.tune[3] = slot.paint_out > 0.f ? (slot.paint_out < 1.f ? slot.paint_out : 1.f) : 0.f;
-    j.truth[3] = (slot.traced_flags & 0xFFFFFF00u) | (slot.traced_flags & TracedSurfaces ? 128u : 0u);   // (the sky's dial, closed-in places' edge; bit 7: shine by the surface)
+    j.truth[3] = (slot.traced_flags & 0xFFFF0000u) | (slot.traced_flags & TracedSurfaces ? 128u : 0u);   // (closed-in places' edge; bit 7: shine by the surface)
     // The game's own sky by height (the dome's rings): each ring's colour over the dome's mean colour as a level floor
     // takes it (weighed by the cosine), so the sky's light by direction leaves a level floor's light exactly as one
     // colour gave it; bits 2 to 6: how many rings (under 2: none).
@@ -2827,7 +2825,6 @@ bool Helper::bounce_pass(ID3D12GraphicsCommandList2 *list, const Slot &slot, uns
     // (contact shading's own dials shape the corners of the light from all round, in the true picture too)
     j.traced_dials[0] = slot.ao_strength > 0.f ? (slot.ao_strength < 1.f ? slot.ao_strength : 1.f) : 0.f;
     j.traced_dials[1] = slot.ao_radius >= 0.25f && slot.ao_radius <= 4.f ? slot.ao_radius : 1.5f;
-    j.traced_more[0] = slot.plant_pass > 0.f ? (slot.plant_pass < 1.f ? slot.plant_pass : 1.f) : 0.f;   // (a plant's own cards)
     memcpy(&j.traced_more[1], slot.traced_fog, sizeof slot.traced_fog);   // (each area's fog colour, as bits)
     {   // surface shine and its roughness (path tracing's dials; the true picture shows them too)
         const float shine = slot.traced_set[TracedShine], rough = slot.traced_set[TracedRough];
