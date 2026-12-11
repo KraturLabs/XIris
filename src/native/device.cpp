@@ -3421,8 +3421,9 @@ namespace xi12::native
 			if (recording_) { recording_->tss[(stage << 8) | t] = v; return D3D_OK; }
 			if (tss_[stage][t] == v) return D3D_OK;
 			flush_ui();
+			const bool projected = t == D3DTSS_TEXTURETRANSFORMFLAGS && ((tss_[stage][t] ^ v) & D3DTTFF_PROJECTED);   // (no sharper filter on a projected texture)
 			tss_[stage][t] = v;
-			if ((t >= D3DTSS_ADDRESSU && t <= D3DTSS_MAXANISOTROPY) || t == D3DTSS_ADDRESSW)
+			if ((t >= D3DTSS_ADDRESSU && t <= D3DTSS_MAXANISOTROPY) || t == D3DTSS_ADDRESSW || projected)
 				dirty_ |= DIRTY_SAMPLERS;
 			return D3D_OK;
 		}
