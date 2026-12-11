@@ -1601,7 +1601,7 @@ namespace xi12::native
         }
 #endif
         void begin_scene_actor_snapshot(const ZoneLight &light) {
-            if (scenery_) scenery_->registry.invisible_body = invisible_body_enabled();
+            if (scenery_) { scenery_->registry.invisible_body = invisible_body_enabled(); scenery_->registry.water_wanted = look_used_.water != 0; }
             if (scenery_ && scenery_->registry.schedule_actor_pose && scenery_->snapshot_frame != r_.frame) {
                 auto &registry = scenery_->registry;
                 registry.actor_eye_consumer = stereo_.mode != 0;
@@ -1653,7 +1653,7 @@ namespace xi12::native
                 for(const auto &[key,object]:s.registry.actor_objects) {
                     const auto &o=*object;
                     if(!o.actor)continue;
-                    fprintf(f,"%s{\"id\":%u,\"alpha\":%u,\"head_alpha\":%u,\"head_current\":%s}",first?"":",",o.entity_id,unsigned(owned_actor_alpha(o.actor)),unsigned(o.view_fade.alpha),(o.view_fade.ready && o.view_fade.frame==r_.frame)?"true":"false");
+                    fprintf(f,"%s{\"id\":%u,\"alpha\":%u,\"head_alpha\":%u,\"head_current\":%s}",first?"":",",o.entity_id,unsigned(owned_actor_alpha(o.actor)),unsigned(o.view_fade->alpha),(o.view_fade->ready && o.view_fade->frame==r_.frame)?"true":"false");
                     first=false;
                 }
                 fprintf(f,"]}");fclose(f);
@@ -2607,7 +2607,7 @@ namespace xi12::native
 		}
 		void prepare_owned_snapshot(const ZoneLight &light) {
 			auto &s=*scenery_; if(!s.enabled) return;
-            s.registry.invisible_body = invisible_body_enabled();
+            s.registry.invisible_body = invisible_body_enabled(); s.registry.water_wanted = look_used_.water != 0;   // (the zone's water map: only while Water (Trial) reads it)
             if(s.material_frame!=r_.frame) {
                 D3D12_SAMPLER_DESC samplers[2]; sampler_desc(0,samplers[0]); sampler_desc(1,samplers[1]);
                 s.color.material_state(samplers);s.material_frame=r_.frame;

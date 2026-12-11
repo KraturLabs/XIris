@@ -73,7 +73,7 @@ inline bool owned_actor_current(const SceneRegistry &scene,const SceneObject &o)
         o.owned_assets && o.owned_deformation && o.owned_assets_model && o.owned_assets_model==o.owned_pose_model &&
         o.owned_pose_tick==o.actor_ticks && o.owned_deformation->pose_tick==o.actor_ticks &&
         o.owned_deformation->assets_owner==o.owned_assets_owner && o.owned_deformation->assets_revision==o.owned_assets_revision &&
-        o.owned_materials.current(o.actor,o.owned_assets_model,scene.actor_scene_ticks);
+        o.owned_materials->current(o.actor,o.owned_assets_model,scene.actor_scene_ticks);
 }
 // Lighting can use retained geometry after a distance or budget release.
 // Eye admission separately preserves the game's model limits by default.
@@ -83,7 +83,7 @@ inline bool owned_actor_retained(const SceneRegistry &scene,const SceneObject &o
         !o.empty_interaction && !o.interaction_proxy && o.owned_assets && o.owned_deformation && o.owned_pose &&
         o.owned_pose_tick==o.actor_ticks && o.owned_deformation->pose_tick==o.actor_ticks &&
         o.owned_deformation->assets_owner==o.owned_assets_owner && o.owned_deformation->assets_revision==o.owned_assets_revision &&
-        o.owned_materials.publications;
+        o.owned_materials->publications;
 }
 inline bool owned_actor_eye_visible(const SceneRegistry &scene,const SceneObject &o) {
     return owned_actor_retained(scene,o,true) &&

@@ -553,7 +553,7 @@ void ActorHandoff::scene_material_object(SceneRegistry &scene, SceneObject &o) {
     if (!actor || scene.actor_visual_hidden(o) || !o.owned_assets || !o.owned_pose ||
         o.owned_pose_tick != o.actor_ticks || !scene.actor_inputs_ready(actor, model) ||
         !npc_shadow_candidate(actor) || !scene_constraints(actor)) return; // +0x840 bits 0-1: see scene_pose_tick
-    auto &out = o.owned_materials;
+    auto &out = *o.owned_materials;
     if (!out.begin(actor, model, scene.actor_scene_ticks)) return;
     const char *cause = "appearance refused";
     auto appearance = early_appearance(actor_render, actor, true, &cause);
@@ -662,7 +662,7 @@ void ActorHandoff::scene_material_object(SceneRegistry &scene, SceneObject &o) {
 }
 
 void ActorHandoff::scene_sky_transform(SceneObject &o) {
-    if (sky_transform(o.owned_materials.sky_transform)) o.owned_materials.sky_transform_ready = true;
+    if (sky_transform(o.owned_materials->sky_transform)) o.owned_materials->sky_transform_ready = true;
 }
 bool ActorHandoff::sky_transform(D3DMATRIX &out) {
     // The body draw (0x1002B7F3 in the local client) builds it as each body is drawn: identity with m22 = m33 = -1,

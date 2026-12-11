@@ -57,7 +57,10 @@ struct SceneObject {
     uint16_t native_hide_word = 0; // the game's hidden word; every reader tests all of it
     bool empty_interaction = false;
     bool interaction_proxy = false;
-    mutable ActorViewFadeState view_fade;
+    // A character's alone, made by SceneRegistry::touch (null on every other record: a zone holds thousands of scenery
+    // pieces, and the two are 2,200 bytes).
+    std::unique_ptr<ActorViewFadeState> view_fade;
+    std::unique_ptr<OwnedActorMaterials> owned_materials;
     std::unique_ptr<OwnedActorAnimation> owned_animation;
     std::shared_ptr<scene::PoseData> owned_pose;
     std::shared_ptr<SharedActorPose> shared_pose;
@@ -69,7 +72,6 @@ struct SceneObject {
 #endif
     std::shared_ptr<OwnedActorAssets> owned_assets;
     std::shared_ptr<OwnedActorDeformation> owned_deformation;
-    OwnedActorMaterials owned_materials;
     uintptr_t native_ready_model = 0;
     bool native_ready = false;
     uintptr_t owned_pose_model = 0;
@@ -284,8 +286,12 @@ struct SceneRegistry {
     SceneryInputLayout input_layout{};
     SceneViewLayout view_layout{};
     SceneViewGrid view_grid{};
-    // The zone's water from above (water_map.hpp), made with each collision snapshot; its generation tells a new one.
+    // The zone's water from above (water_map.hpp), made with each collision snapshot while something reads it
+    // (water_wanted: Device sets it with Water (Trial)); its generation tells a new one. Wanted in the middle of a zone,
+    // the snapshot is taken again for it at the next begin (its water faces are kept only as the map); no longer wanted,
+    // the map goes. In a large zone it is tens of megabytes and tens of milliseconds to make.
     WaterMap water_map{}; uint64_t water_generation=0;
+    bool water_wanted=false, water_read=false;   // (water_read: this snapshot's faces were made into the map)
     // ... and the sea the game draws past it (water_map.hpp's WaterSheets), from the sheets' draws as Device notes them;
     // its generation tells a new one. Each sheet once (its box rounded to a tenth).
     std::vector<WaterSheet> water_sheet_list; WaterSheets water_sheets{}; uint64_t water_sheets_generation=0;
