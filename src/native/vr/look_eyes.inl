@@ -506,12 +506,6 @@ void eyes_cut_look() {
                 bounce_ff_frame_=UINT64_MAX;
                 why="in use";
             } else {
-                slot.mode=look_used_.helper==HelperMark ? look::ModeMark : look::ModeCopy;
-                slot.sun_view=look_used_.view==ViewSun ? 1u : 0u;
-                slot.generation=helper_tex_.generation;
-                slot.render_width=w; slot.render_height=h;
-                slot.sr=look_used_.dlss!=0;
-                slot.jitter[0]=eye_jitter_[0]; slot.jitter[1]=eye_jitter_[1];   // (both eyes the same)
                 const auto camera=[&](unsigned i,float *view,float *projection,float *previous_view,float *previous_projection) {
                     memcpy(view,&eye_now_[i].view,64); memcpy(projection,&eye_now_[i].projection,64);
                     const bool had=eye_before_[i].frame!=UINT64_MAX;
@@ -519,29 +513,13 @@ void eyes_cut_look() {
                     memcpy(previous_projection,had ? &eye_before_[i].projection : &eye_now_[i].projection,64);
                 };
                 camera(0,slot.view,slot.projection,slot.previous_view,slot.previous_projection);
-                slot.motion_valid=motion[0]; slot.reset=reset[0] || !motion[0] || helper_last_frame_+1!=r_.frame;
-                slot.sun=sun[0]; slot.sun_own=own[0]; slot.lamp_direct=lamps[0];
-                helper_slot_light(slot);
-                slot.sun_jitter[0]=eye_jitter_[0]; slot.sun_jitter[1]=eye_jitter_[1];
-                slot.depth_step=stereo_.depth_format()==DXGI_FORMAT_D16_UNORM ? 1.f/65535 : 1.f/16777216;
+                slot.motion_valid=motion[0]; slot.sun=sun[0]; slot.sun_own=own[0]; slot.lamp_direct=lamps[0];
+                helper_slot_fill(slot,w,h,eye_jitter_,stereo_.depth_format()==DXGI_FORMAT_D16_UNORM,reset[0],eye_sun_);   // (both eyes' shift the same)
                 auto &e=slot.right;
                 camera(1,e.view,e.projection,e.previous_view,e.previous_projection);
                 e.motion_valid=motion[1]; e.reset=reset[1] || !motion[1] || helper_last_frame_+1!=r_.frame;
                 e.sun=sun[1]; e.sun_own=own[1]; e.lamp_direct=lamps[1]; e.present=1;
                 memcpy(e.jitter,slot.jitter,sizeof e.jitter); memcpy(e.sun_jitter,slot.sun_jitter,sizeof e.sun_jitter);
-                // this frame's bodies cast too (our body is still drawn once into the game's own picture, its pose then
-                // the one the eyes show: the bodies' pool takes it from there, as in flat).
-                if (slot.sun && look_used_.sun_characters) look_bodies_frame(slot),effect_lights_own(slot);   // (an effect's light passes its own, as in flat)
-                else sun_body_pool_.idle(r_.frame);
-                if (look_used_.sun && sun_light_frame_==r_.frame) {
-                    sun_frames_+=slot.sun;
-                    sun_state(slot.sun ? "active" : !helper_tex_.sun_term ? "waiting for its shared pictures" : !slot.motion_valid ?
-                              "no motion picture this frame" : !eye_sun_.written(r_.frame) ? "our scenery did not draw this frame" :
-                              "its pictures are another size");
-                }
-                bounce_ff_frame_=UINT64_MAX;
-                for (unsigned i=0;i<2;++i)
-                    if (bounce_pictures_[i]) r_.transition(bounce_pictures_[i].Get(),bounce_states_[i],D3D12_RESOURCE_STATE_COMMON);
                 const bool handed=r_.hand_off(slot);
                 r_.ensure_open();
                 if (handed) {
@@ -577,6 +555,7 @@ void eyes_cut_look() {
 // `only` (0 or 1): that eye alone, now, before a glowing body's ring goes into it (look_glow_before). Our scenery draws
 // the eyes' characters one eye after the other, before eyes_frame_ is marked, so a copy of both waited past the ring: the
 // ring was in the picture before effects, and path tracing took it off wherever it traced (all but the sky).
+// (Flat's twin: look_effects_before, look_helper.inl. A change to when the copy is taken goes into both.)
 uint64_t eye_before_frame_[2]{UINT64_MAX,UINT64_MAX};
 bool eyes_effects_wanted() const {
     return look_used_.dlss_effects && helper_tex_.effects && helper_tex_.right && helper_tex_.right->effects;
@@ -601,6 +580,7 @@ void eyes_copy_before(bool effect=false, unsigned only=2) {
 }
 // DLSS's effects mask in each eye (flat's effects_mask_pass): where the eye as finished (its colour copy, this frame's cut)
 // differs from it before the frame's first effect, DLSS follows this frame; no effect this frame, or the mask off: clear.
+// (Flat's twin: effects_mask_pass, look_helper.inl. A change to when the mask is drawn goes into both.)
 UINT eye_effects_before_srv_[2]{UINT_MAX,UINT_MAX}, eye_effects_rtv_[2]{UINT_MAX,UINT_MAX};
 uint64_t eye_effects_generation_=0;
 void eyes_effects_mask() {
@@ -675,7 +655,8 @@ void eyes_resize_out() {
 }
 
 // At Present, in VR (helper_frame_end): the helper's pictures for both eyes at the eyes' size (a generation of two
-// views), remade when the eyes' size, format or DLSS's mode change.
+// views), remade when the eyes' size, format or DLSS's mode change. (Flat's twin: the end of helper_frame_end,
+// look_helper.inl. A change to DLSS's mode, the keys or the test for new pictures goes into both.)
 void eyes_publish(const LookOptions &want) {
     LookLink &link=r_.look_link;
     if (link.state()!=LookLink::Starting && link.state()!=LookLink::Ready) return;
