@@ -6191,8 +6191,8 @@ namespace xi12::native
 		uint64_t sky_rings_frame_ = UINT64_MAX;
 		void sky_dome_strip(const uint8_t *v, UINT stride, UINT count)
 		{
-			if (count < 4 || rs_[D3DRS_ZWRITEENABLE])
-				return;
+			if (count < 4 || rs_[D3DRS_ZWRITEENABLE] || (sky_cube_drawing_ && independent_view_target_))
+				return;   // (a face of the sky round the eye: the game's own draw of it read these corners just now)
 			const D3DMATRIX &view = xf_[0], &world = xf_[10];
 			if (view._41 != 0 || view._42 != 0 || view._43 != 0 || (view._11 == 1 && view._22 == 1 && view._33 == 1))
 				return;
@@ -6201,10 +6201,12 @@ namespace xi12::native
 			if (sky_rings_frame_ != r_.frame) { sky_rings_frame_ = r_.frame; sky_ring_count_ = 0; }
 			for (UINT i = 0; i < 2; ++i)   // (a strip's first two corners: its lower ring's and its upper ring's)
 			{
+				uint8_t corner[16];
+				upload_read(v + SIZE_T(i) * stride, corner, 16);   // (a dynamic buffer's: upload memory)
 				float p[3];
 				uint32_t c;
-				memcpy(p, v + SIZE_T(i) * stride, 12);
-				memcpy(&c, v + SIZE_T(i) * stride + 12, 4);
+				memcpy(p, corner, 12);
+				memcpy(&c, corner + 12, 4);
 				const float r = sqrtf(p[0] * p[0] + p[1] * p[1] + p[2] * p[2]);
 				if (!(r > 1.f))
 					return;
