@@ -461,6 +461,25 @@ HRESULT make_picture(ID3D12Device *dev, DXGI_FORMAT format, UINT64 w, UINT h, D3
     return dev->CreateCommittedResource(&where, D3D12_HEAP_FLAG_NONE, &d, state, nullptr, IID_PPV_ARGS(&out));
 }
 
+// A table of `count` views that our programs see (a shader-visible heap).
+HRESULT make_table(ID3D12Device *dev, UINT count, ComPtr<ID3D12DescriptorHeap> &out) {
+    D3D12_DESCRIPTOR_HEAP_DESC d{};
+    d.Type = D3D12_DESCRIPTOR_HEAP_TYPE_CBV_SRV_UAV;
+    d.NumDescriptors = count;
+    d.Flags = D3D12_DESCRIPTOR_HEAP_FLAG_SHADER_VISIBLE;
+    return dev->CreateDescriptorHeap(&d, IID_PPV_ARGS(&out));
+}
+
+// A whole picture's view, for reading.
+D3D12_SHADER_RESOURCE_VIEW_DESC plain_view(DXGI_FORMAT format) {
+    D3D12_SHADER_RESOURCE_VIEW_DESC v{};
+    v.Format = format;
+    v.ViewDimension = D3D12_SRV_DIMENSION_TEXTURE2D;
+    v.Shader4ComponentMapping = D3D12_DEFAULT_SHADER_4_COMPONENT_MAPPING;
+    v.Texture2D.MipLevels = 1;
+    return v;
+}
+
 struct Opened {   // one generation's textures, as this process sees them
     Generation desc{};
     ComPtr<ID3D12Resource> colour, motion, depth, result;
@@ -2383,11 +2402,7 @@ void Helper::open_bounce() {
         for (unsigned i = 0; i < 4; ++i, at.ptr += srv_size_) {
             const DXGI_FORMAT format = i & 1 ? DXGI_FORMAT_R16G16_FLOAT : DXGI_FORMAT_R16G16B16A16_FLOAT;
             if (i < 2) {
-                D3D12_SHADER_RESOURCE_VIEW_DESC sv{};
-                sv.Format = format;
-                sv.ViewDimension = D3D12_SRV_DIMENSION_TEXTURE2D;
-                sv.Shader4ComponentMapping = D3D12_DEFAULT_SHADER_4_COMPONENT_MAPPING;
-                sv.Texture2D.MipLevels = 1;
+                const D3D12_SHADER_RESOURCE_VIEW_DESC sv = plain_view(format);
                 dev_->CreateShaderResourceView(pictures[i], &sv, at);
             } else {
                 D3D12_UNORDERED_ACCESS_VIEW_DESC uv{};
@@ -3412,15 +3427,7 @@ HRESULT Helper::open_generation(const Generation &g, Opened &out, unsigned view)
             out.sr_out.Reset();
     }
 #ifdef XI12_SUN
-    // A whole texture's view, and one of this view's slice of the sun pass's inputs (their programs read Texture2DArray).
-    const auto plain_view = [](DXGI_FORMAT format) {
-        D3D12_SHADER_RESOURCE_VIEW_DESC v{};
-        v.Format = format;
-        v.ViewDimension = D3D12_SRV_DIMENSION_TEXTURE2D;
-        v.Shader4ComponentMapping = D3D12_DEFAULT_SHADER_4_COMPONENT_MAPPING;
-        v.Texture2D.MipLevels = 1;
-        return v;
-    };
+    // One of this view's slice of the sun pass's inputs (their programs read Texture2DArray).
     const auto slice_view = [](DXGI_FORMAT format, unsigned slice) {
         D3D12_SHADER_RESOURCE_VIEW_DESC v{};
         v.Format = format;
@@ -3433,13 +3440,9 @@ HRESULT Helper::open_generation(const Generation &g, Opened &out, unsigned view)
     };
     // NVIDIA's frame generation with an HDR world: the result's HDR10 copy and its table (without them, none).
     if (SUCCEEDED(hr) && out.between && between_pq(g.before) && pq_pso_) {
-        D3D12_DESCRIPTOR_HEAP_DESC hd{};
-        hd.Type = D3D12_DESCRIPTOR_HEAP_TYPE_CBV_SRV_UAV;
-        hd.NumDescriptors = 2;
-        hd.Flags = D3D12_DESCRIPTOR_HEAP_FLAG_SHADER_VISIBLE;
         if (SUCCEEDED(make_picture(dev_.Get(), DXGI_FORMAT(between_format(g)), g.result_width, g.result_height,
                                    D3D12_RESOURCE_STATE_UNORDERED_ACCESS, out.pq)) &&
-            SUCCEEDED(dev_->CreateDescriptorHeap(&hd, IID_PPV_ARGS(&out.pq_heap)))) {
+            SUCCEEDED(make_table(dev_.Get(), 2, out.pq_heap))) {
             D3D12_CPU_DESCRIPTOR_HANDLE at = out.pq_heap->GetCPUDescriptorHandleForHeapStart();
             const D3D12_SHADER_RESOURCE_VIEW_DESC sv = plain_view(DXGI_FORMAT(g.result_format));
             dev_->CreateShaderResourceView(out.result.Get(), &sv, at);
@@ -3465,13 +3468,7 @@ HRESULT Helper::open_generation(const Generation &g, Opened &out, unsigned view)
         const auto picture = [&](DXGI_FORMAT format, UINT64 w, UINT h, ComPtr<ID3D12Resource> &made, UINT16 pictures = 1) {
             return SUCCEEDED(make_picture(dev_.Get(), format, w, h, D3D12_RESOURCE_STATE_NON_PIXEL_SHADER_RESOURCE, made, pictures));
         };
-        const auto table_heap = [&](ComPtr<ID3D12DescriptorHeap> &made) {
-            D3D12_DESCRIPTOR_HEAP_DESC hd{};
-            hd.Type = D3D12_DESCRIPTOR_HEAP_TYPE_CBV_SRV_UAV;
-            hd.NumDescriptors = 17;
-            hd.Flags = D3D12_DESCRIPTOR_HEAP_FLAG_SHADER_VISIBLE;
-            return SUCCEEDED(dev_->CreateDescriptorHeap(&hd, IID_PPV_ARGS(&made)));
-        };
+        const auto table_heap = [&](ComPtr<ID3D12DescriptorHeap> &made) { return SUCCEEDED(make_table(dev_.Get(), 17, made)); };
         const UINT tw = (g.render_width + 15) / 16, th = (g.render_height + 15) / 16;
         if (out.sun_lit && out.sun_views.first != UINT32_MAX && soft_pso_[4] &&
             !(picture(DXGI_FORMAT_R16G16_FLOAT, g.render_width, g.render_height, out.soft_shade) &&
@@ -3564,12 +3561,8 @@ HRESULT Helper::open_generation(const Generation &g, Opened &out, unsigned view)
                 made = SUCCEEDED(make_picture(dev_.Get(), kept[i], g.render_width, g.render_height, D3D12_RESOURCE_STATE_UNORDERED_ACCESS,
                                               out.clean[i]));
             }
-            D3D12_DESCRIPTOR_HEAP_DESC hd{};
-            hd.Type = D3D12_DESCRIPTOR_HEAP_TYPE_CBV_SRV_UAV;
-            hd.NumDescriptors = 24;
-            hd.Flags = D3D12_DESCRIPTOR_HEAP_FLAG_SHADER_VISIBLE;
             if (made)
-                made = SUCCEEDED(dev_->CreateDescriptorHeap(&hd, IID_PPV_ARGS(&out.clean_heap)));
+                made = SUCCEEDED(make_table(dev_.Get(), 24, out.clean_heap));
             if (made) {
                 D3D12_CPU_DESCRIPTOR_HANDLE at = out.clean_heap->GetCPUDescriptorHandleForHeapStart();
                 ID3D12Resource *read[9] = {out.trace_under.Get(), out.trace_colour.Get(), out.trace_albedo.Get(), out.trace_specular.Get(),
@@ -3672,20 +3665,11 @@ HRESULT Helper::open_generation(const Generation &g, Opened &out, unsigned view)
             }
     }
 #endif
-    if (SUCCEEDED(hr)) {
-        D3D12_DESCRIPTOR_HEAP_DESC hd{};
-        hd.Type = D3D12_DESCRIPTOR_HEAP_TYPE_CBV_SRV_UAV;
-        hd.NumDescriptors = kHeapSize;
-        hd.Flags = D3D12_DESCRIPTOR_HEAP_FLAG_SHADER_VISIBLE;
-        hr = dev_->CreateDescriptorHeap(&hd, IID_PPV_ARGS(&out.heap));
-    }
+    if (SUCCEEDED(hr))
+        hr = make_table(dev_.Get(), kHeapSize, out.heap);
     if (SUCCEEDED(hr)) {
         D3D12_CPU_DESCRIPTOR_HANDLE at = out.heap->GetCPUDescriptorHandleForHeapStart();
-        D3D12_SHADER_RESOURCE_VIEW_DESC sv{};
-        sv.Format = DXGI_FORMAT(g.colour_format);
-        sv.ViewDimension = D3D12_SRV_DIMENSION_TEXTURE2D;
-        sv.Shader4ComponentMapping = D3D12_DEFAULT_SHADER_4_COMPONENT_MAPPING;
-        sv.Texture2D.MipLevels = 1;
+        D3D12_SHADER_RESOURCE_VIEW_DESC sv = plain_view(DXGI_FORMAT(g.colour_format));
         dev_->CreateShaderResourceView(out.colour.Get(), &sv, at);
         at.ptr += srv_size_;
         sv.Format = DXGI_FORMAT(g.result_format);
