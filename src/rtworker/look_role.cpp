@@ -445,6 +445,22 @@ HRESULT make_buffer(ID3D12Device *dev, UINT64 size, D3D12_HEAP_TYPE type, D3D12_
     return dev->CreateCommittedResource(&where, D3D12_HEAP_FLAG_NONE, &d, state, nullptr, IID_PPV_ARGS(&out));
 }
 
+// A picture of ours on the card, with unordered access: `w` x `h` (`slices` of them) in `format`, in `state`.
+HRESULT make_picture(ID3D12Device *dev, DXGI_FORMAT format, UINT64 w, UINT h, D3D12_RESOURCE_STATES state, ComPtr<ID3D12Resource> &out,
+                     UINT16 slices = 1) {
+    D3D12_RESOURCE_DESC d{};
+    d.Dimension = D3D12_RESOURCE_DIMENSION_TEXTURE2D;
+    d.Width = w;
+    d.Height = h;
+    d.DepthOrArraySize = slices;
+    d.MipLevels = 1;
+    d.Format = format;
+    d.SampleDesc.Count = 1;
+    d.Flags = D3D12_RESOURCE_FLAG_ALLOW_UNORDERED_ACCESS;
+    const D3D12_HEAP_PROPERTIES where{D3D12_HEAP_TYPE_DEFAULT};
+    return dev->CreateCommittedResource(&where, D3D12_HEAP_FLAG_NONE, &d, state, nullptr, IID_PPV_ARGS(&out));
+}
+
 struct Opened {   // one generation's textures, as this process sees them
     Generation desc{};
     ComPtr<ID3D12Resource> colour, motion, depth, result;
@@ -3390,17 +3406,8 @@ HRESULT Helper::open_generation(const Generation &g, Opened &out, unsigned view)
     // DLSS's output, when the generation asks for it (without the memory for it, no DLSS here: the copy).
     HRESULT sr_hr = S_OK;
     if (SUCCEEDED(hr) && g.dlss) {
-        D3D12_RESOURCE_DESC d{};
-        d.Dimension = D3D12_RESOURCE_DIMENSION_TEXTURE2D;
-        d.Width = g.result_width;
-        d.Height = g.result_height;
-        d.DepthOrArraySize = d.MipLevels = 1;
-        d.Format = DXGI_FORMAT(g.result_format);
-        d.SampleDesc.Count = 1;
-        d.Flags = D3D12_RESOURCE_FLAG_ALLOW_UNORDERED_ACCESS;
-        const D3D12_HEAP_PROPERTIES heap{D3D12_HEAP_TYPE_DEFAULT};
-        sr_hr = dev_->CreateCommittedResource(&heap, D3D12_HEAP_FLAG_NONE, &d, D3D12_RESOURCE_STATE_NON_PIXEL_SHADER_RESOURCE,
-                                              nullptr, IID_PPV_ARGS(&out.sr_out));
+        sr_hr = make_picture(dev_.Get(), DXGI_FORMAT(g.result_format), g.result_width, g.result_height,
+                             D3D12_RESOURCE_STATE_NON_PIXEL_SHADER_RESOURCE, out.sr_out);
         if (FAILED(sr_hr))
             out.sr_out.Reset();
     }
@@ -3426,21 +3433,12 @@ HRESULT Helper::open_generation(const Generation &g, Opened &out, unsigned view)
     };
     // NVIDIA's frame generation with an HDR world: the result's HDR10 copy and its table (without them, none).
     if (SUCCEEDED(hr) && out.between && between_pq(g.before) && pq_pso_) {
-        D3D12_RESOURCE_DESC d{};
-        d.Dimension = D3D12_RESOURCE_DIMENSION_TEXTURE2D;
-        d.Width = g.result_width;
-        d.Height = g.result_height;
-        d.DepthOrArraySize = d.MipLevels = 1;
-        d.Format = DXGI_FORMAT(between_format(g));
-        d.SampleDesc.Count = 1;
-        d.Flags = D3D12_RESOURCE_FLAG_ALLOW_UNORDERED_ACCESS;
-        const D3D12_HEAP_PROPERTIES heap{D3D12_HEAP_TYPE_DEFAULT};
         D3D12_DESCRIPTOR_HEAP_DESC hd{};
         hd.Type = D3D12_DESCRIPTOR_HEAP_TYPE_CBV_SRV_UAV;
         hd.NumDescriptors = 2;
         hd.Flags = D3D12_DESCRIPTOR_HEAP_FLAG_SHADER_VISIBLE;
-        if (SUCCEEDED(dev_->CreateCommittedResource(&heap, D3D12_HEAP_FLAG_NONE, &d, D3D12_RESOURCE_STATE_UNORDERED_ACCESS, nullptr,
-                                                    IID_PPV_ARGS(&out.pq))) &&
+        if (SUCCEEDED(make_picture(dev_.Get(), DXGI_FORMAT(between_format(g)), g.result_width, g.result_height,
+                                   D3D12_RESOURCE_STATE_UNORDERED_ACCESS, out.pq)) &&
             SUCCEEDED(dev_->CreateDescriptorHeap(&hd, IID_PPV_ARGS(&out.pq_heap)))) {
             D3D12_CPU_DESCRIPTOR_HANDLE at = out.pq_heap->GetCPUDescriptorHandleForHeapStart();
             const D3D12_SHADER_RESOURCE_VIEW_DESC sv = plain_view(DXGI_FORMAT(g.result_format));
@@ -3455,17 +3453,8 @@ HRESULT Helper::open_generation(const Generation &g, Opened &out, unsigned view)
     }
     // The sun pass's picture (without the memory for it, or without the pass, no sun here: the game's picture).
     if (SUCCEEDED(hr) && g.sun && (sun_pso_ || map_sun_pso_)) {
-        D3D12_RESOURCE_DESC d{};
-        d.Dimension = D3D12_RESOURCE_DIMENSION_TEXTURE2D;
-        d.Width = g.render_width;
-        d.Height = g.render_height;
-        d.DepthOrArraySize = d.MipLevels = 1;
-        d.Format = lit_format(g);
-        d.SampleDesc.Count = 1;
-        d.Flags = D3D12_RESOURCE_FLAG_ALLOW_UNORDERED_ACCESS;
-        const D3D12_HEAP_PROPERTIES heap{D3D12_HEAP_TYPE_DEFAULT};
-        if (FAILED(dev_->CreateCommittedResource(&heap, D3D12_HEAP_FLAG_NONE, &d, D3D12_RESOURCE_STATE_NON_PIXEL_SHADER_RESOURCE,
-                                                 nullptr, IID_PPV_ARGS(&out.sun_lit))))
+        if (FAILED(make_picture(dev_.Get(), lit_format(g), g.render_width, g.render_height, D3D12_RESOURCE_STATE_NON_PIXEL_SHADER_RESOURCE,
+                                out.sun_lit)))
             out.sun_lit.Reset();
         // The pass's views, in the scene's heap (the one it binds): colour, depth, the sun term, our scenery's depth; the
         // picture; our scenery's surface. Without room there, no sun here either.
@@ -3474,17 +3463,7 @@ HRESULT Helper::open_generation(const Generation &g, Opened &out, unsigned view)
         // Soft edges' pictures (all four and their table, or none: then hard shadows on these pictures, and neither
         // contact shading nor shafts, whose last steps run in the filter's `compose`).
         const auto picture = [&](DXGI_FORMAT format, UINT64 w, UINT h, ComPtr<ID3D12Resource> &made, UINT16 pictures = 1) {
-            D3D12_RESOURCE_DESC sd{};
-            sd.Dimension = D3D12_RESOURCE_DIMENSION_TEXTURE2D;
-            sd.Width = w;
-            sd.Height = h;
-            sd.MipLevels = 1;
-            sd.DepthOrArraySize = pictures;
-            sd.Format = format;
-            sd.SampleDesc.Count = 1;
-            sd.Flags = D3D12_RESOURCE_FLAG_ALLOW_UNORDERED_ACCESS;
-            return SUCCEEDED(dev_->CreateCommittedResource(&heap, D3D12_HEAP_FLAG_NONE, &sd, D3D12_RESOURCE_STATE_NON_PIXEL_SHADER_RESOURCE,
-                                                           nullptr, IID_PPV_ARGS(&made)));
+            return SUCCEEDED(make_picture(dev_.Get(), format, w, h, D3D12_RESOURCE_STATE_NON_PIXEL_SHADER_RESOURCE, made, pictures));
         };
         const auto table_heap = [&](ComPtr<ID3D12DescriptorHeap> &made) {
             D3D12_DESCRIPTOR_HEAP_DESC hd{};
@@ -3582,16 +3561,8 @@ HRESULT Helper::open_generation(const Generation &g, Opened &out, unsigned view)
             for (unsigned i = 0; i < 14 && made; ++i) {
                 if (i == 8 && !(g.before & GenerationRegen))   // (AMD's view distance: only where asked for)
                     continue;
-                D3D12_RESOURCE_DESC cd{};
-                cd.Dimension = D3D12_RESOURCE_DIMENSION_TEXTURE2D;
-                cd.Width = g.render_width;
-                cd.Height = g.render_height;
-                cd.DepthOrArraySize = cd.MipLevels = 1;
-                cd.Format = kept[i];
-                cd.SampleDesc.Count = 1;
-                cd.Flags = D3D12_RESOURCE_FLAG_ALLOW_UNORDERED_ACCESS;
-                made = SUCCEEDED(dev_->CreateCommittedResource(&heap, D3D12_HEAP_FLAG_NONE, &cd, D3D12_RESOURCE_STATE_UNORDERED_ACCESS,
-                                                               nullptr, IID_PPV_ARGS(&out.clean[i])));
+                made = SUCCEEDED(make_picture(dev_.Get(), kept[i], g.render_width, g.render_height, D3D12_RESOURCE_STATE_UNORDERED_ACCESS,
+                                              out.clean[i]));
             }
             D3D12_DESCRIPTOR_HEAP_DESC hd{};
             hd.Type = D3D12_DESCRIPTOR_HEAP_TYPE_CBV_SRV_UAV;
