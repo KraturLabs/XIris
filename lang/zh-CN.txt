@@ -392,7 +392,7 @@ With FSR: AMD's own grain remover in place of XIris's, on Radeon RX 9000 cards a
 AMD Ray Regeneration does not run here: XIris's grain filter instead.=当前显卡不支持 AMD 光线再生，已改用 XIris 内置降噪。
 Reflections=实时反射
 Reflection Strength=场景表面反射强度
-The scenery reflects what is around it. 0%: matte, as the game draws it.=地面与建筑反射周围景物的强度。0% 为哑光原版质感。
+The scenery and characters reflect what is around them. 0%: matte, as the game draws it.=地面、建筑与角色反射周围景物的强度。0% 为哑光原版质感。
 Surface Roughness=表面粗糙度
 How blurred reflections are: 5% a mirror, 100% matte.=控制反射清晰度：5% 接近镜面，100% 完全哑光。
 Reflections by Surface=按材质区分反射
