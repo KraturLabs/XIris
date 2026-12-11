@@ -244,7 +244,7 @@ bool effect_lights_wanted() const {
 }
 EffectWho effect_who_of(uintptr_t actor) const {
     const auto &r=GameTime::entity_ranges();
-    return effect_who(effect_actor_index(actor),player_id_ ? player_index_ : UINT32_MAX,r.players,r.players_end);
+    return effect_who(effect_actor_index(actor),environment_installed_ ? environment_.local_index() : UINT32_MAX,r.players,r.players_end);
 }
 // From the game's element dispatch: the element about to draw (its group and a glow's script kept while it draws), and
 // after it.

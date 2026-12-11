@@ -3784,13 +3784,13 @@ void whole_look_test(Gpu &gpu) {
             read_back(gpu, (e ? *t.right : t).result.Get(), DXGI_FORMAT_R8G8B8A8_UNORM, kLookW, 0, kLookH, 4, out[e]);
         return true;
     };
-    const auto generation = [&](uint32_t dlss, LookLink::Textures &t) {
+    const auto generation = [&](uint32_t dlss, LookLink::Textures &t, uint32_t before = 0) {
         look::Generation g{};
         g.colour_format = DXGI_FORMAT_B8G8R8A8_UNORM;
         g.render_width = g.result_width = kLookW;
         g.render_height = g.result_height = kLookH;
         g.result_format = DXGI_FORMAT_R8G8B8A8_UNORM;
-        g.sun = 1, g.views = 2, g.dlss = dlss;
+        g.sun = 1, g.views = 2, g.dlss = dlss, g.before = before;
         const char *why = nullptr;
         bool made = link.publish(g, t) && t.right && t.sun_lamps && t.right->sun_lamps;
         for (const double t0 = now_ms(); made && now_ms() - t0 < 15000 && !link.usable(t.generation, why); Sleep(1))
@@ -3919,6 +3919,11 @@ void whole_look_test(Gpu &gpu) {
         }
     printf("whole look: with the eyes adapting, %u bytes are not twice the picture's without (the factor held at 2)\n", not_twice);
     check(!not_twice, "whole look: the eyes' factor is exactly 2 (held at its top by the dark start)");
+    const auto halton = [](uint32_t i, uint32_t b) { float f = 1, r = 0; for (; i; i /= b) { f /= float(b); r += f * float(i % b); } return r; };
+    const auto halton_shift = [&](unsigned j, float (&s)[2][2]) {
+        for (unsigned e = 0; e < 2; ++e)
+            s[e][0] = halton(j % 32 + 1 + 3 * e, 2) - 0.5f, s[e][1] = halton(j % 32 + 1 + 3 * e, 3) - 0.5f;
+    };
     // With --nvidia: the same start through DLAA for both eyes (each job its own Halton (2, 3) shift, the right eye's a
     // little further along it), then 8 frames of everything, each a pair of reference pictures.
     if (!g_nvidia_dir.empty()) {
@@ -3929,11 +3934,6 @@ void whole_look_test(Gpu &gpu) {
         link.sr_status(sr_state, code);
         check(dlaa && sr_state == look::PartReady, "whole look + dlaa: two eyes' pictures with DLAA made and acknowledged");
         if (dlaa) {
-            const auto halton = [](uint32_t i, uint32_t b) { float f = 1, r = 0; for (; i; i /= b) { f /= float(b); r += f * float(i % b); } return r; };
-            const auto halton_shift = [&](unsigned j, float (&s)[2][2]) {
-                for (unsigned e = 0; e < 2; ++e)
-                    s[e][0] = halton(j % 32 + 1 + 3 * e, 2) - 0.5f, s[e][1] = halton(j % 32 + 1 + 3 * e, 3) - 0.5f;
-            };
             unsigned j = 0;
             bool fine = start(d, 1, halton_shift, j);
             unsigned changed = 0, eyes_apart = 0;
@@ -3970,6 +3970,53 @@ void whole_look_test(Gpu &gpu) {
             check(fine && changed > 0 && eyes_apart > 0 && sr_state == look::PartReady, "whole look + dlaa: DLAA ran on both eyes in every frame");
         }
     }
+    // Path tracing with the eyes not adapting (the usual look): Ray Reconstruction's picture (--nvidia), or FSR's after our
+    // own grain remover (AMD's DLLs beside the helper), is the result itself, with no final copy of it (the direct path).
+    // Eight frames: four with the colour as the picture before effects (look::TracedBefore unset, "before" never
+    // written), four with an effect over a darker "before". Path tracing lays the effect over its own light, so those
+    // four are brighter; today's light never reads "before". Ray Reconstruction's are reference pictures (the same from
+    // run to run, so a helper that copied its picture and one that does not must agree to the byte); FSR's after our
+    // grain remover are not (they differ by a few thousand bytes from one run of the same helper to the next).
+    const auto traced = [&](const char *name, uint32_t before) {
+        LookLink::Textures d;
+        const bool made = generation(look::SrDlaa, d, before) && d.before && d.right->before;
+        check(made, (std::string(name) + ": two eyes' pictures for path tracing acknowledged").c_str());
+        if (!made)
+            return;
+        LookOn still = all;
+        still.eye = false;
+        bool fine = true;
+        uint64_t bright[2] = {};
+        for (unsigned f = 0; f < 8; ++f) {
+            halton_shift(f, shift);
+            upload(d, shift, 1.f);
+            for (unsigned e = 0; f >= 4 && e < 2; ++e) {
+                LookRaster r;
+                look_raster(e, shift[e], 0.6f, r);
+                upload_pixels(gpu, (e ? *d.right : d).before.Get(), DXGI_FORMAT_B8G8R8A8_UNORM, kLookW, kLookH, r.colour.data());
+            }
+            look::Slot s = slot_of(still, 2, shift, d.generation, 1, f == 0);
+            s.traced = 1, s.traced_flags = f >= 4 ? uint32_t(look::TracedBefore) : 0u;
+            s.traced_set[look::TracedBounce] = 1, s.traced_set[look::TracedBounces] = 1;
+            fine = job(d, s) && fine;
+            for (unsigned e = 0; e < 2; ++e) {
+                char file[64];
+                snprintf(file, sizeof file, "look-%s-%u-%s.rgba", name, f, e ? "right" : "left");
+                if (!(before & look::GenerationFsr))
+                    Golden(std::wstring(file, file + std::strlen(file)), 4, kLookW).add(out[e].data(), out[e].size());
+                for (size_t i = 0; i < out[e].size(); ++i)
+                    bright[f / 4] += i % 4 == 3 ? 0u : out[e][i];
+            }
+        }
+        printf("%s: 8 frames straight into the result; the four with an effect over a darker \"before\" are %.1f %% brighter\n", name,
+               bright[0] ? 100.0 * (double(bright[1]) / double(bright[0]) - 1) : 0.0);
+        check(fine && bright[1] > bright[0] + bright[0] / 20,
+              (std::string(name) + ": path tracing ran in every frame (the effect laid over its light)").c_str());
+    };
+    if (!g_nvidia_dir.empty())
+        traced("traced", 1 | 2);
+    if (fsr_beside_helper())
+        traced("traced-fsr", 1 | 2 | look::GenerationFsr);
     gpu.wait(gpu.value);
     link.poll();
     link.stop();
@@ -4428,6 +4475,64 @@ int wmain(int argc, wchar_t **argv) {
         link.poll();
         link.stop();
         check(link.state() == LookLink::Off, "dlss: stopped");
+    }
+
+    // A helper started with the game, ahead of any look (LookLink::stop(0)): one nothing was ever handed to is let go
+    // without waiting for its goodbye, and its process ends.
+    {
+        check(link.start(gpu.dev.Get(), gpu.fence.Get(), g_exe, g_debug, g_nvidia_dir) && wait_ready(link, 15000), "unused: helper Ready");
+        const HANDLE process = OpenProcess(SYNCHRONIZE, FALSE, link.pid());
+        const double t0 = now_ms();
+        link.stop(0);
+        const double took = now_ms() - t0;
+        printf("unused: let go in %.0f ms\n", took);
+        check(link.state() == LookLink::Off && took < 500, "unused: stopped without a wait");
+        check(process && WaitForSingleObject(process, 5000) == WAIT_OBJECT_0, "unused: its process ended");
+        if (process)
+            CloseHandle(process);
+    }
+
+    // ... and NVIDIA's own part started ahead with it (LookLink::nvidia_early; only with --nvidia): right after Ready,
+    // before any pictures; DLSS is then made as ever.
+    if (!g_nvidia_dir.empty()) {
+        const std::wstring log_path = g_exe.substr(0, g_exe.find_last_of(L"\\/") + 1) + L"xiris-helper.log";
+        const auto said = [&](long from) {
+            std::string text;
+            if (FILE *f = _wfsopen(log_path.c_str(), L"rb", _SH_DENYNO)) {
+                if (!std::fseek(f, from, SEEK_SET)) {
+                    char part[4096];
+                    for (size_t n; (n = std::fread(part, 1, sizeof part, f)) > 0;)
+                        text.append(part, n);
+                }
+                std::fclose(f);
+            }
+            return text.find("ngx: started ahead of the first pictures") != std::string::npos;
+        };
+        long from = 0;
+        if (FILE *f = _wfsopen(log_path.c_str(), L"rb", _SH_DENYNO)) {
+            if (!std::fseek(f, 0, SEEK_END))
+                from = std::ftell(f);
+            std::fclose(f);
+        }
+        link.nvidia_early(true);
+        check(link.start(gpu.dev.Get(), gpu.fence.Get(), g_exe, g_debug, g_nvidia_dir) && wait_ready(link, 15000), "ahead: helper Ready");
+        link.nvidia_early(false);
+        bool ahead = false;
+        for (const double t0 = now_ms(); !(ahead = said(from)) && now_ms() - t0 < 30000;)
+            Sleep(50);
+        check(ahead, "ahead: NVIDIA's own start ran before any pictures");
+        Trips trips(gpu, link);
+        const double t0 = now_ms();
+        check(trips.generation(640, 360, look::SrDlaa), "ahead: pictures acknowledged, DLSS made");
+        long state = 0;
+        unsigned result = 0;
+        link.sr_status(state, result);
+        printf("ahead: DLSS made in %.0f ms\n", now_ms() - t0);
+        check(state == look::PartReady, "ahead: the helper made DLSS (DLAA)");
+        gpu.wait(gpu.value);
+        link.poll();
+        link.stop();
+        check(link.state() == LookLink::Off, "ahead: stopped");
     }
 
     // Frame generation (only with --nvidia): made before its pictures are acknowledged, then 12 frames through it with the

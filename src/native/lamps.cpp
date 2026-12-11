@@ -1,4 +1,5 @@
 #include "lamps.hpp"
+#include "memory_reader.hpp"
 #include "client_discovery.hpp"
 #include "native.hpp"
 #include "game.hpp"
@@ -16,24 +17,12 @@ namespace {
 template<class T> T rd(uintptr_t p) { T v;memcpy(&v,reinterpret_cast<const void *>(p),sizeof v);return v; }
 void jump(uint8_t *out,uintptr_t at,uintptr_t target) { out[0]=0xe9;const auto rel=int32_t(target-at-5);memcpy(out+1,&rel,4); }
 bool finite(const DirectX::XMFLOAT3 &v) { return std::isfinite(v.x)&&std::isfinite(v.y)&&std::isfinite(v.z); }
-// Memory is asked about before a structure new to us is read from it; the regions already asked about answer for their
-// neighbours. Windows answers this game's process slowly (30 to 40 us a question), and a town part's new lamps asked
-// about a thousand times over a few frames: the lights of one file share their parents' regions. So the lights met in
-// one frame share a reader (frame_reader: forgotten at the next frame and whenever the game frees an object); a file
-// read whole has its own.
-struct Reader {
-    struct Region { uintptr_t base=0,end=0; } regions[32];
-    unsigned next=0;
-    bool operator()(uintptr_t p,size_t size) {
-        for(const Region &r:regions) if(p>=r.base && p+size<=r.end) return true;
-        MEMORY_BASIC_INFORMATION m{};
-        ++g_hitch.queries;
-        if(!p || !VirtualQuery(reinterpret_cast<const void *>(p),&m,sizeof m) || m.State!=MEM_COMMIT || (m.Protect&(PAGE_NOACCESS|PAGE_GUARD))) return false;
-        Region &r=regions[next++%32];
-        r.base=uintptr_t(m.BaseAddress);r.end=r.base+m.RegionSize;
-        return p+size<=r.end;
-    }
-};
+// Memory is asked about before a structure new to us is read from it; the stretches already asked about answer for
+// all that lies in them (memory_reader.hpp). Windows answers this game's process slowly, and a town part's new lamps
+// asked about a thousand times over a few frames: the lights of one file share their parents' memory. So the lights
+// met in one frame share a reader (frame_reader: forgotten at the next frame and whenever the game frees an object);
+// a file read whole has its own. The long-frame line counts the questions.
+struct Reader : MemoryReader { Reader() { asked=&g_hitch.queries; } };
 Reader g_frame_reader;
 uint64_t g_frame_reader_frame=~0ull;
 Reader &frame_reader(uint64_t frame) {
@@ -547,7 +536,9 @@ void LampRegistry::walk(File &file) {
     file.walked=true;
     std::vector<uintptr_t> generators(32768);std::vector<Placed> pictures(16384);std::vector<Painted> painted(32768);
     unsigned generator_count=0,resources=0,painted_count=0;bool sound=false;
-    Reader readable;   // one for the whole walk: a file's resources share a few regions
+    Reader readable;   // one for the whole walk: a file's resources lie in one stretch of the game's memory
+    const unsigned asked=g_hitch.queries;
+    LARGE_INTEGER started,ended,second;QueryPerformanceCounter(&started);
     const unsigned count=read_file(readable,file.root,layout_.stream,generators.data(),unsigned(generators.size()),generator_count,
                                    pictures.data(),unsigned(pictures.size()),resources,sound,painted.data(),unsigned(painted.size()),painted_count);
     file.generators.insert(generators.begin(),generators.begin()+generator_count);
@@ -593,8 +584,11 @@ void LampRegistry::walk(File &file) {
     log("native: lamps you see: what the file %s's placed pictures are painted as: %u plants or mushrooms, %u crystals, %u windows, %u lamps or "
         "other; %u kinds named by a texture or their model's data, %u not (%u textures, %u models and textures read)",a,by_glow[GlowPlant],
         by_glow[GlowCrystal],by_glow[GlowWindow],by_glow[GlowLamp],kinds_named,kinds_unnamed,unsigned(textures.size()),painted_count);
+    QueryPerformanceCounter(&ended);QueryPerformanceFrequency(&second);
     log("native: lamps you see: the data file %s read whole: %u resources, %u generators of its own, %u placed pictures of scenery "
-        "(%zu new to the list); its %u lights the game has run are all among them",a,resources,generator_count,listed,flames_.size()-before,lights);
+        "(%zu new to the list); its %u lights the game has run are all among them; read in %.1f ms with %u questions to Windows",a,resources,
+        generator_count,listed,flames_.size()-before,lights,double(ended.QuadPart-started.QuadPart)*1000.0/double(second.QuadPart),
+        g_hitch.queries-asked);
     // The zone's own file: one of its lights is referred to by the game's first scenery pool. With it read, what earlier
     // sessions learned of this zone's parts is recalled: those flames are listed now, wherever the character stands.
     for(const auto &[object,s]:sources_) if(s.root==file.root) if(const auto b=bound_.find(s.key);b!=bound_.end() && (b->second.pools&1)) file.zone=true;

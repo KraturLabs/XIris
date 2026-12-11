@@ -439,7 +439,9 @@ void eyes_cut_look() {
             copied=stereo_.copy_eye(i,sets[i]->colour.Get(),colour,eye_depth_copy_[i].Get(),eye_depth_state_[i]);
             r_.transition(sets[i]->colour.Get(),colour,D3D12_RESOURCE_STATE_COMMON);
         }
-        if (copied) eyes_copy_before();   // path tracing, no effect this frame: the pictures before effects are these
+        // Path tracing, no effect this frame: no copies, the colours are the pictures (look::TracedBefore unset). One eye's
+        // taken alone (a glowing body's ring in that eye only): the other's too, so the pair is this frame's.
+        if (copied && (eye_before_frame_[0]==r_.frame || eye_before_frame_[1]==r_.frame)) eyes_copy_before();
         if (copied) eyes_effects_mask();  // DLSS's effects mask in each eye (clear without effects)
         if (!copied) why="the eyes could not be copied out";
         else {
@@ -568,9 +570,10 @@ void eyes_cut_look() {
 }
 
 // Path tracing in the eyes, and DLSS's effects mask there: each eye's picture into its set's own "before" (look_link.cpp),
-// once a frame: at the game's first effect draw into the eyes (Device::prepare, as flat's look_effects_before; `effect`),
-// else at the cut. The helper lays what the effects added over its traced light, as in flat; the mask is where the
-// finished eye differs from it (eyes_effects_mask).
+// once a frame, at the game's first effect draw into the eyes (Device::prepare, as flat's look_effects_before; `effect`);
+// a frame without effects takes none (the cut only finishes a pair one eye of which was taken alone). The helper lays
+// what the effects added over its traced light, as in flat; the mask is where the finished eye differs from it
+// (eyes_effects_mask).
 // `only` (0 or 1): that eye alone, now, before a glowing body's ring goes into it (look_glow_before). Our scenery draws
 // the eyes' characters one eye after the other, before eyes_frame_ is marked, so a copy of both waited past the ring: the
 // ring was in the picture before effects, and path tracing took it off wherever it traced (all but the sky).

@@ -68,6 +68,10 @@ public:
 
     const ZoneLight *light() const { return fresh_ ? &light_ : nullptr; }
     const PlayerPresence &players() const { return player_; }
+    // Your character's entity (0: none) and its index (local_player): the light's centre, Invisible, smooth motion's
+    // cutscene help and the spell lights all go by it. `local_index`: the last found, UINT32_MAX before any.
+    uintptr_t local_entity(uint32_t *index = nullptr);
+    uint32_t local_index() const { return local_id_ ? local_index_ : UINT32_MAX; }
     bool enable_position();
 
 private:
@@ -96,6 +100,7 @@ private:
     unsigned window_frames_ = 0;
     uint64_t celestial_calls_ = 0, celestial_smoothed_ = 0, celestial_passed_ = 0;
     PlayerPresence player_{};
+    uint32_t local_id_ = 0, local_index_ = 0;
     uint32_t position_slot_ = 0;
     uintptr_t position_getter_ = 0;
     ZoneLight light_{};

@@ -2,6 +2,7 @@
 #include "look_settings.hpp"
 #include "vr/vr_settings.hpp"
 #include "panel/panel_rows.hpp"
+#include "helper_start_note.hpp"
 #include <windows.h>
 #include <cmath>
 #include <cstdio>
@@ -1729,6 +1730,30 @@ int main() {
         game.sun = 0;
         look_always_on(game);
         CHECK(game.sun_own == 0 && look_effective(game).sun_characters == 0);   // (Lighting Off: nothing of ours)
+    }
+    {   // helper-start.txt (helper_start_note.hpp): what the last game used, for the next one's start
+        wchar_t folder[MAX_PATH];
+        CHECK(GetTempPathW(MAX_PATH, folder));
+        const std::wstring file = std::wstring(folder) + L"xiris-helper-start-test-" + std::to_wstring(GetCurrentProcessId()) + L".txt";
+        DeleteFileW(file.c_str());
+        CHECK(read_helper_start_note(file) == HelperStartNote{});   // no file: neither
+        CHECK(write_helper_start_note(file, {true, true}) && read_helper_start_note(file) == (HelperStartNote{true, true}));
+        CHECK(write_helper_start_note(file, {true, false}) && read_helper_start_note(file) == (HelperStartNote{true, false}));
+        CHECK(write_helper_start_note(file, {false, true}) && read_helper_start_note(file) == HelperStartNote{});   // (NVIDIA's part is the helper's)
+        for (const char *other : {"", "helper", "helper 2 nvidia 1", "helper yes nvidia yes", "nvidia 1 helper 1", "\xff\xfe"}) {
+            FILE *f = _wfopen(file.c_str(), L"wb");
+            CHECK(f && std::fputs(other, f) >= 0 && !std::fclose(f));
+            CHECK(read_helper_start_note(file) == HelperStartNote{});   // not understood: neither
+        }
+        CHECK(DeleteFileW(file.c_str()));
+        // Its place is xiris\settings beside d3d8.dll: written where neither folder is there yet, both are made.
+        const std::wstring base = std::wstring(folder) + L"xiris-helper-start-test-" + std::to_wstring(GetCurrentProcessId());
+        const std::wstring placed = base + L"\\xiris\\settings\\helper-start.txt";
+        CHECK(CreateDirectoryW(base.c_str(), nullptr));
+        CHECK(write_helper_start_note(placed, {true, true}) && read_helper_start_note(placed) == (HelperStartNote{true, true}));
+        CHECK(DeleteFileW(placed.c_str()) && RemoveDirectoryW((base + L"\\xiris\\settings").c_str()) && RemoveDirectoryW((base + L"\\xiris").c_str()) &&
+              RemoveDirectoryW(base.c_str()));
+        CHECK(!write_helper_start_note(base + L"\\none\\xiris\\settings\\helper-start.txt", {true, true}));   // (no folder to make them in: not written)
     }
     std::printf("look settings: %u checks passed\n", checks);
     return 0;
