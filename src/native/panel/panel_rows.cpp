@@ -425,7 +425,7 @@ std::vector<Row> bounce(const C &c) {
         slider("bounce_back", "Secondary Bounces", 0, 100, PCT, 100, "How much light carries on after its first bounce. 0%: "
             "one bounce only, darker rooms and deep shade.").indent(1).off(b).part(probes),
         slider("bounce_colour", "Color Bleeding", 0, 100, PCT, 100, "How much bounced light takes the color of what it "
-            "bounced off (red brick gives reddish light). 0%: plain grey light.").indent(1).off(b).part(probes),
+            "bounced off (red brick gives reddish light). 0%: plain grey light.").indent(1).off(b),
         slider("bounce_lamp_strength", "Lamp GI Intensity", 0, 300, PCT, 100, "How strongly lamps near you "
             "light the walls and floors the light probes see, so their light spreads into covered streets and corners (the "
             "nearest 32, or up to 512 with All Lamps in View). 100%: the game's own strength. 0%: none.").indent(1).off(b)
