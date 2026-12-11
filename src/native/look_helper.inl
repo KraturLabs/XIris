@@ -345,8 +345,7 @@ bool bounce_lamps_said_=false,own_lamps_said_=false;
 // lighting only the lamps in this list (asked through frame_lamp_lookup_, whatever their number).
 static constexpr float kLampsRange=300.f;
 look::Lamp frame_lamps_[look::max_lamps]{};
-DirectX::XMFLOAT3 frame_lamp_points_[look::max_lamps]{};   // (where the GAME has each one: its own lighting leaves them out by this)
-LampPoints frame_lamp_lookup_;                             // (the same points, for the draws' question: own_lamp, sun_lamp_points)
+LampPoints frame_lamp_lookup_;   // (where the GAME has each one: its own lighting leaves them out by this; own_lamp, sun_lamp_points)
 // Since the last 600-frame line: the most lamps within range in a frame, and the frames that had more than were lit.
 uint32_t lamps_in_range_most_=0,lamps_lit_then_=0,lamps_over_frames_=0;
 // Each of them: 0 the game's light where the game has it, 1 the game's light lit from the lamp you see (lamps_place),
@@ -1695,7 +1694,6 @@ void look_lamps_frame(bool own) {
         }
         for (size_t i=0;i<count;++i) {
             frame_lamps_[i]=nearest[i].lamp;
-            frame_lamp_points_[i]=nearest[i].point;
             frame_lamp_kinds_[i]=nearest[i].kind;
             frame_lamp_lookup_.add(nearest[i].point);
         }
@@ -2590,7 +2588,7 @@ void helper_round_trip() {
         slot.sun_view=look_used_.view==ViewSun ? 1u : 0u;
         slot.mode=look_used_.helper==HelperMark ? look::ModeMark : look::ModeCopy;
         slot.generation=helper_tex_.generation;
-        slot.render_width=w; slot.render_height=h; slot.output_width=rt_->width(); slot.output_height=rt_->height();
+        slot.render_width=w; slot.render_height=h;
         // DLSS this frame, with the shift every world draw got (x right, y down, render pixels; the test flip negates it).
         slot.sr=look_used_.dlss!=0;
         slot.jitter[0]=look_used_.dlss_flip&1 ? -jitter_now_[0] : jitter_now_[0];
@@ -3060,88 +3058,6 @@ uint32_t framegen_maker_for(uint32_t choice) const {
     return *framegen_dlss_why() ? uint32_t(UpscalerFsr) : uint32_t(UpscalerDlss);
 }
 
-// For /look status.
-std::string helper_report() const {
-    const LookLink &link=r_.look_link;
-    if (!look_used_.helper) return {};
-    if (link.state()==LookLink::Dead) return std::string(" Helper: stopped after a failure (")+link.why()+(link.other_version() ?
-        "); not tried again until the game restarts." : "); /look helper on tries again.");
-    if (link.state()==LookLink::Starting) return " Helper: starting.";
-    if (look_used_.dlss && helper_sr_published_ && !strcmp(helper_gate_,"the helper is opening new pictures"))
-        return std::string(" ")+upscaler_name(look_used_.upscaler)+": being made (a few seconds; the plain picture meanwhile).";
-    // Not in use, unless only because DLSS is not running in an upscale mode: then DLSS's own state says why.
-    if (strcmp(helper_gate_,"in use") && !(look_used_.dlss && !strcmp(helper_gate_,dlss_not_running_)))
-        return std::string(" Helper: not in use: ")+helper_gate_+".";
-    std::string s;
-    long state; unsigned result;
-    char text[200];
-    if (look_used_.dlss) {
-        link.sr_status(state,result);
-        const bool fsr=look_used_.upscaler==UpscalerFsr;
-        static const char *modes[DlssModes]={"off","DLAA","Quality","Balanced","Performance"};
-        static const char *words[DlssModes]={"off","dlaa","quality","balanced","performance"};
-        const uint32_t m=look_used_.dlss<DlssModes ? look_used_.dlss : 0;
-        const char *mode=fsr && m==DlssDlaa ? "Native AA" : modes[m], *name=upscaler_name(look_used_.upscaler);
-        if (state==look::PartReady && helper_sr_mode_==look_used_.dlss)
-            snprintf(text,sizeof text," %s: %s, %ux%u to %ux%u%s.",name,mode,helper_size_[0],helper_size_[1],helper_result_[0],
-                     helper_result_[1],fsr ? "" : helper_sr_mode_==DlssPerformance ? " (preset M)" : " (preset K)");
-        else if (state==look::PartStalled)
-            snprintf(text,sizeof text," %s: %s made, but its last evaluate was refused (code 0x%08X); the plain picture until one "
-                     "works. /look dlss %s makes it again.",name,mode,result,words[m]);
-        else if (state==look::PartFailed)
-            snprintf(text,sizeof text," %s: failed (code 0x%08X); the plain picture instead. /look dlss %s tries again.",name,result,words[m]);
-        else snprintf(text,sizeof text," %s: being made.",name);
-        s+=text;
-    }
-    if (look_used_.view==ViewBetween) {   // frame generation's check
-        link.between_status(state,result);
-        if (state==look::PartReady) snprintf(text,sizeof text," Frame generation's check: only NVIDIA's made frames on screen, each "
-                                             "halfway between the helper's last two pictures.");
-        else if (state==look::PartFailed) snprintf(text,sizeof text," Frame generation's check: frame generation failed (code 0x%08X); the "
-                                                   "real frames instead.",result);
-        else if (state==look::PartStalled) snprintf(text,sizeof text," Frame generation's check: NVIDIA refused its last evaluate (code "
-                                                    "0x%08X); the real frames until one works.",result);
-        else snprintf(text,sizeof text," Frame generation's check: being made.");
-        s+=text;
-    }
-    if (look_used_.sun) {
-        unsigned casters,assets;
-        link.sun_status(state,result,casters,assets);
-        if (state==look::PartReady && strcmp(sun_why_,"active")) snprintf(text,sizeof text," Sun shadows: paused (%s).",sun_why_);
-        else if (state==look::PartReady && casters) snprintf(text,sizeof text," Sun shadows: on, %s (%u casters near you, %u shapes built).",
-                                                             look_used_.sun_maps ? "from shadow maps" : "ray-traced",casters,assets);
-        else if (state==look::PartReady) snprintf(text,sizeof text," Sun shadows: on, the scene being built (%u shapes so far).",assets);
-        else if (state==look::PartFailed) snprintf(text,sizeof text," Sun shadows: unavailable in the helper (code 0x%08X).",result);
-        else snprintf(text,sizeof text," Sun shadows: starting.");
-        s+=text;
-        // the view has something to show only while the pass runs; otherwise the helper gives the picture.
-        if (look_used_.view==ViewSun && state==look::PartReady && !strcmp(sun_why_,"active"))
-            s+=" The sun check view: each pixel coloured by what the sun pass did there, with no DLSS meanwhile (its "
-               "counts once a second in xiris-helper.log).";
-        else if (look_used_.view==ViewSun)
-            s+=" The sun check view: nothing to show while the sun pass is not running (the picture meanwhile).";
-        // Our own light, once the sun pass has decided it (until then the sun's own line says what it waits for).
-        const bool own_in_use=look_used_.sun_own && sun_own_state_==SunOwnOn;
-        if (look_used_.sun_own && sun_own_state_>=SunOwnNoShaders)
-            s+=" Our own sun and moon light: unavailable (today's sun meanwhile; the log says why).";
-        else if (own_in_use)
-            s+=look_used_.sun_rock==RockFlat ? " Our own sun and moon light: on, each face lit by its own facing." :
-               " Our own sun and moon light: on, the game's rounded light, gone where a face turns from it.";
-        // The sun-only and no-sun views, the same way (look_effective keeps them for our own light only; the helper gets
-        // them only in a frame our own light draws).
-        const bool own_view=look_used_.view==ViewSunOnly || look_used_.view==ViewNoSun;
-        if (own_view && own_in_use && state==look::PartReady && !strcmp(sun_why_,"active"))
-            s+=look_used_.view==ViewSunOnly ?
-                " The sun-only view: our sun or moon light alone where it reaches (shadows, caves and covered places black), with "
-                "no DLSS meanwhile." :
-                " The no-sun view: everything but the sun or moon, with no DLSS meanwhile.";
-        else if (own_view)
-            s+=" The sun-only or no-sun view: nothing to show while the sun pass is not running (the picture meanwhile).";
-        if (look_used_.sun_bounce) { s+=" Bounce light: "; s+=bounce_why_; s+="."; }
-    }
-    if (!s.empty()) return s;
-    return look_used_.helper==HelperMark ? " Helper: in use (the copy, with its marked corner)." : " Helper: in use (the copy).";
-}
 // What took effect, as key=value lines for the add-on's options window (xi12_look_values): the picture, the helper and
 // each of its features (off, making, on, stalled, failed, unavailable, with NVIDIA's or the helper's code), the sun's
 // casters (its cut-outs sent and left out last frame), the sizes, and whether the game's character shadows can be

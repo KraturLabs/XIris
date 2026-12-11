@@ -261,7 +261,6 @@ namespace xi12
 		return def;
 #endif
 	}
-	float cfg_float(const char *key, float def) { const std::string v = cfg(key, ""); return v.empty() ? def : static_cast<float>(atof(v.c_str())); }
 	Backend backend() { load_config(); return g_backend; }
 
 	const char *backend_name()

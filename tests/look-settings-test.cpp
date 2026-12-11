@@ -18,8 +18,6 @@ int main() {
     unsigned checks = 0;
 #define CHECK(x) do { ++checks; if (!(x)) { std::printf("FAIL %d: %s\n", __LINE__, #x); return 1; } } while (0)
     CHECK(!xi12_look_command("look on"));   // no device yet
-    char text[512];
-    CHECK(xi12_look_status(text, sizeof text) > 0 && std::string(text).find("unavailable") != std::string::npos);
 
     uint32_t w = 7;
     CHECK(look_parse_world("game", w) && w == 0);
@@ -1406,9 +1404,6 @@ int main() {
           cached.dlss == DlssOff);
     look_settings_state("");
     CHECK(xi12_look_command("traced off") && look_settings_poll(cached) && cached.traced == 0 && cached.dlss == DlssOff);
-    look_settings_report("world picture 2560x1080, believed 4096x4096");
-    CHECK(xi12_look_status(text, sizeof text) > 0 && std::string(text).find("2560x1080") != std::string::npos);
-    CHECK(xi12_look_status(text, 8) > 8 && std::string(text).size() == 7);   // truncated, still terminated
 
     auto send = [&](const char *line) {
         if (FILE *f = _wfopen(cmd.c_str(), L"wb")) { std::fputs(line, f); std::fclose(f); }

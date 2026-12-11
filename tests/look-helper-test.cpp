@@ -306,8 +306,8 @@ struct Trips {
             slot.nr = 1, slot.nr_amount = nr_amount, slot.nr_tone = 0.3f, slot.nr_detail = 0.7f, slot.nr_skin = 0.f, slot.nr_look = 0,
             slot.nr_colours = nr_colours, slot.nr_brighten = slot.nr_darken = nr_limit, slot.nr_keep = nr_keep, slot.nr_characters = 1.f,
             slot.nr_effects = nr_effects, slot.nr_sky = nr_sky, slot.nr_flags = nr_flags;
-        slot.render_width = width, slot.output_width = rwidth;
-        slot.render_height = height, slot.output_height = rheight;
+        slot.render_width = width;
+        slot.render_height = height;
         if (between) {   // frame generation this frame, with a still camera: no view turn, a perspective of 60 degrees
             slot.between = between;   // (the made frames a job)
             const float y = 1.f / std::tan(3.14159265f / 6), n = 0.1f, f = 1000.f;
@@ -941,7 +941,7 @@ struct Casters {
                 slot = &c;
         if (!slot)
             return false;
-        slot->count = uint32_t(placements.size()), slot->missing = slot->overflow = 0, slot->epoch = 1, slot->frame = number;
+        slot->count = uint32_t(placements.size()), slot->epoch = 1, slot->frame = number;
         D3D12_SAMPLER_DESC sampler{};
         sampler.MipLODBias = bias;
         static_assert(sizeof sampler == sizeof slot->sampler);
@@ -1135,8 +1135,8 @@ bool sun_frame(Gpu &gpu, LookLink &link, const LookLink::Textures &t, bool sun, 
     if (ngx)   // DLSS, with the shift below
         slot.sr = 1;
     slot.generation = t.generation;
-    slot.render_width = slot.output_width = kSunSize;
-    slot.render_height = slot.output_height = kSunSize;
+    slot.render_width = kSunSize;
+    slot.render_height = kSunSize;
     slot.motion_valid = 1;
     std::memcpy(slot.view, kView, sizeof kView);
     const float p33 = kFar / (kNear - kFar), p43 = kNear * kFar / (kNear - kFar);
@@ -3379,8 +3379,8 @@ void sun_test(Gpu &gpu) {
             look::Slot slot{};
             slot.mode = look::ModeCopy;
             slot.generation = bt.generation;
-            slot.render_width = slot.output_width = kBigW;
-            slot.render_height = slot.output_height = kBigH;
+            slot.render_width = kBigW;
+            slot.render_height = kBigH;
             slot.motion_valid = 1;
             std::memcpy(slot.view, kView, sizeof kView);
             const float p33 = kFar / (kNear - kFar), p43 = kNear * kFar / (kNear - kFar);
@@ -3690,8 +3690,8 @@ void whole_look_test(Gpu &gpu) {
         look::Slot s{};
         s.mode = look::ModeCopy;
         s.generation = generation;
-        s.render_width = s.output_width = kLookW;
-        s.render_height = s.output_height = kLookH;
+        s.render_width = kLookW;
+        s.render_height = kLookH;
         s.sr = sr, s.reset = reset ? 1 : 0;
         s.motion_valid = 1;
         float view[2][16], projection[16]{};

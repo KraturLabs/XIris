@@ -9,7 +9,6 @@
 namespace xi12::game
 {
 	bool text_section(HMODULE mod, uintptr_t &start, size_t &size);
-	bool ffximain_text(uintptr_t &start, size_t &size);
 	// Unique match of a byte pattern ("8B 4C ?? 04 ..."), or 0 for none or several.
 	uintptr_t find_unique(uintptr_t start, size_t size, const char *pattern);
 

@@ -748,21 +748,6 @@ bool LampRegistry::light(unsigned pool,uint32_t reference,D3DLIGHT8 &out,uint32_
     if(!disabled_.empty() && disabled_.count(b->key)) { out.Diffuse={};out.Ambient={};out.Theta=0;out.Attenuation2=1; }
     return true;
 }
-bool LampRegistry::shadow_light(uint32_t requested,uint32_t &key,uint64_t &generation,D3DLIGHT8 &out) const {
-    const Bound *chosen=nullptr;
-    if(requested) {
-        const auto found=bound_.find(requested);
-        if(found==bound_.end() || !found->second.ready || disabled_.count(requested)) return false;
-        chosen=&found->second;
-    }
-    else
-    for(const auto &[id,b]:bound_) {
-        if(!b.ready || disabled_.count(id)) continue;
-        if(!chosen || id<chosen->key) chosen=&b;
-    }
-    if(!chosen) return false;
-    key=chosen->key; generation=chosen->source.generation; out=chosen->light; return true;
-}
 void LampRegistry::disable(uint32_t key,bool disabled) { if(disabled) disabled_.insert(key);else disabled_.erase(key); }
 void LampRegistry::dump(FILE *f) const {
     fprintf(f,"{\"epoch\":%llu,\"source_generations\":%llu,\"retirements\":%llu,\"layout\":{\"pool\":%u,\"gain\":%u,\"power\":%u,\"range\":%u,\"power_ratio\":%u,\"range_ratio\":%u,\"stream\":%u},\"sources\":[",epoch_,next_generation_,retirements_,unsigned(layout_.pool),layout_.gain,layout_.power,layout_.range,layout_.power_ratio,layout_.range_ratio,layout_.stream);

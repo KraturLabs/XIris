@@ -23,7 +23,7 @@ using Send = std::function<void(const std::string &line)>;                      
 struct Row {
     Kind kind = Kind::State;
     std::string key, label, help;
-    double lo = 0, hi = 0, scale = 1, step = 0;   // Slider: the value times scale, lo to hi, shown through fmt
+    double lo = 0, hi = 0, scale = 1;   // Slider: the value times scale, lo to hi, shown through fmt
     std::string fmt;
     std::vector<Item> items;   // Choice, View
     std::string none;          // Choice: shown when no item has the value (the preset's "Custom")

@@ -18,7 +18,7 @@ std::atomic<uint32_t> revision{0};
 bool ready = false;
 LookOptions current, start;   // start: the values at start (look_start, then xiris.ini's), for "defaults"
 LookOptions base;   // start with the last quality preset picked: what one setting goes back to (default_<key>)
-std::string report, state;
+std::string state;
 CommandFile commands;
 
 // The headset's own settings (vr_settings.cpp), where XIris VR is configured, under the panels' keys (headset_...): the
@@ -1102,11 +1102,6 @@ bool look_settings_poll(LookOptions &cached) {
     return true;
 }
 
-void look_settings_report(const std::string &what) {
-    std::lock_guard<std::mutex> lock(mutex);
-    report = what;
-}
-
 void look_settings_state(const std::string &values) {
     std::lock_guard<std::mutex> lock(mutex);
     state = values;
@@ -1192,19 +1187,6 @@ extern "C" unsigned __cdecl xi12_look_values(char *out, unsigned size) {
     using namespace xi12::native;
     std::lock_guard<std::mutex> lock(mutex);
     const std::string s = values_text();
-    if (out && size) {
-        const size_t n = (std::min)(s.size(), size_t(size) - 1);
-        std::memcpy(out, s.data(), n);
-        out[n] = 0;
-    }
-    return unsigned(s.size());
-}
-
-extern "C" unsigned __cdecl xi12_look_status(char *out, unsigned size) {
-    using namespace xi12::native;
-    std::lock_guard<std::mutex> lock(mutex);
-    std::string s = !ready ? std::string("XIris look unavailable: the renderer has no device yet")
-        : report.empty() ? look_describe(current) : report + "\nChosen: " + look_describe(current);
     if (out && size) {
         const size_t n = (std::min)(s.size(), size_t(size) - 1);
         std::memcpy(out, s.data(), n);
