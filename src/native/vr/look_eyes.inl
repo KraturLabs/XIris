@@ -509,7 +509,7 @@ void eyes_cut_look() {
                 slot.mode=look_used_.helper==HelperMark ? look::ModeMark : look::ModeCopy;
                 slot.sun_view=look_used_.view==ViewSun ? 1u : 0u;
                 slot.generation=helper_tex_.generation;
-                slot.render_width=w; slot.render_height=h; slot.output_width=helper_result_[0]; slot.output_height=helper_result_[1];
+                slot.render_width=w; slot.render_height=h;
                 slot.sr=look_used_.dlss!=0;
                 slot.jitter[0]=eye_jitter_[0]; slot.jitter[1]=eye_jitter_[1];   // (both eyes the same)
                 const auto camera=[&](unsigned i,float *view,float *projection,float *previous_view,float *previous_projection) {

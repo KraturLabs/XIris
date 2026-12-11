@@ -456,11 +456,9 @@ RtAssets::SunStats RtAssets::publish_sun(const SceneRegistry &scene, RtService &
         }
     if (!frame)
         return stats;
-    frame->count = frame->missing = 0;
-    frame->overflow = stats.overflow ? 1 : 0;
+    frame->count = 0;
     frame->epoch = scene.epoch;
     frame->frame = scene.frame;
-    frame->lamp_key = 0;   // the sun: no lamp
     static_assert(sizeof sampler == sizeof frame->sampler);
     memcpy(frame->sampler, &sampler, sizeof sampler);
     // In the walk's order (the registry's, the same every frame while it holds the same pieces), so a camera move alone
@@ -468,7 +466,7 @@ RtAssets::SunStats RtAssets::publish_sun(const SceneRegistry &scene, RtService &
     for (const Caster &c : casters_) {
         Shared *const shared = c.shared ? c.shared : missing_[c.missing].shared;
         if (!shared) {
-            ++frame->missing;
+            ++stats.missing;
             continue;
         }
         shared->used = scene.frame;   // the helper stamps its copy when it reads this frame
@@ -489,7 +487,6 @@ RtAssets::SunStats RtAssets::publish_sun(const SceneRegistry &scene, RtService &
         stats.sent_cutouts += c.cutout;
     }
     stats.sent = frame->count;
-    stats.missing = frame->missing;
     InterlockedExchange(&frame->state, rt::SlotReady);
     // What no frame has named for about half a minute goes, on the helper's own rule for its copy (a model left out over
     // the cap that long is sent again when it comes back): a town's parts swap in and out within one zone, each time

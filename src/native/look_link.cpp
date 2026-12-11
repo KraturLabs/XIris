@@ -74,7 +74,7 @@ bool LookLink::start(ID3D12Device *dev, ID3D12Fence *own, const std::wstring &ex
         // The scene for the sun's rays, beside it: the renderer's RtAssets fills it, the helper serves it.
         step = "the scene ring";
         look::object_name(name, name_, L"scene");
-        // A new section is zero-filled, so the ring (about 16 MB) is not cleared here: that would make every page of it
+        // A new section is zero-filled, so the ring (about 12 MB) is not cleared here: that would make every page of it
         // resident in the game's process. A name already in use is refused rather than trusted to be zero.
         scene_mapping_ = CreateFileMappingW(INVALID_HANDLE_VALUE, nullptr, PAGE_READWRITE, 0, sizeof(rt::Control), name);
         const bool reused = scene_mapping_ && GetLastError() == ERROR_ALREADY_EXISTS;
@@ -86,10 +86,7 @@ bool LookLink::start(ID3D12Device *dev, ID3D12Fence *own, const std::wstring &ex
             scene_->magic_value = rt::magic;
             scene_->version_value = rt::version;
             scene_->owner_pid = GetCurrentProcessId();
-            scene_->adapter_low = luid.LowPart;
-            scene_->adapter_high = luid.HighPart;
             InterlockedExchange64(&scene_->scene_epoch, -1);
-            InterlockedExchange64(&scene_->worker_epoch, -1);
         }
     }
     if (SUCCEEDED(hr)) {
@@ -209,7 +206,6 @@ bool LookLink::start(ID3D12Device *dev, ID3D12Fence *own, const std::wstring &ex
         fail("could not start it (%s: 0x%08X)%s", step, unsigned(hr), missing_ ? ": xiris-helper.exe is not in the xiris folder beside d3d8.dll" : "");
         return false;
     }
-    control_->helper_pid = pid_;
     state_ = Starting;
     why_ = "starting";
     started_ = GetTickCount64();
