@@ -4712,14 +4712,14 @@ int Helper::run() {
 
 // Beside xiris.log (the debug layer's messages, DLSS's lines, the start-up steps). Appended to, and shared for reading, so
 // a helper started after a failure keeps the lines that explain it. Its game's log number comes in XIRIS_LOG and the
-// renderer's folder in XIRIS_DIR, with its last backslash (host.cpp; without it, as in the tests: beside the helper): the
+// renderer's folder in XIRIS_LOG_DIR, with its last backslash (host.cpp; without it, as in the tests: beside the helper): the
 // helper of the game writing xiris-2.log writes xiris-helper-2.log. Past 10 MB it keeps its newest 8 MB (log_trim.hpp),
 // checked at each helper start: it grows across sessions, far slower than xiris.log. Left open until the process ends.
 FILE *helper_log() {
     static FILE *const log = [] {
         wchar_t path[MAX_PATH], number[8] = L"";
         GetEnvironmentVariableW(L"XIRIS_LOG", number, 8);
-        DWORD length = GetEnvironmentVariableW(L"XIRIS_DIR", path, MAX_PATH);
+        DWORD length = GetEnvironmentVariableW(L"XIRIS_LOG_DIR", path, MAX_PATH);
         wchar_t *slash = length && length < MAX_PATH && path[length - 1] == L'\\' ? path + length - 1 : nullptr;
         if (!slash) {
             length = GetModuleFileNameW(nullptr, path, MAX_PATH);

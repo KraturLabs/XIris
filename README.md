@@ -40,7 +40,7 @@ Open the settings panel with `/xiris` in Ashita or `//xiris` in Windower. Under 
 - **Day and night lighting:** Smooth sunrises and sunsets, moving shadows and adjustable nighttime darkness, while lamps retain their light.
 - **Atmospheric effects:** Volumetric lighting (light shafts), god rays, optional ground mist, weather-based fog and light halos.
 - **Extended light-effect draw distance:** Keeps lantern flames, glows and their fixtures visible farther away, rather than disappearing partway across a room or street.
-- **Scenery surface finishes.** With path-traced surface reflections enabled and shine set by the surface, XIris uses a built-in material table for identified opaque scenery. The game’s original bump maps still provide surface detail. A contributing material pack supplies its own roughness. On reviewed mixed textures, a built-in 32 × 32 grid gives each part its own finish. XIris matches the grid to the loaded artwork, including supported NextHD repaints. Cells without an assignment, and scenery the table does not name, stay matte. The standard table targets stock textures. For NextHD, copy the supplied `material-labels-NextHD.bin` over `material-labels.bin` beside `d3d8.dll` before starting the game. Restore the standard table from the download when switching back to stock.
+- **Scenery surface finishes.** With path-traced surface reflections enabled and shine set by the surface, XIris uses a built-in material table for identified opaque scenery. The game’s original bump maps still provide surface detail. A contributing material pack supplies its own roughness. On reviewed mixed textures, a built-in 32 × 32 grid gives each part its own finish. XIris matches the grid to the loaded artwork, including supported NextHD repaints. Cells without an assignment, and scenery the table does not name, stay matte. The standard table targets stock textures. For NextHD, copy the supplied `material-labels-NextHD.bin` over `material-labels.bin` in the `xiris` folder before starting the game, and again after each update. Restore the standard table from the download when switching back to stock.
 - **Shiny gear.** With path-traced surface reflections enabled, armour and helmets that the game makes shiny mirror their surroundings, tinted by the metal's own colour. Reflection Strength sets how much. Other clothing stays matte.
 - **Material map support:** Normal and roughness maps give surfaces such as stone, sand and wood more detail in how they respond to light and reflections. Material maps work with enhanced lighting, with or without path tracing. XIris doesn't include material maps yet: for now, you provide your own.
 
@@ -93,8 +93,12 @@ See [Settings](docs/SETTINGS.md) for more details.
 **Renderer compatibility:** XIris replaces dgVoodoo rather than running alongside it. It is not compatible with other graphics wrappers or renderers that replace FFXI's Direct3D 8 renderer. Back up and remove any existing renderer before installing XIris.
 
 1. Close FFXI and extract the [release archive](https://github.com/KraturLabs/XIris/releases).
-2. Copy `d3d8.dll`, `shader-cache.bin` and the `xiris` folder into the folder containing `pol.exe` or your usual game loader, such as `xiloader.exe`. The `xiris` folder holds XIris's helper and NVIDIA's and AMD's upscaling and frame generation files. `shader-cache.bin` holds XIris's shaders already compiled, so the first zones do not freeze while they compile; when updating, copy it over the old one.
+2. Copy `d3d8.dll` and the `xiris` folder into the folder containing `pol.exe` or your usual game loader, such as `xiloader.exe`. The `xiris` folder holds XIris's helper, NVIDIA's and AMD's upscaling and frame generation files, the scenery material tables and XIris's shaders already compiled (`xiris\cache\shader-cache.bin`), so the first zones do not freeze while they compile. When updating, copy both over the old ones: your settings, in `xiris\settings`, are kept.
 3. Launch the game as usual.
+
+Everything XIris keeps for itself is in that `xiris` folder. Beside `d3d8.dll` it only writes its logs, `xiris.log` and `xiris-helper.log`.
+
+Updating from 1.0.14 or before: XIris used to keep its shader cache (`shader-cache.bin`), the lamps it has learned (`lamp-places.txt`) and the headset's settings (`vr-settings.ini`) beside `d3d8.dll`. The first time the new version starts, it moves them into the `xiris` folder by itself. The old `material-labels.bin` and `material-labels-NextHD.bin` beside `d3d8.dll` are no longer used and can be deleted: the ones in the `xiris` folder are.
 
 Updating from 1.0.8 or before: the helper and NVIDIA's and AMD's files used to sit beside `d3d8.dll`. Once the `xiris` folder is there, you can delete the old `xiris-helper.exe`, `nvngx_*.dll` and `amd_fidelityfx_*.dll` beside `d3d8.dll`.
 
@@ -134,7 +138,7 @@ result with the SHA-256 in that version's release notes. If it matches and the f
 from your antivirus's quarantine and allow them there. The whole source is in this repository, and
 [docs/BUILDING.md](docs/BUILDING.md) says how to build it yourself.
 
-To uninstall, close the game, remove `d3d8.dll`, `shader-cache.bin`, the `xiris` folder and the optional addon, and restore your previous renderer if needed.
+To remove XIris, close the game and delete `d3d8.dll`, the `xiris` folder and the logs (`xiris.log` and `xiris-helper.log`; with several games open from one folder also `xiris-2.log`, `xiris-helper-2.log` and so on). Delete `xiris.ini` too if you made one, and the optional addon, and restore your previous renderer if needed.
 
 ## Documentation
 
