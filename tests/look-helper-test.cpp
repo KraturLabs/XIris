@@ -3728,7 +3728,7 @@ void whole_look_test(Gpu &gpu) {
         const float sun_colour[3] = {0.9f, 0.85f, 0.75f}, sky[3] = {0.25f, 0.3f, 0.4f}, shaft[3] = {0.9f, 0.85f, 0.7f};
         std::memcpy(s.bounce_sun, sun_colour, sizeof s.bounce_sun);
         std::memcpy(s.bounce_sky, sky, sizeof s.bounce_sky);
-        s.bounce_back = 0.6f, s.bounce_colour = 1, s.bounce_speed = 1, s.bounce_fill = 1, s.bounce_fill_edge = 0.3f;
+        s.bounce_back = 0.6f, s.bounce_colour = 1, s.bounce_fill = 1, s.bounce_fill_edge = 0.3f;
         s.bounce_middle[0] = middle[0], s.bounce_middle[1] = middle[1], s.bounce_middle[2] = middle[2], s.bounce_middle[3] = -1;
         s.eye = on.eye, s.eye_strength = 1, s.eye_speed = 20;
         s.sun_soft = on.soft ? 0.53f : 0.f;
