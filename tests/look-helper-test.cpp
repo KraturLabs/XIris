@@ -4559,8 +4559,13 @@ int wmain(int argc, wchar_t **argv) {
         check(trips.drain() && all, "first use: 6 frames after, each result the exact copy");
         gpu.wait(gpu.value);
         link.poll();
+        // (its process gone before the next test's helper starts: that one opens the same log, which this one holds)
+        const HANDLE process = OpenProcess(SYNCHRONIZE, FALSE, link.pid());
         link.stop();
         check(link.state() == LookLink::Off, "first use: stopped");
+        check(process && WaitForSingleObject(process, 5000) == WAIT_OBJECT_0, "first use: its process ended");
+        if (process)
+            CloseHandle(process);
     }
 
     // ... and NVIDIA's own part started ahead with it (LookLink::nvidia_early; only with --nvidia): right after Ready,
