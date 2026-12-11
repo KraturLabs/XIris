@@ -2584,10 +2584,9 @@ void helper_round_trip() {
         slot.mode=look_used_.helper==HelperMark ? look::ModeMark : look::ModeCopy;
         slot.generation=helper_tex_.generation;
         slot.render_width=w; slot.render_height=h;
-        // DLSS this frame, with the shift every world draw got (x right, y down, render pixels; the test flip negates it).
+        // DLSS this frame, with the shift every world draw got (x right, y down, render pixels).
         slot.sr=look_used_.dlss!=0;
-        slot.jitter[0]=look_used_.dlss_flip&1 ? -jitter_now_[0] : jitter_now_[0];
-        slot.jitter[1]=look_used_.dlss_flip&2 ? -jitter_now_[1] : jitter_now_[1];
+        slot.jitter[0]=jitter_now_[0]; slot.jitter[1]=jitter_now_[1];
         // DLSS's reset: the motion starts fresh, or the helper's last picture is not last frame's (a gap in hand-offs).
         slot.reset=motion_fresh_now_ || !slot.motion_valid || helper_last_frame_+1!=r_.frame;
         if (motion_now_.frame==r_.frame) {

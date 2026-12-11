@@ -34,9 +34,8 @@ struct LookOptions {
     float cel_outline = 0.8f, cel_width = 2.5f, cel_detail = 0.7f, cel_fade = 40.f, cel_shade = 0.5f, cel_tones = 3.f;
     uint32_t jitter_frames = 0; // the big test shift's length ("jitter big N"); it then switches itself off
     uint32_t helper = 0;        // the 64-bit look helper's round trip (LookHelper); off until DLSS needs it
-    // DLSS in the helper (LookDlss: 0 off, 1 DLAA); `dlss_last` is what "dlss toggle" switches on;
-    // `dlss_flip` (a test aid) negates the shift handed to DLSS (bit 0 x, bit 1 y).
-    uint32_t dlss = 0, dlss_last = 1, dlss_flip = 0;
+    // DLSS in the helper (LookDlss: 0 off, 1 DLAA); `dlss_last` is what "dlss toggle" switches on.
+    uint32_t dlss = 0, dlss_last = 1;
     // Which upscaler runs those modes (LookUpscaler): automatic (DLSS where it runs, else AMD's FSR), DLSS or FSR. At DLAA
     // FSR is its native anti-aliasing. The frame's choice (look_frame.inl) is never automatic: it names the one in use.
     uint32_t upscaler = 0;
@@ -403,7 +402,7 @@ inline bool look_same_picture(const LookOptions &a, const LookOptions &b) {
 inline bool LookOptions::operator==(const LookOptions &o) const {
     // (vr_dlss: the headset's DLSS, a picture change only in VR, where the frame's DLSS carries it: look_frame.inl.)
     return look_same_picture(*this, o) && vr_dlss == o.vr_dlss && vr_edge == o.vr_edge && vr_spacewarp == o.vr_spacewarp && view == o.view && jitter_frames == o.jitter_frames
-        && dlss_last == o.dlss_last && dlss_flip == o.dlss_flip && sun == o.sun && sun_strength == o.sun_strength
+        && dlss_last == o.dlss_last && sun == o.sun && sun_strength == o.sun_strength
         && sun_smooth == o.sun_smooth
         && sun_stage == o.sun_stage && sun_hour == o.sun_hour && sun_run == o.sun_run && sun_day_minutes == o.sun_day_minutes && eyes == o.eyes && eyes_strength == o.eyes_strength && eyes_speed == o.eyes_speed
         && ao == o.ao && ao_strength == o.ao_strength && ao_radius == o.ao_radius && ao_view == o.ao_view

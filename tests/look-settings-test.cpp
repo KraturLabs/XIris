@@ -386,9 +386,7 @@ int main() {
         CHECK(look_apply_command(t, "dlss toggle") && t.dlss == DlssOff && !look_same_picture(t, d));
         CHECK(look_apply_command(t, "dlss toggle") && t.dlss == DlssDlaa);
         CHECK(look_apply_command(t, "dlss off") && t.dlss == DlssOff && look_describe(t).find("upscaling off") != std::string::npos);
-        LookOptions f = d;
-        CHECK(look_apply_command(f, "dlss flip 3") && f.dlss_flip == 3 && look_same_picture(f, d) && !(f == d));
-        for (auto bad : {"dlss", "dlss quality2", "dlss flip 4", "dlss flip 1.5", "dlss flip", "dlss on"}) {
+        for (auto bad : {"dlss", "dlss quality2", "dlss flip 3", "dlss flip 1.5", "dlss flip", "dlss on"}) {   // (the shift's test flip: gone)
             LookOptions before = d; CHECK(!look_apply_command(d, bad) && d == before);
         }
         LookOptions off = d; off.look = 0; CHECK(look_effective(off).dlss == 0 && look_effective(off).jitter == 0);

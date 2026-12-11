@@ -694,9 +694,6 @@ bool look_apply_command(LookOptions &o, const char *line, bool rays) {
     } else if (n == 3 && is(verb, "vr") && is(word, "edge")) {   // VR: lens-edge lighting from this angle (0: off)
         float v = 0;
         if (number(count, 0, 60, v)) { next.vr_edge = v; ok = true; }
-    } else if (n == 3 && is(verb, "dlss") && is(word, "flip")) {   // a test aid: the shift's sign as DLSS gets it
-        float v = 0;
-        if (number(count, 0, 3, v) && v == float(int(v))) { next.dlss_flip = uint32_t(v); ok = true; }
     } else if (n == 3 && is(verb, "jitter") && is(word, "big")) {   // the test shift, for N frames
         char *end = nullptr;
         const long frames = std::strtol(count, &end, 10);
@@ -753,7 +750,6 @@ std::string look_describe(const LookOptions &o) {
         s += text;
     }
     s += o.vr_spacewarp ? ", spacewarp in the headset" : ", no spacewarp in the headset";
-    if (o.dlss_flip) s += ", DLSS shift flipped (test " + std::to_string(o.dlss_flip) + ")";
     if (o.sun && o.sun_strength < 1.f) {
         char text[64];
         snprintf(text, sizeof text, ", sun shadows on (strength %.2f)", o.sun_strength);
