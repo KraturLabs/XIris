@@ -208,13 +208,15 @@ std::vector<Row> top(const C &c) {
     R mode = choice("lighting", "Lighting", { { 0, "Off (Game's Lighting)" }, { 1, "Shadow Maps" }, { 2, "Ray Tracing" }, { 3, "Path Tracing" } },
         "Which lighting XIris draws. Off: the game's own. Shadow Maps: real sun and moon shadows, on any graphics card. Ray "
         "Tracing: traced shadows, global illumination, lamps, and AO. Path Tracing: every light traced at every pixel, "
-        "the most demanding. Each setting keeps one value in every mode: switching changes no value.").off(look_off);
+        "the most demanding. Each setting keeps one value in every mode: switching changes no value, but Path Tracing "
+        "turns Upscaling Off into Quality.").off(look_off);
     const unsigned kinds = unsigned(c.num("state_sun_features"));
     for (Item &it : mode.items)
         it.off = it.value > 0 && (unavailable || (it.value >= 2 && c.is("state_rt", "maps")) || (it.value == 1 && kinds && !(kinds & look::SunMaps)));
     return {
         toggle("look", "XIris Graphics", "All of XIris's improvements to the picture. Off shows the game's original look, "
-            "for comparing; everything else waits while it is off, except V-Sync, HDR and Maximum LOD."),
+            "for comparing; everything else waits while it is off, except V-Sync, Max FPS, Background FPS, Cutscene Speed, HDR "
+            "and Maximum LOD."),
         mode,
         state(c.chosen > c.mode ? "This graphics card can't ray trace: Shadow Maps run instead. Your choice stays for a card that can."
             : c.chosen < c.mode ? "Shadow method: Ray Tracing (shadow maps unavailable)." : ""),
@@ -222,8 +224,9 @@ std::vector<Row> top(const C &c) {
         state(c.pt && pt && *pt == "failed" ? "Path Tracing could not start: Ray Tracing runs instead. xiris-helper.log says why."
             : c.pt && pt && *pt != "on" && *pt != "off" && *pt != "starting" ? f(tr("Not running: %s."), pt->c_str()) : ""),
         choice("preset", "Quality Preset", { { 1, "Low" }, { 2, "Medium" }, { 3, "High" }, { 4, "Ultra" } },
-            "What the chosen lighting costs, in one step. It sets the expensive switches (soft shadows, GI, every lamp, AO, "
-            "volumetric light, path tracing bounces and lamp sampling); brightness and colour dials stay as you set them. "
+            "What the chosen lighting costs, in one step. It sets the expensive switches (soft shadows, GI, lamps and every "
+            "lamp, lamp size and draw distance, AO, volumetric light, Maximum LOD, path tracing bounces and lamp sampling, VR "
+            "Lens Edge Optimization); brightness and colour dials stay as you set them. "
             "Custom: one of them changed since.").none("Custom").off(look_off || !c.chosen),
     };
 }
@@ -260,7 +263,7 @@ std::vector<Row> display(const C &c) {
             { 100, "100% (Window)" }, { 125, "125%" }, { 150, "150%" }, { 200, "200%" } },
             "The resolution the 3D world is drawn at, compared with your window. Lower is faster; above 100% is sharper and "
             "slower. Menus and names are not affected.").off(upscaled).vr_why("In VR: VR Render Scale and VR DLSS set it"),
-        state(!c.vr && upscaled ? "Set by DLSS while Quality, Balanced or Performance is on." : ""),
+        state(!c.vr && upscaled ? "Set by the upscaler while Quality, Balanced or Performance is on." : ""),
         state(!c.vr && c.has("state_world") && c.has("state_window")
             ? f(tr("Render resolution %s, window %s."), c.get("state_world")->c_str(), c.get("state_window")->c_str()) : ""),
         toggle("detail", "Maximum Level of Detail (LOD)", "Scenery always uses its most detailed models at any distance, "
@@ -269,8 +272,8 @@ std::vector<Row> display(const C &c) {
             : c.is("state_detail", "changed") ? "Only XIris's scenery: another tool has changed the game's detail setting." : ""),
         toggle("aniso", "Anisotropic Filtering (16x)", "Ground, roads and walls seen at a slant stay sharp instead of "
             "blurring into the distance."),
-        slider("sharpen", "Sharpening", 0, 100, PCT, 100, "Edges and fine detail made crisper after upscaling. Menus and "
-            "names are not affected. 0%: off."),
+        slider("sharpen", "Sharpening", 0, 100, PCT, 100, "Edges and fine detail made crisper after upscaling, or at Render "
+            "Scale 100%. Menus and names are not affected. 0%: off."),
     };
 }
 
@@ -293,7 +296,7 @@ std::vector<Row> dlss(const C &c) {
     if (c.is("state_dlss_available", "no") && chosen != 2) rows.push_back(state(f(tr("DLSS is unavailable: %s."), c.str("state_dlss_why", "?").c_str())));
     if (c.is("state_fsr_available", "no") && chosen != 1) rows.push_back(state(f(tr("FSR is unavailable: %s."), c.str("state_fsr_why", "?").c_str())));
     rows.push_back(row(Kind::Modes, "dlss", u.fsr ? "AMD FSR / Native AA" : "NVIDIA DLSS / DLAA",
-        f(tr("%s smooths edges at full resolution. Quality, Balanced and Performance draw the world smaller and upscale it for more FPS. Menus and names stay sharp."), tr(u.dlaa))
+        f(tr("%s smooths edges at the Render Scale resolution, with no upscaling. Quality, Balanced and Performance draw the world smaller and upscale it for more FPS. Menus and names stay sharp."), tr(u.dlaa))
         + (c.vr ? "" : std::string(" ") + tr("Path Tracing needs upscaling: while it is on there is no Off, and choosing it with upscaling off sets Quality.")))
         .off(u.blocked).dlaa(u.dlaa).first(c.pt && !c.vr ? 1 : 0).vr_why("In VR: VR DLSS, on the VR tab"));
     if (c.pt && !c.vr) rows.push_back(state("DLSS or FSR is required for Path Tracing."));
@@ -383,7 +386,7 @@ std::vector<Row> sun(const C &c) {
         slider("sun_horizon_height", "Sunrise & Sunset Fade Angle", 2, 30, "%.0f degrees", 1, "How high above the horizon "
             "the fade starts. Higher: a longer, gentler dawn and dusk.").indent(2).off(!own || !c.on("sun_horizon")),
         slider("material_maps", "Material Maps", 0, 300, PCT, 100, "Surface detail from a material pack (none is included): "
-            "stone, sand, wood and gear catch the sun, moon and lamps in their grain; with Path Tracing reflections, "
+            "stone, sand and wood catch the sun, moon and ray-traced lamps in their grain; with Path Tracing reflections, "
             "smooth spots reflect more than rough ones. Needs the pack in the \"materials\" folder beside XIris. 0%: off.")
             .indent(1).off(!own),
         state(c.num("material_maps") > 0 && c.has("state_materials") && !c.is("state_materials", "off")
@@ -420,19 +423,19 @@ std::vector<Row> bounce(const C &c) {
         slider("bounce_sky", "Skylight Intensity", 0, 300, PCT, 100, "The light of the open sky, only where the sky can be "
             "seen. 100% makes open ground about as bright as the game draws it.").indent(1).off(b),
         slider("bounce_back", "Secondary Bounces", 0, 100, PCT, 100, "How much light carries on after its first bounce. 0%: "
-            "one bounce only, darker rooms and deep shade.").indent(1).off(b),
+            "one bounce only, darker rooms and deep shade.").indent(1).off(b).part(probes),
         slider("bounce_colour", "Color Bleeding", 0, 100, PCT, 100, "How much bounced light takes the color of what it "
             "bounced off (red brick gives reddish light). 0%: plain grey light.").indent(1).off(b).part(probes),
         slider("bounce_lamp_strength", "Lamp GI Intensity", 0, 300, PCT, 100, "How strongly lamps near you "
             "light the walls and floors the light probes see, so their light spreads into covered streets and corners (the "
-            "nearest 32 at a time). 100%: the game's own strength. 0%: none.").indent(1).off(b)
+            "nearest 32, or up to 512 with All Lamps in View). 100%: the game's own strength. 0%: none.").indent(1).off(b)
             .part("With path tracing: lamps are traced at Lamp Intensity; this changes only their light on trees and "
                   "plants, after the last traced bounce (Light Bounces, Quality tab) and in reflections."),
         state(c.on("sun_bounce") && c.num("bounce_lamp_strength") > 0 && s == "on"
             ? f(tr("%lld lamps near you light the probes."), (long long)c.num("state_bounce_lamps")) : ""),
         slider("min_light", "Minimum Brightness", 0, 300, PCT, 100, "If nights, caves or dungeons are too dark: no place gets "
-            "less light from all around than this share of the zone's ambient light. Sunlight and lamps are not touched. "
-            "0%: XIris's light alone.").indent(1).off(b),
+            "less light from all around than this share of the zone's ambient light, before AO. Sunlight and lamps are not "
+            "touched. 0%: XIris's light alone.").indent(1).off(b),
         // (any card: without GI it sets how much of the game's light cave zones keep)
         slider("cave_light", "Cave Brightness", 0, 200, PCT, 100, "How bright caves are: the game's "
             "own light there, spread by GI. Zones the game marks as caves (Fei'Yin, Gusgen Mines) count as covered throughout; "
@@ -481,10 +484,11 @@ std::vector<Row> lamps(const C &c) {
             "inside the crystal: the scenery's where the game gives them no light, Home Points, Waypoints, Ethereal "
             "Ingresses and Veridical Confluxes. Off: they only glow, and a light the game hangs by a crystal stays where "
             "the game has it.").indent(1).off(off),
-        toggle("lamps_windows", "Window Lights", "Lit windows that the game gives a light keep it. Off: those windows go "
-            "dark. XIris adds no light to other windows.").indent(1).off(off),
+        toggle("lamps_windows", "Window Lights", "Lit windows give light, every window of a kind the game gives a light. "
+            "Off: they only glow, and a light the game hangs by a window stays where the game has it.").indent(1).off(off),
         toggle("lamps_plants", "Glowing Plant Lights", "Glowing plants and mushrooms (Crawlers' Nest, Carpenters' Landing) "
-            "that the game gives a light keep it. Off: they only glow.").indent(1).off(off),
+            "give light, every one of a kind the game gives a light. Off: they only glow, and a light the game hangs by one "
+            "stays where the game has it.").indent(1).off(off),
         toggle("lamps_all", "All Lamps in View", "Every lamp whose light comes within 300 units of you is lit (up "
             "to 512), so a lamp far down a street already shines. Off: only the nearest 32.").indent(1).off(off),
         slider("lamp_strength", "Lamp Intensity", 0, 300, PCT, 100, "100%: the game's own strength.").indent(1).off(off),
@@ -501,8 +505,7 @@ std::vector<Row> lamps(const C &c) {
         button("Customize Effect Lighting", "Each kind's strength, whose effects give light, how far it carries and how many "
             "at once, in a window of its own.", [](const Set &set, const Send &) { set("effect_window", "1"); })
             .indent(1).off(off || !c.on("effect_light")),
-        slider("spell_light", "Spells", 0, 300, PCT, 100, "Spells, with the circle under the caster and the sparkles of a "
-            "cure.").off(fx_off),
+        slider("spell_light", "Spells", 0, 300, PCT, 100, "Spells, with the circle under the caster.").off(fx_off),
         slider("ability_light", "Job Abilities", 0, 300, PCT, 100, "Job abilities, Dancer's and Rune Fencer's included.")
             .off(fx_off),
         slider("skill_light", "Weapon Skills", 0, 300, PCT, 100, "Weapon skills.").off(fx_off),
@@ -538,7 +541,7 @@ std::vector<Row> traced(const C &c) {
             "tracing, the sun and moon on them included. 100%: as bright as without path tracing.").indent(1).off(off),
         choice("traced_lamps", "Lamp Sampling", { { 0, "Every Lamp in Range" }, { 1, "1 per Pixel" },
             { 2, "2 per Pixel" } }, "Per pixel: each pixel traces one or two lamps, picked by how much light they would "
-            "give, so the cost no longer grows with the number of lamps.").indent(1).off(off),
+            "give, so the cost hardly grows with the number of lamps.").indent(1).off(off),
         choice("traced_preset", "Ray Reconstruction Model", { { 0, "NVIDIA Default" }, { 1, "Preset D" }, { 2, "Preset E" },
             { 3, "Preset F" } }, "Which NVIDIA Ray Reconstruction model removes the grain (DLSS only). A change takes a moment.")
             .indent(1).off(off || u.fsr),
@@ -555,7 +558,7 @@ std::vector<Row> traced(const C &c) {
             "surfaces without a known material not at all. Floors take the full strength, walls a quarter. Off: every "
             "surface alike.").indent(2).off(off || !shine),
         slider("traced_water", "Water Reflections", 0, 100, PCT, 100, "Water reflects the sky, the shore and buildings, more "
-            "the flatter you look across it. So far only in zones built with water planes (Bastok Markets).").indent(1).off(off),
+            "the flatter you look across it. Not on all water yet: Water (Trial), on the Experimental tab, reaches more of it.").indent(1).off(off),
         toggle("traced_screen", "Detailed Characters in Reflections", "Reflections show characters with their own textures "
             "and gear, and lantern flares and spell glows. Off: a character as a figure in one color.")
             .indent(2).off(off || (!shine && c.num("traced_water") == 0)),
@@ -574,8 +577,8 @@ std::vector<Row> experimental(const C &c) {
             "game's own lamps. A lamp the game lights keeps that light; a very strong one is held to the size of its "
             "painted glow. Needs Ray-Traced Lamps (Light tab). Off: lamp light as before.").off(!c.on("lamps_own")).rays(),
         toggle("water", "Water (Trial)", "Not finished. Wherever the game marks water (where characters wade and splash), the "
-            "water the game paints on the ground under it stays at any Baked Shading, and Water Reflections lie on all of "
-            "it, the open sea included, with the sky as the game draws it. Off: water as before.").rays(),
+            "water the game paints on the ground under it stays at any Baked Shading, and with Path Tracing, Water "
+            "Reflections lie on all of it, the open sea included, with the sky as the game draws it. Off: water as before.").rays(),
         // DLSS 5: any lighting, any upscaler; NVIDIA's file for it is the player's own to add (look_helper.inl's dlss5_why).
         toggle("dlss5", "DLSS 5 (Trial)", "Not finished. NVIDIA's DLSS 5 redoes the light and surfaces of the finished picture, "
             "after upscaling and before Frame Generation. Menus and names are not touched. It needs an NVIDIA RTX 50 card "
@@ -633,7 +636,8 @@ std::vector<Row> experimental(const C &c) {
         choice("hdr_white", "Brightness (Paper White)", { { 0, "Windows' Setting" }, { 100, "100 nits" }, { 150, "150 nits" },
             { 200, "200 nits" }, { 250, "250 nits" }, { 300, "300 nits" }, { 400, "400 nits" } }, "How bright the whole picture is: "
             "the game's whites, menus and chat. Sunlight, the sky, lamps and spells can shine brighter, up to Peak Brightness. "
-            "Windows' Setting follows the SDR content brightness slider in Windows' HDR settings instead.").indent(1).off(!c.on("hdr")).any_card(),
+            "Windows' Setting takes the SDR content brightness slider in Windows' HDR settings instead, read when the game "
+            "starts or moves to another screen.").indent(1).off(!c.on("hdr")).any_card(),
         choice("hdr_peak", "Peak Brightness", { { 0, "Screen's Own" }, { 400, "400 nits" }, { 600, "600 nits" }, { 800, "800 nits" },
             { 1000, "1000 nits" }, { 1500, "1500 nits" }, { 2000, "2000 nits" } }, "How bright the world's brightest light may get: "
             "sunlit stone, lamps, the sun's glare. Screen's Own uses the peak your screen reports to Windows; set it lower if "
@@ -661,7 +665,7 @@ std::vector<Row> effects(const C &c) {
         choice("glows", "Distant Glows", { { 0, "Hidden" }, { 1, "Shown" } }, "The orange light the game draws around far "
             "houses and towers (Jeuno's residential area): big flat cards turned to the screen, so each swings through "
             "the buildings as you turn the camera. Hidden: not drawn. Small glows (flames, sparks, spells) never change.").any_card(),
-        toggle("glows_still", "Stabilize Distant Glows", "Each big card faces your character instead, at the lean it has "
+        toggle("glows_still", "Stabilize Distant Glows", "Each big card faces you instead, at the lean it has "
             "from the usual camera height, so its light holds still. Off: as the game draws them.")
             .indent(1).off(c.num("glows") == 0).vr_why("Not in VR: each eye turns them to itself").any_card(),
         toggle("lamp_halos", "Lamp Glow Cards", "The game's flat orange glow around lamps: a card turned to face the "
@@ -1164,7 +1168,7 @@ std::string helper_stopped(const Values &v, bool &restart) {
         return tr("Ray-traced lighting and upscaling have stopped: xiris-helper.exe and d3d8.dll are from different XIris "
             "versions. Close the game, copy both from one download, and start it again.");
     }
-    return tr("Ray-traced lighting and upscaling have stopped. They restart by themselves within a minute.");
+    return tr("Ray-traced lighting and upscaling have stopped. They restart by themselves within a minute, three times at most.");
 }
 // So the next start gives the preset, then only what is changed after it.
 void after_preset(std::unordered_map<std::string, std::string> &saved, const Values &v) {
