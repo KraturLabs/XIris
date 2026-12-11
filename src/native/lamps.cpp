@@ -287,9 +287,10 @@ bool LampRegistry::install(Hook &h,uintptr_t target,void *callback) {
     if(!memory) return false;
     memcpy(memory,reinterpret_cast<void *>(target),6);jump(memory+6,uintptr_t(memory)+6,target+6);
     FlushInstructionCache(GetCurrentProcess(),memory,11);
-    h.target=target;h.trampoline=uintptr_t(memory);h.callback=callback;memcpy(h.saved,memory,6);
     uint8_t patch[6];jump(patch,target,uintptr_t(callback));patch[5]=0x90;
-    return game::write_code(target,patch,6);
+    if(!game::write_code(target,patch,6)) { VirtualFree(memory,0,MEM_RELEASE);return false; }
+    h.target=target;h.trampoline=uintptr_t(memory);h.callback=callback;memcpy(h.saved,memory,6);
+    return true;
 }
 void LampRegistry::remove(Hook &h) {
     if(h.target && game::is_jump_to(h.target,h.callback)) game::write_code(h.target,h.saved,6);

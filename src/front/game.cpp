@@ -100,7 +100,10 @@ namespace xi12::game
 		uint8_t patch[5] = { 0xE9 };
 		*reinterpret_cast<int32_t *>(patch + 1) = static_cast<int32_t>(reinterpret_cast<uintptr_t>(hook) - (target + 5));
 		if (!write_code(target, patch, 5))
+		{
+			VirtualFree(tramp, 0, MEM_RELEASE);   // (nothing was written: no one can be inside it)
 			return false;
+		}
 		d.target = target;
 		d.trampoline = tramp;
 		d.hook = hook;
@@ -112,9 +115,8 @@ namespace xi12::game
 	{
 		if (!d.installed)
 			return true;
-		if (!is_jump_to(d.target, d.hook))
+		if (!is_jump_to(d.target, d.hook) || !write_code(d.target, d.saved, 5))
 			return false;
-		write_code(d.target, d.saved, 5);
 		d.installed = false;   // the trampoline is leaked on purpose: another thread could still be inside it
 		return true;
 	}
