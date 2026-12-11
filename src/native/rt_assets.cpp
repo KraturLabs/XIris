@@ -342,7 +342,7 @@ void RtAssets::find_stand_ins(const SceneRegistry &scene, uint32_t list, size_t 
     }
 }
 RtAssets::SunStats RtAssets::publish_sun(const SceneRegistry &scene, RtService &service, const DirectX::XMFLOAT3 &eye,
-                                         bool cutouts, const D3D12_SAMPLER_DESC &sampler) {
+                                         const D3D12_SAMPLER_DESC &sampler) {
     SunStats stats{};
     auto *control = service.control();
     if (!control)
@@ -379,7 +379,7 @@ RtAssets::SunStats RtAssets::publish_sun(const SceneRegistry &scene, RtService &
         // the picture and at half in path tracing, made trees there flicker as the camera moved.)
         const bool cutout = o.alpha_mode == 1;
         float limit = 0;
-        if (cutout && (!cutouts || !scene.view_admits_distance(o, eye, limit)))
+        if (cutout && !scene.view_admits_distance(o, eye, limit))
             continue;
         const auto lod = scene.lod(o, eye);
         if (lod >= 3)
