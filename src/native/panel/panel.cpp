@@ -2,7 +2,8 @@
 // xiris\settings\characters\<name>.txt beside d3d8.dll and sent again when that character logs in (one with no file of
 // their own starts from settings.txt beside it); everything else is the renderer's own start values. Copy From takes
 // another character's. Reset to Defaults puts every setting back to the start values (the renderer's "defaults"), a
-// right-click one setting (default_<key> in the values). The headset's own settings are the renderer's (vr-settings.ini).
+// right-click one setting, or the settings under a row (default_<key> in the values). The headset's own settings are the
+// renderer's (vr-settings.ini).
 #include "panel.hpp"
 #include "panel_i18n.hpp"
 #include "panel_rows.hpp"
@@ -242,6 +243,15 @@ void to_default(const std::string &key) {
     const std::string start = local(key) ? local_start(key) : d == values.end() ? std::string() : d->second;
     if (!start.empty() && start != value(key)) set(key, start);
     if (key != "preset" && saved.erase(key)) write_saved();   // (the saved preset stays under Off, as when Off is picked)
+}
+// A row's reset (its mark, its right-click): a row with settings under it puts back what its `resets` names (rows()), the
+// file written once; any other row its own.
+void reset(const Row &r) {
+    if (r.resets.empty()) return to_default(r.key);
+    for (const auto &[k, v] : section_defaults(r, values)) set(k, v, false);
+    bool forgot = false;
+    for (const std::string &k : r.resets) forgot |= saved.erase(k) > 0;
+    if (forgot) write_saved();
 }
 void reset_all() {
     send("defaults");
@@ -595,7 +605,8 @@ std::string shown(const Row &r, const std::string &v) {
     default: return v;
     }
 }
-// The reset mark beside a setting changed from its default: a small circling arrow; a click puts the default back.
+// The reset mark beside a setting changed from its default, or beside a row with settings under it changed: a small
+// circling arrow; a click puts the default back (reset).
 void reset_mark(const Row &r) {
     if (!r.reset) return;
     ImGui::SameLine();
@@ -617,11 +628,13 @@ void reset_mark(const Row &r) {
                             ImVec2(tip.x - out.x * a * 0.7f, tip.y - out.y * a * 0.7f), colour);
     const std::string start = local(r.key) ? local_start(r.key) : r.key == "panel_lang" ? "0" : value("default_" + r.key);
     if (hover) {
+        const bool own = std::find(r.resets.begin(), r.resets.end(), r.key) != r.resets.end();   // (a slider's)
         char tip_text[256];
-        snprintf(tip_text, sizeof tip_text, tr("Reset to %s"), shown(r, start).c_str());
+        if (r.resets.empty()) snprintf(tip_text, sizeof tip_text, tr("Reset to %s"), shown(r, start).c_str());
+        else snprintf(tip_text, sizeof tip_text, own ? tr("Reset %s and the settings under it") : tr("Reset the settings under %s"), r.label.c_str());
         ImGui::SetTooltip("%s", tip_text);
     }
-    if (hit) to_default(r.key);
+    if (hit) reset(r);
 }
 const Set set_fn = [](const std::string &key, const std::string &v) { set(key, v); };
 const Send send_fn = [](const std::string &line) { send(line); };
@@ -672,7 +685,7 @@ void row(const Row &r) {
     case Kind::Toggle: {
         bool on = current != 0;
         if (ImGui::Checkbox(r.label.c_str(), &on)) set(r.key, on ? "1" : "0");
-        if (right_clicked(r)) to_default(r.key);
+        if (right_clicked(r)) reset(r);
         break;
     }
     case Kind::Slider: {
@@ -680,7 +693,7 @@ void row(const Row &r) {
         if (ImGui::SliderFloat(r.label.c_str(), &t, float(r.lo), float(r.hi), r.fmt.empty() ? nullptr : r.fmt.c_str(), ImGuiSliderFlags_AlwaysClamp))
             set(r.key, text(t / r.scale), false);
         if (ImGui::IsItemDeactivatedAfterEdit()) remember(r.key);
-        if (right_clicked(r)) to_default(r.key);
+        if (right_clicked(r)) reset(r);
         break;
     }
     case Kind::Choice: {
@@ -688,7 +701,7 @@ void row(const Row &r) {
         for (const Item &it : r.items) if (it.value == current) preview = it.label;
         ImGui::SetNextItemWidth(combo_width());
         const bool opened = ImGui::BeginCombo(r.label.c_str(), preview.c_str());
-        if (right_clicked(r)) to_default(r.key);
+        if (right_clicked(r)) reset(r);
         if (opened) {
             for (const Item &it : r.items)
                 if (ImGui::Selectable(it.label.c_str(), it.value == current, it.off ? ImGuiSelectableFlags_Disabled : 0)) pick(r.key, it.value);
@@ -701,7 +714,7 @@ void row(const Row &r) {
         for (int i = r.first; i < 5; ++i) {
             const std::string name = (i == 1 && !r.dlaa.empty() ? r.dlaa : std::string(tr(DLSS_NAMES[i]))) + "##" + r.key;   // (FSR's Native AA in DLAA's place)
             if (ImGui::RadioButton(name.c_str(), current == i)) pick(r.key, i);
-            if (right_clicked(r)) to_default(r.key);
+            if (right_clicked(r)) reset(r);
             if (i < 4) ImGui::SameLine();
         }
         break;
@@ -882,7 +895,7 @@ void panel_window(ULONGLONG now) {
             if (sub_drawn || !mode) select_sub = -1;
             ImGui::Separator();
             ImGui::TextDisabled("%s", save_failed ? tr("Changes could not be saved for the next start.")
-                                      : character.empty() ? tr("Changes apply at once. Log in to save them for your character.")
+                                      : character.empty() ? tr("Changes apply at once, until you log in: then your character's saved settings load.")
                                       : tr("Changes apply at once and are saved. Right-click a setting to reset it."));
             ImGui::SameLine();
             if (ImGui::Button(tr("Reset to Defaults"))) ImGui::OpenPopup("##xiris_reset");
