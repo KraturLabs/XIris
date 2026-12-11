@@ -976,6 +976,20 @@ float3 truth_seen(float3 from, float3 way, inout uint rng, out float far, float 
     if ((true_job.w & 3) == 3 && truth_shown(at, shown, false)) c += max(view_colour[shown].rgb - view_before[shown].rgb, 0);
     return c;
 }
+// The sun's or moon's glint in a mirror (surface shine): the light a mirror of roughness `rough` sends toward `v` from
+// it, as a lobe of that roughness squared (GGX, its height-correlated shadowing), never sharper than the light's own
+// size, so a polished surface shows a small bright spot and a rough one a broad sheen. In the units of the rest of the
+// light (a lit matte surface's colour times the light), at most 8 as a bounce's. The mirror ray alone never met it: the
+// rays' sky has no sun or moon in it. `n`: the surface's normal; the caller has seen the light reach the point.
+float3 truth_glint(float3 n, float3 v, float rough) {
+    const float3 l = sun.xyz;
+    const float nl = dot(n, l), nv = dot(n, v);
+    if (!(nl > 0 && nv > 0)) return 0;
+    const float a = max(rough * rough, asfloat(true_job.y)), a2 = a * a;
+    const float nh = saturate(dot(n, normalize(l + v))), dd = nh * nh * (a2 - 1) + 1;
+    const float vis = 0.5 / (nl * sqrt(nv * nv * (1 - a2) + a2) + nv * sqrt(nl * nl * (1 - a2) + a2));
+    return min(sun_colour.rgb * (a2 / (dd * dd)) * vis * nl, 8);   // (pi D V n.l, the sun's colour being its light over pi)
+}
 // Which surfaces mirror, and how much of the shine dial each takes (true_job.w's bit 7; else every surface alike): by
 // its material, never its colour. `kind`: its finish's kind (scenery_renderer.cpp: 0 not known, 1 known, 2 metal); its
 // roughness then says how much and how sharp (truth_pixel's gloss: plants, fabric and paper none). Scenery with no
@@ -1161,6 +1175,7 @@ bool truth_pixel(uint2 px, inout uint rng, uint bounces, bool cached, out float3
         if (!truth_blocked(p + (turned ? -face : truth_off(face, l, marked)) * lift, l, 4000, marked ? 0.25 : 0, rng, plant, turned))
             sunlit = term;
     }
+    const bool sun_free = any(sunlit > 0);   // (the mirror's glint below: the same ray)
     truth_card = 0;
     // The meters' light here, and closed-in places (today's rule: the scenery shader's `closed`, the same meters and edge,
     // true_job.w's upper half in 100 000ths): where no open sky is seen the game's own light stands as the renderer drew
@@ -1334,6 +1349,7 @@ bool truth_pixel(uint2 px, inout uint rng, uint bounces, bool cached, out float3
         // light replaces sends it only for how far it goes, which the grain remover reads)
         seen = truth_seen(p + face * lift, r, rng, far, max(2 * size.w / projection.y, 0.5 * rough * rough), length(eye - p),
                           closed) * tint / mirror_odds;
+        if (sun_free && !closed) seen += truth_glint(n, toward, rough) * tint / mirror_odds;
     }
     // The fog colour of the pixel's own piece (each area has its own): its place among the frame's first three, in the
     // lowest bit of each half of the lamp surface's normal; 0, and every pixel with no fog share: the frame's.
