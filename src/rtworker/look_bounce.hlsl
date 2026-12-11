@@ -995,12 +995,12 @@ float3 truth_glint(float3 n, float3 v, float rough) {
 }
 // Which surfaces mirror, and how much of the shine dial each takes (true_job.w's bit 7; else every surface alike): by
 // its material, never its colour. `kind`: its finish's kind (scenery_renderer.cpp: 0 not known, 1 known, 2 metal); its
-// roughness then says how much and how sharp (truth_pixel's gloss: plants, fabric and paper none). Scenery with no
+// roughness then says how much and how sharp (truth_pixel's gloss: fabric and paper hardly any). Scenery with no
 // material known is matte. A floor takes the dial whole (level within about 30 degrees), a wall a quarter of it.
 // `face`: its true face (world).
 // A character's material's roughness by its kind (material_maps.cpp's table: a character's picture carries its kind
 // alone); 13 to 15 none.
-static const uint kCharacterRough[16] = {0, 107, 139, 34, 198, 198, 198, 255, 255, 255, 48, 82, 18, 0, 0, 0};
+static const uint kCharacterRough[16] = {0, 107, 166, 34, 224, 230, 179, 235, 235, 204, 48, 82, 18, 0, 0, 0};
 float truth_shine(float3 face, uint kind) {
     if (!(true_job.w & 128)) return 1;
     return kind ? lerp(0.25, 1, smoothstep(0.5, 0.87, -face.y)) : 0;   // (+y is down)
@@ -1205,7 +1205,7 @@ bool truth_pixel(uint2 px, inout uint rng, uint bounces, bool cached, out float3
     const float3 eye = inverse_view[3].xyz, toward = normalize(eye - p);
     // With a roughness of its own (its material's, or the material maps' texel), the dial is the roughness of the pack's
     // typical texel (0.42, its median) and the surface's own makes it blurrier or sharper, and a smoother surface mirrors
-    // more than a rougher one (as much as the dial at the median, none at 1): worn stone against its cracks, grass none.
+    // more than a rougher one (as much as the dial at the median, none at 1): worn stone against its cracks.
     float shine_rough = clamp(traced_dials.w, 0.05, 1), gloss = 1;
     if (map_rough > 0) {
         shine_rough = clamp(shine_rough * map_rough / 0.42, 0.05, 1);

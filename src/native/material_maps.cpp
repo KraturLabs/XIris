@@ -18,9 +18,10 @@ constexpr Grid grids[] = {
 };
 // Each kind's roughness on the pack's scale, which path tracing's shine reads for how sharp and how strong it is
 // (look_bounce.hlsl: 0.42, the pack's typical texel, takes the dial whole): stone, the commonest kind, at 0.42; metal,
-// ice and ceramic sharper; wood about three quarters of the dial; sand, soil and snow about two fifths; vegetation,
-// fabric and paper none. Scenery with no kind is matte (the shine's rule by surface).
-static constexpr uint8_t roughness[] = {0, 107, 139, 34, 198, 198, 198, 255, 255, 255, 48, 82, 18};
+// ice and ceramic sharper; wood (bare planks) and snow about three fifths and half of the dial; leaves and grass a
+// waxy third; sand and soil, dry and crumbly, a fifth; fabric and paper a faint sheen. Scenery with no kind is matte
+// (the shine's rule by surface).
+static constexpr uint8_t roughness[] = {0, 107, 166, 34, 224, 230, 179, 235, 235, 204, 48, 82, 18};
 // The grids lie in columns of 512 (32 cells a side each; scenery_renderer.cpp's ps_sun_own finds grid t at column
 // t / 512, row t % 512): Direct3D 12's 16384 a side holds 512 columns of them.
 constexpr UINT kGridColumn = 512;
