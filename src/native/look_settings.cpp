@@ -1033,7 +1033,7 @@ void look_settings_init(const LookOptions &defaults, const std::wstring &command
     ready = true;
 }
 
-// The Windower panel finds the command file beside d3d8.dll by XIRIS_DIR (host.cpp); panels from 1.0.7 and before look only
+// The Windower panel finds the command file in xiris\commands by XIRIS_DIR (host.cpp); panels from 1.0.7 and before look only
 // in Windower's own folder. Where Windower runs in this game (its Hook.dll beside Windower.exe), the command file is served
 // there too. Looked for every 2 s until Windower is found or known not to be there.
 // shortcut: misses where another Hook.dll comes first or Windower.exe is renamed (KraturLabs/XIris#22); delete once
@@ -1064,8 +1064,7 @@ void find_windower() {
     if (slash == std::wstring::npos) return;
     dir.resize(slash);
     if (GetFileAttributesW((dir + L"\\Windower.exe").c_str()) == INVALID_FILE_ATTRIBUTES) return;
-    const std::wstring file = dir + L"\\look-command.txt";
-    if (_wcsicmp(file.c_str(), commands.file.c_str()) == 0) return;   // (XIris sits in Windower's folder already)
+    const std::wstring file = dir + L"\\look-command.txt";   // (never our own: that one is in xiris\commands)
     windower_commands.open(file);
     open_own(windower_game_commands, file);
     log("native: look: Windower runs in this game: its panel's command files are served in Windower's folder too");

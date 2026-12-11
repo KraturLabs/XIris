@@ -1,5 +1,5 @@
 #pragma once
-// The look's choices, switched live from an Ashita add-on (or look-command.txt beside the renderer in
+// The look's choices, switched live from an Ashita add-on (or look-command.txt in xiris\commands in
 // scripted tests). The master switch `look off` gives today's path whatever the other choices are.
 #include <cstdint>
 #include <functional>
