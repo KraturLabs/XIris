@@ -1102,6 +1102,12 @@ std::string to_code(const std::unordered_map<std::string, std::string> &saved, i
         if (auto it = saved.find(k); it != saved.end() && shared(k)) s += ";" + k + "=" + it->second;
     return s;
 }
+std::unordered_map<std::string, std::string> look_from(std::unordered_map<std::string, std::string> theirs,
+                                                       const std::unordered_map<std::string, std::string> &mine) {
+    for (auto it = theirs.begin(); it != theirs.end();) it = shared(it->first) ? std::next(it) : theirs.erase(it);
+    for (const auto &[k, v] : mine) if (!shared(k)) theirs[k] = v;
+    return theirs;
+}
 std::string from_code(const std::string &code) {
     std::string s;
     for (char c : code) if (!std::isspace(static_cast<unsigned char>(c))) s += c;

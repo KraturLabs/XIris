@@ -1737,6 +1737,12 @@ int main() {
             CHECK(f && std::fputs(other, f) >= 0 && !std::fclose(f));
             CHECK(read_helper_start_note(file) == HelperStartNote{});   // not understood: neither
         }
+        // Several games from one folder: the first is alone, a later one is not (here a second ask stands for a second
+        // game: the same named mutex), whatever the path's case; another folder's game is alone.
+        std::wstring upper = file;
+        CharUpperBuffW(upper.data(), DWORD(upper.size()));
+        CHECK(alone_on_note(file) && !alone_on_note(file) && !alone_on_note(upper));
+        CHECK(alone_on_note(file + L".other-folder"));
         CHECK(DeleteFileW(file.c_str()));
         // Its place is xiris\settings beside d3d8.dll: written where neither folder is there yet, both are made.
         const std::wstring base = std::wstring(folder) + L"xiris-helper-start-test-" + std::to_wstring(GetCurrentProcessId());

@@ -110,6 +110,10 @@ int main() {
         CHECK(from_code("XIris:format=3;dlss=4;vsync=0;bogus=1;sharpen") == "format=3\n");
         CHECK(from_code("format=3;preset=4").empty() && from_code("XIris:preset=4").empty() && from_code("").empty());
         CHECK(shared("sharpen") && !shared("framegen_by") && !shared("show_fps") && !shared("headset_level"));
+        // Copy From (and a code): the other character's look; this one's DLSS, frame generation and panel stay its own.
+        const auto took = look_from({ { "sharpen", "0.1" }, { "dlss", "3" }, { "framegen", "1" }, { "preset", "4" } },
+                                    { { "sharpen", "0.5" }, { "dlss", "1" }, { "panel_size", "120" } });
+        CHECK(took == (std::unordered_map<std::string, std::string>{ { "sharpen", "0.1" }, { "preset", "4" }, { "dlss", "1" }, { "panel_size", "120" } }));
     }
     // Every setting on the Experimental tab travels in a settings code (a check and a state line are no settings): a new
     // row whose setting is not remembered, or is left out of a code, fails here. A setting that is this PC's own on
@@ -651,14 +655,22 @@ int main() {
     command("cel maybe");
     CHECK(frame() == nullptr && sent.empty());
     // An add-on's folder: each file not here yet comes over; one here already stays as it is.
-    write(root / L"old" / L"settings.txt", "dlss=3\n");
+    write(root / L"old" / L"settings.txt", "dlss=3\nframegen=1\nsharpen=0.25\n");
     write(root / L"old" / L"characters" / L"Xan.txt", "dlss=1\n");
     write(root / L"old" / L"characters" / L"Zulu.txt", "dlss=4\n");
     write(root / L"old" / L"characters" / L"not a name.txt", "dlss=4\n");
     CHECK(command(("import " + (root / L"old").string()).c_str()) == 1);
     frame();
-    CHECK(read(settings / L"settings.txt") == "dlss=3\n" && read(characters / L"Xan.txt") == "dlss=1\n");
+    CHECK(read(settings / L"settings.txt") == "dlss=3\nframegen=1\nsharpen=0.25\n" && read(characters / L"Xan.txt") == "dlss=1\n");
     CHECK(read(characters / L"Zulu.txt") == "dlss=2\nsharpen=0.5\nbogus=1\nworld=abc\n" && !std::filesystem::exists(characters / L"not a name.txt"));
+    // A character with no file of their own starts from that shared file's look only: not its DLSS or frame generation,
+    // which are whichever game's wrote it last (with several games, a main's).
+    sent.clear();
+    CHECK(command("character Nova") == 1);
+    frame();
+    CHECK(read(characters / L"Nova.txt") == "format=4\nsharpen=0.25\n");
+    CHECK(sent == (std::vector<std::string>{ "defaults", command("sharpen", "0.25") }));
+    command("character Yuki"), frame();
     // Every tab drawn (in flat; the VR tab greyed), then closed again, and the lighting tab's own with path tracing on.
     // (A window that sizes itself to what it holds is hidden on its first frame, while ImGui measures it.)
     command("pt on");
