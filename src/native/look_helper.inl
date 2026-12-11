@@ -854,7 +854,7 @@ void look_glow_world() {
         ++glow_hidden_;
         return;
     }
-    // Turned toward the character on the level, then leant back 20 degrees (its top away from the viewer), as the game's
+    // Turned toward the character (else the eye) on the level, then leant back 20 degrees (its top away from the viewer), as the game's
     // own card leans from the usual camera height. The view's axes in the world are the columns of its turn; the card
     // keeps its own scale and signs on each (its matrix was diagonal), so its texture stays the way round it was.
     const float xw[3]{v[0],v[4],v[8]},yw[3]{v[1],v[5],v[9]},zw[3]{v[2],v[6],v[10]};
