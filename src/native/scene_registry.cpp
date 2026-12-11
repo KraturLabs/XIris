@@ -312,7 +312,7 @@ uint32_t SceneRegistry::camera_list(const XMFLOAT3 &eye) const {
 void SceneRegistry::clear() {
     empty_zone_since = 0;
     retirements += objects.size(); objects.clear(); actor_objects.clear(); assets.clear(); surface_assets.clear(); area_inputs.clear(); local_inputs.clear(); ++local_generation;
-    local_light_tables={}; view_grid={}; water_map={}; ++water_generation; water_sheet_list.clear(); water_sheet_keys.clear(); water_sheets={}; ++water_sheets_generation; view_ready=false; view_distance_only=false; view_has_lists=false; view_error_logged=false; view_native_list=0; view_list_found=0;
+    local_light_tables={}; view_grid={}; water_map={}; water_read=false; ++water_generation; water_sheet_list.clear(); water_sheet_keys.clear(); water_sheets={}; ++water_sheets_generation; view_ready=false; view_distance_only=false; view_has_lists=false; view_error_logged=false; view_native_list=0; view_list_found=0;
     view_audit_frame=UINT64_MAX;view_eye_ready[0]=view_eye_ready[1]=false;
 #ifdef XI12_SCENE_DEBUG
     view_compare_frame=UINT64_MAX;view_compare_list=UINTPTR_MAX;
@@ -336,7 +336,10 @@ SceneObject &SceneRegistry::touch(SceneFamily family, uintptr_t producer, uint32
     auto &o = objects[k];
     if (!o.generation || (family == SceneFamily::Actor && o.entity_id != id)) {
         o = {}; o.key = k; o.generation = ++next_generation; o.family = family; o.producer = producer; o.entity_id = id; o.world = identity();
-        if (family == SceneFamily::Actor) actor_objects[k] = &o;
+        if (family == SceneFamily::Actor) {
+            actor_objects[k] = &o;
+            o.view_fade = std::make_unique<ActorViewFadeState>(); o.owned_materials = std::make_unique<OwnedActorMaterials>();
+        }
     }
     o.family = family; o.seen = snapshot;
     if (family == SceneFamily::Actor) actor_keys.push_back(k);
@@ -793,7 +796,10 @@ void SceneRegistry::begin(const ZoneLight *light, uint64_t current_frame) {
     if(view_requested && view_layout.collision_owner) {
         const auto owner=renderer+view_layout.collision_owner;
         const char *refresh_reason=nullptr, *view_failure="unknown";
-        if(!view_distance_only && (!view_ready || !scene_view_refresh(owner,view_layout,view_grid,&refresh_reason))) {
+        if(!water_wanted && water_read) { water_map={}; water_read=false; ++water_generation; }
+        const bool water_due=view_ready && water_wanted && !water_read;
+        if(water_due) refresh_reason="Water (Trial) switched on: the zone's water is read";
+        if(!view_distance_only && (!view_ready || water_due || !scene_view_refresh(owner,view_layout,view_grid,&refresh_reason))) {
             if(view_ready && refresh_reason) log("native: M1 view snapshot refresh epoch=%llu reason=%s",epoch,refresh_reason);
             LARGE_INTEGER view_started; QueryPerformanceCounter(&view_started);
             // Ride zones (airship, ship): the zone's world pool is the moving one (mode 3) and the vessel's own pieces
@@ -804,10 +810,12 @@ void SceneRegistry::begin(const ZoneLight *light, uint64_t current_frame) {
                 log("native: M1 view epoch=%llu distance-only selection (moving-zone ride: pool 0 mode 3 %s, pool 1 %u pieces)",epoch,
                     pool_moving[0]?"registered":"left to the game",pools[1].count);
             } else view_ready=scene_view_snapshot(owner,view_layout,pools[0].placements,pools[0].count,layout.placement_step,view_grid,&view_failure);
-            // The zone's water map, from the snapshot's water faces (kept only as the map).
-            water_map=view_ready ? water_map_build(view_grid.water) : WaterMap{}; ++water_generation;
+            // The zone's water map, from the snapshot's water faces (kept only as the map), while it is wanted.
+            water_read=view_ready && water_wanted;
+            water_map=water_read ? water_map_build(view_grid.water) : WaterMap{}; ++water_generation;
             if(view_ready && !view_distance_only) {
                 if(!view_grid.water_known) log("native: water: the zone's water is not read (the collision objects are not laid out as the zone file's); the game's own stays");
+                else if(!water_read && !view_grid.water.empty()) log("native: water: %zu water faces in this zone; their map is made with Water (Trial) on",view_grid.water.size());
                 else if(water_map.empty()) log("native: water: %zu water faces in this zone, no map%s",view_grid.water.size(),view_grid.water.empty() ? "" : " (they span too far)");
                 else log("native: water: the zone's water map: %u water faces at %u levels (the first at %.2f) over %d x %d units from %.0f %.0f; "
                          "%u squares without a level of their own took the level of the water beside them; %u squares hold a higher water over the lower",
@@ -1752,13 +1760,13 @@ SceneObject &SceneRegistry::observe_body(uintptr_t e, uintptr_t actor, bool moun
 #endif
             o.owned_animation.reset(); o.owned_pose.reset(); o.owned_assets.reset(); o.owned_deformation.reset();
             o.owned_cloth.clear(); o.owned_cloth_sources.clear(); o.owned_cloth_tick = UINT64_MAX; o.cloth_unseen_move = {};
-            o.owned_materials = {};
+            *o.owned_materials = {};
             o.actorless_continuity = false;
             o.shared_pose.reset(); o.owned_pose_model = o.owned_assets_model = 0; o.owned_assets_owner = o.owned_assets_revision = 0; o.owned_pose_frame = o.owned_pose_tick = UINT64_MAX; o.actor_ticks = 0;
         }
         if (!schedule_actor_pose)
             o.pose_producer = "existing CPU handoff / resident shadow deformation; no independent animation";
-        if (!o.owned_materials.current(o.actor,o.owned_assets_model,actor_scene_ticks))
+        if (!o.owned_materials->current(o.actor,o.owned_assets_model,actor_scene_ticks))
             o.material_producer = "handoff pass factors/textures fingerprint; original lighting still game-owned";
         if (actor) {
             actors[actor] = o.key;
@@ -2113,7 +2121,7 @@ void SceneRegistry::actor_readiness(uintptr_t actor, bool ready) {
         ++o.asset_generation;
         o.shared_pose.reset(); o.owned_pose_model = o.owned_assets_model = 0;
         o.owned_assets_owner = o.owned_assets_revision = 0;
-        o.owned_materials.release();
+        o.owned_materials->release();
 #ifdef XI12_SCENE_DEBUG
         o.first_pose_qpc = o.first_assets_qpc = 0;
 #endif
@@ -2334,7 +2342,7 @@ const char *SceneRegistry::actor_cause(const SceneObject &o) const {
     if (!o.owned_pose || o.owned_pose_tick != o.actor_ticks) return o.pose_cause ? o.pose_cause : "pose not captured this tick";
     if (!o.owned_assets || !o.owned_assets_model || o.owned_assets_model != o.owned_pose_model) return o.assets_cause ? o.assets_cause : "assets not captured";
     if (!o.owned_deformation || o.owned_deformation->pose_tick != o.actor_ticks) return "deformation not current";
-    if (!o.owned_materials.current(o.actor, o.owned_assets_model, actor_scene_ticks)) return o.material_cause ? o.material_cause : "late material not published this tick";
+    if (!o.owned_materials->current(o.actor, o.owned_assets_model, actor_scene_ticks)) return o.material_cause ? o.material_cause : "late material not published this tick";
     return nullptr;
 }
 void SceneRegistry::actor_excluded(uintptr_t actor, const char *cause) {
@@ -2452,7 +2460,7 @@ void SceneRegistry::resource_retired(uintptr_t actor) {
     if (auto *o = actor_record(actor)) {
         ++o->asset_generation; o->actor = 0;
         o->native_ready = false; o->native_ready_model = 0;
-        o->owned_materials.release();
+        o->owned_materials->release();
         o->shared_pose.reset(); o->owned_pose_model = o->owned_assets_model = 0; o->owned_assets_owner = o->owned_assets_revision = 0; o->owned_pose_frame = o->owned_pose_tick = UINT64_MAX;
     }
 }
@@ -2510,7 +2518,8 @@ void SceneRegistry::dump(const std::wstring &path) const {
         fprintf(f, ",\"actor_ticks\":%llu,\"owned_pose_tick\":%lld,\"native_ready\":%s,\"native_ready_model\":%u", o.actor_ticks, o.owned_pose_tick == UINT64_MAX ? -1ll : static_cast<long long>(o.owned_pose_tick), o.native_ready?"true":"false", unsigned(o.native_ready_model));
         fprintf(f, ",\"consumer_returns\":%llu,\"consumer_return_misses\":%llu", o.consumer_returns, o.consumer_return_misses);
         fprintf(f, ",\"lamp_caster_frame\":%lld", o.lamp_caster_frame == UINT64_MAX ? -1ll : static_cast<long long>(o.lamp_caster_frame));
-        const auto &mat = o.owned_materials;
+        static const OwnedActorMaterials no_materials;   // (a scenery piece has none: its empty values are written, as before)
+        const auto &mat = o.owned_materials ? *o.owned_materials : no_materials;
         fprintf(f, ",\"late_material_native_checks\":%llu,\"late_material_native_failures\":%llu", mat.native_checks, mat.native_failures);
         fprintf(f, ",\"late_material\":{\"tick\":%llu,\"publications\":%llu,\"ambient\":%u,\"fog\":[%u,%u,%u],\"selection\":%u,\"pulse\":%u,\"groups\":[", mat.tick, mat.publications, mat.ambient, mat.material.state[scene::FogColor], mat.material.state[scene::FogStart], mat.material.state[scene::FogEnd], mat.selection, mat.pulse);
         for (unsigned n=0;n<mat.groups.size();++n) fprintf(f,"%s%u",n?",":"",mat.groups[n]);

@@ -192,7 +192,6 @@ int32_t effect_crystal_=-1;                       // the zone's glowing crystal 
 // What each kind of glowing crystal (what its pictures show, sheet or flat: as look_lamps_frame's kind_of) looks like as
 // the game draws it: its draws' colours, weighed (effect_crystal_note), and their weight. For this zone (sun_epoch_).
 std::unordered_map<uint64_t,std::array<float,4>> crystal_kind_colours_;
-std::unordered_map<const void *,uint32_t> effect_light_colours_;   // each effect texture's mean colour (0xRRGGBB), by its picture
 uint32_t effect_light_said_=0,effect_light_draws_=0,effect_light_most_=0;
 // The draw's own corners, where the caller has them in memory (a draw from memory, or from a buffer we keep a copy of):
 // set around prepare() by the draw calls while such an element draws.
@@ -508,18 +507,7 @@ void effect_crystal_note(UINT primitives) {
 // texture.
 bool effect_draw_colour(float colour[3],float &amount,float &corner_alpha) {
     if(!tex_[0] || tex_[0]->GetType()!=D3DRTYPE_TEXTURE) return false;
-    auto &image=static_cast<Texture8 *>(tex_[0])->img;
-    uint32_t mean=0x808080;
-    if(const auto known=effect_light_colours_.find(image.res); known!=effect_light_colours_.end()) mean=known->second;
-    else {
-        UINT level=0;
-        while(level+1<image.levels && (std::min)(image.level_width(level+1),image.level_height(level+1))>=16) ++level;
-        const UINT sub=image.sub(0,level);
-        if(sub<image.shadow.size())
-            mean=rt_texture_colour(uint32_t(image.format),image.shadow[sub].data(),image.shadow[sub].size(),image.level_width(level),image.level_height(level),true);
-        if(effect_light_colours_.size()>4096) effect_light_colours_.clear();
-        effect_light_colours_.emplace(image.res,mean);
-    }
+    const uint32_t mean=texture_colour(static_cast<Texture8 *>(tex_[0])->img,true,0x808080);
     colour[0]=float((mean>>16)&255)/255; colour[1]=float((mean>>8)&255)/255; colour[2]=float(mean&255)/255;
     amount=1; corner_alpha=1;
     bool factor=false;

@@ -69,7 +69,8 @@ static const MaterialIndex &material_labels() {
     static const MaterialIndex labels = [] {
         MaterialIndex index;
         std::vector<uint8_t> bytes;
-        if (read_file(dll_dir() + L"\\material-labels.bin", bytes))
+        // (the download's xiris folder; in a build, and an install whose xiris folder is from 1.0.14 or before: beside d3d8.dll)
+        if (read_file(dll_dir() + L"\\xiris\\material-labels.bin", bytes) || read_file(dll_dir() + L"\\material-labels.bin", bytes))
             index.read(bytes, "XMLB");
         log("native: %zu surface material labels", index.content.size());
         return index;

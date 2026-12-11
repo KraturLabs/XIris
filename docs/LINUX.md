@@ -12,7 +12,7 @@ and GE-Proton 11. Windower should work the same way but has not been confirmed o
    tracing need a card that has ray tracing, as on Windows.
 2. **GE-Proton 11 or newer for the game.** XIris needs Wine 10.20 or newer, with DXVK and vkd3d-proton for Direct3D 12.
    GE-Proton 11 has all three and sets them up by itself.
-3. **Install XIris as on Windows.** Follow [Installation](../README.md#installation): `d3d8.dll`, `shader-cache.bin` and
+3. **Install XIris as on Windows.** Follow [Installation](../README.md#installation): `d3d8.dll` and
    the `xiris` folder go beside your game loader, and the settings add-on goes in Ashita's or Windower's `addons` folder.
 4. **Check the DLL settings.** XIris needs `d3d8`, `d3d12`, `d3d12core` and `dxgi` set to "native" (or "native, then
    builtin"). Proton sets all four by itself, so there is nothing to do. If your setup starts the game with Wine directly

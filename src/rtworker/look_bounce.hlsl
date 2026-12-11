@@ -94,7 +94,9 @@ cbuffer job : register(b0) {
     float4 water_height[4];  // x, min z, max x, max z) and its height in the world (one a component); water_set.y: its
     float4 water_set;        // mirror's strength (0: none)
     float4 cave;             // x: how much of the zone's light is a cave's fixed one (the game's own marker), 0 the sun and moon
-                             // to 1: every spot counts that much closed in for the game's light made ours (tune.y)
+                             // to 1: every spot counts that much closed in for the game's light made ours (tune.y);
+                             // path tracing: an HDR world's dials (1: as the game draws it), y the sun's or moon's share
+                             // on a lit surface, z the open sky
 };
 #include "look_lamps.hlsli"   // the lamps and torches, as the picture has them (b1; the meters' dial: lamp_more.y)
 #include "look_bounce_read.hlsli"
@@ -967,7 +969,8 @@ float3 truth_seen(float3 from, float3 way, inout uint rng, out float far, float 
         return tint * max(least.w * bounce_read(at, -way, -way).rgb, least.rgb);
     }
     if (unlit) return 0;
-    if (!s.met) return (traced_job.x & 512) ? truth_sky_shown(way) : truth_sky(way);   // (the game's water, a trial)
+    if (!s.met)   // (the game's water, a trial; a mirror's sky as bright as the sky itself, at an HDR world's dial)
+        return ((traced_job.x & 512) ? truth_sky_shown(way) : truth_sky(way)) * cave.z;
     if (s.back) return 0;
     const float3 at = from + way * s.t;
     const float off = 0.02 + 0.002 * s.t;
@@ -1370,7 +1373,9 @@ bool truth_pixel(uint2 px, inout uint rng, uint bounces, bool cached, out float3
     if (own_water) colour = lerp(sea ? truth_base(px) : lerp(float3((f >> 16) & 255, (f >> 8) & 255, f & 255) / 255, own * light, keep), seen, mirror);
     if (inside > 0 && !traced_job.y) colour = lerp(colour, max(truth_base(px) - term, 0) + keep * own * by_lamps, inside);
     if (glowing > 0 && !traced_job.y) colour = lerp(colour, max(truth_base(px) - term, 0), glowing);   // (its own light, as drawn)
-    if (traced_job.y <= 1 && !sea) colour += sunlit * (1 - mirror) * body;   // (the share is in the picture's units, fogged already; the sea's is in the game's picture under it)
+    // (the share is in the picture's units, fogged already; path tracing's, `cached`, at the sun's dial; the sea's is in
+    // the game's picture under it)
+    if (traced_job.y <= 1 && !sea) colour += sunlit * (1 - mirror) * body * (cached ? cave.y : 1);
     // The relief's share of the light from all round (the renderer's relief_marked: the meters' light at the bent normal
     // over theirs at the smooth one) goes with the surface's colour the grain remover divides by, for the share of this
     // pixel's light that comes from all round (the meters' against the sun's or moon's on it): the bump map's shading
@@ -1449,7 +1454,7 @@ void traced(uint3 id : SV_DispatchThreadID) {
         trace_specular[px] = float4(saturate(specular), 1);
         trace_far[px] = far;
     } else {
-        colour = balled ? ball : truth_base(px);
+        colour = balled ? ball : truth_base(px) * (depth[px] >= 1 ? cave.z : 1);   // (the open sky at its dial)
         trace_albedo[px] = float4(0.5, 0.5, 0.5, 1);
         trace_normal[px] = 0;
         trace_specular[px] = 0;

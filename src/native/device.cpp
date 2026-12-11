@@ -13,6 +13,7 @@
 #include "pad_search.hpp"
 #include "game_time.hpp"
 #include "frame_presenter.hpp"
+#include "screen_hdr.hpp"
 #include "screen_vrr.hpp"
 #include "vr_names.hpp"
 #include "vr_cursor.hpp"
@@ -50,7 +51,7 @@
 #include "rt_service.hpp"
 #include "rt_assets.hpp"
 #include "effect_kinds.hpp"   // (which effects give light: effect_lights.inl)
-#include "rt_pack.hpp"   // (rt_texture_colour: an effect texture's mean colour, effect_lights.inl)
+#include "rt_pack.hpp"   // (texture_colour: an effect texture's mean colour, effect_lights.inl)
 #include "effect_light_list.hpp"   // (this frame's light from the game's effects, effect_lights.inl)
 #include "look_sun.hpp"
 #include "sun_bodies.hpp"
@@ -60,6 +61,7 @@
 #include <wrl/client.h>
 #include "../scene/actor_appearance.hpp"
 #include "xi.hpp"
+#include "file_layout.hpp"
 #include <cmath>
 #include <cstring>
 #include <array>
@@ -340,6 +342,8 @@ namespace xi12::native
 		bool init(D3DPRESENT_PARAMETERS8 *pp)
 		{
 			crash_record::install();
+			// What an older version kept beside d3d8.dll goes into the xiris folder, before anything below reads it.
+			layout::carry_over(dll_dir(), [](const char *line) { log("native: files: %s", line); });
 			if (cfg_int("native.shutdown_diagnostics",0)) {
 				const auto dir=cfg("native.shutdown_diagnostics_dir", ".");
 				wchar_t path[MAX_PATH]{};
@@ -405,7 +409,8 @@ namespace xi12::native
 			if (stereo_.producer.configured()) {
                 VrOptions defaults;defaults.level=float(cfg_int("native.vr_level",0)!=0);
                 defaults.follow=float(cfg_int("native.vr_follow",0)!=0);
-                vr_settings_init(dll_dir()+L"\\vr-settings.ini",defaults,dll_dir()+L"\\vr-command.txt");
+                vr_settings_init(layout::folder(dll_dir(),L"settings")+L"vr-settings.ini",defaults,
+                                 layout::folder(dll_dir(),L"commands")+L"vr-command.txt");
                 vr_camera_installed_ = vr_camera_.init();
             }
             {   // The look's choices, live through the add-ons or look-command.txt. The start values are fixed in the code
@@ -413,7 +418,7 @@ namespace xi12::native
                 LookOptions defaults=look_start();
                 look_read_ini(defaults,[](const char *key) { return cfg(key,""); },
                               [](const std::string &line) { log("native: %s",line.c_str()); });
-                look_settings_init(defaults,dll_dir()+L"\\look-command.txt");
+                look_settings_init(defaults,layout::folder(dll_dir(),L"commands")+L"look-command.txt");
                 log("native: look: %s",look_describe(defaults).c_str());
                 xi12::panel::init(r_.hwnd,dll_dir());   // the settings panel (panel/panel.cpp), drawn at Present (draw_panel)
             }
@@ -780,7 +785,11 @@ namespace xi12::native
 			{
 				HitchScope hitch(g_hitch.present);
 				if (presenter_.running()) framegen_present(bb, producer);
-				else { framegen_between_wait(true); r_.present(bb->res, bb->state, producer); }   // (frame generation just stopped)
+				else {   // (frame generation just stopped)
+					framegen_between_wait(true);
+					if (r_.hdr && hdr_world_frame_ == r_.frame) r_.hdr_world = look_passes_.read(hdr_world_);   // (this frame's HDR world)
+					r_.present(bb->res, bb->state, producer);
+				}
 			}
 			FrameLimit frame_limit;   // (game_time_.frame at the end of Present: the wait as close to the next frame as it can be)
 			frame_limit.shown = presenter_.running() ? 1 + framegen_made_frame_ : 1;   // frame generation: the limit counts what is shown
@@ -1601,7 +1610,7 @@ namespace xi12::native
         }
 #endif
         void begin_scene_actor_snapshot(const ZoneLight &light) {
-            if (scenery_) scenery_->registry.invisible_body = invisible_body_enabled();
+            if (scenery_) { scenery_->registry.invisible_body = invisible_body_enabled(); scenery_->registry.water_wanted = look_used_.water != 0; }
             if (scenery_ && scenery_->registry.schedule_actor_pose && scenery_->snapshot_frame != r_.frame) {
                 auto &registry = scenery_->registry;
                 registry.actor_eye_consumer = stereo_.mode != 0;
@@ -1653,7 +1662,7 @@ namespace xi12::native
                 for(const auto &[key,object]:s.registry.actor_objects) {
                     const auto &o=*object;
                     if(!o.actor)continue;
-                    fprintf(f,"%s{\"id\":%u,\"alpha\":%u,\"head_alpha\":%u,\"head_current\":%s}",first?"":",",o.entity_id,unsigned(owned_actor_alpha(o.actor)),unsigned(o.view_fade.alpha),(o.view_fade.ready && o.view_fade.frame==r_.frame)?"true":"false");
+                    fprintf(f,"%s{\"id\":%u,\"alpha\":%u,\"head_alpha\":%u,\"head_current\":%s}",first?"":",",o.entity_id,unsigned(owned_actor_alpha(o.actor)),unsigned(o.view_fade->alpha),(o.view_fade->ready && o.view_fade->frame==r_.frame)?"true":"false");
                     first=false;
                 }
                 fprintf(f,"]}");fclose(f);
@@ -2607,7 +2616,7 @@ namespace xi12::native
 		}
 		void prepare_owned_snapshot(const ZoneLight &light) {
 			auto &s=*scenery_; if(!s.enabled) return;
-            s.registry.invisible_body = invisible_body_enabled();
+            s.registry.invisible_body = invisible_body_enabled(); s.registry.water_wanted = look_used_.water != 0;   // (the zone's water map: only while Water (Trial) reads it)
             if(s.material_frame!=r_.frame) {
                 D3D12_SAMPLER_DESC samplers[2]; sampler_desc(0,samplers[0]); sampler_desc(1,samplers[1]);
                 s.color.material_state(samplers);s.material_frame=r_.frame;
@@ -2931,6 +2940,7 @@ namespace xi12::native
 				}
 			}
 			if (di->res) { di->dirty[ds] = 1; di->any_dirty = true; }
+			di->colour_known = 0;
 			return true;
 		}
 
@@ -3100,6 +3110,14 @@ namespace xi12::native
 				const LONG right = sr.left + w, bottom = sr.top + h;
 				D3D12_BOX box = { static_cast<UINT>(sr.left), static_cast<UINT>(sr.top), 0, static_cast<UINT>(right), static_cast<UINT>(bottom), 1 };
 				UINT dx = UINT(dp.x), dy = UINT(dp.y);
+				if (si->wide() != di->wide())
+				{
+					// (an HDR world's float world picture: a copy needs one format; HDR's floats go until a choice changes)
+					if (!look_fallback_) log("native: look: a copy between the float world picture and an 8-bit picture (%ux%u -> %ux%u) was skipped",
+						si->width, si->height, di->width, di->height);
+					look_fallback_ = "the game copied between the float world picture and an 8-bit picture";
+					return;
+				}
 				if (si->res_w || di->res_w)
 				{
 					// both pictures at the same scale map their boxes; any other copy is not done, and the
@@ -3148,6 +3166,7 @@ namespace xi12::native
 				uint8_t *dpp = di->shadow[ds].data() + SIZE_T(dp.y / bw + y) * dpitch + SIZE_T(dp.x / bw) * fi.bytes;
 				memcpy(dpp, sp, bytes);
 			}
+			di->colour_known = 0;
 			if (di->res)
 			{
 				di->dirty[ds] = 1;
@@ -3175,6 +3194,7 @@ namespace xi12::native
 					di->dirty[di->sub(f, l)] = 1;
 				}
 			di->any_dirty = di->res != nullptr;
+			di->colour_known = 0;
 #ifdef XI12_SCENE_DEBUG
             if (di->m4_track_texture) ++di->m4_texture_revision;
 #endif
@@ -5236,6 +5256,11 @@ namespace xi12::native
 			k.write_mask = static_cast<uint8_t>(rs_[D3DRS_COLORWRITEENABLE] & 0xF);
 			k.dsv = bound_dsv_format_;
 			k.rtv = bound_rtv_format_;
+			if (k.blend && (k.op == D3DBLENDOP_SUBTRACT || k.op == D3DBLENDOP_REVSUBTRACT) && k.rtv == DXGI_FORMAT_R16G16B16A16_FLOAT && !hdr_below_black_)
+			{   // (an 8-bit picture stops at black; floats go below it, and what is added later starts from there)
+				hdr_below_black_ = true;
+				log("native: HDR: the game takes light away (blend op %u) in the float world picture", unsigned(k.op));
+			}
 			if (independent_view_target_ == &names_target_ || label_layer_)
 				k.panel = 1;   // premultiplied: the names layer is laid over the world later, with the same result as today
 			if (k.dsv != DXGI_FORMAT_UNKNOWN)
@@ -6561,6 +6586,7 @@ namespace xi12::native
 		uint64_t epoch_ = 0;
 		bool up_ = false, ff_bound_ = false;
 		DXGI_FORMAT bound_rtv_format_ = DXGI_FORMAT_UNKNOWN, bound_dsv_format_ = DXGI_FORMAT_UNKNOWN;
+		bool hdr_below_black_ = false;   // logged once: the game subtracted light in the float world picture
 		D3D12_CPU_DESCRIPTOR_HANDLE bound_dsv_{};   // the game's depth bound with its target (bind_targets; 0: none)
 		// Lookup reuse survives command-list resets and compute dispatches.
 		DrawKey last_pso_key_{};
