@@ -1230,6 +1230,10 @@ namespace xi12::native
 			memcpy(ordinary_stage, tss_[1], sizeof ordinary_stage);
 			const auto ordinary_alpha_arg = tss_[0][D3DTSS_ALPHAARG2];
 			float light_gain = -1.f;
+			// Each picture's material (material_maps.hpp's material_character) for path tracing's Reflections by Surface,
+			// with the scenery's finish grids, made ready before any pass binds them (prepare).
+			const bool materials = look_traced_wanted() && look_used_.traced_surfaces && look_used_.traced_shine > 0;
+			char_grids_ = materials && scenery_ ? scenery_->color.material_grids() : nullptr;
 			for (const auto &part : parts)
 			{
 				vs_ = part.declaration;
@@ -1303,6 +1307,9 @@ namespace xi12::native
 						dirty_ |= DIRTY_FFVS;
 					}
 					tex_[0] = pass.texture;
+					Image *picture = materials ? image_of(pass.texture) : nullptr;
+					const uint32_t picture_material = picture ? material_character(*picture) & (char_grids_ ? ~0u : 15u) : 0;
+					if (picture_material != char_material_) { char_material_ = picture_material; dirty_ |= DIRTY_PSCOMMON; }
 					SetRenderState(D3DRS_AMBIENT, pass.ambient);
 					// (gear shine as the PS2 drew it: at full strength, where the PC adds half)
 					SetRenderState(D3DRS_TEXTUREFACTOR, look_used_.gear_shine && pass.environment && pass.environment_coords == D3DTSS_TCI_CAMERASPACENORMAL
@@ -1329,6 +1336,8 @@ namespace xi12::native
 					break;
 			}
 			body_gain_ = 1; body_flash_ = 0;
+			if (char_material_) dirty_ |= DIRTY_PSCOMMON;
+			char_material_ = 0; char_grids_ = nullptr;
 			memcpy(rs_, render, sizeof render);
 			memcpy(tss_, stages, sizeof stages);
 			material_ = old_material;
@@ -5000,6 +5009,11 @@ namespace xi12::native
 						cube_mask |= 1u << s;
 				}
 			}
+			if (char_grids_ && char_material_ >= 16 && !tex_[3])   // (its finish grid: the lamp surface reads it from t3)
+			{
+				r_.transition(char_grids_->res, char_grids_->state, D3D12_RESOURCE_STATE_PIXEL_SHADER_RESOURCE | D3D12_RESOURCE_STATE_NON_PIXEL_SHADER_RESOURCE);
+				srvs[3] = r_.srv_cpu.at(char_grids_->srv);
+			}
 			if (ps_)
 			{
 				auto it = shaders_.find(ps_);
@@ -5506,6 +5520,8 @@ namespace xi12::native
                 }
 				if (term_fade)   // never with a halo (sun_body_draw)
 					c.alpha_ref[1] = term_fade;
+				if (char_material_ && !drawing_halo_)   // a character's picture's material (pipeline.cpp's lamp surface)
+					c.alpha_ref[2] = float(char_material_);
 				pscommon_fade_ = term_fade;
 				UploadAlloc a = r_.upload(sizeof(c), 256);
 				memcpy(a.cpu, &c, sizeof(c));
@@ -6389,6 +6405,8 @@ namespace xi12::native
         std::unordered_map<uint64_t,Microsoft::WRL::ComPtr<IDirect3DTexture8>> glow_targets_; // by size: the picture a body's glow is taken from
         GlowPass glow_pass_;
         float body_gain_=1,body_own_light_=0,body_flash_=0;   // the body's pass being drawn (FFVSConstants::body)
+        uint32_t char_material_=0;      // ... its picture's material (material_character; PSCommon's alpha_ref[2])
+        Image *char_grids_=nullptr;     // ... and the finish grids it may read (draw_actor)
         const SceneryTarget *independent_view_target_=nullptr;
 		D3DVIEWPORT8 vp_ = {};
 		float clip_[6][4] = {};

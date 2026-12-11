@@ -71,6 +71,9 @@ public:
         if((strength>0 || check) && r_) materials_.open(*r_,dir);
     }
     std::string material_state() const { return material_strength_>0 || material_check_ ? materials_.state() : "off"; }
+    // The finish grids (material_maps.cpp) for a character's draw, made ready now: nullptr without the labels (path
+    // tracing's Reflections by Surface) or while they are not on the GPU.
+    Image *material_grids();
     // The water's surfaces in reach of the main view's last selection (path tracing's water mirrors): each piece at its
     // height in the world with its box on the ground (min x, min z, max x, max z); pieces at one height that touch are
     // one.

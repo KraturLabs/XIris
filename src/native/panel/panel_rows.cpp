@@ -507,14 +507,14 @@ std::vector<Row> traced(const C &c) {
             "RX 9000 cards and newer (Windows 11). Not yet tested on such a card.").indent(1).off(off || !u.fsr),
         state(c.on("traced") && u.fsr && c.on("traced_regen") && c.is("state_regen", "unavailable")
             ? "AMD Ray Regeneration does not run here: XIris's grain filter instead." : ""),
-        slider("traced_shine", "Reflection Strength", 0, 100, PCT, 100, "The scenery reflects what is around it. 0%: matte, "
-            "as the game draws it.").indent(1).off(off),
+        slider("traced_shine", "Reflection Strength", 0, 100, PCT, 100, "The scenery and characters reflect what is around "
+            "them. 0%: matte, as the game draws it.").indent(1).off(off),
         slider("traced_rough", "Surface Roughness", 5, 100, PCT, 100, "How blurred reflections are: 5% a mirror, 100% matte.")
             .indent(2).off(off || !shine),
         toggle("traced_surfaces", "Reflections by Surface", "Each surface reflects by its material: stone, metal, ice and "
-            "ceramic the most (metal in its own color), wood less, sand, soil and snow a little; plants, cloth, paper and "
-            "surfaces without a known material not at all. Floors take the full strength, walls a quarter. Off: every "
-            "surface alike.").indent(2).off(off || !shine),
+            "ceramic the most (metal in its own color), wood and snow less, leaves a soft sheen, sand, soil, cloth and paper "
+            "hardly; surfaces without a known material not at all. Floors take the full strength, walls a quarter. Off: "
+            "every surface alike.").indent(2).off(off || !shine),
         slider("traced_water", "Water Reflections", 0, 100, PCT, 100, "Water reflects the sky, the shore and buildings, more "
             "the flatter you look across it. Not on all water yet: Water (Trial), on the Experimental tab, reaches more of it.").indent(1).off(off),
         toggle("traced_screen", "Detailed Characters in Reflections", "Reflections show characters with their own textures "

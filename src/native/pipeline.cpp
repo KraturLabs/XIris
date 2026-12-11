@@ -733,9 +733,10 @@ cbuffer VSCommon : register(b3) {
 		// alpha as its colour is; and its smooth normal (view space). The top byte: 255, a fading body's (FADED) 254, by
 		// which path tracing leaves its pixels as the picture has them (what is behind shows through it), and a glowing
 		// body's 128 + 125 times the share of its light that is its own (look_bounce.hlsl keeps that share of the picture's).
-		// In the lowest 4 bits of each half of the normal: the gear's shine here, the share the game adds its reflection
-		// picture by (Device's actor passes: stage 1 adds it by the alpha stage 0 leaves; 0 to 255, 0: none), which path
-		// tracing takes as metal and mirrors, as its light cancels the game's picture (look_bounce.hlsl's truth_pixel).
+		// In the lowest 4 bits of the normal's first half: the gear's shine here, the share the game adds its reflection
+		// picture by (Device's actor passes: stage 1 adds it by the alpha stage 0 leaves), in quarters (0 to 60 of 255: path
+		// tracing's shine is whole from 64), which path tracing takes as metal and mirrors, as its light cancels the game's
+		// picture (look_bounce.hlsl's truth_pixel); in the second half's: the picture's material there (its kind, 0 to 12).
 		// In the next 4 bits of each half: a target's flash under path tracing, how much brighter it makes the body, 0 to 8
 		// in 255ths (look_bounce.hlsl; the top byte stays as it was, which a pixel taken for a card reads as its fog share).
 		const bool lamp_surface = (k.stage_misc[0] & 128) != 0;
@@ -794,10 +795,20 @@ cbuffer VSCommon : register(b3) {
 				 " const uint fq = uint(round(saturate(i.lamp_n.w) * 255)), flash_q = ((fq & 15) << 4) | ((fq >> 4) << 20);\n"
 				 " const float3 ln = dot(i.lamp_n.xyz, i.lamp_n.xyz) > 0 ? normalize(i.lamp_n.xyz) : float3(0, 0, -1);\n"
 			  << (gear_shine ? " const uint gs = uint(round(saturate(ff_shine(i)) * 255));\n" : " const uint gs = 0;\n")
+			  // A character's picture's material (device.cpp's char_material_, in aref.z: its finish grid's one-based tile
+			  // times 16, plus its kind): the grid's cell at the texel (columns of 512 grids, as scenery_renderer.cpp's
+			  // ps_sun_own), else the picture's kind.
+			  << " uint ck = uint(aref.z + .5);\n"
+				 " [branch] if (ck >= 16) {\n"
+				 "  const int t = int(ck >> 4) - 1, left = (t >> 9) * 32, top = (t & 511) * 32;\n"
+				 "  const int2 at = min(int2(frac(i.t[0].xy) * 32), 31);\n"
+				 "  const uint cell = uint(tex2d3.Load(int3(at.x + left, at.y + top, 0)).a * 255 + .5);\n"
+				 "  ck = cell ? cell : ck & 15;\n"
+				 " } else ck &= 15;\n"
 			  << " o.lamps = uint2(lq.x | (lq.y << 8) | (lq.z << 16) | "
 			  << ((k.ff_vs & FFVS_SUN_TERM_FADED) ? "0xFE000000u"
 			      : "(i.lamp_unit.w > 0 ? (128u + uint(round(saturate(i.lamp_unit.w) * 125))) << 24 : 0xFF000000u)")
-			  << ", (oct16(ln) & 0xFF00FF00u) | (gs & 15) | ((gs >> 4) << 16) | flash_q);\n";
+			  << ", (oct16(ln) & 0xFF00FF00u) | min(15u, (gs + 2) / 4) | (min(ck, 15u) << 16) | flash_q);\n";
 		s << " return o;\n}\n";
 	}
 
