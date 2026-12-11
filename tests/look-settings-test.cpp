@@ -834,12 +834,13 @@ int main() {
         // said where lamps are placed or added and it differs from the start.
         CHECK(LookOptions{}.lamps_plants == 0 && LookOptions{}.lamps_crystals == 1 && LookOptions{}.lamps_windows == 1);
         CHECK(look_values(LookOptions{}).find("\nlamps_plants=0\nlamps_crystals=1\nlamps_windows=1\n") != npos);
-        // DLSS 5, a trial: off at first and from XIris's start, its dials at NVIDIA's own starts, its own skin mask on and
-        // its model NVIDIA's default; it brings the helper and the motion picture, and goes with the master.
-        CHECK(LookOptions{}.dlss5 == 0 && look_start().dlss5 == 0 && LookOptions{}.dlss5_amount == 1.f && LookOptions{}.dlss5_tone == 0.3f &&
-              LookOptions{}.dlss5_detail == 0.7f && LookOptions{}.dlss5_skin == 0.5f && LookOptions{}.dlss5_look == 0 &&
-              LookOptions{}.dlss5_automask == 1 && LookOptions{}.dlss5_model == 0 &&
-              look_values(LookOptions{}).find("\ndlss5=0\ndlss5_amount=1.000\ndlss5_tone=0.300\ndlss5_detail=0.700\ndlss5_skin=0.500\ndlss5_look=0\n") != npos);
+        // DLSS 5, a trial: off at first and from XIris's start, tone and detail at the model's whole change (where the
+        // community's tools start them), skin detail at 0 (on the game's painted faces it roughens the skin), its own skin
+        // mask on, its model NVIDIA's default, one pass; it brings the helper and the motion picture, and goes with the master.
+        CHECK(LookOptions{}.dlss5 == 0 && look_start().dlss5 == 0 && LookOptions{}.dlss5_amount == 1.f && LookOptions{}.dlss5_tone == 1.f &&
+              LookOptions{}.dlss5_detail == 1.f && LookOptions{}.dlss5_skin == 0.f && LookOptions{}.dlss5_look == 0 &&
+              LookOptions{}.dlss5_automask == 1 && LookOptions{}.dlss5_model == 0 && LookOptions{}.dlss5_passes == 1 &&
+              look_values(LookOptions{}).find("\ndlss5=0\ndlss5_amount=1.000\ndlss5_tone=1.000\ndlss5_detail=1.000\ndlss5_skin=0.000\ndlss5_look=0\n") != npos);
         {
             LookOptions n = s;
             n.helper = 0, n.dlss = 0, n.sun = 0, n.framegen = 0, n.eyes = 0, n.view = 0;
@@ -853,9 +854,19 @@ int main() {
             LookOptions other = n;
             CHECK(look_apply_command(other, "dlss5 skin 0") && !(other == n) && look_apply_command(other, "dlss5 toggle") && other.dlss5 == 0);
             for (auto bad : {"dlss5", "dlss5 maybe", "dlss5 amount", "dlss5 amount 8.5", "dlss5 tone 9", "dlss5 detail -1", "dlss5 skin 8.1",
-                             "dlss5 look", "dlss5 look 3", "dlss5 strength 1", "dlss5 model", "dlss5 model e", "dlss5 automask maybe", "dlss5 mix"}) {
+                             "dlss5 look", "dlss5 look 3", "dlss5 strength 1", "dlss5 model", "dlss5 model e", "dlss5 automask maybe", "dlss5 mix",
+                             "dlss5 passes", "dlss5 passes 0", "dlss5 passes 5", "dlss5 passes 1.5"}) {
                 LookOptions before = n; CHECK(!look_apply_command(n, bad) && n == before);
             }
+            // Its passes, 1 to 4: each a change (they take new pictures); back to one.
+            for (uint32_t i = 4; i >= 1; --i) {
+                LookOptions before = n;
+                char line[24];
+                std::snprintf(line, sizeof line, "dlss5 passes %u", i);
+                CHECK(look_apply_command(n, line) && n.dlss5_passes == i && !(n == before) == (i != before.dlss5_passes));
+            }
+            CHECK(look_apply_command(n, "dlss5 passes 2.000") && n.dlss5_passes == 2 && look_values(n).find("\ndlss5_passes=2\n") != npos &&
+                  look_apply_command(n, "dlss5 passes 1"));
             // NVIDIA's own skin mask and its model: each a setting, each a change (the model takes new pictures).
             for (uint32_t i = 0; i < 5; ++i) {
                 static const char *models[] = {"dlss5 model default", "dlss5 model a", "dlss5 model b", "dlss5 model c", "dlss5 model d"};
@@ -864,20 +875,20 @@ int main() {
             }
             LookOptions masked = n;
             CHECK(look_apply_command(n, "dlss5 automask off") && n.dlss5_automask == 0 && !(n == masked) &&
-                  look_values(n).find("\ndlss5_mix=0\ndlss5_automask=0\ndlss5_model=4\n") != npos && look_apply_command(n, "dlss5 automask on"));
+                  look_values(n).find("\ndlss5_mix=0\ndlss5_automask=0\ndlss5_model=4\ndlss5_passes=1\n") != npos && look_apply_command(n, "dlss5 automask on"));
             CHECK(look_apply_command(n, "off") && n.dlss5 == 1 && look_effective(n).dlss5 == 0);
         }
-        // ... and our own mixing of its change onto our picture: off at first (the preset NVIDIA's Own: its picture as NVIDIA
-        // made it). Its tools wait at what they were before: half of our own broad light kept, its colours whole, no limits,
+        // ... and our own mixing of its change onto our picture: off at first (the preset Full: its picture as NVIDIA made
+        // it). Its tools wait at what they were before: half of our own broad light kept, its colours whole, no limits,
         // near-white lights ours, characters whole and effects and sky by half, at the full size.
         {
             const LookOptions z{};
             CHECK(z.dlss5_mix == 0 && z.dlss5_keep == 0.5f && z.dlss5_colors == 1.f && z.dlss5_brighten == 1.f && z.dlss5_darken == 1.f && z.dlss5_lights == 1 &&
                   z.dlss5_characters == 1.f && z.dlss5_effects == 0.5f && z.dlss5_sky == 0.5f && z.dlss5_size == 0 && z.dlss5_compare == 0 &&
-                  look_dlss5_preset_of(z) == 4 &&
-                  look_values(z).find("\ndlss5_preset=4\ndlss5_size=0\ndlss5_keep=0.500\ndlss5_colors=1.000\ndlss5_lights=1\ndlss5_brighten=1.000\n"
+                  look_dlss5_preset_of(z) == 5 &&
+                  look_values(z).find("\ndlss5_preset=5\ndlss5_size=0\ndlss5_keep=0.500\ndlss5_colors=1.000\ndlss5_lights=1\ndlss5_brighten=1.000\n"
                                       "dlss5_darken=1.000\ndlss5_characters=1.000\ndlss5_effects=0.500\ndlss5_sky=0.500\ndlss5_compare=0\n"
-                                      "dlss5_mix=0\ndlss5_automask=1\ndlss5_model=0\n") != npos);
+                                      "dlss5_mix=0\ndlss5_automask=1\ndlss5_model=0\ndlss5_passes=1\n") != npos);
             LookOptions n = z;
             // The three presets of our own turn the mixing on; NVIDIA's Own turns it off again and leaves its tools as they were.
             CHECK(look_apply_command(n, "dlss5 preset faithful") && n.dlss5_mix == 1 && n.dlss5_tone == 0.f && n.dlss5_detail == 0.7f && n.dlss5_keep == 1.f &&
@@ -889,8 +900,11 @@ int main() {
             CHECK(look_apply_command(n, "dlss5 keep 0.25") && look_apply_command(n, "dlss5 preset nvidia") && n.dlss5_mix == 0 && n.dlss5_tone == 0.3f &&
                   n.dlss5_detail == 0.7f && n.dlss5_keep == 0.25f && look_dlss5_preset_of(n) == 4 && look_apply_command(n, "dlss5 tone 1") &&
                   look_dlss5_preset_of(n) == 0 && look_apply_command(n, "dlss5 tone 0.3") && look_apply_command(n, "dlss5 mix on") && n.dlss5_mix == 1 &&
-                  look_dlss5_preset_of(n) == 0 && look_apply_command(n, "dlss5 mix off") && look_dlss5_preset_of(n) == 4 &&
-                  look_apply_command(n, "dlss5 preset balanced"));
+                  look_dlss5_preset_of(n) == 0 && look_apply_command(n, "dlss5 mix off") && look_dlss5_preset_of(n) == 4);
+            // Full: its picture as NVIDIA made it with both dials at 100 %, where the community's tools start them.
+            CHECK(look_apply_command(n, "dlss5 preset full") && n.dlss5_mix == 0 && n.dlss5_tone == 1.f && n.dlss5_detail == 1.f &&
+                  n.dlss5_keep == 0.25f && look_dlss5_preset_of(n) == 5 && look_values(n).find("\ndlss5_preset=5\n") != npos &&
+                  look_apply_command(n, "dlss5 mix on") && look_dlss5_preset_of(n) == 0 && look_apply_command(n, "dlss5 preset balanced"));
             CHECK(look_apply_command(n, "dlss5 colors 0") && n.dlss5_colors == 0.f && look_apply_command(n, "dlss5 brighten 0.5") &&
                   n.dlss5_brighten == 0.5f && look_apply_command(n, "dlss5 darken 0") && n.dlss5_darken == 0.f &&
                   look_apply_command(n, "dlss5 characters 0") && n.dlss5_characters == 0.f && look_apply_command(n, "dlss5 effects 1") &&

@@ -439,7 +439,7 @@ struct Opened {   // one generation's textures, as this process sees them
     // DLSS 5 (ours alone; all or none): the finished result's copy (home state shader resource); its own picture at its
     // model's size, our picture made that small where the model works smaller (null at full size) and the broad change of
     // brightness (home state unordered access); its passes' table (kNrShader's).
-    ComPtr<ID3D12Resource> nr_in, nr_out, nr_small, nr_broad;
+    ComPtr<ID3D12Resource> nr_in, nr_out, nr_small, nr_broad, nr_more;   // (nr_more: with more than one pass, the pass before's picture)
     ComPtr<ID3D12DescriptorHeap> nr_heap;
     ComPtr<ID3D12Resource> sun_term, sun_depth, sun_surface;   // the sun pass's inputs (shared, when the generation has them)
     ComPtr<ID3D12Resource> sun_lamps;                          // ... and the lamp pass's (null: no lamps of our own on these)
@@ -582,6 +582,7 @@ class Helper {
     ComPtr<ID3D12RootSignature> nr_root_;
     ComPtr<ID3D12PipelineState> nr_pso_[3];   // kNrShader's down, spread and mix (null: could not be made: no DLSS 5)
     bool nr_missed_ = true;   // the last job did not run it: its history starts afresh at the next evaluate
+    unsigned nr_asked_ = 0;   // the passes its features were last made for (fewer may have been made: open_nr)
     bool nr_done_ = false;    // this job's list holds its evaluate (record's retry, should the list not close)
     void open_nr(const Generation &g);
     void nr_job(ID3D12GraphicsCommandList2 *list, Opened &g, const Slot &slot);
@@ -912,15 +913,16 @@ void Helper::open_sr(const Generation &g, unsigned view) {
 // its own list, finished before any evaluate, as the upscaler's is. A failure leaves our picture until the next
 // generation that asks for it (Control::nr_state tells the renderer).
 void Helper::open_nr(const Generation &g) {
-    // Its model as the pictures ask (0: NVIDIA's default, which is its newest in its file of October 2026).
+    // Its model as the pictures ask (0: NVIDIA's default, which is its newest in its file of October 2026), and its passes.
     const unsigned network = (g.before & GenerationNrModel) >> GenerationNrModelShift;
+    const unsigned passes = 1 + ((g.before & GenerationNrPasses) >> GenerationNrPassesShift);
     const auto failed = [&](unsigned result) {
         InterlockedExchange(&c_->nr_result, LONG(result));
         InterlockedExchange(&c_->nr_state, PartFailed);
     };
     uint32_t width = 0, height = 0;   // its model's size: the result's, or smaller (Generation::before's bits 16 and 17)
     nr_model_size(g, width, height);
-    if (nr_.fits(width, height, network) && InterlockedCompareExchange(&c_->nr_state, 0, 0) == PartReady)
+    if (nr_.fits(width, height, network) && nr_asked_ == passes && InterlockedCompareExchange(&c_->nr_state, 0, 0) == PartReady)
         return;
     if (!ngx_up())
         return failed(ngx_.result());
@@ -935,30 +937,40 @@ void Helper::open_nr(const Generation &g) {
             return;
         nr_.release();
     }
-    const unsigned r = ring_++ % kRing;
-    if (!wait_own(ring_value_[r]))
-        return;
-    collect(r);
-    alloc_[r]->Reset();
-    list_[r]->Reset(alloc_[r].Get(), nullptr);
-    const bool made = nr_.create(list_[r].Get(), width, height, network);
-    const HRESULT closed = list_[r]->Close();
-    if (!made || FAILED(closed)) {   // nothing of the creation runs: a failed or unclosable list is never executed
-        const unsigned result = made ? unsigned(closed) : nr_.result();
-        nr_.release();
-        return failed(result);
+    // (More passes than the card has room for: one pass, said in the log, sooner than no DLSS 5 for the session.)
+    for (unsigned want = passes;; want = 1) {
+        const unsigned r = ring_++ % kRing;
+        if (!wait_own(ring_value_[r]))
+            return;
+        collect(r);
+        alloc_[r]->Reset();
+        list_[r]->Reset(alloc_[r].Get(), nullptr);
+        const bool made = nr_.create(list_[r].Get(), width, height, network, want);
+        const HRESULT closed = list_[r]->Close();
+        if (!made || FAILED(closed)) {   // nothing of the creation runs: a failed or unclosable list is never executed
+            const unsigned result = made ? unsigned(closed) : nr_.result();
+            nr_.release();
+            if (want == 1)
+                return failed(result);
+            if (log())
+                fprintf(log_, "nr: %u passes of DLSS 5 could not be made (0x%08X): one pass\n", want, result), fflush(log_);
+            continue;
+        }
+        ID3D12CommandList *lists[] = {list_[r].Get()};
+        queue_->ExecuteCommandLists(1, lists);
+        ring_value_[r] = ++fence_value_;
+        queue_->Signal(fence_.Get(), fence_value_);
+        timed_[r] = false;
+        wait_own(fence_value_);
+        break;
     }
-    ID3D12CommandList *lists[] = {list_[r].Get()};
-    queue_->ExecuteCommandLists(1, lists);
-    ring_value_[r] = ++fence_value_;
-    queue_->Signal(fence_.Get(), fence_value_);
-    timed_[r] = false;
-    wait_own(fence_value_);
+    nr_asked_ = passes;
     nr_missed_ = true;
     InterlockedExchange(&c_->nr_result, LONG(nr_.result()));
     InterlockedExchange(&c_->nr_state, PartReady);
     if (log())
-        fprintf(log_, "nr: DLSS 5 made at %ux%u for pictures of %ux%u, model %u (0: NVIDIA's default)\n", width, height, g.result_width, g.result_height, network),
+        fprintf(log_, "nr: DLSS 5 made at %ux%u for pictures of %ux%u, model %u (0: NVIDIA's default), %u pass%s\n", width, height, g.result_width,
+                g.result_height, network, nr_.passes(), nr_.passes() == 1 ? "" : "es"),
             fflush(log_);
 }
 
@@ -1017,8 +1029,18 @@ void Helper::nr_job(ID3D12GraphicsCommandList2 *list, Opened &g, const Slot &slo
     NrControls c;
     c.intensity = slot.nr_amount < 1.f ? slot.nr_amount : 1.f, c.tone = slot.nr_tone, c.structure = slot.nr_detail, c.skin = slot.nr_skin, c.style = slot.nr_look;
     c.auto_mask = slot.nr_flags & 4u ? 0 : 1;
-    const bool done = nr_.evaluate(list, g.nr_small ? g.nr_small.Get() : g.nr_in.Get(), g.motion.Get(), g.depth.Get(), g.nr_out.Get(), nullptr,
-                                   g.desc.render_width, g.desc.render_height, slot.reset != 0 || nr_missed_, c);
+    // Its passes, each on the picture the one before made; the last one writes nr_out, which the mix reads.
+    const unsigned passes = g.nr_more ? nr_.passes() : 1;
+    ID3D12Resource *from = g.nr_small ? g.nr_small.Get() : g.nr_in.Get(), *read = nullptr;   // (read: a pass's picture turned for reading)
+    bool done = true;
+    for (unsigned k = 0; k < passes && done; ++k) {
+        ID3D12Resource *const to = (passes - 1 - k) & 1 ? g.nr_more.Get() : g.nr_out.Get();
+        done = nr_.evaluate(list, from, g.motion.Get(), g.depth.Get(), to, nullptr, g.desc.render_width, g.desc.render_height,
+                            slot.reset != 0 || nr_missed_, c, k);
+        turn(read, kRead, kWrite), read = nullptr;
+        if (done && k + 1 < passes)
+            turn(to, kWrite, kRead), from = read = to;
+    }
     if (done) {
         ID3D12Resource *const shared[3] = {g.effects.Get(), g.sun_depth.Get(), g.sun_surface.Get()};
         turn(g.nr_out.Get(), kWrite, kRead);
@@ -3721,6 +3743,7 @@ HRESULT Helper::open_generation(const Generation &g, Opened &out, unsigned view)
         hd.NumDescriptors = kNrViews + kNrWrites;
         hd.Flags = D3D12_DESCRIPTOR_HEAP_FLAG_SHADER_VISIBLE;
         if (make(format, g.result_width, g.result_height, false, out.nr_in) && make(format, mw, mh, true, out.nr_out) &&
+            (!(g.before & GenerationNrPasses) || make(format, mw, mh, true, out.nr_more)) &&
             (!smaller || make(format, mw, mh, true, out.nr_small)) && make(DXGI_FORMAT_R16_FLOAT, (mw + 7) / 8, (mh + 7) / 8, true, out.nr_broad) &&
             SUCCEEDED(dev_->CreateDescriptorHeap(&hd, IID_PPV_ARGS(&out.nr_heap)))) {
             D3D12_CPU_DESCRIPTOR_HANDLE at = out.nr_heap->GetCPUDescriptorHandleForHeapStart();
@@ -3753,7 +3776,7 @@ HRESULT Helper::open_generation(const Generation &g, Opened &out, unsigned view)
                 at.ptr += srv_size_;
             }
         } else   // (no memory for them: no DLSS 5 here, reported below)
-            out.nr_in.Reset(), out.nr_out.Reset(), out.nr_small.Reset(), out.nr_broad.Reset(), out.nr_heap.Reset();
+            out.nr_in.Reset(), out.nr_out.Reset(), out.nr_small.Reset(), out.nr_broad.Reset(), out.nr_more.Reset(), out.nr_heap.Reset();
     }
     if (SUCCEEDED(hr) && !view) {
         if (out.nr_heap)

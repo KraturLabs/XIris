@@ -111,9 +111,17 @@ int main() {
     }
     // Every setting on the Experimental tab travels in a settings code (a check and a state line are no settings): a new
     // row whose setting is not remembered, or is left out of a code, fails here. A setting that is this PC's own on
-    // purpose is named in `pc_only` (none today: HDR's switch and its two brightness values are in a code).
+    // purpose is named in `pc_only`: HDR's switch and its two brightness values, which describe the player's screen.
+    // Those three stay out of a code made here and are dropped from one pasted in, so an import leaves them alone;
+    // HDR's two look dials travel.
     {
-        const std::vector<std::string> pc_only = {};
+        const std::vector<std::string> pc_only = { "hdr", "hdr_white", "hdr_peak" };
+        CHECK(!shared("hdr") && !shared("hdr_white") && !shared("hdr_peak") && shared("hdr_sun") && shared("hdr_sky") &&
+              remembered("hdr") && remembered("hdr_white") && remembered("hdr_peak"));
+        CHECK(to_code({ { "hdr", "1" }, { "hdr_white", "300" }, { "hdr_peak", "1000" }, { "hdr_sun", "1.5" }, { "hdr_sky", "2" } }, 3) ==
+              "XIris:format=3;hdr_sun=1.5;hdr_sky=2");
+        CHECK(from_code("XIris:format=3;hdr=1;hdr_white=300;hdr_peak=1000;hdr_sun=1.5;dlss5=1;dlss5_passes=2") ==
+              "format=3\nhdr_sun=1.5\ndlss5=1\ndlss5_passes=2\n");
         Values all;
         unsigned seen = 0;
         for (const Row &r : rows("experimental", all)) {
@@ -128,7 +136,7 @@ int main() {
             }
             ++checks;
         }
-        CHECK(seen >= 26);   // HDR's five, Flame-First Lamps, Water, DLSS 5 and its eighteen
+        CHECK(seen >= 27);   // HDR's five, Flame-First Lamps, Water, DLSS 5 and its nineteen
     }
     for (const char *vr : { "0", "1" })
         for (const char *traced : { "0", "1" })
@@ -266,7 +274,7 @@ int main() {
         // for the lighting (any card's rule), greyed with its reason where it cannot run, its dials greyed while it is off.
         for (const char *k : { "dlss5", "dlss5_look", "dlss5_amount", "dlss5_tone", "dlss5_detail", "dlss5_skin", "dlss5_size", "dlss5_keep",
                                "dlss5_colors", "dlss5_lights", "dlss5_brighten", "dlss5_darken", "dlss5_characters", "dlss5_effects", "dlss5_sky",
-                               "dlss5_mix", "dlss5_automask", "dlss5_model" })
+                               "dlss5_mix", "dlss5_automask", "dlss5_model", "dlss5_passes" })
             CHECK(has("experimental", v, k) && !has("dlss", v, k) && remembered(k));
         // NVIDIA's own four dials reach 800 % (as far as its file gives a picture); our own tools are shares, to 100 %.
         CHECK(find(rows("experimental", v), "dlss5_amount").hi == 800 && find(rows("experimental", v), "dlss5_tone").hi == 800 &&
@@ -276,7 +284,9 @@ int main() {
         CHECK(command("dlss5_model", "0") == "dlss5 model default" && command("dlss5_model", "1") == "dlss5 model a" &&
               command("dlss5_model", "4") == "dlss5 model d" && command("dlss5_automask", "0") == "dlss5 automask off" &&
               command("dlss5_mix", "1") == "dlss5 mix on" && command("dlss5_mix", "0") == "dlss5 mix off" &&
-              command("dlss5_preset", "4") == "dlss5 preset nvidia" && command("dlss5_preset", "2") == "dlss5 preset balanced");
+              command("dlss5_preset", "4") == "dlss5 preset nvidia" && command("dlss5_preset", "2") == "dlss5 preset balanced" &&
+              command("dlss5_preset", "5") == "dlss5 preset full" && command("dlss5_passes", "2") == "dlss5 passes 2.000" &&
+              find(rows("experimental", v), "dlss5_passes").items.size() == 4 && find(rows("experimental", v), "dlss5_preset").items.size() == 5);
         // ... its preset (remembered before the three dials it sets, which then say what they were) and the compare view (a check) too.
         CHECK(has("experimental", v, "dlss5_preset") && remembered("dlss5_preset") && has("experimental", v, "dlss5_compare") &&
               !remembered("dlss5_compare") && find(rows("experimental", v), "dlss5_compare").check);

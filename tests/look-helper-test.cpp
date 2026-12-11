@@ -4774,6 +4774,19 @@ int wmain(int argc, wchar_t **argv) {
         for (uint32_t f = 67; f <= 70 && all; ++f)
             all = trips.frame(f, look::ModeCopy);
         check(trips.drain() && all && trips.ngx_changed > 0, "dlss5: 4 frames through its first model, each changed");
+        // Two passes, asked for with the pictures: two features made, the second run on the first one's picture.
+        trips.ngx_changed = 0, trips.ngx_mean_max = 0;
+        check(trips.generation(1280, 720, 0, 0, 0, look::GenerationNr | 1u << look::GenerationNrPassesShift), "dlss5: pictures for two passes acknowledged");
+        link.nr_status(state, result);
+        check(state == look::PartReady, "dlss5: made again with two passes");
+        for (uint32_t f = 75; f <= 78 && all; ++f)
+            all = trips.frame(f, look::ModeCopy);
+        {
+            const bool drained_two = trips.drain();
+            link.nr_status(state, result);
+            printf("dlss5: two passes: %zu pixels changed over 4 frames, the largest mean change %.1f of 765\n", trips.ngx_changed, trips.ngx_mean_max);
+            check(drained_two && all && state == look::PartReady && trips.ngx_changed > 0, "dlss5: 4 frames through two passes, each changed, every evaluate taken");
+        }
         // HDR: the light above white goes through it (the pattern's values to 4 times white).
         trips.wide = true, trips.ngx_changed = 0, trips.ngx_mean_max = 0;
         check(trips.generation(1280, 720, 0, 0, 0, look::GenerationNr), "dlss5: HDR pictures acknowledged");

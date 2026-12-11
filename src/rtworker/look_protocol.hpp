@@ -13,7 +13,7 @@
 #include <windows.h>
 
 namespace xi12::look {
-constexpr uint32_t magic = 0x4B4F4F4C, version = 53;   // 32: the effects mask; 33: the true picture; 34: path tracing; 35: each area's fog; 36: the air, the painted colours' dial; 37: the sky's rings; 38: which surfaces mirror, lamp halos, still water; 39: path tracing and streaks in the eyes; 40: frame generation; 41: its answer on a fence of its own ("<mapping>-between"); 42: FSR; 43: FSR frame generation; 44: AMD's Ray Regeneration; 45: sun capabilities; 46: a cave's light; 48: no shared fences under Wine (cpu_fences, look_relay.hpp); 49: DLSS 5; 50: each lamp's own body (lamp_own); 51: the game's sky round the eye; 52: an HDR world (its sunlight and sky dials; NVIDIA's made frames in HDR10's form); 53: DLSS 5's model, its own skin mask's switch, its amount past 1 on every pixel   // 'LOOK'; the parked ray role's block has its own magic
+constexpr uint32_t magic = 0x4B4F4F4C, version = 53;   // 32: the effects mask; 33: the true picture; 34: path tracing; 35: each area's fog; 36: the air, the painted colours' dial; 37: the sky's rings; 38: which surfaces mirror, lamp halos, still water; 39: path tracing and streaks in the eyes; 40: frame generation; 41: its answer on a fence of its own ("<mapping>-between"); 42: FSR; 43: FSR frame generation; 44: AMD's Ray Regeneration; 45: sun capabilities; 46: a cave's light; 48: no shared fences under Wine (cpu_fences, look_relay.hpp); 49: DLSS 5; 50: each lamp's own body (lamp_own); 51: the game's sky round the eye; 52: an HDR world (its sunlight and sky dials; NVIDIA's made frames in HDR10's form); 53: DLSS 5's model, its passes, its own skin mask's switch, its amount past 1 on every pixel   // 'LOOK'; the parked ray role's block has its own magic
 enum : LONG { Starting = 0, Ready = 1, Failed = 2, Stopped = 3 };
 constexpr DWORD exit_other_version = 4;   // the helper's exit code when this block is another XIris version's
 constexpr DWORD exit_dll_missing = 6;     // ... when one of its graphics DLLs could not be loaded (main.cpp; xiris-helper.log names it)
@@ -88,6 +88,9 @@ inline void nr_model_size(const Generation &g, uint32_t &width, uint32_t &height
 // Bits 19 to 22 (version 53, with bit 15): which of its models NVIDIA's file is asked for when DLSS 5 is made, 0 its
 // default, 1 A (the first), 2 B, and so on; one the file does not hold gives its default (a change publishes new pictures).
 constexpr uint32_t GenerationNrModelShift = 19, GenerationNrModel = 15u << GenerationNrModelShift;
+// Bits 23 and 24 (version 53, with bit 15): the passes its model makes, less one (0: one; to 3: four), each on the picture
+// the one before made, each a feature of its own with its own history (a change publishes new pictures).
+constexpr uint32_t GenerationNrPassesShift = 23, GenerationNrPasses = 3u << GenerationNrPassesShift;
 // Bit 18 (version 52, flat only): an HDR world: the result is R16G16B16A16_FLOAT and the light above white is kept in it
 // (the sun pass's picture float too, DLSS and FSR told the picture is HDR); the renderer sends it to an HDR screen.
 constexpr uint32_t GenerationHdr = 1u << 18;

@@ -121,19 +121,19 @@ bool look_preset(LookOptions &o, unsigned preset) {
     o.vr_edge = p.vr_edge;
     return true;
 }
-// DLSS 5's presets: tone, detail, and our broad light kept, with our own mixing on; the fourth (NVIDIA's own) is our
-// mixing off at NVIDIA's own tone and detail, where what our mixing would keep does not matter.
-static const float kDlss5Presets[LookDlss5Presets][3] = {{0.f, 0.7f, 1.f}, {0.3f, 0.7f, 0.5f}, {0.7f, 0.7f, 0.f}, {0.3f, 0.7f, 0.f}};
+// DLSS 5's presets: tone, detail, and our broad light kept, with our own mixing on (the first LookDlss5PresetsMixed);
+// the two after them are our mixing off, where what our mixing would keep does not matter.
+static const float kDlss5Presets[LookDlss5Presets][3] = {{0.f, 0.7f, 1.f}, {0.3f, 0.7f, 0.5f}, {0.7f, 0.7f, 0.f}, {0.3f, 0.7f, 0.f}, {1.f, 1.f, 0.f}};
 bool look_dlss5_preset(LookOptions &o, unsigned preset) {
     if (preset < 1 || preset > LookDlss5Presets) return false;
     const float *p = kDlss5Presets[preset - 1];
-    o.dlss5_tone = p[0], o.dlss5_detail = p[1], o.dlss5_mix = preset != LookDlss5Presets;
+    o.dlss5_tone = p[0], o.dlss5_detail = p[1], o.dlss5_mix = preset <= LookDlss5PresetsMixed;
     if (o.dlss5_mix) o.dlss5_keep = p[2];
     return true;
 }
 unsigned look_dlss5_preset_of(const LookOptions &o) {
     for (unsigned i = 0; i < LookDlss5Presets; ++i) {
-        const bool mix = i + 1 != LookDlss5Presets;
+        const bool mix = i < LookDlss5PresetsMixed;
         if (o.dlss5_tone == kDlss5Presets[i][0] && o.dlss5_detail == kDlss5Presets[i][1] && (o.dlss5_mix != 0) == mix &&
             (!mix || o.dlss5_keep == kDlss5Presets[i][2])) return i + 1;
     }
@@ -521,7 +521,7 @@ bool look_apply_command(LookOptions &o, const char *line, bool rays) {
     } else if (n == 3 && is(verb, "lamps") && is(word, "models")) {   // ... lanterns the game leaves dark lit as their lit copies
         ok = flag(count, "off", "on", next.lamps_models);
     } else if (n == 3 && is(verb, "dlss5")) {   // DLSS 5's dials, 0 to their tops; its look, model, preset and size; its switches
-        static const char *looks[] = {"default", "natural", "cinematic"}, *presets[] = {"faithful", "balanced", "strong", "nvidia"},
+        static const char *looks[] = {"default", "natural", "cinematic"}, *presets[] = {"faithful", "balanced", "strong", "nvidia", "full"},
                           *sizes[] = {"full", "high", "balanced", "performance"}, *models[] = {"default", "a", "b", "c", "d"};
         static const struct { const char *word; float LookOptions::*field; float top; } dials[] = {
             {"amount", &LookOptions::dlss5_amount, look_dlss5_top}, {"tone", &LookOptions::dlss5_tone, look_dlss5_top},
@@ -535,6 +535,9 @@ bool look_apply_command(LookOptions &o, const char *line, bool rays) {
         } else if (is(word, "model")) {
             for (uint32_t i = 0; i < 5; ++i)
                 if (is(count, models[i])) { next.dlss5_model = i; ok = true; }
+        } else if (is(word, "passes")) {
+            float passes = 0;
+            if (number(count, 1, 4, passes) && passes == float(uint32_t(passes))) { next.dlss5_passes = uint32_t(passes); ok = true; }
         } else if (is(word, "preset")) {
             for (uint32_t i = 0; i < LookDlss5Presets; ++i)
                 if (is(count, presets[i])) ok = look_dlss5_preset(next, i + 1);
@@ -1141,12 +1144,12 @@ std::string look_values(const LookOptions &o) {
              "preset=%u\npreset_keys=%s\nupscaler=%u\nframegen_by=%u\ntraced_regen=%u\nsun_stage=%u\nsun_hour=%.3f\nsun_run=%u\nsun_day_minutes=%.3f\nsun_maps=%u\nlamps_flames=%u\nwater=%u\n"
              "dlss5=%u\ndlss5_amount=%.3f\ndlss5_tone=%.3f\ndlss5_detail=%.3f\ndlss5_skin=%.3f\ndlss5_look=%u\n"
              "dlss5_preset=%u\ndlss5_size=%u\ndlss5_keep=%.3f\ndlss5_colors=%.3f\ndlss5_lights=%u\ndlss5_brighten=%.3f\ndlss5_darken=%.3f\n"
-             "dlss5_characters=%.3f\ndlss5_effects=%.3f\ndlss5_sky=%.3f\ndlss5_compare=%u\ndlss5_mix=%u\ndlss5_automask=%u\ndlss5_model=%u\n",
+             "dlss5_characters=%.3f\ndlss5_effects=%.3f\ndlss5_sky=%.3f\ndlss5_compare=%u\ndlss5_mix=%u\ndlss5_automask=%u\ndlss5_model=%u\ndlss5_passes=%u\n",
              o.material_maps, o.material_check, o.fps_limit, o.fps_background, o.cutscene_speed, o.framegen, o.vr_spacewarp, o.hdr, o.hdr_white, o.hdr_peak, o.hdr_sun, o.hdr_sky,
              look_preset_of(o), look_preset_keys(), o.upscaler, o.framegen_by, o.traced_regen, o.sun_stage, o.sun_hour, o.sun_run, o.sun_day_minutes,
              o.sun_maps, o.lamps_flames, o.water, o.dlss5, o.dlss5_amount, o.dlss5_tone, o.dlss5_detail, o.dlss5_skin, o.dlss5_look,
              look_dlss5_preset_of(o), o.dlss5_size, o.dlss5_keep, o.dlss5_colors, o.dlss5_lights, o.dlss5_brighten, o.dlss5_darken,
-             o.dlss5_characters, o.dlss5_effects, o.dlss5_sky, o.dlss5_compare, o.dlss5_mix, o.dlss5_automask, o.dlss5_model);
+             o.dlss5_characters, o.dlss5_effects, o.dlss5_sky, o.dlss5_compare, o.dlss5_mix, o.dlss5_automask, o.dlss5_model, o.dlss5_passes);
     std::string on, off;   // what the chosen diagnostics check holds (the panel's Diagnostics tab says so)
     look_check_holds(o, on, off);
     return std::string(s) + more + effects + maps + "check_on=" + on + "\ncheck_off=" + off + "\n";

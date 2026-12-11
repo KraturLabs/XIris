@@ -2154,7 +2154,8 @@ void helper_frame_end(const LookOptions &want) {
         (made-1)<<look::GenerationBetweenShift | (want.framegen_by==UpscalerFsr ? look::GenerationBetweenFsr : 0u) : 0u) |
         (hdr_world ? look::GenerationHdr : 0u) |
         (dlss5_on(want) ? look::GenerationNr | (want.dlss5_size&3u)<<look::GenerationNrSizeShift |
-            (want.dlss5_model<<look::GenerationNrModelShift&look::GenerationNrModel) : 0u);   // (DLSS 5 is made with the pictures too, at its size, with its model)
+            (want.dlss5_model<<look::GenerationNrModelShift&look::GenerationNrModel) |
+            ((std::clamp(want.dlss5_passes,1u,4u)-1u)<<look::GenerationNrPassesShift) : 0u);   // (DLSS 5 is made with the pictures too, at its size, with its model and passes)
     if (helper_tex_.generation && helper_size_[0]==w && helper_size_[1]==h && helper_result_[0]==rw && helper_result_[1]==rh &&
         helper_sr_mode_==mode && helper_format_==d.Format && !helper_sr_retry_ && helper_sr_published_==helper_sr_armed_ &&
         helper_traced_key_==key && helper_upscaler_==want.upscaler) return;
