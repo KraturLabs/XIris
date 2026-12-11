@@ -28,7 +28,6 @@ constexpr uint32_t kBits025 = 0x3E800000, kBits0125 = 0x3E000000, kBits005 = 0x3
     kBitsFiveNinths = 0x3F0E38E4;
 constexpr double kNative = 2.0;   // the game's default 30 frames a second: 2 60ths a frame
 float fb(uint32_t bits) { float f; std::memcpy(&f, &bits, 4); return f; }
-uint32_t u32(uintptr_t a) { uint32_t v; std::memcpy(&v, reinterpret_cast<const void *>(a), 4); return v; }
 
 // ---- The frame's values, and what the patched code and the stubs read (plain globals: the stubs are assembly) ------------
 struct Frame { double s = 1, sig = 1; float phi = 0, move = 1; int32_t w = 1, n = 1; bool one = true; };
@@ -363,7 +362,7 @@ long __cdecl retry_gate(uintptr_t rec) {
     if (!rec) return 1;
     LARGE_INTEGER now;
     QueryPerformanceCounter(&now);
-    const int32_t state = int32_t(u32(rec + 0x24)), count = int32_t(u32(rec + 0x28));
+    const int32_t state = int32_t(word(rec + 0x24)), count = int32_t(word(rec + 0x28));
     const LONGLONG period = frequency / 30;
     Slot *slot = nullptr, *spare = nullptr;
     for (auto &s : slots) {
@@ -382,7 +381,7 @@ Carry g_carries[16] = {};
 uint32_t g_carry_stamp = 0;
 int32_t counter_advance(uintptr_t actor, int32_t end, uint8_t phase) {
     if (!actor) return 0;
-    int32_t counter = int32_t(u32(actor + 0x1CC)), next;
+    int32_t counter = int32_t(word(actor + 0x1CC)), next;
     bool on = g_counter_on != 0;
     if (on && phase) on = *reinterpret_cast<const uint8_t *>(actor + 0x1BC) == phase;
     if (!on) next = counter < 0x7FFFFFFF ? counter + 1 : counter;
@@ -418,7 +417,7 @@ int32_t __cdecl emote_counter(uintptr_t actor) { return counter_advance(actor, 4
 int32_t __cdecl wind_gust_step(uintptr_t env) {
     const int32_t n = !g_gust_on ? 1 : g_native_real >= float(kNative) ? int32_t(g_native_real / float(kNative)) : 0;
     if (!env || n <= 0) return 0;
-    if (u32(env + 0x140)) return 1;
+    if (word(env + 0x140)) return 1;
     float s;
     std::memcpy(&s, reinterpret_cast<const void *>(env + 0x134), 4);
     for (int32_t i = 0; i < n; ++i) { s -= fb(kBits001); if (s < 0) s = 0; }   // as the game's fld; fsub; fst, bit for bit
@@ -1139,7 +1138,7 @@ struct Image {
     uintptr_t lo = 0, hi = 0;
     bool has(uintptr_t a, size_t n) const { return a >= lo && n <= hi - lo && a - lo <= hi - lo - n; }
     bool at(uintptr_t a, const char *pattern) const { return text.matches(a, pattern); }
-    uint32_t word(uintptr_t a) const { return u32(a); }
+    uint32_t word(uintptr_t a) const { return native::word(a); }
     bool float_is(uintptr_t imm, uint32_t bits) const { return has(imm, 4) && has(word(imm), 4) && word(word(imm)) == bits; }
 };
 Image image_of(ClientText text) {
@@ -1357,18 +1356,18 @@ void follow_constants() {
         const Site &s = g_found_all.sites[i];
         if (!s.ok) continue;
         if (kSites[i].context_bits && s.factor_imm) {
-            const uint32_t bits = u32(s.factor_imm);
+            const uint32_t bits = word(s.factor_imm);
             const float k = fb(bits);
             if (k > 0 && k <= 1) *kSites[i].context_bits = bits;
         }
         if (kSites[i].constant_copy && kSites[i].band != Band::Exact && s.constant) {
-            const float k = fb(u32(s.constant));
+            const float k = fb(word(s.constant));
             if (kSites[i].band == Band::UnitPositive ? k > 0 && k <= 1 : k >= -1 && k < 0) *kSites[i].constant_copy = k;
         }
     }
     if (g_found_all.sites[kSpringSite].ok) {
         const uintptr_t imm = g_found_all.sites[kSpringSite].at - 0x4D;
-        const float threshold = fb(u32(u32(imm)));
+        const float threshold = fb(word(word(imm)));
         if (threshold > 0) g_spring_far = threshold;
     }
 }
@@ -1413,7 +1412,7 @@ unsigned smooth_install(ClientText text, uintptr_t app_slot, const uintptr_t (&t
             if (kSites[i].constant_copy) *kSites[i].constant_copy = fb(f.bits[i]);
             if (kSites[i].context_bits) *kSites[i].context_bits = f.bits[i];
         }
-    if (g_effects && u32(g_effects)) g_web0 = fb(u32(u32(g_effects) + 0xEB0));   // the engine's cached step as it is now
+    if (g_effects && word(g_effects)) g_web0 = fb(word(word(g_effects) + 0xEB0));   // the engine's cached step as it is now
     // The policy table first (the tick functions answer through it), then each routine's sites, all or none.
     g_entries = f.entries;
     report.clear();
@@ -1474,8 +1473,8 @@ void smooth_frame(double s, double whole, double carry_before, double real, bool
     }
     if (!g_was_on) {   // a new run: the cutscene pace afresh, the name pulse and the clocks from the game's own frame counter
         g_event_pace = EventPace{};
-        const uintptr_t app = g_app_slot ? u32(g_app_slot) : 0;
-        if (app) g_glow_ticks = double(((16LL * int32_t(u32(app + 0x34))) % 360 + 360) % 360) / 16;
+        const uintptr_t app = g_app_slot ? word(g_app_slot) : 0;
+        if (app) g_glow_ticks = double(((16LL * int32_t(word(app + 0x34))) % 360 + 360) % 360) / 16;
         for (uint8_t g = 0; g < kGroups; ++g) g_on[g] = g_found[g] ? 1 : 0;
         g_was_on = true;
     }

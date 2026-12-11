@@ -85,23 +85,37 @@ namespace xi12::game
 		return true;
 	}
 
-	bool install(Detour &d, uintptr_t target, void *hook)
+	static void jump(uint8_t *out, uintptr_t at, uintptr_t to)   // a 5-byte jump that will sit at `at`
+	{
+		out[0] = 0xE9;
+		*reinterpret_cast<int32_t *>(out + 1) = static_cast<int32_t>(to - (at + 5));
+	}
+
+	bool install(Detour &d, uintptr_t target, void *hook, unsigned bytes)
 	{
 		if (d.installed)
 			return true;
+		if (!target || bytes < 5 || bytes > sizeof d.saved)
+			return false;
 		auto tramp = static_cast<uint8_t *>(VirtualAlloc(nullptr, 32, MEM_COMMIT | MEM_RESERVE, PAGE_EXECUTE_READWRITE));
 		if (!tramp)
 			return false;
-		memcpy(tramp, reinterpret_cast<const void *>(target), 5);
-		tramp[5] = 0xE9;
-		*reinterpret_cast<int32_t *>(tramp + 6) = static_cast<int32_t>((target + 5) - (reinterpret_cast<uintptr_t>(tramp) + 10));
+		memcpy(d.saved, reinterpret_cast<const void *>(target), bytes);
+		memcpy(tramp, d.saved, bytes);
+		jump(tramp + bytes, reinterpret_cast<uintptr_t>(tramp) + bytes, target + bytes);
+		DWORD old;
+		VirtualProtect(tramp, 32, PAGE_EXECUTE_READ, &old);
 		FlushInstructionCache(GetCurrentProcess(), tramp, 32);
-		memcpy(d.saved, reinterpret_cast<const void *>(target), 5);
-		uint8_t patch[5] = { 0xE9 };
-		*reinterpret_cast<int32_t *>(patch + 1) = static_cast<int32_t>(reinterpret_cast<uintptr_t>(hook) - (target + 5));
-		if (!write_code(target, patch, 5))
+		uint8_t patch[sizeof d.saved];
+		memset(patch, 0x90, bytes);
+		jump(patch, target, reinterpret_cast<uintptr_t>(hook));
+		if (!write_code(target, patch, bytes))
+		{
+			VirtualFree(tramp, 0, MEM_RELEASE);   // (nothing was written: no one can be inside it)
 			return false;
+		}
 		d.target = target;
+		d.size = bytes;
 		d.trampoline = tramp;
 		d.hook = hook;
 		d.installed = true;
@@ -112,10 +126,41 @@ namespace xi12::game
 	{
 		if (!d.installed)
 			return true;
-		if (!is_jump_to(d.target, d.hook))
+		if (!is_jump_to(d.target, d.hook) || !write_code(d.target, d.saved, d.size))
 			return false;
-		write_code(d.target, d.saved, 5);
 		d.installed = false;   // the trampoline is leaked on purpose: another thread could still be inside it
 		return true;
+	}
+
+	bool CodeSwitch::found() const
+	{
+		return at[0] && GetModuleHandleW(L"FFXiMain.dll") == module;
+	}
+
+	bool CodeSwitch::holds(const uint8_t *bytes) const
+	{
+		return *reinterpret_cast<const uint8_t *>(at[0]) == bytes[0] && *reinterpret_cast<const uint8_t *>(at[1]) == bytes[1];
+	}
+
+	CodeSwitch::Result CodeSwitch::set(bool to_ours)
+	{
+		const uint8_t *want = to_ours ? ours : game;
+		if (!found() || holds(want))
+			return Same;
+		if (!holds(to_ours ? game : ours))
+			return Changed;
+		return write_code(at[0], &want[0], 1) && write_code(at[1], &want[1], 1) ? Switched : Failed;
+	}
+
+	CodeSwitch::Result CodeSwitch::restore()
+	{
+		const Result r = found() && holds(ours) ? set(false) : Same;
+		at[0] = 0;
+		return r;
+	}
+
+	const char *CodeSwitch::state(const char *word_ours, const char *word_game) const
+	{
+		return !found() ? "unavailable" : holds(ours) ? word_ours : holds(game) ? word_game : "changed";
 	}
 }

@@ -2459,7 +2459,7 @@ template<class Draw> bool sky_cube_draws(Draw draw,const uint8_t *v,UINT stride,
     const XMMATRIX seen=XMLoadFloat4x4(reinterpret_cast<const XMFLOAT4X4 *>(&view));
     const XMMATRIX to_eye=XMMatrixMultiply(XMLoadFloat4x4(reinterpret_cast<const XMFLOAT4X4 *>(&xf_[10])),seen);
     for (UINT i=0;i<count;i+=(std::max)(1u,count/16)) {
-        XMFLOAT3 p; memcpy(&p,v+SIZE_T(i)*stride,12);
+        XMFLOAT3 p; upload_read(v+SIZE_T(i)*stride,&p,12);   // (most are a dynamic buffer's: upload memory)
         if (XMVectorGetX(XMVector3LengthSq(XMVector3TransformCoord(XMLoadFloat3(&p),to_eye)))<300.f*300.f) return false;
     }
     // The camera's turn: a dome strip's view is it; the clouds and the sun and moon draw with no view (their world holds the

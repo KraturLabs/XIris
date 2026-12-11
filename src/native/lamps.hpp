@@ -1,4 +1,5 @@
 #pragma once
+#include "game.hpp"
 #include "scenery_assets.hpp"
 #include "flame_table.hpp"
 #include <cstdio>
@@ -98,7 +99,7 @@ public:
     // after a floor probe). This observer records each copied light's lamp key, in slot order. Identity only; it
     // is installed on request (the inspection switch or a consumer), never by default.
     bool observe_bodies();
-    bool observing_bodies() const { return body_hook_.target!=0; }
+    bool observing_bodies() const { return body_hook_.installed; }
     const std::array<uint32_t,4> *body_keys(uintptr_t actor) const { const auto i=body_keys_.find(actor);return i==body_keys_.end()?nullptr:&i->second; }
     uint32_t body_slots() const { return body_slots_; } // actor offset of copied light slot 1 (stride 0x68)
     // True while the game runs the op stream of a lamp's flame or glow of a scenery data file (a listed flame), an
@@ -115,11 +116,10 @@ public:
     static int32_t flame_of(uintptr_t generator);
 private:
     static inline int32_t running_flame_=-1;
-    struct Hook { uintptr_t target=0,trampoline=0; void *callback=nullptr; uint8_t saved[6]{}; };
     struct Bound { uint32_t key=0; unsigned sources=0; uint8_t pools=0; LampSource source{}; D3DLIGHT8 light{}; bool ready=false; };
     Renderer *renderer_=nullptr;
     LampLayout layout_{};
-    Hook interpreter_hook_{},retire_hook_{},body_hook_{},generator_hook_{};
+    game::Detour interpreter_hook_,retire_hook_,body_hook_,generator_hook_;
     std::unordered_map<uintptr_t,std::array<uint32_t,4>> body_keys_;
     uint32_t body_slots_=0;
     static uintptr_t body_original_;
@@ -183,8 +183,6 @@ private:
     // and listed where it is a placed picture or picture sheet of a scenery data file. Marks nothing as run or seen.
     int32_t listed_flame(uintptr_t generator);
     void meet(uintptr_t generator);
-    static bool install(Hook &hook,uintptr_t target,void *callback);
-    static void remove(Hook &hook);
     LampSource &touch(uintptr_t object,uintptr_t generator);
     void capture(LampSource &source);
 };
