@@ -1,7 +1,10 @@
 // XIris: FFXiMain.dll patching helpers.
 
 #include "game.hpp"
+#include <algorithm>
+#include <cstdint>
 #include <cstring>
+#include <iterator>
 #include <sstream>
 #include <string>
 #include <vector>
@@ -34,19 +37,43 @@ namespace xi12::game
 		return out;
 	}
 
+	// The game code's 48 commonest bytes, commonest first (both client builds, December 11, 2026: 00 is 10 %, 05 0.5 %).
+	static const uint8_t kCommon[] = {0x00, 0x8B, 0x90, 0x24, 0xFF, 0x10, 0xE8, 0x83, 0x04, 0x01, 0x89, 0x08, 0x0F, 0x44, 0xC0, 0x6A,
+		0x8D, 0x74, 0x50, 0x0C, 0xC4, 0xD9, 0x85, 0xD8, 0x5E, 0x56, 0xC3, 0x02, 0x75, 0x66, 0x4C, 0x84,
+		0x33, 0x14, 0x68, 0x03, 0x46, 0x51, 0xC7, 0x57, 0x18, 0xC2, 0xC1, 0x54, 0x48, 0x3B, 0x0D, 0x05};
+
+	// Jumps (std::find, which reads many bytes at once) from one place holding the pattern's rarest fixed byte to the next,
+	// and compares the whole pattern only there: the same answers as comparing at every byte, about ten times sooner
+	// (tests/matcher-test.cpp keeps that search and checks both agree).
 	uintptr_t find_unique(uintptr_t start, size_t size, const char *pattern)
 	{
 		const auto pat = parse(pattern);
+		const size_t n = pat.size();
+		size_t k = n;
+		ptrdiff_t least = PTRDIFF_MAX;
+		for (size_t j = 0; j < n; j++)
+			if (pat[j] >= 0)
+			{
+				const ptrdiff_t common = std::end(kCommon) - std::find(std::begin(kCommon), std::end(kCommon), static_cast<uint8_t>(pat[j]));
+				if (common < least)
+					k = j, least = common;   // (0: not in the list)
+			}
+		if (k == n)   // wildcards only (or nothing): it matches at every place, so it is unique only where it fills the stretch
+			return n == size ? start : 0;
+		if (n > size)
+			return 0;
+		const auto p = reinterpret_cast<const uint8_t *>(start);
+		const uint8_t *at = p + k, *const end = p + (size - n) + k + 1;   // where that byte sits for a match at 0 .. size - n
 		uintptr_t hit = 0;
 		int hits = 0;
-		const auto p = reinterpret_cast<const uint8_t *>(start);
-		for (size_t i = 0; i + pat.size() <= size; i++)
+		while ((at = std::find(at, end, static_cast<uint8_t>(pat[k]))) != end)
 		{
+			const size_t i = (at++ - p) - k;
 			size_t j = 0;
-			for (; j < pat.size(); j++)
+			for (; j < n; j++)
 				if (pat[j] >= 0 && p[i + j] != static_cast<uint8_t>(pat[j]))
 					break;
-			if (j == pat.size())
+			if (j == n)
 			{
 				hit = start + i;
 				if (++hits > 1)

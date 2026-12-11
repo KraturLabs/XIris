@@ -198,6 +198,9 @@ if(XI12_SCENE_DEBUG)
   #: which casters go to the sun's helper (every opaque one, the nearest cut-outs), offline.
   add_executable(sun-casters-tests ../../tests/sun-casters-test.cpp)
   target_include_directories(sun-casters-tests PRIVATE ../native)
+  #: the search of the game's code by byte patterns gives the old search's answer, offline.
+  add_executable(matcher-tests ../../tests/matcher-test.cpp ../front/game.cpp)
+  target_include_directories(matcher-tests PRIVATE ../front)
   #: which of a character draw's lights are its copies of the sun (the angle, the share, lamps), offline.
   add_executable(sun-bodies-tests ../../tests/sun-bodies-test.cpp)
   target_include_directories(sun-bodies-tests PRIVATE ../native)
