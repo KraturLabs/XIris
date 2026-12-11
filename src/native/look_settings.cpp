@@ -181,27 +181,24 @@ LookOptions look_start() {
     o.look = 1;
     o.dlss = DlssOff, o.dlss_last = DlssDlaa;   // (DLSS off until the player picks a mode; "dlss toggle" switches DLAA on)
     o.vr_dlss = DlssBalanced;
-    o.detail = 1;
     o.aniso = 1;
     o.sharpen = 0.1f;
-    o.sun = o.sun_own = 1;
+    o.sun_own = 1;
     o.rock_soft = 0.1f;
-    o.sun_soft = 1, o.sun_size = 0.65f;
+    o.sun_size = 0.65f;
     o.sun_horizon = 1, o.sun_horizon_height = 20.f;
     o.sun_tilt = 15.f, o.night = 0.5f;
     o.sun_darkness = 0.3f, o.sun_characters_shade = 0.2f;
-    o.sun_bounce = 1;
     o.bounce_strength = 0.75f, o.bounce_colour = 0.75f, o.bounce_floor = 0.35f, o.bounce_lamp_strength = 1.5f;
     o.bounce_caves = 1, o.min_light = 0.75f, o.glow_light = 0.5f;
-    o.lamps_own = 1;
-    o.lamp_strength = 1.75f, o.lamp_reach = 3.f, o.lamp_size = 0.21f;
-    o.lamps_body = o.lamps_all = 1;
-    o.ao = 1, o.ao_strength = 1.f, o.ao_radius = 2.5f;
+    o.lamp_strength = 1.75f, o.lamp_reach = 3.f;
+    o.lamps_body = 1;
+    o.ao_strength = 1.f, o.ao_radius = 2.5f;
     o.dlss_effects = 1;
-    o.shafts = 1;
     o.glows = 0, o.glows_still = 1;   // the big far glows hidden; held still if shown
     o.lamp_halos = 0;   // the game's glow cards at lamps hidden: the lamps' own light instead
-    look_preset(o, 2);   // Medium's values, for when the lighting is switched on without a preset picked
+    // What a preset sets (look_preset_keys) is Medium's, for when the lighting is switched on without a preset picked.
+    look_preset(o, 2);
     look_preset(o, LookPresetOff);   // starting with the game's own lighting: the player picks a preset to add ours
     return o;
 }
