@@ -984,11 +984,9 @@ std::vector<Row> rows(const std::string &tab, const Values &v) {
     const unsigned kinds = unsigned(num(v, "state_sun_features"));
     const bool no_maps = kinds && !(kinds & look::SunMaps), no_rays = is(v, "state_rt", "maps");
     const int chosen = lighting(v), mode = chosen == 1 && no_maps ? 2 : chosen >= 2 && no_rays ? 1 : chosen;
-    // What the lighting always has (look_always_on) reads as on in every row; ray and path tracing have our own sun and
-    // moon light, path tracing what it starts from (look_effective).
+    // Ray and path tracing have our own sun and moon light (look_always_on), path tracing what it starts from
+    // (look_effective): those read as on in every row.
     Values forced = v;
-    for (const char *k : { "sun_characters", "bodies_pixel", "lamps_marked", "sun_layers", "sun_cutouts", "sun_all", "lamps_place",
-                           "lamps_add", "lamps_single", "lamps_models", "traced_dome" }) forced[k] = "1";
     if (mode >= 2) forced["sun_own"] = "1";
     if (mode == 3)
         for (const char *k : { "sun_bounce", "bounce_ours", "lamps_own" }) forced[k] = "1";

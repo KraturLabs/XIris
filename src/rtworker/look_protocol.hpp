@@ -13,7 +13,7 @@
 #include <windows.h>
 
 namespace xi12::look {
-constexpr uint32_t magic = 0x4B4F4F4C, version = 55;   // 32:the effects mask; 33: the true picture; 34: path tracing; 35: each area's fog; 36: the air, the painted colours' dial; 37: the sky's rings; 38: which surfaces mirror, lamp halos, still water; 39: path tracing and streaks in the eyes; 40: frame generation; 41: its answer on a fence of its own ("<mapping>-between"); 42: FSR; 43: FSR frame generation; 44: AMD's Ray Regeneration; 45: sun capabilities; 46: a cave's light; 48: no shared fences under Wine (cpu_fences, look_relay.hpp); 49: DLSS 5; 50: each lamp's own body (lamp_own); 51: the game's sky round the eye; 52: an HDR world (its sunlight and sky dials; NVIDIA's made frames in HDR10's form); 53: DLSS 5's model, its passes, its own skin mask's switch, its amount past 1 on every pixel; 54: the light's parts made at their first use (Generation::sun, bits 1 to 3; XI12_LIGHT_EARLY); 55: the fields nothing read taken out   // 'LOOK'; the parked ray role's block has its own magic
+constexpr uint32_t magic = 0x4B4F4F4C, version = 56;   // 32:the effects mask; 33: the true picture; 34: path tracing; 35: each area's fog; 36: the air, the painted colours' dial; 37: the sky's rings; 38: which surfaces mirror, lamp halos, still water; 39: path tracing and streaks in the eyes; 40: frame generation; 41: its answer on a fence of its own ("<mapping>-between"); 42: FSR; 43: FSR frame generation; 44: AMD's Ray Regeneration; 45: sun capabilities; 46: a cave's light; 48: no shared fences under Wine (cpu_fences, look_relay.hpp); 49: DLSS 5; 50: each lamp's own body (lamp_own); 51: the game's sky round the eye; 52: an HDR world (its sunlight and sky dials; NVIDIA's made frames in HDR10's form); 53: DLSS 5's model, its passes, its own skin mask's switch, its amount past 1 on every pixel; 54: the light's parts made at their first use (Generation::sun, bits 1 to 3; XI12_LIGHT_EARLY); 55: the fields nothing read taken out; 56: the plant self-pass (plant_pass), the meters' speed (bounce_speed) and path tracing's sky dial taken out (each was always the same)   // 'LOOK'; the parked ray role's block has its own magic
 enum : LONG { Starting = 0, Ready = 1, Failed = 2, Stopped = 3 };
 constexpr DWORD exit_other_version = 4;   // the helper's exit code when this block is another XIris version's
 constexpr DWORD exit_dll_missing = 6;     // ... when one of its graphics DLLs could not be loaded (main.cpp; xiris-helper.log names it)
@@ -203,14 +203,14 @@ enum : uint32_t { TracedBefore = 1,      // the generation's "before" picture is
                                          // own pixel, scenery with the game's effects over it (look_bounce.hlsl's truth_seen)
                   TracedSurfaces = 4,    // (38) surface shine by the surface: floors whole, walls a quarter, green ground none,
                                          // a dark surface more than a pale one; else every surface of our scenery alike
-                  // Bits 8 to 15 (35): the sky by direction for path tracing's rays, its dial in 255ths (0: one colour).
+                  // (Bits 8 to 15, 35 to 55: the dial on the sky by direction, now always whole.)
                   // Bits 16 to 31 (35): closed-in places as the renderer draws them this frame: the open sky's edge for
                   // bounce_closed in 100 000ths (0: none). There the game's own light stands; only lamps are traced.
                   TracedWaterDepth = 32,  // (47) XIris's own water: the alpha of each pixel's own colour (the generation's paint)
                                           // says how deep under the zone's water our scenery lies there, 0 for dry, as
                                           // the root of its 64th; the water's mirror (Slot::water) lies on it
                   TracedSkyRound = 64,    // (48) the generation's "sky" holds the sky the game drew this frame, every way
-                  TracedSkyShift = 8, TracedClosedShift = 16 };
+                  TracedClosedShift = 16 };
 enum : uint32_t { TracedBounce = 0,      // the dial on light that reaches a pixel by a bounce (bounce light's strength)
                   TracedBounces,         // 1: the first bounce ends in the light meters; 2, 3: that many bounces traced through
                   TracedView,            // a check view of the traced light (TracedViewOff ...), through the grain remover too
@@ -269,8 +269,8 @@ struct alignas(8) Slot {
     // units; `bounce_sun`: the sun's or moon's colour as the game lights with it (its direction is `sun_light`);
     // `bounce_sky`: the light of the open sky (the game's ambient colour, times the sky dial); `bounce_back`: how much of
     // the light a meter's spots get from the meters themselves is passed on (0: one bounce; 1: all further ones);
-    // `bounce_colour`: 0 grey to 1 the full colour of what a ray hit; `bounce_speed`: how far a meter moves toward its
-    // new light each time it is re-lit (0 to 1). `bounce_fill`: the game's own light made ours: how
+    // `bounce_colour`: 0 grey to 1 the full colour of what a ray hit (a meter moves half way toward its new light each
+    // time it is re-lit). `bounce_fill`: the game's own light made ours: how
     // much of each piece's game light (rt::Placement::fill) a closed-in surface the meters see takes as its own (0: none);
     // `bounce_fill_edge`: the share of open sky round such a surface at which it takes none any more.
     // `bounce_view`: BounceViewOff ... Before `body`, as `sun_view`.
@@ -278,7 +278,7 @@ struct alignas(8) Slot {
     float bounce_spacing;
     int32_t bounce_first[bounce_grids][3];
     float bounce_sun[3], bounce_sky[3];
-    float bounce_back, bounce_colour, bounce_speed, bounce_fill, bounce_fill_edge;
+    float bounce_back, bounce_colour, bounce_fill, bounce_fill_edge;
     uint32_t bounce_view;
     // Eyes that adapt to brightness: the helper measures the picture's overall
     // brightness each hand-off, lets a slow "eye" follow it, and scales the result by how far the two differ at the
@@ -308,10 +308,6 @@ struct alignas(8) Slot {
     // spot loses; `ao_radius`: how far a blocker counts, in units; `ao_view`: bit 0 the shading alone (a check), bit 1 characters left out.
     float ao_strength, ao_radius;
     uint32_t ao_view;
-    // With our own sun light and trees casting: how much of a plant's shadow on its OWN cards is left out (0: none, as
-    // before; 1: all). A cut-out's own pixel then passes the cards of the placement it belongs to, toward the sun, the
-    // moon and our lamps (look_sun.hlsl's plant_at).
-    float plant_pass;
     // Light shafts: `shaft_strength` (0: off) and the sun's or moon's colour
     // as the air takes it (`shaft_colour`: the zone's light, faded at the horizon): the air along each view ray glows
     // where the light reaches it, most when looking toward the light.
@@ -495,10 +491,10 @@ static_assert(sizeof(Generation) == 48, "the generation's layout is part of the 
 static_assert(offsetof(Slot, sr) == 304 && offsetof(Slot, sun_strength) == 336 && offsetof(Slot, scene_frame) == 344 &&
               sizeof(Body) == 24 && offsetof(Slot, bodies_pool) == 352 && offsetof(Slot, sun_view) == 364 &&
               offsetof(Slot, sun_turned) == 368 && offsetof(Slot, sun_own) == 372 && offsetof(Slot, bounce) == 376 &&
-              offsetof(Slot, bounce_first) == 384 && offsetof(Slot, bounce_fill) == 456 && offsetof(Slot, bounce_view) == 464 && offsetof(Slot, eye) == 468 &&
-              offsetof(Slot, lamp_count) == 484 && offsetof(Slot, lamp_direct) == 492 && offsetof(Slot, ao_strength) == 500 && offsetof(Slot, shaft_strength) == 516 && offsetof(Slot, bounce_middle) == 532 && offsetof(Slot, right) == 548 && sizeof(Slot::Eye) == 296 &&
-              offsetof(Slot, lamp_kinds) == 844 && offsetof(Slot, edge) == 980 && offsetof(Slot, traced) == 988 && offsetof(Slot, mist) == 1052 && offsetof(Slot, sky_rings) == 1068 && offsetof(Slot, halos) == 1204 && offsetof(Slot, water) == 1212 && offsetof(Slot, nr) == 1544 && offsetof(Slot, nr_colours) == 1568 && offsetof(Slot, lamp_own) == 1600 && offsetof(Slot, hdr_sun) == 2112 && offsetof(Slot, lamp) == 2120 &&
-              sizeof(Lamp) == 32 && offsetof(Slot, body) == 18504 && sizeof(Slot) == 21576,
+              offsetof(Slot, bounce_first) == 384 && offsetof(Slot, bounce_fill) == 452 && offsetof(Slot, bounce_view) == 460 && offsetof(Slot, eye) == 464 &&
+              offsetof(Slot, lamp_count) == 480 && offsetof(Slot, lamp_direct) == 488 && offsetof(Slot, ao_strength) == 496 && offsetof(Slot, shaft_strength) == 508 && offsetof(Slot, bounce_middle) == 524 && offsetof(Slot, right) == 540 && sizeof(Slot::Eye) == 296 &&
+              offsetof(Slot, lamp_kinds) == 836 && offsetof(Slot, edge) == 972 && offsetof(Slot, traced) == 980 && offsetof(Slot, mist) == 1044 && offsetof(Slot, sky_rings) == 1060 && offsetof(Slot, halos) == 1196 && offsetof(Slot, water) == 1204 && offsetof(Slot, nr) == 1536 && offsetof(Slot, nr_colours) == 1560 && offsetof(Slot, lamp_own) == 1592 && offsetof(Slot, hdr_sun) == 2104 && offsetof(Slot, lamp) == 2112 &&
+              sizeof(Lamp) == 32 && offsetof(Slot, body) == 18496 && sizeof(Slot) == 21568,
               "the slot's layout is part of the ABI");
 static_assert(offsetof(Control, sr_state) == 56 && offsetof(Control, link_serial) == 80 && offsetof(Control, generation) == 88 &&
               offsetof(Control, published) == 136, "the control block's layout is part of the ABI");
