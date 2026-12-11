@@ -335,6 +335,7 @@ namespace xi12::native
 	{
 		if (!res || s >= shadow.size())
 			return;
+		colour_known = 0;   // (its pixels from the card, or the visibility test's answer)
 		// The game's visibility test reading its 16 x 16 result: answered from an earlier frame's copy, no wait.
 		// Check 9's record is the answer the game goes on to use (here the earlier frame's result).
 		if (visibility_readback_begin(d, *this, s)) {
@@ -595,6 +596,7 @@ namespace xi12::native
 		{
 			img->dirty[s] = 1;
 			img->any_dirty = img->res != nullptr;
+			img->colour_known = 0;
 #ifdef XI12_SCENE_DEBUG
             if (img->m4_track_texture) ++img->m4_texture_revision;
 #endif
@@ -676,6 +678,7 @@ namespace xi12::native
 		{
 			img.dirty[level] = 1;
 			img.any_dirty = img.res != nullptr;
+			img.colour_known = 0;
 #ifdef XI12_SCENE_DEBUG
             if (img.m4_track_texture) ++img.m4_texture_revision;
 #endif

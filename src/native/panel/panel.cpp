@@ -8,6 +8,7 @@
 #include "panel_rows.hpp"
 #include "../look_settings.hpp"
 #include "xi.hpp"
+#include "file_layout.hpp"
 #include "imgui.h"
 #include "imgui_internal.h"   // (ImGuiWindow: the panel window's hidden frames)
 #include <algorithm>
@@ -296,7 +297,7 @@ void copy_settings(const std::string &name) {
     Saved s;
     if (read_into(character_file(name), s)) use_settings(std::move(s));
 }
-// A settings code from someone else: their look, with this PC's own settings (frame rate, upscaling, VR) kept.
+// A settings code from someone else: their look, with this PC's own settings (frame rate, upscaling, VR, the screen's HDR) kept.
 bool import_code(const std::string &code) {
     const std::string lines = from_code(code);
     if (lines.empty()) return false;
@@ -758,14 +759,14 @@ void copy_row(ULONGLONG now) {
     // A settings code to post online, and one from someone else: through the clipboard.
     ImGui::SameLine();
     if (ImGui::Button((std::string(tr("Share")) + "##xiris_share").c_str())) ImGui::SetClipboardText(to_code(saved, 3).c_str());
-    help(tr("Puts a settings code for your look on the clipboard, to post for others. Frame rate, upscaling, DLSS, frame generation and VR settings are left out."));
+    help(tr("Puts a settings code for your look on the clipboard, to post for others. Frame rate, upscaling, DLSS, frame generation and VR settings are left out, and so are HDR's switch and its two brightness values, which are your screen's."));
     ImGui::SameLine();
     // Import reads the clipboard only when Paste is pressed, keeps only the code's own settings (never other text that was
     // copied), and shows them before anything changes.
     static std::string pasted;
     static bool no_code = false;
     if (ImGui::Button((std::string(tr("Import")) + "##xiris_import").c_str())) pasted.clear(), no_code = false, ImGui::OpenPopup("##xiris_import");
-    help(tr("Takes a settings code someone posted: copy it, press Import, then Paste. Your frame rate, upscaling, DLSS, frame generation and VR settings are kept."));
+    help(tr("Takes a settings code someone posted: copy it, press Import, then Paste. Your frame rate, upscaling, DLSS, frame generation and VR settings are kept, and so are HDR's switch and its two brightness values."));
     footer_end();
     if (ImGui::BeginPopup("##xiris_import")) {
         if (pasted.empty()) {
@@ -951,7 +952,7 @@ void init(HWND w, const std::wstring &dll_folder) {
     CreateDirectoryW(folder.c_str(), nullptr);
     CreateDirectoryW((folder + L"characters").c_str(), nullptr);
     init_i18n(dll_folder);
-    mouse_file_name = dll_folder + L"\\look-command-" + std::to_wstring(GetCurrentProcessId()) + L".txt.mouse";   // (look_settings.cpp's own_file)
+    mouse_file_name = xi12::layout::folder(dll_folder, L"commands") + L"look-command-" + std::to_wstring(GetCurrentProcessId()) + L".txt.mouse";   // (look_settings.cpp's own_file)
     follow_game_mouse();
     xi12::native::look_settings_panel(&command);
     applied = false, next_try = 0;   // a new graphics device starts from the start values: the character's are sent again

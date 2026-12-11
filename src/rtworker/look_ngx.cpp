@@ -22,7 +22,7 @@ void NVSDK_CONV log_line(const char *message, NVSDK_NGX_Logging_Level, NVSDK_NGX
 
 FILE *ngx_log() { return g_log; }
 
-bool Ngx::init(ID3D12Device *dev, const wchar_t *const *folders, unsigned count, FILE *log) {
+bool Ngx::init(ID3D12Device *dev, const wchar_t *const *folders, unsigned count, FILE *log, bool verbose) {
     g_log = log;
     wchar_t data[MAX_PATH] = {};
     if (!GetEnvironmentVariableW(L"LOCALAPPDATA", data, MAX_PATH))
@@ -35,7 +35,7 @@ bool Ngx::init(ID3D12Device *dev, const wchar_t *const *folders, unsigned count,
     info.PathListInfo.Path = folders;
     info.PathListInfo.Length = count;
     info.LoggingInfo.LoggingCallback = &log_line;
-    info.LoggingInfo.MinimumLoggingLevel = NVSDK_NGX_LOGGING_LEVEL_ON;
+    info.LoggingInfo.MinimumLoggingLevel = verbose ? NVSDK_NGX_LOGGING_LEVEL_VERBOSE : NVSDK_NGX_LOGGING_LEVEL_ON;   // (verbose: the probe's, where each feature's file says which model it made)
     NVSDK_NGX_Result r = NVSDK_NGX_D3D12_Init_with_ProjectID(kProject, NVSDK_NGX_ENGINE_TYPE_CUSTOM, "1.0", data, dev, &info,
                                                              NVSDK_NGX_Version_API);
     result_ = unsigned(r);

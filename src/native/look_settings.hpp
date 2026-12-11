@@ -1,5 +1,5 @@
 #pragma once
-// The look's choices, switched live from an Ashita add-on (or look-command.txt beside the renderer in
+// The look's choices, switched live from an Ashita add-on (or look-command.txt in xiris\commands in
 // scripted tests). The master switch `look off` gives today's path whatever the other choices are.
 #include <cstdint>
 #include <functional>
@@ -397,15 +397,26 @@ struct LookOptions {
     // DLSS 5 (NVIDIA's neural rendering in the helper, a trial; flat only): the finished world picture, after the upscaler
     // and before frame generation and the interface, redone by NVIDIA's model. NVIDIA's file for it (nvngx_dlssnr.dll) is
     // in none of its SDKs and XIris does not ship it: a player who has it puts it where nvngx_dlss.dll is.
-    // `dlss5_amount`: how far from our picture toward its own, 0 (ours, and nothing runs) to 2 (past 1: past its own
-    // picture, on all but characters, and only with our own lighting on, which tells them); `dlss5_tone` and
-    // `dlss5_detail`: how far it may change brightness and colour, and fine shading and surface detail, 0 to 1.5 (the
-    // starts are NVIDIA's own in its RTX Remix; past 1 is past NVIDIA's own range); `dlss5_skin`: its detail on skin alone, 0 to 1 (0 at first: above it,
-    // it roughens the game's small painted faces and darkens their eyes); `dlss5_look`: its look, 0 default, 1 natural,
-    // 2 cinematic.
-    uint32_t dlss5 = 0, dlss5_look = 0;
-    float dlss5_amount = 1.f, dlss5_tone = 0.3f, dlss5_detail = 0.7f, dlss5_skin = 0.f;
-    // ... and how its change is mixed onto our picture by the helper's own pass. `dlss5_keep`: our own broad light kept, 0 to
+    // Its own dials run as far as NVIDIA's file takes them, not as far as looks sensible (tried on nvngx_dlssnr.dll
+    // 310.9.16, December 2026): `dlss5_amount`: how far from our picture toward its own, 0 (ours, and nothing runs) to 8
+    // (NVIDIA's own amount stops at 1, so past 1 the helper lays its change on again: past its own picture);
+    // `dlss5_tone`, `dlss5_detail`: how far it may change brightness and colour, and fine shading and surface detail;
+    // `dlss5_skin`: its detail on skin alone, where its own mask finds skin (`dlss5_automask`; without it this does
+    // nothing, in NVIDIA's file itself). Each 0 to look_dlss5_top: NVIDIA's own renderer stops at 1 and its file refuses
+    // no number; at 8 the picture is discoloured but whole, at 16 it is noise. Tone and detail start at 1, the model's
+    // whole change, where the community's DLSS 5 tools start them (NVIDIA's own renderer, RTX Remix, starts them at 0.3
+    // and 0.7: on this game's picture that is a change hard to see). Skin starts at 0, not Remix's 0.5: on this game's
+    // small painted faces its skin detail darkens the eyes and roughens the skin up close, and leaving faces be is what
+    // DLSS 5 tools and games were found to do with old painted games (December 2026).
+    // `dlss5_look`: its look, 0 default, 1 natural, 2 cinematic (its file has these three);
+    // `dlss5_model`: which of its models, 0 NVIDIA's default (with a newer file, its newer model), 1 A (the first),
+    // 2 B (October 2026's), 3 C, 4 D (NVIDIA's own numbers; a model the file does not hold gives its default).
+    // `dlss5_passes`: how many times its model runs, each on the picture the one before made, 1 to 4 (each costs the
+    // whole time and video memory again; one is the start, and what the tools that offer more advise).
+    uint32_t dlss5 = 0, dlss5_look = 0, dlss5_automask = 1, dlss5_model = 0, dlss5_passes = 1;
+    float dlss5_amount = 1.f, dlss5_tone = 1.f, dlss5_detail = 1.f, dlss5_skin = 0.f;
+    // ... and our own mixing of its change onto our picture, by the helper's own pass: tools, off at first (`dlss5_mix`
+    // 0: its picture as NVIDIA made it, and none of the dials below does anything). `dlss5_keep`: our own broad light kept, 0 to
     // 1 (its change of brightness over wide areas is taken back out: our shadows and lamp light stay as we lit them, its
     // fine detail stays too); `dlss5_colors`: its colours, 0 (ours kept, at its brightness) to 1; `dlss5_brighten` and
     // `dlss5_darken`: how far any spot may get brighter or darker, 0 (not at all) to 1 (no limit; look_dlss5_limit);
@@ -413,8 +424,8 @@ struct LookOptions {
     // `dlss5_sky`: the share of its change that characters (told only where our own lighting draws), the game's effects
     // (DLSS's effects mask) and the sky take, 0 to 1; `dlss5_size`: the size its model works at, 0 the picture's, 1 three
     // quarters of it each way, 2 two thirds, 3 a half (faster; its detail softer); `dlss5_compare`: a check, the left half
-    // of the picture without it. Its presets (look_dlss5_preset) set tone, detail and keep together.
-    uint32_t dlss5_lights = 1, dlss5_size = 0, dlss5_compare = 0;
+    // of the picture without it. Its presets (look_dlss5_preset) set the mixing, tone, detail and keep together.
+    uint32_t dlss5_mix = 0, dlss5_lights = 1, dlss5_size = 0, dlss5_compare = 0;
     float dlss5_keep = 0.5f, dlss5_colors = 1.f, dlss5_brighten = 1.f, dlss5_darken = 1.f;
     float dlss5_characters = 1.f, dlss5_effects = 0.5f, dlss5_sky = 0.5f;
     uint32_t view = 0;          // what the window shows: 0 the picture, else a check view (LookView)
@@ -448,6 +459,7 @@ inline bool LookOptions::operator==(const LookOptions &o) const {
         && paint_shade == o.paint_shade && air_fog == o.air_fog && gear_shine == o.gear_shine && traced_dome == o.traced_dome && traced_regen == o.traced_regen && streaks == o.streaks && halos == o.halos
         && vsync == o.vsync && hdr == o.hdr && hdr_white == o.hdr_white && hdr_peak == o.hdr_peak && hdr_sun == o.hdr_sun && hdr_sky == o.hdr_sky && fps_limit == o.fps_limit && fps_background == o.fps_background && cutscene_speed == o.cutscene_speed && framegen == o.framegen && framegen_by == o.framegen_by && dlss5 == o.dlss5 && dlss5_look == o.dlss5_look && dlss5_amount == o.dlss5_amount
         && dlss5_tone == o.dlss5_tone && dlss5_detail == o.dlss5_detail && dlss5_skin == o.dlss5_skin && dlss5_lights == o.dlss5_lights
+        && dlss5_mix == o.dlss5_mix && dlss5_automask == o.dlss5_automask && dlss5_model == o.dlss5_model && dlss5_passes == o.dlss5_passes
         && dlss5_size == o.dlss5_size && dlss5_compare == o.dlss5_compare && dlss5_keep == o.dlss5_keep && dlss5_colors == o.dlss5_colors
         && dlss5_brighten == o.dlss5_brighten && dlss5_darken == o.dlss5_darken && dlss5_characters == o.dlss5_characters
         && dlss5_effects == o.dlss5_effects && dlss5_sky == o.dlss5_sky && game_shadows == o.game_shadows && detail == o.detail && aniso == o.aniso && sun_tilt == o.sun_tilt && sharpen == o.sharpen && cel == o.cel && cel_outline == o.cel_outline && cel_width == o.cel_width && cel_detail == o.cel_detail && cel_fade == o.cel_fade && cel_shade == o.cel_shade && cel_tones == o.cel_tones && night == o.night && bodies_pixel == o.bodies_pixel && dlss_effects == o.dlss_effects && mist == o.mist
@@ -700,9 +712,14 @@ LookOptions look_start();
 // DLSS 5's limits as the helper takes them: the most a spot's brightness may be multiplied (or divided) by, from the
 // setting's 0 (not at all: 1) to 1 (no limit).
 inline float look_dlss5_limit(float setting) { return setting >= 1.f ? 1e6f : 1.f + 3.f * setting * setting; }
-// DLSS 5's presets: 1 faithful (our own light and colours kept: tone 0, our broad light kept whole), 2 balanced (NVIDIA's
-// own starts, half of our broad light kept), 3 strong (tone and detail 0.7, its own light). look_dlss5_preset sets one
+// The top of DLSS 5's own four dials (LookOptions::dlss5_amount and the three after it).
+constexpr float look_dlss5_top = 8.f;
+// DLSS 5's presets. Three with our own mixing on: 1 faithful (our own light and colours kept: tone 0, our broad light
+// kept whole), 2 balanced (NVIDIA's own starts, half of our broad light kept), 3 strong (tone and detail 0.7, its own
+// light). Two with it off, its picture as NVIDIA made it: 4 NVIDIA's own (tone and detail where NVIDIA's own renderer
+// starts them), 5 full (both at 1, where the community's tools start them: the start). look_dlss5_preset sets one
 // (false: no such preset); look_dlss5_preset_of: the one the options match, 0 when none (custom).
+constexpr unsigned LookDlss5Presets = 5, LookDlss5PresetsMixed = 3;
 bool look_dlss5_preset(LookOptions &o, unsigned preset);
 unsigned look_dlss5_preset_of(const LookOptions &o);
 // look_preset_of: the preset the options match, also while the sun is off (what it comes back with), 0 when none (custom).

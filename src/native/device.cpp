@@ -51,7 +51,7 @@
 #include "rt_service.hpp"
 #include "rt_assets.hpp"
 #include "effect_kinds.hpp"   // (which effects give light: effect_lights.inl)
-#include "rt_pack.hpp"   // (rt_texture_colour: an effect texture's mean colour, effect_lights.inl)
+#include "rt_pack.hpp"   // (texture_colour: an effect texture's mean colour, effect_lights.inl)
 #include "effect_light_list.hpp"   // (this frame's light from the game's effects, effect_lights.inl)
 #include "look_sun.hpp"
 #include "sun_bodies.hpp"
@@ -61,6 +61,7 @@
 #include <wrl/client.h>
 #include "../scene/actor_appearance.hpp"
 #include "xi.hpp"
+#include "file_layout.hpp"
 #include <cmath>
 #include <cstring>
 #include <array>
@@ -341,6 +342,8 @@ namespace xi12::native
 		bool init(D3DPRESENT_PARAMETERS8 *pp)
 		{
 			crash_record::install();
+			// What an older version kept beside d3d8.dll goes into the xiris folder, before anything below reads it.
+			layout::carry_over(dll_dir(), [](const char *line) { log("native: files: %s", line); });
 			if (cfg_int("native.shutdown_diagnostics",0)) {
 				const auto dir=cfg("native.shutdown_diagnostics_dir", ".");
 				wchar_t path[MAX_PATH]{};
@@ -406,7 +409,8 @@ namespace xi12::native
 			if (stereo_.producer.configured()) {
                 VrOptions defaults;defaults.level=float(cfg_int("native.vr_level",0)!=0);
                 defaults.follow=float(cfg_int("native.vr_follow",0)!=0);
-                vr_settings_init(dll_dir()+L"\\vr-settings.ini",defaults,dll_dir()+L"\\vr-command.txt");
+                vr_settings_init(layout::folder(dll_dir(),L"settings")+L"vr-settings.ini",defaults,
+                                 layout::folder(dll_dir(),L"commands")+L"vr-command.txt");
                 vr_camera_installed_ = vr_camera_.init();
             }
             {   // The look's choices, live through the add-ons or look-command.txt. The start values are fixed in the code
@@ -414,7 +418,7 @@ namespace xi12::native
                 LookOptions defaults=look_start();
                 look_read_ini(defaults,[](const char *key) { return cfg(key,""); },
                               [](const std::string &line) { log("native: %s",line.c_str()); });
-                look_settings_init(defaults,dll_dir()+L"\\look-command.txt");
+                look_settings_init(defaults,layout::folder(dll_dir(),L"commands")+L"look-command.txt");
                 log("native: look: %s",look_describe(defaults).c_str());
                 xi12::panel::init(r_.hwnd,dll_dir());   // the settings panel (panel/panel.cpp), drawn at Present (draw_panel)
             }
@@ -1597,7 +1601,7 @@ namespace xi12::native
         }
 #endif
         void begin_scene_actor_snapshot(const ZoneLight &light) {
-            if (scenery_) scenery_->registry.invisible_body = invisible_body_enabled();
+            if (scenery_) { scenery_->registry.invisible_body = invisible_body_enabled(); scenery_->registry.water_wanted = look_used_.water != 0; }
             if (scenery_ && scenery_->registry.schedule_actor_pose && scenery_->snapshot_frame != r_.frame) {
                 auto &registry = scenery_->registry;
                 registry.actor_eye_consumer = stereo_.mode != 0;
@@ -1649,7 +1653,7 @@ namespace xi12::native
                 for(const auto &[key,object]:s.registry.actor_objects) {
                     const auto &o=*object;
                     if(!o.actor)continue;
-                    fprintf(f,"%s{\"id\":%u,\"alpha\":%u,\"head_alpha\":%u,\"head_current\":%s}",first?"":",",o.entity_id,unsigned(owned_actor_alpha(o.actor)),unsigned(o.view_fade.alpha),(o.view_fade.ready && o.view_fade.frame==r_.frame)?"true":"false");
+                    fprintf(f,"%s{\"id\":%u,\"alpha\":%u,\"head_alpha\":%u,\"head_current\":%s}",first?"":",",o.entity_id,unsigned(owned_actor_alpha(o.actor)),unsigned(o.view_fade->alpha),(o.view_fade->ready && o.view_fade->frame==r_.frame)?"true":"false");
                     first=false;
                 }
                 fprintf(f,"]}");fclose(f);
@@ -2603,7 +2607,7 @@ namespace xi12::native
 		}
 		void prepare_owned_snapshot(const ZoneLight &light) {
 			auto &s=*scenery_; if(!s.enabled) return;
-            s.registry.invisible_body = invisible_body_enabled();
+            s.registry.invisible_body = invisible_body_enabled(); s.registry.water_wanted = look_used_.water != 0;   // (the zone's water map: only while Water (Trial) reads it)
             if(s.material_frame!=r_.frame) {
                 D3D12_SAMPLER_DESC samplers[2]; sampler_desc(0,samplers[0]); sampler_desc(1,samplers[1]);
                 s.color.material_state(samplers);s.material_frame=r_.frame;
@@ -2927,6 +2931,7 @@ namespace xi12::native
 				}
 			}
 			if (di->res) { di->dirty[ds] = 1; di->any_dirty = true; }
+			di->colour_known = 0;
 			return true;
 		}
 
@@ -3152,6 +3157,7 @@ namespace xi12::native
 				uint8_t *dpp = di->shadow[ds].data() + SIZE_T(dp.y / bw + y) * dpitch + SIZE_T(dp.x / bw) * fi.bytes;
 				memcpy(dpp, sp, bytes);
 			}
+			di->colour_known = 0;
 			if (di->res)
 			{
 				di->dirty[ds] = 1;
@@ -3179,6 +3185,7 @@ namespace xi12::native
 					di->dirty[di->sub(f, l)] = 1;
 				}
 			di->any_dirty = di->res != nullptr;
+			di->colour_known = 0;
 #ifdef XI12_SCENE_DEBUG
             if (di->m4_track_texture) ++di->m4_texture_revision;
 #endif

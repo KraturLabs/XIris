@@ -29,7 +29,7 @@ saved per character (`settings.txt`, in the same folder).
 
 Updating from 1.0.x, where the add-ons drew the panel: the settings they saved (Ashita's `config\addons\xiris`,
 Windower's `addons\xiris\data`) come over by themselves the first time the new add-on loads; nothing already in
-`xiris\settings` is replaced. With neither add-on, `panel` lines in `look-command.txt` reach the panel too (`panel`,
+`xiris\settings` is replaced. With neither add-on, `panel` lines in `xiris\commands\look-command.txt` reach the panel too (`panel`,
 `panel sun`, `panel character <name>`).
 
 ## Lighting and quality presets

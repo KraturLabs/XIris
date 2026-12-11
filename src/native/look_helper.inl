@@ -2153,7 +2153,9 @@ void helper_frame_end(const LookOptions &want) {
     const uint32_t key=traced_key | (want.view==ViewBetween || framegen_on(want) ? look::GenerationBetween |
         (made-1)<<look::GenerationBetweenShift | (want.framegen_by==UpscalerFsr ? look::GenerationBetweenFsr : 0u) : 0u) |
         (hdr_world ? look::GenerationHdr : 0u) |
-        (dlss5_on(want) ? look::GenerationNr | (want.dlss5_size&3u)<<look::GenerationNrSizeShift : 0u);   // (DLSS 5 is made with the pictures too, at its size)
+        (dlss5_on(want) ? look::GenerationNr | (want.dlss5_size&3u)<<look::GenerationNrSizeShift |
+            (want.dlss5_model<<look::GenerationNrModelShift&look::GenerationNrModel) |
+            ((std::clamp(want.dlss5_passes,1u,4u)-1u)<<look::GenerationNrPassesShift) : 0u);   // (DLSS 5 is made with the pictures too, at its size, with its model and passes)
     if (helper_tex_.generation && helper_size_[0]==w && helper_size_[1]==h && helper_result_[0]==rw && helper_result_[1]==rh &&
         helper_sr_mode_==mode && helper_format_==d.Format && !helper_sr_retry_ && helper_sr_published_==helper_sr_armed_ &&
         helper_traced_key_==key && helper_upscaler_==want.upscaler) return;
@@ -2571,14 +2573,17 @@ void helper_round_trip() {
         slot.between=(look_used_.view==ViewBetween || (presenter_.running() && !look_used_.view)) && helper_tex_.between ? made : 0u;
         framegen_count_=slot.between;
         // DLSS 5 (a trial): on the finished picture where its feature was made with these pictures, never under a check
-        // view; at amount 0 nothing runs (our picture as it is).
+        // view; at amount 0 nothing runs (our picture as it is). Our own mixing off (the start): every dial of it at the
+        // value that holds nothing back, so the helper's pass gives NVIDIA's picture as it is.
         slot.nr=dlss5_on(look_used_) && look_used_.dlss5_amount>0 && !look_used_.view && (helper_traced_key_&look::GenerationNr) ? 1u : 0u;
         slot.nr_amount=look_used_.dlss5_amount; slot.nr_tone=look_used_.dlss5_tone; slot.nr_detail=look_used_.dlss5_detail;
         slot.nr_skin=look_used_.dlss5_skin; slot.nr_look=look_used_.dlss5_look;
-        slot.nr_colours=look_used_.dlss5_colors; slot.nr_keep=look_used_.dlss5_keep;
-        slot.nr_brighten=look_dlss5_limit(look_used_.dlss5_brighten); slot.nr_darken=look_dlss5_limit(look_used_.dlss5_darken);
-        slot.nr_characters=look_used_.dlss5_characters; slot.nr_effects=look_used_.dlss5_effects; slot.nr_sky=look_used_.dlss5_sky;
-        slot.nr_flags=(look_used_.dlss5_lights ? 1u : 0u) | (look_used_.dlss5_compare ? 2u : 0u);
+        const bool nr_mix=look_used_.dlss5_mix!=0;
+        slot.nr_colours=nr_mix ? look_used_.dlss5_colors : 1.f; slot.nr_keep=nr_mix ? look_used_.dlss5_keep : 0.f;
+        slot.nr_brighten=look_dlss5_limit(nr_mix ? look_used_.dlss5_brighten : 1.f); slot.nr_darken=look_dlss5_limit(nr_mix ? look_used_.dlss5_darken : 1.f);
+        slot.nr_characters=nr_mix ? look_used_.dlss5_characters : 1.f; slot.nr_effects=nr_mix ? look_used_.dlss5_effects : 1.f;
+        slot.nr_sky=nr_mix ? look_used_.dlss5_sky : 1.f;
+        slot.nr_flags=(nr_mix && look_used_.dlss5_lights ? 1u : 0u) | (look_used_.dlss5_compare ? 2u : 0u) | (look_used_.dlss5_automask ? 0u : 4u);
         if (slot.sun && look_used_.sun_characters) look_bodies_frame(slot),effect_lights_own(slot);   // this frame's bodies cast too (an effect's light passes its own)
         else sun_body_pool_.idle(r_.frame);   // none cast: what was kept for kSunBodyKeepFrames goes
         if (look_used_.sun && sun_light_frame_==r_.frame) {   // (otherwise look_sun_frame said why)
@@ -2621,11 +2626,12 @@ void framegen_control() {
         framegen_failed_=false;
         if (reflex_on_) { reflex_on_=false; log("native: frame generation: Reflex's low latency off (%d)",nvidia_low_latency(r_.dev,false)); }
         if (presenter_.running()) {
-            log("native: frame generation off after %llu frames shown, %llu of them made, %llu made frames skipped (the screen behind), %llu withheld (NVIDIA's word);"
-                " the interface over made frames from its layers %llu times (%llu draws into them), from the difference %llu times;"
+            log("native: frame generation off after %llu frames shown, %llu of them made, %llu made frames skipped (the screen behind), %llu withheld (NVIDIA's word),"
+                " %llu presents failed; the interface over made frames from its layers %llu times (%llu draws into them), from the difference %llu times;"
                 " names moved with their places %llu times",
                 static_cast<unsigned long long>(presenter_.shown()+presenter_.made_shown()),
                 static_cast<unsigned long long>(presenter_.made_shown()),static_cast<unsigned long long>(presenter_.skipped()),static_cast<unsigned long long>(presenter_.withheld()),
+                static_cast<unsigned long long>(presenter_.failed()),
                 static_cast<unsigned long long>(framegen_layer_frames_),static_cast<unsigned long long>(framegen_layer_draws_),
                 static_cast<unsigned long long>(framegen_mask_frames_),static_cast<unsigned long long>(framegen_names_moved_));
             presenter_.stop();
@@ -2639,6 +2645,7 @@ void framegen_control() {
     if (!presenter_.running() && !framegen_failed_) {
         if (presenter_.start(r_)) {
             log("native: frame generation on: the screen on its own queue and thread"); framegen_logged_=r_.frame; framegen_vrr_next_=0;
+            framegen_failed_logged_=0;
             // Reflex's low latency with it, as NVIDIA asks of frame generation (made frames add a frame of delay; this takes
             // back what the queue of real frames adds). Then NVIDIA's own pacing aids, for the log (status 0 is NVIDIA's OK;
             // -1000 not reached): flip metering (the driver spacing a batch of frames itself) and Reflex as the driver has it.
@@ -2661,6 +2668,10 @@ void framegen_control() {
         }
         if (first) framegen_vrr_reflex_=reflex_on_;
         framegen_vrr_next_=r_.frame+600;
+        if (presenter_.failed()!=framegen_failed_logged_) {   // (on change, at most every 600 frames: a lost device fails each one)
+            framegen_failed_logged_=presenter_.failed();
+            log("native: frame generation: %llu presents failed since it started",static_cast<unsigned long long>(framegen_failed_logged_));
+        }
         const ScreenVrr v=screen_vrr(r_.hwnd);
         presenter_.set_vblank(v.follows==0);
         if (first || v.follows!=framegen_vrr_.follows || v.bits!=framegen_vrr_.bits)
@@ -2672,6 +2683,7 @@ void framegen_control() {
 }
 ScreenVrr framegen_vrr_{};
 uint64_t framegen_vrr_next_=0;   // the frame of the next look at the screen
+uint64_t framegen_failed_logged_=0;   // the presenter's failed presents last logged
 bool framegen_vrr_reflex_=false;
 // Frame generation's names: this frame's names (their places and rectangles, look_frame.inl) with each one's step from
 // where its place stood last frame to where it stands now, in window pixels (last frame's minus this frame's), through the
@@ -2957,12 +2969,10 @@ const char *dlss5_why() const {
     return *dlss5_blocked() ? dlss5_blocked() : dlss5_refused_ ?
         "NVIDIA's DLSS 5 would not start on this graphics card (NVIDIA's file runs on the RTX 50 series)" : "";
 }
-// On: asked for, not in the headset, nothing in its way, and a character has been in the world this session (it is not
-// started at the title screen: another renderer saw a card drop out there).
-mutable bool dlss5_world_=false;
+// On: asked for, not in the headset (each eye would need a DLSS 5 of its own, with its own pictures: not built), and
+// nothing in its way. From the first picture, the title screen included, as DLSS itself is.
 bool dlss5_on(const LookOptions &want) const {
-    if (!dlss5_world_) dlss5_world_=environment_installed_ && environment_.light() && environment_.light()->player;
-    return want.dlss5 && dlss5_world_ && !(stereo_.mode || stereo_.producer.configured()) && !*dlss5_why();
+    return want.dlss5 && !(stereo_.mode || stereo_.producer.configured()) && !*dlss5_why();
 }
 // NVIDIA's part of the helper as this look wants it: DLSS (Ray Reconstruction comes with it), its frame generation,
 // DLSS 5. For the start note: a wrong yes costs an unseen start of it at the title screen, a wrong no the 2 s at login.
@@ -3182,12 +3192,12 @@ std::string look_values_state(const LookOptions &want) const {
              "state_framegen_vrr=%d\nstate_framegen_by=%s\nstate_framegen_available=%s\nstate_framegen_why=%s\n",framegen,
              framegen_failed_ ? 0u : between_code,framegen_made_frame_,fsr_fg ? 1u : link.between_most(),
              presenter_.running() ? framegen_vrr_.follows : -1,fsr_fg ? "fsr" : "dlss",fg_available,fg_why);
-    // DLSS 5 (a trial): on (made, its last evaluate taken), stalled (made, NVIDIA refused the last evaluate), making, waiting
-    // (no character in the world yet this session), failed, off; whether it can run here (no, with why; yes once made).
+    // DLSS 5 (a trial): on (made, its last evaluate taken), stalled (made, NVIDIA refused the last evaluate), making,
+    // failed, off; whether it can run here (no, with why; yes once made).
     long nr=look::PartOff; unsigned nr_code=0;
     link.nr_status(nr,nr_code);
     const char *nr_why=dlss5_why();
-    const char *dlss5=!want.dlss5 || headset ? "off" : *nr_why ? "failed" : !dlss5_on(want) ? "waiting" : nr==look::PartReady ? "on" :
+    const char *dlss5=!want.dlss5 || headset ? "off" : *nr_why ? "failed" : nr==look::PartReady ? "on" :
         nr==look::PartStalled ? "stalled" : "making";
     char nr_text[420];
     snprintf(nr_text,sizeof nr_text,"state_dlss5=%s\nstate_dlss5_code=0x%08X\nstate_dlss5_available=%s\nstate_dlss5_why=%s\n",dlss5,nr_code,
@@ -3530,7 +3540,7 @@ bool look_sun_frame(const SceneRegistry &scene,const DirectX::XMFLOAT3 &eye,cons
         if (look_used_.sun_bounce && sun_assets_)   // bounce light: what it is doing, its light, the surface colours it bounces off
         {
             log("native: bounce light: %s; the sun or moon (%.3f %.3f %.3f), the sky (%.3f %.3f %.3f); the finest grid's first cell "
-                "(%d %d %d) at %.2f units; %u surface textures averaged in this zone, %u of them black, %u mid grey",bounce_why_,
+                "(%d %d %d) at %.2f units; %u surfaces sent with their texture's colour in this zone, %u of them black, %u mid grey",bounce_why_,
                 bounce_sun_[0],bounce_sun_[1],bounce_sun_[2],bounce_sky_[0],bounce_sky_[1],bounce_sky_[2],bounce_first_[0][0],
                 bounce_first_[0][1],bounce_first_[0][2],bounce_spacing_,sun_assets_->colour_stats()[0],sun_assets_->colour_stats()[1],
                 sun_assets_->colour_stats()[2]);
