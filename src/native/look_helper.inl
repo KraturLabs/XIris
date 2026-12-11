@@ -267,7 +267,7 @@ uint64_t sun_light_frame_=UINT64_MAX;
 // The zone's sun or moon as we shade and trace with it this frame (look_shape_sun; with our own light, where the game's
 // arc gives the light): its colour times sun_fade_ (the horizon fade; with GI, times the share that is no cave's,
 // 1-cave_share_), toward sun_ray_ (the game's direction, or
-// the crawl's try-outs'; sun_ray_view_ in the world view's space, sun_ray_shaped_ when it is not the game's).
+// the shaped path's: look_shape_sun; sun_ray_view_ in the world view's space, sun_ray_shaped_ when it is not the game's).
 // sun_light_ and its colour stay the game's: a character's copy of the sun is recognised against them.
 float sun_fade_=1.f,sun_ray_[3]{},sun_ray_view_[3]{};
 // Darker nights (look_settings.hpp's night): this frame's factors on the outdoor ambient light and on the sun's or moon's
@@ -275,14 +275,11 @@ float sun_fade_=1.f,sun_ray_[3]{},sun_ray_view_[3]{};
 float night_ambient_=1.f,night_moon_=1.f; int night_clock_=-1;
 bool sun_ray_shaped_=false;
 uint32_t sun_shape_serial_=0;    // counts every change of the three, for the constants built from them
-// The try-out "waiting while you stand still": the light's place along its path as we use it (degrees: 0 and 180 at the
-// horizons, 90 overhead; below 0: none yet), and the camera it was last moved for.
-float sun_held_=-1.f;
-uint64_t sun_held_frame_=0,sun_held_epoch_=0;
-// The game's light along its path last frame (below 0: none), and whether it is in the hand-over's swing.
+// The game's light along its path last frame (degrees: 0 and 180 at the horizons, 90 overhead; below 0: none), the frame
+// and zone it was shaped in, and whether it is in the hand-over's swing.
 float sun_along_=-1.f;
+uint64_t sun_along_frame_=0,sun_along_epoch_=0;
 bool sun_swinging_=false;
-float sun_held_eye_[3]{},sun_held_forward_[3]{};
 // A weather blend between the sun and a cave's light (the game steps its light's direction through it, about half a
 // degree at a time): the sun's last way and fade before it, kept for the zone, are traced through a blend and fade with it;
 // toward the sun it goes out and comes back only when the blend ends. sun_up_: how much of the sun is shown, moving at
@@ -2228,7 +2225,7 @@ void helper_frame_end(const LookOptions &want) {
 void helper_slot_light(look::Slot &slot) {
     if (slot.sun_own && look_used_.view==ViewSunOnly) slot.sun_view=2;
     if (slot.sun_own && look_used_.view==ViewNoSun) slot.sun_view=3;
-    memcpy(slot.sun_light,sun_ray_,sizeof slot.sun_light);   // (the game's direction unless the crawl's try-outs shape it)
+    memcpy(slot.sun_light,sun_ray_,sizeof slot.sun_light);   // (the game's direction unless look_shape_sun shapes it)
     slot.sun_jitter[0]=jitter_now_[0]; slot.sun_jitter[1]=jitter_now_[1];
     slot.depth_step=world_depth_ && (world_depth_->format==D3DFMT_D16 || world_depth_->format==D3DFMT_D16_LOCKABLE) ? 1.f/65535 : 1.f/16777216;
     slot.scene_frame=sun_scene_frame_;
@@ -3212,7 +3209,7 @@ std::string sun_smooth_state(const LookOptions &want) const {
 // a weather blend toward a cave's light (1) or toward the sun (2), or the sun by the game's marker with its light not on the
 // arc (3: after a blend turned back quickly the game keeps the fixed light's way for a while), see sun_kept_ray_. Shaped
 // only on the game's arc (its z exactly 0) and above the horizon; otherwise the game's.
-void look_shape_sun(const D3DVECTOR &d,bool own,const DirectX::XMFLOAT3 &eye,uint64_t epoch,float keep,int blend) {
+void look_shape_sun(const D3DVECTOR &d,bool own,uint64_t epoch,float keep,int blend) {
     float fade=1.f,ray[3]{d.x,d.y,d.z};
     bool shaped=false;
     const float length=sqrtf(d.x*d.x+d.y*d.y);
@@ -3234,14 +3231,14 @@ void look_shape_sun(const D3DVECTOR &d,bool own,const DirectX::XMFLOAT3 &eye,uin
     if (blend) {   // (toward the sun it is sun_up_ that takes it out)
         if (sun_kept_) { memcpy(ray,sun_kept_ray_,sizeof ray); fade=sun_kept_fade_; shaped=true; }
         else fade=0.f;
-        sun_held_=-1.f; sun_along_=-1.f; sun_swinging_=false;
+        sun_along_=-1.f; sun_swinging_=false;
     } else if (own && d.z==0.f && length>0 && d.y>=0) {
         constexpr float degrees=57.2957795f;
         const float along=atan2f(d.y,d.x)*degrees,height=90.f-fabsf(along-90.f);
         // The hand-over: the game swings its light over the top to the other horizon in most of a second, and brings
         // the new light's colour up before the swing has ended. A turn of more than 0.1 degrees in one frame is that
         // swing (the light creeps under 0.01 a frame; the stepped clock's whole catch-up is 0.09), until it has settled.
-        const bool follows=sun_along_>=0 && sun_held_epoch_==epoch && r_.frame-sun_held_frame_<=30;
+        const bool follows=sun_along_>=0 && sun_along_epoch_==epoch && r_.frame-sun_along_frame_<=30;
         const float turn=follows ? fabsf(along-sun_along_) : 0.f;
         // A sped-up day (sun_run) turns the light up to 24 degrees a second, more than 0.1 a frame: there a swing is a
         // turn faster than 90 degrees a second (the hand-over's is about 180), settled under 45.
@@ -3255,36 +3252,16 @@ void look_shape_sun(const D3DVECTOR &d,bool own,const DirectX::XMFLOAT3 &eye,uin
             const float t=(std::min)(1.f,height/look_used_.sun_horizon_height);
             fade=swinging ? 0.f : t*t*(3.f-2.f*t);   // (and none of a light that is still swinging)
         }
-        float use=along;
-        const float forward[3]{v._13,v._23,v._33},now[3]{eye.x,eye.y,eye.z};
-        if (look_used_.sun_hold) {
-            // It moves only as the camera does: 0.15 degrees for each degree the view turns and 0.1 for each unit it
-            // travels; never more than 10 degrees behind (from there it follows at the game's speed). A new zone, a
-            // pause or a jump of the game's light (the hand-over, a set clock) starts it at the game's.
-            float turned=0,moved=0;
-            for (int i=0;i<3;++i) {
-                turned+=(forward[i]-sun_held_forward_[i])*(forward[i]-sun_held_forward_[i]);
-                moved+=(now[i]-sun_held_eye_[i])*(now[i]-sun_held_eye_[i]);
-            }
-            turned=sqrtf(turned)*degrees; moved=sqrtf(moved);
-            if (sun_held_<0 || sun_held_epoch_!=epoch || r_.frame-sun_held_frame_>30 || fabsf(along-sun_held_)>12.f) sun_held_=along;
-            else {
-                float gap=along-sun_held_;
-                if (fabsf(gap)>10.f) { sun_held_=along-copysignf(10.f,gap); gap=along-sun_held_; }
-                sun_held_+=copysignf((std::min)(fabsf(gap),turned*0.15f+moved*0.1f),gap);
-            }
-            use=sun_held_;
-        } else sun_held_=-1.f;
-        memcpy(sun_held_forward_,forward,sizeof forward); memcpy(sun_held_eye_,now,sizeof now);
-        sun_held_frame_=r_.frame; sun_held_epoch_=epoch;
-        use=90.f+(use-90.f)*look_used_.sun_path;
-        if (90.f-fabsf(use-90.f)<look_used_.sun_lowest) use=use<90.f ? look_used_.sun_lowest : 180.f-look_used_.sun_lowest;
+        sun_along_frame_=r_.frame; sun_along_epoch_=epoch;
+        // The path squeezed toward overhead (90 % of the game's swing) and the light never under 20 degrees high.
+        float use=90.f+(along-90.f)*0.9f;
+        if (90.f-fabsf(use-90.f)<20.f) use=use<90.f ? 20.f : 180.f-20.f;
         if (use!=along) { ray[0]=cosf(use/degrees)*length; ray[1]=sinf(use/degrees)*length; shaped=true; }
         if (look_used_.sun_tilt!=0.f) {   // the path turned toward the south (-z): the light travels north as it comes down
             const float tilt=look_used_.sun_tilt/degrees,down=ray[1];
             ray[1]=down*cosf(tilt); ray[2]=down*sinf(tilt); shaped=true;
         }
-    } else { sun_held_=-1.f; sun_along_=-1.f; sun_swinging_=false; }
+    } else { sun_along_=-1.f; sun_swinging_=false; }
     if (!blend && cave_share_<=0.f) { memcpy(sun_kept_ray_,ray,sizeof ray); sun_kept_fade_=fade; sun_kept_=true; sun_kept_arc_=d.z==0.f; }
     fade*=(std::min)(sun_up_,keep);   // (the lesser: as the cave's light hands over, the sun comes up as fast as it goes)
     if (fade!=sun_fade_ || shaped!=sun_ray_shaped_ || memcmp(ray,sun_ray_,sizeof ray)) ++sun_shape_serial_;
@@ -3434,7 +3411,7 @@ bool look_sun_frame(const SceneRegistry &scene,const DirectX::XMFLOAT3 &eye,cons
     sun_layer_darkness_=own_state==SunOwnOn ? look_used_.sun_darkness : 0.f;
     // (a blend still under way: toward the cave 1, toward the sun 2; 3: the sun by the marker, its light off the arc)
     const int blend=turning && kind.weight<1.f ? kind.to ? 1 : 2 : marked && kind.fixed<=0.f && !arc ? 3 : 0;
-    look_shape_sun(d,own_state==SunOwnOn,eye,scene.epoch,look_used_.bounce_ours ? 1.f-cave_share_ : 1.f,blend);
+    look_shape_sun(d,own_state==SunOwnOn,scene.epoch,look_used_.bounce_ours ? 1.f-cave_share_ : 1.f,blend);
     {   // darker nights: outdoors (the game's word, or the zone's light on the arc), with our own light; lamps keep theirs
         const auto &arc=environment_.celestial_frame();
         if (arc.calls && arc.used>=0) night_clock_=arc.used;

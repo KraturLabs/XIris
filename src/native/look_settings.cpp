@@ -177,7 +177,7 @@ LookOptions look_start() {
     o.rock_soft = 0.1f;
     o.sun_soft = 1, o.sun_size = 0.65f;
     o.sun_horizon = 1, o.sun_horizon_height = 20.f;
-    o.sun_path = 0.9f, o.sun_lowest = 20.f, o.sun_tilt = 15.f, o.night = 0.5f;
+    o.sun_tilt = 15.f, o.night = 0.5f;
     o.sun_darkness = 0.3f, o.sun_characters_shade = 0.2f;
     o.sun_bounce = 1;
     o.bounce_strength = 0.75f, o.bounce_colour = 0.75f, o.bounce_floor = 0.35f, o.bounce_lamp_strength = 1.5f;
@@ -211,7 +211,7 @@ void look_read_ini(LookOptions &o, const std::function<std::string(const char *k
         {"native.rt_sun_rock", "round", "flat", &LookOptions::sun_rock},
         {"native.rt_sun_soft", "off", "on", &LookOptions::sun_soft},
         {"native.rt_sun_maps", "off", "on", &LookOptions::sun_maps},
-        {"native.rt_sun_horizon", "off", "on", &LookOptions::sun_horizon}, {"native.rt_sun_hold", "off", "on", &LookOptions::sun_hold},
+        {"native.rt_sun_horizon", "off", "on", &LookOptions::sun_horizon},
         {"native.rt_sun_smooth", "off", "on", &LookOptions::sun_smooth}, {"native.rt_bounce", "off", "on", &LookOptions::sun_bounce},
         {"native.rt_bounce_caves", "off", "on", &LookOptions::bounce_caves},
         {"native.rt_bounce_ours", "off", "on", &LookOptions::bounce_ours}, {"native.rt_lamps", "off", "on", &LookOptions::lamps_own},
@@ -246,12 +246,12 @@ void look_read_ini(LookOptions &o, const std::function<std::string(const char *k
         {"native.rt_sun_strength", 0, 1, &LookOptions::sun_strength},
         {"native.rt_sun_size", 0.1f, 2, &LookOptions::sun_size}, {"native.vr_edge", 0, 60, &LookOptions::vr_edge},
         {"native.rt_sun_rocksoft", 0, 1, &LookOptions::rock_soft},
-        {"native.rt_sun_horizon_height", 2, 30, &LookOptions::sun_horizon_height}, {"native.rt_sun_path", 0.3f, 1, &LookOptions::sun_path},
+        {"native.rt_sun_horizon_height", 2, 30, &LookOptions::sun_horizon_height},
         {"native.rt_sun_tilt", -45, 45, &LookOptions::sun_tilt}, {"native.night", 0, 1, &LookOptions::night}, {"native.mist", 0, 1, &LookOptions::mist}, {"native.sharpen", 0, 1, &LookOptions::sharpen}, {"native.hdr_white", 0, 480, &LookOptions::hdr_white}, {"native.hdr_peak", 0, 10000, &LookOptions::hdr_peak}, {"native.hdr_sun", 1, 3, &LookOptions::hdr_sun}, {"native.hdr_sky", 1, 3, &LookOptions::hdr_sky},
         {"native.cel_outline", 0, 1, &LookOptions::cel_outline}, {"native.cel_width", 0.5f, 4, &LookOptions::cel_width},
         {"native.cel_detail", 0, 1, &LookOptions::cel_detail}, {"native.cel_fade", 0, 200, &LookOptions::cel_fade},
         {"native.cel_shade", 0, 1, &LookOptions::cel_shade}, {"native.cel_tones", 2, 8, &LookOptions::cel_tones},
-        {"native.rt_sun_lowest", 0, 40, &LookOptions::sun_lowest}, {"native.rt_sun_darkness", -1, 1, &LookOptions::sun_darkness},
+        {"native.rt_sun_darkness", -1, 1, &LookOptions::sun_darkness},
         {"native.rt_sun_characters_shade", 0, 1, &LookOptions::sun_characters_shade},
         {"native.rt_paint_shade", 0, 1, &LookOptions::paint_shade}, {"native.air_fog", 0, 1, &LookOptions::air_fog},
         {"native.rt_streaks", 0, 1, &LookOptions::streaks}, {"native.rt_halos", 0, 1, &LookOptions::halos},
@@ -625,14 +625,8 @@ bool look_apply_command(LookOptions &o, const char *line, bool rays) {
         ok = flag(count, "off", "on", next.sun_horizon);
     } else if (n == 3 && is(verb, "sun") && is(word, "fadeheight")) {   // ... below this many degrees
         ok = number(count, 2, 30, next.sun_horizon_height);
-    } else if (n == 3 && is(verb, "sun") && is(word, "path")) {   // the crawl's try-outs: the path squeezed toward overhead
-        ok = number(count, 0.3f, 1, next.sun_path);
-    } else if (n == 3 && is(verb, "sun") && is(word, "lowest")) {   // ... the light never lower than this
-        ok = number(count, 0, 40, next.sun_lowest);
     } else if (n == 3 && is(verb, "sun") && is(word, "tilt")) {   // the path turned toward the south
         ok = number(count, -45, 45, next.sun_tilt);
-    } else if (n == 3 && is(verb, "sun") && is(word, "hold")) {   // ... waiting while the camera is still
-        ok = flag(count, "off", "on", next.sun_hold);
     } else if (n == 3 && is(verb, "sun") && is(word, "bounce")) {   // with it: bounce light from the light meters
         ok = flag(count, "off", "on", next.sun_bounce);
     } else if (n == 3 && is(verb, "bounce")) {   // its dials
@@ -772,11 +766,6 @@ std::string look_describe(const LookOptions &o) {
                 snprintf(text, sizeof text, ", their shadows soft (lamps %.2f units wide)", o.lamp_size);
                 s += text;
             }
-        }
-        if (o.sun_path < 1.f || o.sun_lowest > 0.f || o.sun_hold) {
-            snprintf(text, sizeof text, ", the shadow crawl's try-outs (path %.0f %%, never lower than %.0f degrees, %s)", 100 * o.sun_path,
-                     o.sun_lowest, o.sun_hold ? "waiting while you stand still" : "not waiting");
-            s += text;
         }
         if (o.night > 0.f) {
             snprintf(text, sizeof text, ", darker nights outdoors (%.0f %%)", 100 * o.night);
@@ -1060,14 +1049,14 @@ std::string look_values(const LookOptions &o) {
              "bounce_sky=%.3f\nbounce_back=%.3f\nbounce_colour=%.3f\nbounce_floor=%.3f\neyes=%u\neyes_strength=%.3f\neyes_speed=%.3f\nsun_darkness=%.3f\nsun_characters_shade=%.3f\n"
              "sun_tuning=%u\nview=%u\ngame_light=%u\nscenery_paint=%u\ncharacters_ambient=%u\nvsync=%u\ngameshadows=%u\n"
              "detail=%u\naniso=%u\nsharpen=%.3f\n"
-             "sun_horizon=%u\nsun_horizon_height=%.3f\nsun_path=%.3f\nsun_lowest=%.3f\nsun_hold=%u\nsun_tilt=%.3f\nnight=%.3f\nmist=%.3f\nbounce_lamp_strength=%.3f\nlamps_own=%u\nlamp_strength=%.3f\nlamp_reach=%.3f\nbounce_caves=%u\nlamp_size=%.3f\nao=%u\nao_strength=%.3f\nao_radius=%.3f\nao_view=%u\ndlss_effects=%u\nshafts=%u\nshaft_strength=%.3f\nglows=%u\nglows_still=%u\nlamp_halos=%u\nrock_soft=%.3f\nlamps_balls=%u\nlamps_all=%u\nlamps_plants=%u\nlamps_crystals=%u\nlamps_windows=%u\nlamps_body=%u\nlamps_enclosed=%u\nbounce_ours=%u\ncave_light=%.3f\nvr_dlss=%u\nvr_edge=%.3f\nmin_light=%.3f\nglow_light=%.3f\n",
+             "sun_horizon=%u\nsun_horizon_height=%.3f\nsun_tilt=%.3f\nnight=%.3f\nmist=%.3f\nbounce_lamp_strength=%.3f\nlamps_own=%u\nlamp_strength=%.3f\nlamp_reach=%.3f\nbounce_caves=%u\nlamp_size=%.3f\nao=%u\nao_strength=%.3f\nao_radius=%.3f\nao_view=%u\ndlss_effects=%u\nshafts=%u\nshaft_strength=%.3f\nglows=%u\nglows_still=%u\nlamp_halos=%u\nrock_soft=%.3f\nlamps_balls=%u\nlamps_all=%u\nlamps_plants=%u\nlamps_crystals=%u\nlamps_windows=%u\nlamps_body=%u\nlamps_enclosed=%u\nbounce_ours=%u\ncave_light=%.3f\nvr_dlss=%u\nvr_edge=%.3f\nmin_light=%.3f\nglow_light=%.3f\n",
              o.look, o.world, o.resize, o.names_after, o.dlss, o.sun, o.sun_strength, o.sun_smooth,
              o.sun_own, o.sun_rock, o.sun_soft, o.sun_size, o.sun_bounce, o.bounce_strength, o.bounce_sky,
              o.bounce_back, o.bounce_colour, o.bounce_floor, o.eyes, o.eyes_strength, o.eyes_speed, o.sun_darkness,
              o.sun_characters_shade, o.sun_tuning, o.view,
              o.game_light, o.scenery_paint, o.characters_ambient,
              o.vsync, o.game_shadows, o.detail, o.aniso, o.sharpen,
-             o.sun_horizon, o.sun_horizon_height, o.sun_path, o.sun_lowest, o.sun_hold, o.sun_tilt, o.night, o.mist, o.bounce_lamp_strength, o.lamps_own, o.lamp_strength, o.lamp_reach, o.bounce_caves, o.lamp_size, o.ao, o.ao_strength, o.ao_radius, o.ao_view, o.dlss_effects, o.shafts, o.shaft_strength, o.glows, o.glows_still, o.lamp_halos, o.rock_soft, o.lamps_balls, o.lamps_all, o.lamps_plants, o.lamps_crystals, o.lamps_windows, o.lamps_body, o.lamps_enclosed, o.bounce_ours, o.cave_light, o.vr_dlss, o.vr_edge, o.min_light, o.glow_light);
+             o.sun_horizon, o.sun_horizon_height, o.sun_tilt, o.night, o.mist, o.bounce_lamp_strength, o.lamps_own, o.lamp_strength, o.lamp_reach, o.bounce_caves, o.lamp_size, o.ao, o.ao_strength, o.ao_radius, o.ao_view, o.dlss_effects, o.shafts, o.shaft_strength, o.glows, o.glows_still, o.lamp_halos, o.rock_soft, o.lamps_balls, o.lamps_all, o.lamps_plants, o.lamps_crystals, o.lamps_windows, o.lamps_body, o.lamps_enclosed, o.bounce_ours, o.cave_light, o.vr_dlss, o.vr_edge, o.min_light, o.glow_light);
     char more[768];
     snprintf(more, sizeof more, "traced=%u\ntraced_bounces=%u\ntraced_bodies=%.3f\ntraced_view=%u\ntraced_lamps=%u\ntraced_preset=%u\n"
              "spell_light=%.3f\nspell_reach=%.3f\nweapon_light=%.3f\nspell_most=%.3f\ntraced_shine=%.3f\ntraced_rough=%.3f\n"

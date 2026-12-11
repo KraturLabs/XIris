@@ -122,8 +122,8 @@ int main() {
         const LookOptions s = lit, e = look_effective(s);
         CHECK(s.look == 1 && s.world == 100 && s.dlss == DlssOff && s.dlss_last == DlssDlaa && s.vr_dlss == DlssBalanced && s.detail == 1);
         CHECK(s.sun == 1 && s.sun_own == 1 && s.sun_rock == RockRound && s.rock_soft == 0.1f);
-        CHECK(s.sun_soft == 1 && s.sun_size == 0.65f && s.sun_horizon == 1 && s.sun_horizon_height == 20.f && s.sun_path == 0.9f &&
-              s.sun_lowest == 20.f && s.sun_hold == 0 && s.sun_darkness == 0.3f && s.sun_characters_shade == 0.2f);
+        CHECK(s.sun_soft == 1 && s.sun_size == 0.65f && s.sun_horizon == 1 && s.sun_horizon_height == 20.f &&
+              s.sun_darkness == 0.3f && s.sun_characters_shade == 0.2f);
         CHECK(s.sun_bounce == 1 && s.bounce_strength == 0.75f && s.bounce_sky == 1.f && s.bounce_colour == 0.75f && s.bounce_floor == 0.35f &&
               s.bounce_lamp_strength == 1.5f && s.bounce_caves == 1 && s.bounce_ours == 1 && s.cave_light == 1.f && s.min_light == 0.75f && s.glow_light == 0.5f);
         CHECK(s.lamps_own == 1 && s.lamp_strength == 1.75f && s.lamp_reach == 3.f && s.lamp_size == 0.f &&
@@ -593,27 +593,24 @@ int main() {
             CHECK(look_effective(without).sun_soft == 0 && without.sun_soft == 1);
             CHECK(look_apply_command(so, "sun soft toggle") && so.sun_soft == 0);
         }
-        // Dawn and dusk's fade and the crawl's try-outs: off (the game's light) at start, nothing without our own light.
-        CHECK(LookOptions{}.sun_horizon == 0 && LookOptions{}.sun_horizon_height == 8.f && LookOptions{}.sun_path == 1.f &&
-              LookOptions{}.sun_lowest == 0.f && LookOptions{}.sun_hold == 0);
+        // Dawn and dusk's fade: off (the game's light) at start, nothing without our own light. (The path's shape, 90 % of
+        // the game's swing and never under 20 degrees, is no setting: look_helper.inl. Its old commands are refused.)
+        CHECK(LookOptions{}.sun_horizon == 0 && LookOptions{}.sun_horizon_height == 8.f);
         {
             LookOptions du = s; du.sun_own = 1;
-            CHECK(look_values(du).find("\nsun_horizon=0\nsun_horizon_height=8.000\nsun_path=1.000\nsun_lowest=0.000\nsun_hold=0\n") != npos &&
+            CHECK(look_values(du).find("\nsun_horizon=0\nsun_horizon_height=8.000\nsun_tilt=") != npos &&
                   look_describe(du).find("horizon") == npos && look_describe(du).find("try-outs") == npos);
             CHECK(look_apply_command(du, "sun horizon on") && du.sun_horizon == 1 && look_effective(du).sun_horizon == 1 &&
                   look_describe(du).find("the sun and moon fading at the horizon (below 8 degrees)") != npos);
             CHECK(look_apply_command(du, "sun fadeheight 12") && du.sun_horizon_height == 12.f && look_values(du).find("sun_horizon=1\nsun_horizon_height=12.000\n") != npos);
-            CHECK(look_apply_command(du, "sun path 0.6") && du.sun_path == 0.6f && look_apply_command(du, "sun lowest 15") && du.sun_lowest == 15.f &&
-                  look_apply_command(du, "sun hold on") && du.sun_hold == 1 &&
-                  look_describe(du).find("the shadow crawl's try-outs (path 60 %, never lower than 15 degrees, waiting while you stand still)") != npos);
-            for (auto bad : {"sun horizon", "sun horizon maybe", "sun fadeheight", "sun fadeheight 1", "sun fadeheight 31", "sun path 0.2", "sun path 1.1",
-                             "sun path", "sun lowest -1", "sun lowest 41", "sun hold", "sun hold maybe", "sun hold on now"}) {
+            for (auto bad : {"sun horizon", "sun horizon maybe", "sun fadeheight", "sun fadeheight 1", "sun fadeheight 31", "sun path 0.6",
+                             "sun path 1", "sun lowest 15", "sun lowest 0", "sun hold on", "sun hold off"}) {
                 LookOptions before = du; CHECK(!look_apply_command(du, bad) && du == before);
             }
             LookOptions without = du; without.sun_own = 0;   // kept for when our own light is on
             const LookOptions ew = look_effective(without);
-            CHECK(ew.sun_horizon == 0 && ew.sun_path == 1.f && ew.sun_lowest == 0.f && ew.sun_hold == 0 && without.sun_horizon == 1 && without.sun_hold == 1);
-            CHECK(look_apply_command(du, "sun horizon toggle") && du.sun_horizon == 0 && look_apply_command(du, "sun hold toggle") && du.sun_hold == 0);
+            CHECK(ew.sun_horizon == 0 && without.sun_horizon == 1);
+            CHECK(look_apply_command(du, "sun horizon toggle") && du.sun_horizon == 0);
         }
         // Contact shading (ambient occlusion): off at start, a switch, two dials and a check view; nothing without our own
         // sun light.
@@ -1139,8 +1136,6 @@ int main() {
         const struct { const char *line, *value; } older[] = {
             {"resize game", "resize=0\n"}, {"resize sharp", "resize=1\n"}, {"names before", "names=0\n"}, {"names after", "names=1\n"},
             {"sun smooth off", "sun_smooth=0\n"}, {"sun smooth on", "sun_smooth=1\n"},
-            {"sun path 0.600", "sun_path=0.600\n"},
-            {"sun lowest 15.000", "sun_lowest=15.000\n"}, {"sun hold on", "sun_hold=1\n"}, {"sun hold off", "sun_hold=0\n"},
             {"eyes on", "eyes=1\n"}, {"eyes off", "eyes=0\n"}, {"eyes strength 0.250", "eyes_strength=0.250\n"},
             {"eyes speed 3.500", "eyes_speed=3.500\n"}, {"lamps enclosed off", "lamps_enclosed=0\n"}, {"lamps enclosed on", "lamps_enclosed=1\n"},
             {"vr edge 40", "vr_edge=40.000\n"}, {"vr edge 0", "vr_edge=0.000\n"}, {"gameshadows on", "gameshadows=1\n"},
@@ -1306,7 +1301,7 @@ int main() {
         CHECK(look_apply_command(w, "sun tilt -20") && w.sun_tilt == -20.f && !look_apply_command(w, "sun tilt 50") && w.sun_tilt == -20.f);
         CHECK(!look_apply_command(w, "sun rockcurved 0.4"));
         const std::string v = look_values(w);
-        CHECK(v.find("\naniso=1\nsharpen=0.500\n") != std::string::npos && v.find("\nsun_hold=0\nsun_tilt=-20.000\n") != std::string::npos);
+        CHECK(v.find("\naniso=1\nsharpen=0.500\n") != std::string::npos && v.find("\nsun_tilt=-20.000\n") != std::string::npos);
         CHECK(look_describe(w).find("16x texture filtering") != std::string::npos && look_describe(w).find("sharpened 50 %") != std::string::npos);
         CHECK(look_describe(w).find("the sun's path turned 20 degrees toward the north") != std::string::npos);
         // Cel Shading: off at start with its values kept; its switch, its commands and their ranges, the values list;
@@ -1614,6 +1609,7 @@ int main() {
             {"native.rt_lamps_add", "off"}, {"native.rt_lamps_single", "off"}, {"native.rt_lamps_models", "off"},
             {"native.rt_traced_sky", "0.25"}, {"native.rt_traced_dome", "off"}});
         old.insert({{"native.rt_sun_turned", "off"}, {"native.rt_sun_turned_gate", "5"}});   // (the turned faces' rule: always on)
+        old.insert({{"native.rt_sun_path", "0.6"}, {"native.rt_sun_lowest", "5"}, {"native.rt_sun_hold", "on"}});   // (the path's shape: fixed)
         const auto read = [](const std::map<std::string, std::string> &ini, std::vector<std::string> &said) {
             LookOptions o = look_start();
             look_read_ini(o, [&](const char *k) { const auto it = ini.find(k); return it == ini.end() ? std::string() : it->second; },

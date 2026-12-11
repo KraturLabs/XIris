@@ -84,12 +84,6 @@ struct LookOptions {
     // 06:00 and 18:00 has no step. Off is the game's light at full strength down to the horizon.
     uint32_t sun_horizon = 0;
     float sun_horizon_height = 8.f;
-    // The shadow crawl's try-outs, with our own light.
-    // `sun_path` squeezes the light's path toward overhead (1: the game's; 0.5: half the swing at half the speed);
-    // `sun_lowest` keeps the light we shade and trace with at least that many degrees above the horizon (0: the game's);
-    // `sun_hold`: that light waits while the camera is still and catches up as it turns or travels.
-    float sun_path = 1.f, sun_lowest = 0.f;
-    uint32_t sun_hold = 0;
     // With our own light: the sun's and moon's path turned this many degrees toward the south (the world's -z) about the
     // east-west axis, as a sun's path is away from the equator. The game runs them exactly east, overhead, west, so walls
     // facing north or south stand edge-on to the light all day; tilted, south walls are lit and north ones in shade, and
@@ -400,7 +394,7 @@ inline bool LookOptions::operator==(const LookOptions &o) const {
         && ao == o.ao && ao_strength == o.ao_strength && ao_radius == o.ao_radius && ao_view == o.ao_view
         && shafts == o.shafts && shaft_strength == o.shaft_strength && glows == o.glows && glows_still == o.glows_still && lamp_halos == o.lamp_halos
         && water == o.water && sun_own == o.sun_own && sun_rock == o.sun_rock && rock_soft == o.rock_soft && lamps_balls == o.lamps_balls && lamps_all == o.lamps_all && lamps_flames == o.lamps_flames && lamps_plants == o.lamps_plants && lamps_crystals == o.lamps_crystals && lamps_windows == o.lamps_windows && lamps_body == o.lamps_body && lamps_far == o.lamps_far && lamps_enclosed == o.lamps_enclosed
-        && sun_soft == o.sun_soft && sun_size == o.sun_size && sun_maps == o.sun_maps && sun_horizon == o.sun_horizon && sun_horizon_height == o.sun_horizon_height && sun_path == o.sun_path && sun_lowest == o.sun_lowest && sun_hold == o.sun_hold && sun_bounce == o.sun_bounce && bounce_strength == o.bounce_strength
+        && sun_soft == o.sun_soft && sun_size == o.sun_size && sun_maps == o.sun_maps && sun_horizon == o.sun_horizon && sun_horizon_height == o.sun_horizon_height && sun_bounce == o.sun_bounce && bounce_strength == o.bounce_strength
         && bounce_sky == o.bounce_sky && bounce_back == o.bounce_back && bounce_colour == o.bounce_colour
         && bounce_floor == o.bounce_floor && bounce_lamp_strength == o.bounce_lamp_strength && bounce_caves == o.bounce_caves && bounce_ours == o.bounce_ours && cave_light == o.cave_light && min_light == o.min_light && glow_light == o.glow_light && lamps_own == o.lamps_own && lamp_strength == o.lamp_strength && lamp_reach == o.lamp_reach && lamp_size == o.lamp_size && sun_darkness == o.sun_darkness && sun_characters_shade == o.sun_characters_shade && sun_tuning == o.sun_tuning
         && game_light == o.game_light && scenery_paint == o.scenery_paint && characters_ambient == o.characters_ambient
@@ -522,10 +516,10 @@ inline LookOptions look_effective(const LookOptions &o) {
         e.paint_shade = 1.f;   // (the dial takes the shade out from under our own light)
         e.sun_bounce = 0;   // bounce light stands on our own light
         e.sun_soft = 0;     // and so do soft edges (the exact point and face the filter needs)
-        e.sun_horizon = 0;  // the horizon fade and the crawl's try-outs shape our own light
+        e.sun_horizon = 0;  // the horizon fade shapes our own light
         e.lamps_own = 0;    // lamps of our own are lit from our own light's surface
         e.ao = e.ao_view = 0;   // contact shading starts from our own light's exact surface
-        e.sun_path = 1.f; e.sun_lowest = 0.f; e.sun_hold = 0; e.sun_tilt = 0.f; e.night = 0.f;
+        e.sun_tilt = 0.f; e.night = 0.f;
         if (e.view == ViewSunOnly || e.view == ViewNoSun) e.view = ViewPicture;
     } else e.sun_strength = 1.f;   // with our own light, Shadow darkness sets the shade (strength would split it in two)
     if (e.sun_rock == RockFlat) e.rock_soft = 0.f;   // flat lights each face by its own facing: no cut to soften
