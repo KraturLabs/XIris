@@ -76,6 +76,19 @@ namespace xi12
 		return nullptr;
 	}
 
+	static bool g_trimming = false;   // (g_log_mutex held) a cut is queued or running
+
+	// A pool thread's: the cut (log_trim.hpp, about 10 ms) off the thread that wrote the line, usually the one that draws
+	// the game. Lines written meanwhile wait for the lock and follow the kept ones.
+	static void CALLBACK trim_aside(PTP_CALLBACK_INSTANCE, void *)
+	{
+		std::lock_guard<std::mutex> lock(g_log_mutex);
+		try {
+			trim_log(g_log, (dll_dir() + L"\\" + g_log_name + L".log").c_str());
+		} catch (...) {}   // (no memory for the name: tried again at the next line)
+		g_trimming = false;
+	}
+
 	// (g_log_mutex held) xiris.log starts fresh at each launch. Within a session it is capped (log_trim.hpp): past 10 MB
 	// (about two hours of play) it keeps its newest 8 MB, the lines a crash report needs, in the same file.
 	// `trim`: false from the crash record, which must take no memory (the cut reads the log's newest 8 MB into a string).
@@ -93,8 +106,8 @@ namespace xi12
 		vfprintf(g_log, fmt, ap);
 		fputc('\n', g_log);
 		fflush(g_log);
-		if (trim && ftell(g_log) >= log_cap)
-			trim_log(g_log, (dll_dir() + L"\\" + g_log_name + L".log").c_str());
+		if (trim && !g_trimming && ftell(g_log) >= log_cap)
+			g_trimming = TrySubmitThreadpoolCallback(trim_aside, nullptr, nullptr) != FALSE;
 	}
 
 	void log(const char *fmt, ...)

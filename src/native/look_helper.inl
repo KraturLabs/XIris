@@ -2617,11 +2617,12 @@ void framegen_control() {
         framegen_failed_=false;
         if (reflex_on_) { reflex_on_=false; log("native: frame generation: Reflex's low latency off (%d)",nvidia_low_latency(r_.dev,false)); }
         if (presenter_.running()) {
-            log("native: frame generation off after %llu frames shown, %llu of them made, %llu made frames skipped (the screen behind), %llu withheld (NVIDIA's word);"
-                " the interface over made frames from its layers %llu times (%llu draws into them), from the difference %llu times;"
+            log("native: frame generation off after %llu frames shown, %llu of them made, %llu made frames skipped (the screen behind), %llu withheld (NVIDIA's word),"
+                " %llu presents failed; the interface over made frames from its layers %llu times (%llu draws into them), from the difference %llu times;"
                 " names moved with their places %llu times",
                 static_cast<unsigned long long>(presenter_.shown()+presenter_.made_shown()),
                 static_cast<unsigned long long>(presenter_.made_shown()),static_cast<unsigned long long>(presenter_.skipped()),static_cast<unsigned long long>(presenter_.withheld()),
+                static_cast<unsigned long long>(presenter_.failed()),
                 static_cast<unsigned long long>(framegen_layer_frames_),static_cast<unsigned long long>(framegen_layer_draws_),
                 static_cast<unsigned long long>(framegen_mask_frames_),static_cast<unsigned long long>(framegen_names_moved_));
             presenter_.stop();
@@ -2635,6 +2636,7 @@ void framegen_control() {
     if (!presenter_.running() && !framegen_failed_) {
         if (presenter_.start(r_)) {
             log("native: frame generation on: the screen on its own queue and thread"); framegen_logged_=r_.frame; framegen_vrr_next_=0;
+            framegen_failed_logged_=0;
             // Reflex's low latency with it, as NVIDIA asks of frame generation (made frames add a frame of delay; this takes
             // back what the queue of real frames adds). Then NVIDIA's own pacing aids, for the log (status 0 is NVIDIA's OK;
             // -1000 not reached): flip metering (the driver spacing a batch of frames itself) and Reflex as the driver has it.
@@ -2657,6 +2659,10 @@ void framegen_control() {
         }
         if (first) framegen_vrr_reflex_=reflex_on_;
         framegen_vrr_next_=r_.frame+600;
+        if (presenter_.failed()!=framegen_failed_logged_) {   // (on change, at most every 600 frames: a lost device fails each one)
+            framegen_failed_logged_=presenter_.failed();
+            log("native: frame generation: %llu presents failed since it started",static_cast<unsigned long long>(framegen_failed_logged_));
+        }
         const ScreenVrr v=screen_vrr(r_.hwnd);
         presenter_.set_vblank(v.follows==0);
         if (first || v.follows!=framegen_vrr_.follows || v.bits!=framegen_vrr_.bits)
@@ -2668,6 +2674,7 @@ void framegen_control() {
 }
 ScreenVrr framegen_vrr_{};
 uint64_t framegen_vrr_next_=0;   // the frame of the next look at the screen
+uint64_t framegen_failed_logged_=0;   // the presenter's failed presents last logged
 bool framegen_vrr_reflex_=false;
 // Frame generation's names: this frame's names (their places and rectangles, look_frame.inl) with each one's step from
 // where its place stood last frame to where it stands now, in window pixels (last frame's minus this frame's), through the
