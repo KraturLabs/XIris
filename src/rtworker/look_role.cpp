@@ -60,6 +60,7 @@
 #include <atomic>
 #include <memory>
 #include <thread>
+#include <tuple>
 #include <vector>
 using Microsoft::WRL::ComPtr;
 
@@ -4082,6 +4083,8 @@ bool Helper::record(Opened &g, const Slot *slot, uint32_t width, uint32_t height
     }
     if (slot)
         scene_.want_maps(map_sun_pso_ && (!sun_pso_ || slot->sun_maps));
+    const auto meters = std::make_tuple(bounce_epoch_, bounce_spacing_, bounce_lit_, bounce_wiped_, bounce_arrived_, bounce_turn_,
+                                        bounce_casters_, bounce_settle_);   // (put back for a retry below)
     bounce_done = slot && slot->bounce && bounce_pass(list, *slot, r);
 #endif
     bool sr_wanted = false, sr_done = false, viewed = false, sun_done = false;
@@ -4147,6 +4150,11 @@ bool Helper::record(Opened &g, const Slot *slot, uint32_t width, uint32_t height
                 InterlockedExchange(&c_->nr_result, LONG(closed));
                 InterlockedExchange(&c_->nr_state, PartStalled);
             }
+#endif
+#ifdef XI12_SUN
+            // The spoiled list's meters never ran: the copy measures the same rows, not the next ones.
+            std::tie(bounce_epoch_, bounce_spacing_, bounce_lit_, bounce_wiped_, bounce_arrived_, bounce_turn_, bounce_casters_,
+                     bounce_settle_) = meters;
 #endif
             Slot copy = *slot;
             copy.mode = ModeCopy;
@@ -4339,8 +4347,7 @@ void Helper::view_job(ID3D12GraphicsCommandList2 *list, Opened &g, const Slot *s
         return;
     }
     // With DLSS this frame the base picture is its output, at the result size.
-    ID3D12Resource *base = sr_done || held ? g.sr_out.Get() : picture;
-    const bool up = g.desc.result_width != g.desc.render_width || g.desc.result_height != g.desc.render_height;
+    const bool up =g.desc.result_width != g.desc.render_width || g.desc.result_height != g.desc.render_height;
     const uint32_t out_w = sr_done || held || up ? g.desc.result_width : width, out_h = sr_done || held || up ? g.desc.result_height : height;
     {   // the base copied (with the mark)
         ID3D12DescriptorHeap *heaps[] = {g.heap.Get()};
