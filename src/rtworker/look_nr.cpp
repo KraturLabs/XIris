@@ -47,7 +47,7 @@ bool Nr::start(Ngx &ngx) {
     return true;
 }
 
-bool Nr::create(ID3D12GraphicsCommandList *list, unsigned width, unsigned height, unsigned preset) {
+bool Nr::create(ID3D12GraphicsCommandList *list, unsigned width, unsigned height, unsigned preset, unsigned passes) {
     if (!params_)
         return fail("NGX not started", result_);
     NVSDK_NGX_Parameter *p = P(params_);
@@ -56,21 +56,25 @@ bool Nr::create(ID3D12GraphicsCommandList *list, unsigned width, unsigned height
     NVSDK_NGX_Parameter_SetUI(p, "DLSSNR.Width", width);
     NVSDK_NGX_Parameter_SetUI(p, "DLSSNR.Height", height);
     NVSDK_NGX_Parameter_SetI(p, "DLSSNR.Hint.Render.Preset", int(preset));
-    NVSDK_NGX_Handle *handle = nullptr;
-    const NVSDK_NGX_Result r = NVSDK_NGX_D3D12_CreateFeature(list, kFeature, p, &handle);
-    if (NVSDK_NGX_FAILED(r) || !handle)
-        return fail("NGX could not create DLSS 5", unsigned(r));
-    handle_ = handle;
+    passes = passes < 1 ? 1 : passes > kPasses ? kPasses : passes;
+    for (unsigned i = 0; i < passes; ++i) {
+        NVSDK_NGX_Handle *handle = nullptr;
+        const NVSDK_NGX_Result r = NVSDK_NGX_D3D12_CreateFeature(list, kFeature, p, &handle);
+        if (NVSDK_NGX_FAILED(r) || !handle)
+            return fail("NGX could not create DLSS 5", unsigned(r));   // (the caller releases what was made)
+        handles_[i] = handle;
+        passes_ = i + 1;
+        result_ = unsigned(r);
+    }
     width_ = width, height_ = height, preset_ = preset;
-    result_ = unsigned(r);
     why_ = "in use";
     return true;
 }
 
 bool Nr::evaluate(ID3D12GraphicsCommandList *list, ID3D12Resource *colour, ID3D12Resource *motion, ID3D12Resource *depth,
                   ID3D12Resource *output, ID3D12Resource *mask, unsigned motion_w, unsigned motion_h, bool reset,
-                  const NrControls &c) {
-    if (!handle_)
+                  const NrControls &c, unsigned pass) {
+    if (pass >= passes_)
         return false;
     NVSDK_NGX_Parameter *p = P(params_);
     // Every value on every evaluate (nothing left to a zeroed default; a motion scale of 0 would zero the motion).
@@ -99,20 +103,22 @@ bool Nr::evaluate(ID3D12GraphicsCommandList *list, ID3D12Resource *colour, ID3D1
     NVSDK_NGX_Parameter_SetF(p, "DLSSNR.Intensity", c.intensity);
     NVSDK_NGX_Parameter_SetF(p, "DLSSNR.LocalToneStrength", c.tone);
     NVSDK_NGX_Parameter_SetF(p, "DLSSNR.LocalStructureStrength", c.structure);
-    NVSDK_NGX_Parameter_SetF(p, "DLSSNR.SkinStructureStrength", c.auto_mask ? c.skin : 0.f);
+    NVSDK_NGX_Parameter_SetF(p, "DLSSNR.SkinStructureStrength", c.skin);
     NVSDK_NGX_Parameter_SetI(p, "DLSSNR.UseAutoMask", c.auto_mask);
     NVSDK_NGX_Parameter_SetI(p, "DLSSNR.MaskBlendMode", c.blend);
     NVSDK_NGX_Parameter_SetUI(p, "DLSSNR.Style", c.style);
-    const NVSDK_NGX_Result r = NVSDK_NGX_D3D12_EvaluateFeature_C(list, static_cast<NVSDK_NGX_Handle *>(handle_), p, nullptr);
+    const NVSDK_NGX_Result r = NVSDK_NGX_D3D12_EvaluateFeature_C(list, static_cast<NVSDK_NGX_Handle *>(handles_[pass]), p, nullptr);
     result_ = unsigned(r);   // the caller logs a change (an evaluate runs every frame)
     return !NVSDK_NGX_FAILED(r);
 }
 
 void Nr::release() {
-    if (handle_)
-        NVSDK_NGX_D3D12_ReleaseFeature(static_cast<NVSDK_NGX_Handle *>(handle_));
-    handle_ = nullptr;
-    width_ = height_ = preset_ = 0;
+    for (void *&handle : handles_) {
+        if (handle)
+            NVSDK_NGX_D3D12_ReleaseFeature(static_cast<NVSDK_NGX_Handle *>(handle));
+        handle = nullptr;
+    }
+    width_ = height_ = preset_ = passes_ = 0;
 }
 
 void Nr::shutdown() {
