@@ -7,6 +7,7 @@
 #include "native_owned_memory.hpp"
 #include "stereo.hpp"
 #include "vr_camera.hpp"
+#include "vr_camera_math.hpp"
 #include "vr_labels.hpp"
 #include "ui_windows.hpp"
 #include "vr_pad.hpp"
@@ -818,8 +819,8 @@ namespace xi12::native
                 vr_labels_.scale=vr_options_.labelscale;vr_cursor_.scale=vr_options_.cursorscale;
                 stereo_.producer.settings({vr_options_.ui_dist,vr_options_.ui_size,vr_options_.ui_down,vr_options_.scale,vr_options_.revision,0},
                     (recenter!=vr_options_.recenter ? vr::Recenter:0)|(restart!=vr_options_.restart ? vr::Restart:0));
-                log("native: VR settings revision=%u level=%.0f follow=%.0f labelscale=%.3f cursorscale=%.3f",
-                    vr_options_.revision,vr_options_.level,vr_options_.follow,vr_options_.labelscale,vr_options_.cursorscale);
+                log("native: VR settings revision=%u level=%.0f follow=%.0f zoom=%.0f labelscale=%.3f cursorscale=%.3f",
+                    vr_options_.revision,vr_options_.level,vr_options_.follow,vr_options_.zoom,vr_options_.labelscale,vr_options_.cursorscale);
             }
 			if (vr_ui_candidate_)
 			{
@@ -833,6 +834,9 @@ namespace xi12::native
 				}
 				vr_ui_candidate_.Reset();
 			}
+			// (the setting reaches the producer also while the headset shows nothing: spacewarp turned off can bring it back)
+			if (stereo_.producer.configured())
+				stereo_.producer.warp(look_.vr_spacewarp != 0, nullptr);
 			if (stereo_.begin_frame())
 				stereo_projection_dirty_ = true;
 			vr_pad_.frame(stereo_.mode && stereo_.producer.active() ? &stereo_.producer.view().pad : nullptr);
@@ -2708,7 +2712,7 @@ namespace xi12::native
 			if(stereo_.mode && s.rendered_frame==r_.frame) {
 				VertexDecl scene_decl{};
 				if(prepare_stereo_target(scene_decl)) {
-					D3DMATRIX room; stereo_.set_camera_basis(xf_[0],vr_camera_.room_from_view(room)?&room:nullptr);
+					D3DMATRIX room; stereo_.set_camera_basis(xf_[0],vr_camera_.room_from_view(room)?&room:nullptr,vr_zoom_forward_now());
 					stereo_.set_projection(xf_[1],xf_[1]);
                     DirectX::XMFLOAT3 fade_eyes[2];stereo_.scenery_eye_centers(xf_[0],fade_eyes);
                     actor_view_fade_head(s.registry,r_.frame,{(fade_eyes[0].x+fade_eyes[1].x)*.5f,
@@ -3418,8 +3422,9 @@ namespace xi12::native
 			if (recording_) { recording_->tss[(stage << 8) | t] = v; return D3D_OK; }
 			if (tss_[stage][t] == v) return D3D_OK;
 			flush_ui();
+			const bool projected = t == D3DTSS_TEXTURETRANSFORMFLAGS && ((tss_[stage][t] ^ v) & D3DTTFF_PROJECTED);   // (no sharper filter on a projected texture)
 			tss_[stage][t] = v;
-			if ((t >= D3DTSS_ADDRESSU && t <= D3DTSS_MAXANISOTROPY) || t == D3DTSS_ADDRESSW)
+			if ((t >= D3DTSS_ADDRESSU && t <= D3DTSS_MAXANISOTROPY) || t == D3DTSS_ADDRESSW || projected)
 				dirty_ |= DIRTY_SAMPLERS;
 			return D3D_OK;
 		}
@@ -4241,6 +4246,22 @@ namespace xi12::native
                 pointer_width_*sx,pointer_height_*sy)) invalidate_owned_state();
         }
 
+		// Page Up/Page Down in the headset: the eyes move toward the point the game's camera looks at (the flat picture's
+		// middle, on the character) until it looks as much bigger as the game's narrower field of view makes it
+		// (vr_zoom_forward), as a view-space z shift. Farther than a play camera goes (40 units: a cutscene's camera), no move.
+		float vr_zoom_forward_now()
+		{
+			const float look = xf_[1]._34 < 0 ? -1.f : 1.f;   // the way the camera looks along its view-space z
+			const float zoom = vr_options_.zoom != 0 ? vr_camera_.zoom() : 1.f, ahead = vr_camera_.look_distance();
+			const float move = ahead <= 40.f ? vr_zoom_forward(zoom, ahead) : 0.f;
+			if (const auto now = GetTickCount64(); std::abs(zoom - vr_zoom_said_) > .05f && now - vr_zoom_said_ms_ >= 1000) {
+				vr_zoom_said_ = zoom; vr_zoom_said_ms_ = now;   // (at most once a second, once the zoom has changed)
+				log("native: VR zoom: the eyes move %.2f units toward what the camera looks at, %.2f units ahead (the game's zoom %.2f x)",
+					move, ahead, zoom);
+			}
+			return -look * move;
+		}
+
 		bool full_stereo_viewport() const
 		{
 			return vp_.X == 0 && vp_.Y == 0 && vp_.Width == rt_->width() && vp_.Height == rt_->height();
@@ -4266,7 +4287,7 @@ namespace xi12::native
 				if (stereo_.producer.configured())
 				{
 					D3DMATRIX room;
-					stereo_.set_camera_basis(xf_[0], vr_camera_.room_from_view(room) ? &room : nullptr);
+					stereo_.set_camera_basis(xf_[0], vr_camera_.room_from_view(room) ? &room : nullptr, vr_zoom_forward_now());
 				}
 			}
 			if (rt_ != stereo_scene_.Get() || ds_ != stereo_scene_depth_.Get())
@@ -6261,6 +6282,7 @@ namespace xi12::native
         VrCursor vr_cursor_;
         bool vr_cursor_installed_=false,vr_cursor_draw_=false;
         VrOptions vr_options_;
+        float vr_zoom_said_=1;ULONGLONG vr_zoom_said_ms_=0;   // the zoom last logged, and when
         bool vr_ui_backbuffer_ready_=false;
         bool mouse_confined_=false;
         uint32_t vr_skip_=0,eye_class_=0;

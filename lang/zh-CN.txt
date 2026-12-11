@@ -565,6 +565,8 @@ Keep Horizon Level=保持地平线水平
 The game's camera no longer tips up and down: the horizon stays level.=防止游戏镜头上下倾斜，始终保持地平线平稳以减轻眩晕。
 Camera Follows Head=视角跟随头部转动
 The game turns its camera with your head, so it also draws what you turn toward.=游戏相机随头部朝向同步转动，确保转头方向正常渲染。
+Zoom Moves You Closer=缩放时靠近角色
+Page Up and Page Down bring you nearer your character, as far as the flat screen zooms in. Zooming out stops at the game's camera.=Page Up 和 Page Down 让你靠近角色，靠近程度与平面画面的缩放相同。缩小最多回到游戏镜头的位置。
 Recenter View=重置正前方视角
 Straight ahead becomes the way you face now (also /xiris recenter).=将当前面朝方向设为正前方（也可输入 /xiris recenter）。
 

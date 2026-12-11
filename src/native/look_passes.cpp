@@ -38,11 +38,7 @@ Texture2D<float> ink_picture : register(t7);   // the window pass: the lines (0 
 Texture2D<float> ink_before : register(t8);    // the steady pass: the steadied lines of the last real frame
 Texture2D<float4> body_layer : register(t9);   // the window pass: an Invisible body, premultiplied (frosted)
 SamplerState lin : register(s0);
-float4 vs_main(uint id : SV_VertexID) : SV_Position {
-    float2 p = float2((id << 1) & 2, id & 2);
-    return float4(p * float2(2, -2) + float2(-1, 1), 0, 1);
-}
-// Catmull-Rom (B = 0, C = 0.5): sharp, interpolating, the usual "sharp" resize kernel.
+)" XI12_HLSL_WHOLE_PICTURE R"(// Catmull-Rom (B = 0, C = 0.5): sharp, interpolating, the usual "sharp" resize kernel.
 float cr(float x) { x = abs(x); return x < 1 ? (1.5 * x - 2.5) * x * x + 1 : x < 2 ? ((-0.5 * x + 2.5) * x - 4) * x + 2 : 0; }
 // The source as the result is: NVIDIA's made frames with an HDR world come in HDR10's form (look_protocol.hpp,
 // between_pq; the helper's look_pq.hlsl), turned back to the result's gamma-encoded light.

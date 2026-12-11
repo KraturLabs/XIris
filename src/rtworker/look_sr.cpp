@@ -17,12 +17,7 @@ NVSDK_NGX_PerfQuality_Value quality(unsigned mode) {
 
 bool Sr::fail(const char *what, unsigned result) {
     result_ = result;
-    snprintf(why_text_, sizeof why_text_, "%s (0x%08X)", what, result);
-    if (FILE *log = ngx_log()) {
-        fprintf(log, "sr: %s\n", why_text_);
-        fflush(log);
-    }
-    return false;
+    return ngx_failed("sr", what, result, why_text_);
 }
 
 bool Sr::start(Ngx &ngx) {
@@ -41,11 +36,9 @@ bool Sr::start(Ngx &ngx) {
     }
     if (!available)
         return fail("NGX says DLSS is not available", unsigned(init_result));
-    NVSDK_NGX_Parameter *params = nullptr;
-    const NVSDK_NGX_Result r = NVSDK_NGX_D3D12_AllocateParameters(&params);
-    if (NVSDK_NGX_FAILED(r))
-        return fail("NGX gave no parameter block", unsigned(r));
-    params_ = params;
+    unsigned r = 0;
+    if (!ngx_params(params_, r))
+        return fail("NGX gave no parameter block", r);
     return true;
 }
 
@@ -134,9 +127,7 @@ void Sr::release() {
 
 void Sr::shutdown() {
     release();
-    if (params_)
-        NVSDK_NGX_D3D12_DestroyParameters(P(params_));
-    params_ = nullptr;
+    ngx_params_free(params_);
     ngx_ = nullptr;
 }
 }
