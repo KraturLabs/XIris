@@ -100,11 +100,13 @@ public:
     void shutdown();
     void release();   // the pictures and read-backs (motion switched off); the passes stay
     // The motion, kind and depth pictures at the world picture's real size. `made`: they were (re)made, start fresh.
-    // With `motion` and `depth` (VR's eyes: the look helper's shared pair at this size, look_link.cpp) those two are
-    // drawn in place, and hand_over gives them to the helper (flat keeps its own: its motion is made without the helper).
+    // With `motion` and `depth` (the look helper's shared pair at this size, look_link.cpp: VR's eyes', and flat's once
+    // the helper has it open) those two are drawn in place, and hand_over gives them to the helper; without, in
+    // pictures of our own (flat's motion is also made without the helper: the check views, the outlines).
     bool size(UINT width, UINT height, bool &made, ID3D12Resource *motion = nullptr, ID3D12Resource *depth = nullptr);
     // In place: this frame's motion and depth go to COMMON for the helper's job (false: they are not the helper's).
     bool hand_over();
+    bool in_place() const { return motion_.shared && depth_.shared; }
     // Every upload of the camera pass and the replay, before anything is bound (an upload may submit the list).
     bool prepare(const MotionFrame &f, const std::vector<MotionDraw> &draws, const DirectX::XMFLOAT4X4 &vp,
                  const DirectX::XMFLOAT4X4 &previous_vp, const D3D12_SAMPLER_DESC (&cut_samplers)[2]);
@@ -115,9 +117,6 @@ public:
     D3D12_CPU_DESCRIPTOR_HANDLE view(const MotionFrame &f, D3D12_CPU_DESCRIPTOR_HANDLE world);
     // The world picture kept for the next frame's error view and statistics, with the camera shift it was drawn with.
     bool keep(ID3D12Resource *world, D3D12_RESOURCE_STATES &state, DXGI_FORMAT srv_format, const float (&jitter)[2]);
-    // this frame's motion and depth into the look helper's shared textures (made and left in COMMON), when
-    // they are the given size. Through this pass's own tracked states.
-    bool copy_out(ID3D12Resource *motion, ID3D12Resource *depth, UINT width, UINT height);
     // The kind picture (each pixel's MotionKind over 255, the world picture's real size) made readable. False: there is none.
     bool kind_picture(D3D12_CPU_DESCRIPTOR_HANDLE &out) { if (!kind_.res) return false; read(kind_); out = srv(kind_); return true; }
     // The motion picture (each pixel's place last frame minus now, in its pixels, y down) made readable, the same way.
