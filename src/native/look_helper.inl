@@ -2580,7 +2580,7 @@ void helper_round_trip() {
         slot.sun_view=look_used_.view==ViewSun ? 1u : 0u;
         slot.mode=look_used_.helper==HelperMark ? look::ModeMark : look::ModeCopy;
         slot.generation=helper_tex_.generation;
-        slot.render_width=w; slot.render_height=h; slot.output_width=rt_->width(); slot.output_height=rt_->height();
+        slot.render_width=w; slot.render_height=h;
         // DLSS this frame, with the shift every world draw got (x right, y down, render pixels; the test flip negates it).
         slot.sr=look_used_.dlss!=0;
         slot.jitter[0]=look_used_.dlss_flip&1 ? -jitter_now_[0] : jitter_now_[0];

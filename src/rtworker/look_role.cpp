@@ -2920,8 +2920,6 @@ bool Helper::bounce_pass(ID3D12GraphicsCommandList2 *list, const Slot &slot, uns
     }
     list->ResourceBarrier(4, b);
     mark(list, r, TimeRowsEnd);
-    if (tlas)
-        InterlockedIncrement64(&c_->bounce_passes);
     return tlas != 0;
 }
 
@@ -4053,7 +4051,6 @@ void Helper::serve(uint64_t n) {
 #endif
     queue_->Signal(between_done_.Get(), n);
     served_ = n;
-    write64(c_->submitted, n);
     if (times_ && n % 30 == 0)   // (after the answer is queued: the renderer's queue never waits on this)
         time_poll();
 }
@@ -4741,7 +4738,6 @@ int Helper::run() {
         InterlockedExchange(&c_->state, Failed);
         return 5;
     }
-    InterlockedIncrement(&c_->heartbeat);
     InterlockedExchange(&c_->state, Ready);
     {   // Started with the game, ahead of the look that will use DLSS (LookLink::nvidia_early): NVIDIA's own start now,
         // while nobody waits for it. Not when pictures are already published: their opening starts it, as ever.
@@ -4791,7 +4787,6 @@ int Helper::run() {
 #endif
         retire();
         drain_debug();
-        InterlockedIncrement(&c_->heartbeat);
         if (WaitForMultipleObjects(2, waits, FALSE, 100) == WAIT_OBJECT_0 + 1)
             break;   // the owner is gone
     }
