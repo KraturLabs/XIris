@@ -383,6 +383,7 @@ A soft glow in the air around each lamp, stronger in ground mist.=每盏灯具�
 
 # ---- Tab: Path Tracing ----
 Not running: %s.=未运行：%s。
+Path Tracing could not start: Ray Tracing runs instead. xiris-helper.log says why.=路径追踪无法启动：改用光线追踪。详情见 xiris-helper.log。
 Same as Upscaling Tab=跟随超分辨率页签
 The upscaling mode while path tracing runs; a mode here also lets it run with the Upscaling tab Off. Removing the grain costs far more at full size: Quality is about twice as fast as %s.=路径追踪运行时的超分档位；在此选择后即使超分页签关闭也能开启路径追踪。全分辨率降噪开销极高，质量模式速度约为 %s 的两倍。
 In VR: the VR tab's upscaling mode=VR 模式下使用 VR 页签中的超分模式

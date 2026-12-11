@@ -123,6 +123,8 @@ class LookLink {
     void between_status(long &state, unsigned &result) const;
     // Its DLSS 5's, the same way.
     void nr_status(long &state, unsigned &result) const;
+    // Its path tracing's (look::PartOff until asked for, PartReady, PartFailed: today's light instead), and why.
+    void traced_status(long &state, unsigned &result) const;
     // The frames between two NVIDIA allows on this card (0 until the helper first made frame generation).
     unsigned between_most() const { return control_ ? unsigned(InterlockedCompareExchange(&control_->between_most, 0, 0)) : 0; }
     // AMD's Ray Regeneration (path tracing's grain with FSR, where asked for): look::PartOff / PartReady / PartFailed.
