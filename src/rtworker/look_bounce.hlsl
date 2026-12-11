@@ -1218,7 +1218,12 @@ bool truth_pixel(uint2 px, inout uint rng, uint bounces, bool cached, out float3
     const bool shiny = shine > 0.004 && !wet;   // (under half a step of 8 bits at a grazing look: no ray; water has its own)
     // A metal's mirror takes its own colour (brass, copper, gold); every other surface's mirror shows what it sees.
     const float3 tint = shiny && finish == 2 ? saturate(own) : 1;
-    const float shine_share = shiny ? shine * lerp(0.25, 1, pow(1 - saturate(dot(n, toward)), 5)) : 0;
+    // The mirror's normal: the smooth one, but the true face where the smooth one leans over 20 degrees off it. A box's
+    // corners share their normals with its sides, so a bridge's boards lean 45 to 58 degrees at their edges: there the
+    // mirror took a grazing look's share and the low sky, a ragged lavender band along the deck (Windurst Waters).
+    // Rounded rock leans less; a character's or a cut-out's true face is its smooth normal.
+    const float3 mn = normalize(lerp(n, face, 1 - smoothstep(0.906, 0.966, dot(n, face))));   // (25 and 15 degrees)
+    const float shine_share = shiny ? shine * lerp(0.25, 1, pow(1 - saturate(dot(mn, toward)), 5)) : 0;
     const bool pick = shiny && !closed;
     const float mirror_odds = pick ? clamp(shine_share / (shine_share + 0.4 * (1 - shine_share)), 0.1, 0.9) : 1;
     const bool mirror_only = pick && truth_random(rng) < mirror_odds, bounces_only = pick && !mirror_only;
@@ -1353,14 +1358,14 @@ bool truth_pixel(uint2 px, inout uint rng, uint bounces, bool cached, out float3
         mirror = shine_share;
     }
     if (shiny && !bounces_only) {   // (a pixel that picked its bounces sends no mirror ray)
-        float3 r = reflect(-toward, n);
+        float3 r = reflect(-toward, mn);
         r = normalize(lerp(r, truth_cosine(r, rng), rough * rough));
         if (dot(r, face) <= 0) r = reflect(r, face);
         // (the spot a mirror ray covers: a pixel's, or half its roughness's spread where that is wider; a pixel the game's
         // light replaces sends it only for how far it goes, which the grain remover reads)
         seen = truth_seen(p + face * lift, r, rng, far, max(2 * size.w / projection.y, 0.5 * rough * rough), length(eye - p),
                           closed) * tint / mirror_odds;
-        if (sun_free && !closed) seen += truth_glint(n, toward, rough) * tint / mirror_odds;
+        if (sun_free && !closed) seen += truth_glint(mn, toward, rough) * tint / mirror_odds;
     }
     // The fog colour of the pixel's own piece (each area has its own): its place among the frame's first three, in the
     // lowest bit of each half of the lamp surface's normal; 0, and every pixel with no fog share: the frame's.
