@@ -294,14 +294,7 @@ OwnVertex vs_own(Input i) {
   o.sun=saturate(float3(dot(i.t,own_local.xyz),dot(cross(i.n,i.t),own_local.xyz),dot(i.n,own_local.xyz))*.5+.5);
  return o;
 }
-// A unit vector in 16 + 16 bits, octahedral (x low, y high; look_sun.hlsl's unoct reads it).
-uint oct16(float3 n) {
- n/=abs(n.x)+abs(n.y)+abs(n.z);
- const float2 e=n.z>=0 ? n.xy : (1-abs(n.yx))*float2(n.x>=0 ? 1 : -1,n.y>=0 ? 1 : -1);
- const int2 q=int2(round(clamp(e,-1,1)*32767));
- return (uint(q.x)&0xFFFF)|(uint(q.y)<<16);
-}
-// Material maps (material_maps.hpp): `base` tilted by the map (`tilt`: its x and y, DirectX's way, green toward +v) on a
+)" XI12_HLSL_OCT16 R"(// Material maps (material_maps.hpp): `base` tilted by the map (`tilt`: its x and y, DirectX's way, green toward +v) on a
 // frame made from the screen slopes of the point (dp1, dp2) and of its uv (du1, du2): the game's meshes carry no tangents
 // (Vana Client's zone.wgsl surface()). The frame's sign from the slopes' own turn against `base`, so it holds whichever
 // way a face is wound or turned. No tilt: `base`.
@@ -527,6 +520,7 @@ OwnOut ps_sun_own(OwnVertex o) {
 // ray that started on the card and ran along it met its own card: whole leaf cards going dark and coming back as a bush
 // swayed under a high moon). And while lamps and torches are our own lights, the lamp surface: its own colour, the fog's
 // share, and its smooth normal as the game lights by it (whichever side it shows).
+)" R"(
 struct CutOut { float4 color:SV_Target0; float4 term:SV_Target1; float depth:SV_Target2; uint2 surface:SV_Target3; uint2 lamps:SV_Target4; };
 CutOut ps_sun_cut(Vertex v) {
  const SunOut s=ps_sun(v);
@@ -538,9 +532,19 @@ CutOut ps_sun_cut(Vertex v) {
  const float3 own_colour=((material.x<.5 && material.z<.5) ? float3(.5,.5,.5) : base_map.Sample(sampler0,v.uv).rgb)*v.color.rgb;
  const uint3 q=uint3(saturate(own_colour)*255+.5);
  const float3 n=dot(v.view_n,v.view_n)>0 ? normalize(v.view_n) : float3(0,0,-1);
+ // Metal here (a grate, an iron fence, an ornament: its label's kind, or its finish grid's cell where the picture has
+ // one with metal in it, maps.w; material_maps.cpp's kinds, metal 3) in the normal's bit 2: path tracing mirrors it as
+ // metal (look_bounce.hlsl's truth_pixel). Every other cut-out stays matte: leaves, grass and bark.
+ uint kind=uint(maps.z)>>8;
+ [branch] if(maps.w>0) {
+  const int t=int(maps.w)-1;
+  const int2 at=min(int2(frac(v.uv)*32),31);
+  const uint cell=uint(mat_rm.Load(int3(at.x+(t>>9)*32,at.y+(t&511)*32,0)).a*255+.5);
+  if(cell) kind=cell;
+ }
  // (the normal's bits 4 to 7 and 20 to 23 left clear: path tracing reads a target's flash there on every marked pixel,
  // look_bounce.hlsl; a cut-out's own bits read as a flash of up to 8 lit whole trees and grass)
- o.lamps=uint2(q.x|(q.y<<8)|(q.z<<16)|(uint(saturate(v.fog)*255+.5)<<24),fog_marked(oct16(n)&0xFF0FFF0Fu));
+ o.lamps=uint2(q.x|(q.y<<8)|(q.z<<16)|(uint(saturate(v.fog)*255+.5)<<24),fog_marked(oct16(n)&0xFF0FFF0Bu)|(kind==3 ? 4u : 0u));
  return o;
 }
 #endif
@@ -1044,15 +1048,18 @@ bool SceneryRenderer::render(const SceneRegistry &scene,const SceneryTarget &tar
         // (the check: 1 green, maps; 2 red, the pack has none for this texture; 0 not looked up)
         const float check=!material_check_ || !maps || !mappable(o,s) ? 0.f : mapped ? 1.f :
                           static_cast<Texture8 *>(s.texture.Get())->img.material_state==1 ? 2.f : 0.f;
-        const bool labels=material_labels_ && mappable(o,s) && !(s.blend && rigid) && !s.water && !s.water_sheet;
+        // (a cut-out's too: ps_sun_cut marks its metal, by its label or by its grid where the grid has metal)
+        const bool cut=o.alpha_mode==1 && s.texture;
+        const bool labels=material_labels_ && (mappable(o,s) || cut) && !(s.blend && rigid) && !s.water && !s.water_sheet;
         // In the class view 3 means unassigned, 4 and up select the class colour.
         // A contributing pack retains its roughness and its existing green check; the label still gives the kind.
         const bool pack_finish=mapped && material_strength_>0;
         int tile=0;
         if(labels && !pack_finish && grids)
             tile=material_grid_tile(static_cast<Texture8 *>(s.texture.Get())->img);
+        if(cut && !material_grid_has_metal(tile)) tile=0;
         if(tile) textures[3]=r_->srv_cpu.at(material_grids_.srv);
-        c.maps={mapped ? material_strength_ : 0.f,material_check_ && labels && !pack_finish ? 3.f+s.label.kind : check,
+        c.maps={mapped ? material_strength_ : 0.f,material_check_ && labels && !pack_finish && !cut ? 3.f+s.label.kind : check,
                 labels ? float(s.label.roughness+256u*s.label.kind) : 0.f,float(o.alpha_mode==2 ? -tile : tile)};
         if(!o.area_input || !o.area_input->ready) {complete=false;continue;}
         const auto &environment=*o.area_input;
@@ -1088,12 +1095,13 @@ bool SceneryRenderer::render(const SceneRegistry &scene,const SceneryTarget &tar
         const bool own_lamps=sun_lamps_ && !s.blend && (o.alpha_mode!=1 || sun_lamps_marked_);   // (an eye too, in VR's look)
         auto light_count=game_light_off_ ? 0u : eye?o.eye_local_light_count:o.local_light_count;
         std::array<D3DLIGHT8,4> kept;
+        auto fade=o.eye_local_fade;   // (each kept light's own fade moves down with it)
         if(own_lamps && light_count) {
             unsigned n=0;
             for(unsigned i=0;i<light_count;++i) {
                 const bool ours_now=lights[i].Type==D3DLIGHT_POINT && lamp_points_ &&
                     lamp_points_->contains(lights[i].Position.x,lights[i].Position.y,lights[i].Position.z);
-                if(!ours_now) kept[n++]=lights[i];
+                if(!ours_now) { fade[n]=fade[i]; kept[n++]=lights[i]; }
             }
             if(o.alpha_mode==1 && n<light_count) {   // a tree or a fence in our own lamp light (take_cut_lamps)
                 ++cut_lamp_draws_;
@@ -1109,9 +1117,9 @@ bool SceneryRenderer::render(const SceneRegistry &scene,const SceneryTarget &tar
         for(unsigned i=0;i<light_count;++i) {
             D3DLIGHT8 light=own_lamps ? kept[i] : lights[i]; auto &point=c.points[i];
             // A lamp whose program fades it by camera distance: in an eye, the game's rule from this eye's own position.
-            if(eye && o.eye_local_fade[i].y>0 && light.Type==D3DLIGHT_POINT) {
+            if(eye && fade[i].y>0 && light.Type==D3DLIGHT_POINT) {
                 const float d=XMVectorGetX(XMVector3Length(XMVectorSet(light.Position.x,light.Position.y,light.Position.z,0)-eye_position));
-                const float f=LampRegistry::camera_fade(d,o.eye_local_fade[i].x,o.eye_local_fade[i].y);
+                const float f=LampRegistry::camera_fade(d,fade[i].x,fade[i].y);
                 if(f<=0) { light.Diffuse={}; light.Theta=0; light.Attenuation2=1; }
                 else if(f<1) { light.Theta*=f; light.Attenuation2/=f; }
             }
@@ -1159,7 +1167,7 @@ bool SceneryRenderer::render(const SceneRegistry &scene,const SceneryTarget &tar
                 // keeps its brightness.
                 float *zone_light=c.shadow_flags.y<.5f ? nullptr : c.shadow_flags.z>.5f ? &c.diffuse.x : !s.bump && c.shadow_flags.w>.5f ? &c.diffuse2.x : nullptr;
                 // The zone's light as we shade with it (sun_shape): faded at the horizon, and toward our ray where the
-                // crawl's try-outs move it (the piece's own rounded light then follows the ray the helper traces).
+                // path's shape moves it (the piece's own rounded light then follows the ray the helper traces).
                 const XMVECTOR travels=sun_ray_set_ ? XMVectorSet(sun_ray_[0],sun_ray_[1],sun_ray_[2],0) : XMVectorSet(light->light.Direction.x,light->light.Direction.y,light->light.Direction.z,0);
                 if(zone_light) {
                     zone_light[0]*=sun_fade_; zone_light[1]*=sun_fade_; zone_light[2]*=sun_fade_;
@@ -1254,7 +1262,7 @@ bool SceneryRenderer::render(const SceneRegistry &scene,const SceneryTarget &tar
         // A ground layer with a material of its own (a label, a finish grid or material maps) under our own light: again,
         // its surface alone (Constants::layer), so path tracing's shine takes the layer's material where the layer shows,
         // not the solid piece's under it. (A layer without one, and the sky's and the effects' layers, are left as before.)
-        if(labels && s.blend && !rigid && sun_ && sun_own_ && (s.label.kind || s.label.roughness || tile || mapped)) {
+        if(labels && !cut && s.blend && !rigid && sun_ && sun_own_ && (s.label.kind || s.label.roughness || tile || mapped)) {
             if(auto *surface_pso=state(target.color,target.depth,s,o.reverse_cull,bias,rigid,true,true)) {
                 c.layer={1,float(r_->frame%65536),0,0};
                 // All it writes is the true face, the finish and (by its alpha) which pixels: none of them takes the

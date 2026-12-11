@@ -198,6 +198,9 @@ if(XI12_SCENE_DEBUG)
   #: which casters go to the sun's helper (every opaque one, the nearest cut-outs), offline.
   add_executable(sun-casters-tests ../../tests/sun-casters-test.cpp)
   target_include_directories(sun-casters-tests PRIVATE ../native)
+  #: the search of the game's code by byte patterns gives the old search's answer, offline.
+  add_executable(matcher-tests ../../tests/matcher-test.cpp ../front/game.cpp)
+  target_include_directories(matcher-tests PRIVATE ../front)
   #: which of a character draw's lights are its copies of the sun (the angle, the share, lamps), offline.
   add_executable(sun-bodies-tests ../../tests/sun-bodies-test.cpp)
   target_include_directories(sun-bodies-tests PRIVATE ../native)
@@ -223,6 +226,9 @@ if(XI12_SCENE_DEBUG)
   #: the logs' size limit (past 10 MB, the newest 8 MB kept in the same file), offline.
   add_executable(log-trim-tests ../../tests/log-trim-test.cpp)
   target_include_directories(log-trim-tests PRIVATE ../front)
+  #: the headset program's view read mid-write: the last view kept up to 100 ms, then none (flat), offline.
+  add_executable(vr-host-read-tests ../../tests/vr-host-read-test.cpp)
+  target_include_directories(vr-host-read-tests PRIVATE ../native/vr)
   #: XIris's files in the game folder: what an older version left beside d3d8.dll is brought into the xiris folder, offline.
   add_executable(file-layout-tests ../../tests/file-layout-test.cpp)
   target_include_directories(file-layout-tests PRIVATE ../front)

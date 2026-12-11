@@ -10,7 +10,7 @@
 // compared byte for byte with an earlier build's (a change that must leave the picture alone). --whole-look: test 27
 // alone (with --golden, the quick check of the whole look).
 // Usage: look-helper-tests <xiris-helper.exe> [--debug | --gbv] [--nvidia <folder>] [--golden[-write] <folder>]
-//        [--whole-look]
+//        [--whole-look] [--light N (with --owner-child: the light's parts opened at its start, look::Early*)]
 #include "look_link.hpp"
 #include "../src/rtworker/look_open.hpp"
 #include "../src/rtworker/mirror.hpp"
@@ -202,6 +202,7 @@ struct Trips {
         g.render_height = h, g.result_height = rh;
         g.result_format = wide ? DXGI_FORMAT_R16G16B16A16_FLOAT : DXGI_FORMAT_R8G8B8A8_UNORM;
         g.dlss = dlss;
+        g.sun = sun;
         g.before = before | (upscaler == look::UpscalerFsr ? look::GenerationFsr : 0u) | (wide ? look::GenerationHdr : 0u);
         LookLink::Textures t;
         if (!link.publish(g, t))
@@ -305,8 +306,8 @@ struct Trips {
             slot.nr = 1, slot.nr_amount = nr_amount, slot.nr_tone = 0.3f, slot.nr_detail = 0.7f, slot.nr_skin = 0.f, slot.nr_look = 0,
             slot.nr_colours = nr_colours, slot.nr_brighten = slot.nr_darken = nr_limit, slot.nr_keep = nr_keep, slot.nr_characters = 1.f,
             slot.nr_effects = nr_effects, slot.nr_sky = nr_sky, slot.nr_flags = nr_flags;
-        slot.render_width = width, slot.output_width = rwidth;
-        slot.render_height = height, slot.output_height = rheight;
+        slot.render_width = width;
+        slot.render_height = height;
         if (between) {   // frame generation this frame, with a still camera: no view turn, a perspective of 60 degrees
             slot.between = between;   // (the made frames a job)
             const float y = 1.f / std::tan(3.14159265f / 6), n = 0.1f, f = 1000.f;
@@ -406,7 +407,8 @@ struct Trips {
         return ok;
     }
     uint32_t upscaler = look::UpscalerDlss;   // the next generation's upscaler (DLSS or FSR)
-    size_t ngx_changed = 0;   // pixels DLSS changed, over the compared frames
+    uint32_t sun = 0;                         // ... with the sun pass's inputs (Generation::sun)
+    size_t ngx_changed = 0;  // pixels DLSS changed, over the compared frames
     double ngx_mean_max = 0;  // the largest mean change of a DLSS frame
     bool ngx_expected = true;
     uint32_t sr = 0, frame_sr[kRing]{};   // DLSS for the next frames
@@ -487,6 +489,7 @@ bool wait_ready(LookLink &link, double limit_ms) {
 std::wstring g_exe;
 unsigned g_debug = 0;
 std::wstring g_nvidia_dir;
+uint32_t g_light_early = look::EarlyAll;   // --light N: the parts of the light an --owner-child helper opens at its start
 // AMD's DLLs beside the helper under test (scripts\Build.ps1 copies them there from AMD's SDK): the FSR test runs.
 bool fsr_beside_helper() {
     const size_t slash = g_exe.find_last_of(L"\\/");
@@ -585,6 +588,7 @@ int owner_child() {
         return 10;
     LookLink link;
     gpu.link = &link;
+    link.light_early(g_light_early);
     if (!link.start(gpu.dev.Get(), gpu.fence.Get(), g_exe, 0) || !wait_ready(link, 15000))
         return 11;
     printf("helper %lu\n", link.pid());
@@ -937,7 +941,7 @@ struct Casters {
                 slot = &c;
         if (!slot)
             return false;
-        slot->count = uint32_t(placements.size()), slot->missing = slot->overflow = 0, slot->epoch = 1, slot->frame = number;
+        slot->count = uint32_t(placements.size()), slot->epoch = 1, slot->frame = number;
         D3D12_SAMPLER_DESC sampler{};
         sampler.MipLODBias = bias;
         static_assert(sizeof sampler == sizeof slot->sampler);
@@ -1131,8 +1135,8 @@ bool sun_frame(Gpu &gpu, LookLink &link, const LookLink::Textures &t, bool sun, 
     if (ngx)   // DLSS, with the shift below
         slot.sr = 1;
     slot.generation = t.generation;
-    slot.render_width = slot.output_width = kSunSize;
-    slot.render_height = slot.output_height = kSunSize;
+    slot.render_width = kSunSize;
+    slot.render_height = kSunSize;
     slot.motion_valid = 1;
     std::memcpy(slot.view, kView, sizeof kView);
     const float p33 = kFar / (kNear - kFar), p43 = kNear * kFar / (kNear - kFar);
@@ -3375,8 +3379,8 @@ void sun_test(Gpu &gpu) {
             look::Slot slot{};
             slot.mode = look::ModeCopy;
             slot.generation = bt.generation;
-            slot.render_width = slot.output_width = kBigW;
-            slot.render_height = slot.output_height = kBigH;
+            slot.render_width = kBigW;
+            slot.render_height = kBigH;
             slot.motion_valid = 1;
             std::memcpy(slot.view, kView, sizeof kView);
             const float p33 = kFar / (kNear - kFar), p43 = kNear * kFar / (kNear - kFar);
@@ -3483,9 +3487,8 @@ void sun_test(Gpu &gpu) {
 // up (the sky above it), a floor 3 units down, test 12's square, a block against the wall, a post near the camera, a
 // cut-out with a clear half, a body; a patch of the wall marked (a character's pixels); six lamps with a width, two
 // behind the square, one at the marked patch. On: soft edges (0.53 degrees), soft lamp shadows, contact shading
-// (strength 1, radius 2.5), light shafts at 50 %, the bodies, the light meters (spacing 1) and eyes that adapt. Their
-// factor follows the clock, so after a dark start the bright picture holds it at its top, exactly 2, the same in every
-// run. Each case's two results and the meters' two pictures after 40 jobs are reference pictures (--golden), and each
+// (strength 1, radius 2.5), light shafts at 50 %, the bodies and the light meters (spacing 1), after a dark start. Each
+// case's two results and the meters' two pictures after 40 jobs are reference pictures (--golden), and each
 // feature is shown to change them, so a match cannot hold by default. With --nvidia, the same start and 8 frames
 // through DLAA for both eyes, each frame its own shift.
 constexpr uint32_t kLookW = 640, kLookH = 480;
@@ -3564,14 +3567,17 @@ LookQuad look_quad(const float (&p)[4][3]) {
 // One case of test 27: what its slot has on.
 struct LookOn {
     const char *name;
-    bool sun = true, soft = true, lamps = true, lamp_soft = true, balls = false, ao = true, ao_view = false, shafts = true, eye = true,
+    bool sun = true, soft = true, lamps = true, lamp_soft = true, balls = false, ao = true, ao_view = false, shafts = true,
          bodies = true;
     uint32_t view = 0;   // Slot::sun_view
 };
 void whole_look_test(Gpu &gpu) {
     LookLink link;
     gpu.link = &link;
+    if (g_nvidia_dir.empty())   // (as a PC without Ray Reconstruction's DLL: path tracing that cannot start, at the end)
+        SetEnvironmentVariableW(L"XI12_NO_RR", L"1");
     check(link.start(gpu.dev.Get(), gpu.fence.Get(), g_exe, g_debug, g_nvidia_dir) && wait_ready(link, 15000), "whole look: helper Ready");
+    SetEnvironmentVariableW(L"XI12_NO_RR", nullptr);
     long state = 0;
     unsigned result = 0, casters = 0, assets = 0;
     for (const double t0 = now_ms(); now_ms() - t0 < 5000 && !state; Sleep(5)) {
@@ -3683,8 +3689,8 @@ void whole_look_test(Gpu &gpu) {
         look::Slot s{};
         s.mode = look::ModeCopy;
         s.generation = generation;
-        s.render_width = s.output_width = kLookW;
-        s.render_height = s.output_height = kLookH;
+        s.render_width = kLookW;
+        s.render_height = kLookH;
         s.sr = sr, s.reset = reset ? 1 : 0;
         s.motion_valid = 1;
         float view[2][16], projection[16]{};
@@ -3721,9 +3727,8 @@ void whole_look_test(Gpu &gpu) {
         const float sun_colour[3] = {0.9f, 0.85f, 0.75f}, sky[3] = {0.25f, 0.3f, 0.4f}, shaft[3] = {0.9f, 0.85f, 0.7f};
         std::memcpy(s.bounce_sun, sun_colour, sizeof s.bounce_sun);
         std::memcpy(s.bounce_sky, sky, sizeof s.bounce_sky);
-        s.bounce_back = 0.6f, s.bounce_colour = 1, s.bounce_speed = 1, s.bounce_fill = 1, s.bounce_fill_edge = 0.3f;
+        s.bounce_back = 0.6f, s.bounce_colour = 1, s.bounce_fill = 1, s.bounce_fill_edge = 0.3f;
         s.bounce_middle[0] = middle[0], s.bounce_middle[1] = middle[1], s.bounce_middle[2] = middle[2], s.bounce_middle[3] = -1;
-        s.eye = on.eye, s.eye_strength = 1, s.eye_speed = 20;
         s.sun_soft = on.soft ? 0.53f : 0.f;
         s.lamp_count = 6, s.lamp_gain = 1, s.lamp_direct = on.lamps ? 1.f : 0.f, s.lamp_marked = 1;
         s.ao_strength = on.ao ? 1.f : 0.f, s.ao_radius = 2.5f, s.ao_view = on.ao_view;
@@ -3798,10 +3803,8 @@ void whole_look_test(Gpu &gpu) {
             link.poll();
         return made && link.usable(t.generation, why);
     };
-    // The start every run shares, on pictures uploaded dark: the eye on (its measures come back four jobs late), then off
-    // for one job (it starts afresh) and on again; then the bright picture, the first jobs 30 ms apart, so the eye's
-    // quick half has caught up with it while the slow eye is still near the dark: the factor at its top. `frame_shift(n)`:
-    // job n's shifts (with DLSS each job's own, its pictures uploaded for it).
+    // The start every run shares: 8 jobs on pictures uploaded dark without the sun, then the bright picture, those jobs
+    // 30 ms apart. `frame_shift(n)`: job n's shifts (with DLSS each job's own, its pictures uploaded for it).
     const LookOn all{"everything"};
     LookOn dark = all;
     dark.sun = false;
@@ -3812,8 +3815,7 @@ void whole_look_test(Gpu &gpu) {
             frame_shift(n, shift);
             if (k == 8 || sr)
                 upload(t, shift, k < 8 ? 0.07f : 1.f);
-            LookOn on = k < 8 ? dark : all;
-            on.eye = k != 5;
+            const LookOn &on = k < 8 ? dark : all;
             if (k >= 8)
                 Sleep(30);
             ok = job(t, slot_of(on, 2, shift, t.generation, sr, n == 0 && sr)) && ok;
@@ -3868,9 +3870,8 @@ void whole_look_test(Gpu &gpu) {
            100.0 * double(lit[0]) / double(texels[0]), static_cast<unsigned long long>(lit[1]), static_cast<unsigned long long>(texels[1]),
            100.0 * double(lit[1]) / double(texels[1]));
     check(lit[0] * 4 > texels[0] && lit[1] * 4 > texels[1], "whole look: the light meters change their two pictures from the emptied ones");
-    // The cases, each one job: everything, then each feature off or in its other form, the eye's cases before the views
-    // (which, like the eye off, start it afresh).
-    std::vector<LookOn> cases(13, all);
+    // The cases, each one job: everything, then each feature off or in its other form, then the views.
+    std::vector<LookOn> cases(12, all);
     cases[1].name = "lamps-hard", cases[1].lamp_soft = false;
     cases[2].name = "lamp-balls", cases[2].balls = true;
     cases[3].name = "ao-view", cases[3].ao_view = true;
@@ -3879,9 +3880,8 @@ void whole_look_test(Gpu &gpu) {
     cases[6].name = "shafts-off", cases[6].shafts = false;
     cases[7].name = "lamps-off", cases[7].lamps = false;
     cases[8].name = "bodies-off", cases[8].bodies = false;
-    cases[9].name = "eyes-off", cases[9].eye = false;
     for (uint32_t v = 1; v <= 3; ++v)
-        cases[9 + v].name = v == 1 ? "sun-view-1" : v == 2 ? "sun-view-2" : "sun-view-3", cases[9 + v].view = v;
+        cases[8 + v].name = v == 1 ? "sun-view-1" : v == 2 ? "sun-view-2" : "sun-view-3", cases[8 + v].view = v;
     std::vector<std::vector<uint8_t>> pictures[2];
     for (const LookOn &c : cases) {
         ok = job(t, slot_of(c, 2, shift, t.generation, 0, false)) && ok;
@@ -3902,24 +3902,14 @@ void whole_look_test(Gpu &gpu) {
     const unsigned eyes = apart(pictures[0][0], pictures[1][0]);
     printf("whole look: the two eyes' pictures of everything differ in %u of %u pixels\n", eyes, kLookW * kLookH);
     check(eyes > 1000 && eyes != ~0u, "whole look: the two eyes see different pictures (two cameras)");
-    const char *covers[13] = {nullptr, "soft lamp shadows (hard lamps)", "lamp balls", "contact shading's check view", "soft sun edges (off)",
-                              "contact shading (off)", "light shafts (off)", "lamps (off)", "the bodies (off)", "eyes that adapt (off)",
+    const char *covers[12] = {nullptr, "soft lamp shadows (hard lamps)", "lamp balls", "contact shading's check view", "soft sun edges (off)",
+                              "contact shading (off)", "light shafts (off)", "lamps (off)", "the bodies (off)",
                               "the sun check view (sun view 1)", "sun only (sun view 2)", "no sun (sun view 3)"};
     for (unsigned k = 1; k < cases.size(); ++k) {
         const unsigned left = apart(pictures[0][k], pictures[0][0]), right = apart(pictures[1][k], pictures[1][0]);
         printf("whole look: %s: %u and %u pixels differ from everything's (left, right eye)\n", cases[k].name, left, right);
         check(left > 0 && right > 0 && left != ~0u && right != ~0u, (std::string("whole look: the case changes the picture: ") + covers[k]).c_str());
     }
-    // The eye's factor exactly 2 in every case before it was switched off: everything's picture is twice the eye-off one's
-    // (and white past the top), alpha alone untouched.
-    unsigned not_twice = 0;
-    for (unsigned e = 0; e < 2; ++e)
-        for (size_t i = 0; i < pictures[e][0].size(); ++i) {
-            const unsigned off = pictures[e][9][i], on = pictures[e][0][i];
-            not_twice += i % 4 == 3 ? on != off : on != (std::min)(255u, 2 * off);
-        }
-    printf("whole look: with the eyes adapting, %u bytes are not twice the picture's without (the factor held at 2)\n", not_twice);
-    check(!not_twice, "whole look: the eyes' factor is exactly 2 (held at its top by the dark start)");
     const auto halton = [](uint32_t i, uint32_t b) { float f = 1, r = 0; for (; i; i /= b) { f /= float(b); r += f * float(i % b); } return r; };
     const auto halton_shift = [&](unsigned j, float (&s)[2][2]) {
         for (unsigned e = 0; e < 2; ++e)
@@ -3950,28 +3940,26 @@ void whole_look_test(Gpu &gpu) {
                     changed += apart(out[e], pictures[e][0]);
                 }
             }
-            // Then 4 frames with the eyes not adapting (the usual look): DLAA's picture is then the result itself (the
-            // direct path), against the reference's final copy of it.
-            LookOn still = all;
-            still.eye = false;
+            // Then 4 frames more: DLAA's picture is the result itself (the direct path), against the reference's final
+            // copy of it.
             for (unsigned f = 0; f < 4; ++f, ++j) {
                 halton_shift(j, shift);
                 upload(d, shift, 1.f);
-                fine = job(d, slot_of(still, 2, shift, d.generation, 1, false)) && fine;
+                fine = job(d, slot_of(all, 2, shift, d.generation, 1, false)) && fine;
                 for (unsigned e = 0; e < 2; ++e) {
                     char name[48];
                     snprintf(name, sizeof name, "look-dlaa-still-%u-%s.rgba", f, e ? "right" : "left");
                     Golden(std::wstring(name, name + std::strlen(name)), 4, kLookW).add(out[e].data(), out[e].size());
-                    changed += apart(out[e], pictures[e][9]);
+                    changed += apart(out[e], pictures[e][0]);
                 }
             }
             link.sr_status(sr_state, code);
-            printf("whole look + dlaa: 8 frames through DLAA and 4 without the eyes adapting, %u pixels apart from the pictures "
+            printf("whole look + dlaa: 8 frames through DLAA and 4 more, %u pixels apart from the pictures "
                    "without it, the eyes %u apart\n", changed, eyes_apart);
             check(fine && changed > 0 && eyes_apart > 0 && sr_state == look::PartReady, "whole look + dlaa: DLAA ran on both eyes in every frame");
         }
     }
-    // Path tracing with the eyes not adapting (the usual look): Ray Reconstruction's picture (--nvidia), or FSR's after our
+    // Path tracing: Ray Reconstruction's picture (--nvidia), or FSR's after our
     // own grain remover (AMD's DLLs beside the helper), is the result itself, with no final copy of it (the direct path).
     // Eight frames: four with the colour as the picture before effects (look::TracedBefore unset, "before" never
     // written), four with an effect over a darker "before". Path tracing lays the effect over its own light, so those
@@ -3984,8 +3972,7 @@ void whole_look_test(Gpu &gpu) {
         check(made, (std::string(name) + ": two eyes' pictures for path tracing acknowledged").c_str());
         if (!made)
             return;
-        LookOn still = all;
-        still.eye = false;
+        const LookOn &still = all;
         bool fine = true;
         uint64_t bright[2] = {};
         for (unsigned f = 0; f < 8; ++f) {
@@ -4014,6 +4001,18 @@ void whole_look_test(Gpu &gpu) {
         check(fine && bright[1] > bright[0] + bright[0] / 20,
               (std::string(name) + ": path tracing ran in every frame (the effect laid over its light)").c_str());
     };
+    // Path tracing that cannot start: without --nvidia the helper runs as without Ray Reconstruction's DLL (XI12_NO_RR=1;
+    // NVIDIA's driver can hold a copy of its own). It says so, and the renderer reads it (it went unread: the panel said
+    // path tracing was on).
+    if (g_nvidia_dir.empty()) {
+        LookLink::Textures d;
+        check(generation(look::SrDlaa, d, 1 | 2) && d.before, "path tracing without Ray Reconstruction: pictures acknowledged");
+        long traced_state = look::PartOff;
+        unsigned traced_code = 0;
+        link.traced_status(traced_state, traced_code);
+        printf("path tracing without Ray Reconstruction: state %ld, code 0x%08X\n", traced_state, traced_code);
+        check(traced_state == look::PartFailed, "path tracing without Ray Reconstruction: the renderer reads that it could not start");
+    }
     if (!g_nvidia_dir.empty())
         traced("traced", 1 | 2);
     if (fsr_beside_helper())
@@ -4083,6 +4082,8 @@ int wmain(int argc, wchar_t **argv) {
         }
         if (!wcscmp(argv[i], L"--whole-look"))
             g_whole_look = true;
+        if (!wcscmp(argv[i], L"--light") && i + 1 < argc)
+            g_light_early = uint32_t(wcstoul(argv[++i], nullptr, 10));
         if (!wcscmp(argv[i], L"--owner-child"))
             return owner_child();
     }
@@ -4493,6 +4494,75 @@ int wmain(int argc, wchar_t **argv) {
             CloseHandle(process);
     }
 
+    // The light's parts at their first use (version 54): a helper told to open none at its start has neither the sun nor
+    // bounce light; pictures that ask for the sun open it before they are acknowledged; then bounce light (its pictures
+    // made by the link when first wanted), its check views and path tracing's program the same way; the hand-offs after
+    // are answered as ever.
+    {
+        const std::wstring log_path = g_exe.substr(0, g_exe.find_last_of(L"\\/") + 1) + L"xiris-helper.log";
+        long from = 0;
+        if (FILE *f = _wfsopen(log_path.c_str(), L"rb", _SH_DENYNO)) {
+            if (!std::fseek(f, 0, SEEK_END))
+                from = std::ftell(f);
+            std::fclose(f);
+        }
+        const auto said = [&](const char *line) {
+            std::string text;
+            if (FILE *f = _wfsopen(log_path.c_str(), L"rb", _SH_DENYNO)) {
+                if (!std::fseek(f, from, SEEK_SET)) {
+                    char part[4096];
+                    for (size_t n; (n = std::fread(part, 1, sizeof part, f)) > 0;)
+                        text.append(part, n);
+                }
+                std::fclose(f);
+            }
+            return text.find(line) != std::string::npos;
+        };
+        link.light_early(0);
+        check(link.start(gpu.dev.Get(), gpu.fence.Get(), g_exe, g_debug, g_nvidia_dir) && wait_ready(link, 15000), "first use: helper Ready");
+        link.light_early(look::EarlyAll);
+        long sun = -1, bounce = -1;
+        unsigned result = 0, casters = 0, assets = 0;
+        link.poll();
+        link.sun_status(sun, result, casters, assets);
+        link.bounce_status(bounce, result);
+        check(sun == look::PartOff && bounce == look::PartOff && !link.bounce_light() && !link.sun_features(),
+              "first use: neither the sun nor bounce light at the start");
+        Trips trips(gpu, link);
+        check(trips.generation(320, 180), "first use: pictures without the light acknowledged");
+        link.sun_status(sun, result, casters, assets);
+        check(sun == look::PartOff, "first use: the sun still not opened (not asked for)");
+        trips.sun = 1;
+        double t0 = now_ms();
+        check(trips.generation(320, 180), "first use: pictures with the sun's inputs acknowledged");
+        link.sun_status(sun, result, casters, assets);
+        printf("first use: the sun opened with its pictures in %.0f ms (state %ld, features %u)\n", now_ms() - t0, sun, link.sun_features());
+        check(sun == look::PartReady && link.sun_features(), "first use: the sun opened before its pictures were acknowledged");
+        if (link.sun_features() & look::SunRays) {
+            check(link.make_bounce() && link.bounce_light() && link.bounce_reach(), "first use: the link made bounce light's pictures");
+            t0 = now_ms();
+            check(trips.generation(320, 180, 0, 0, 0, look::GenerationBounce | look::GenerationViews | 2),
+                  "first use: pictures for bounce light, its views and path tracing acknowledged");
+            link.bounce_status(bounce, result);
+            printf("first use: bounce light, its check views and path tracing opened in %.0f ms (state %ld)\n", now_ms() - t0, bounce);
+            check(bounce == look::PartReady, "first use: bounce light opened for them");
+            check(said("traced: its program made") && said("bounce: check views"), "first use: path tracing's program and the check views made for them");
+        }
+        bool all = true;
+        for (uint32_t f = 1; f <= 6 && all; ++f)
+            all = trips.frame(f, look::ModeCopy);
+        check(trips.drain() && all, "first use: 6 frames after, each result the exact copy");
+        gpu.wait(gpu.value);
+        link.poll();
+        // (its process gone before the next test's helper starts: that one opens the same log, which this one holds)
+        const HANDLE process = OpenProcess(SYNCHRONIZE, FALSE, link.pid());
+        link.stop();
+        check(link.state() == LookLink::Off, "first use: stopped");
+        check(process && WaitForSingleObject(process, 5000) == WAIT_OBJECT_0, "first use: its process ended");
+        if (process)
+            CloseHandle(process);
+    }
+
     // ... and NVIDIA's own part started ahead with it (LookLink::nvidia_early; only with --nvidia): right after Ready,
     // before any pictures; DLSS is then made as ever.
     if (!g_nvidia_dir.empty()) {
@@ -4697,6 +4767,12 @@ int wmain(int argc, wchar_t **argv) {
             all = trips.frame(f, look::ModeCopy);
         check(trips.drain() && all && trips.ngx_changed > 0 && trips.ngx_left == 0, "dlss5: the compare view keeps the left half ours");
         printf("dlss5: the compare view: %zu pixels changed over 4 frames, %zu of them in the left half\n", trips.ngx_changed, trips.ngx_left);
+        // ... and with our own mixing off (what the renderer sends then: nothing held back, no lights kept): the same split.
+        trips.nr_flags = 2, trips.nr_keep = 0.f, trips.nr_sky = trips.nr_effects = 1.f, trips.ngx_changed = trips.ngx_left = 0;
+        for (uint32_t f = 79; f <= 82 && all; ++f)
+            all = trips.frame(f, look::ModeCopy);
+        check(trips.drain() && all && trips.ngx_changed > 0 && trips.ngx_left == 0, "dlss5: the compare view keeps the left half ours, our mixing off");
+        trips.nr_keep = 0.5f, trips.nr_sky = trips.nr_effects = 0.5f;
         // No spot brighter or darker, and our colours: our picture (within a step of rounding).
         trips.nr_flags = 1, trips.nr_limit = 1.f, trips.nr_colours = 0.f, trips.ngx_changed = 0;
         for (uint32_t f = 23; f <= 26 && all; ++f)

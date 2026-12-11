@@ -4,6 +4,7 @@
 #include "xi.hpp"
 #include <algorithm>
 #include <cstdio>
+#include <cstring>
 #include <cwchar>
 #include <fstream>
 
@@ -18,9 +19,11 @@ constexpr Grid grids[] = {
 };
 // Each kind's roughness on the pack's scale, which path tracing's shine reads for how sharp and how strong it is
 // (look_bounce.hlsl: 0.42, the pack's typical texel, takes the dial whole): stone, the commonest kind, at 0.42; metal,
-// ice and ceramic sharper; wood about three quarters of the dial; sand, soil and snow about two fifths; vegetation,
-// fabric and paper none. Scenery with no kind is matte (the shine's rule by surface).
-static constexpr uint8_t roughness[] = {0, 107, 139, 34, 198, 198, 198, 255, 255, 255, 48, 82, 18};
+// ice and ceramic sharper; wood (bare planks) about a quarter of the dial, near what real wood mirrors (at three fifths
+// the sky it showed outshone a dark deck's own colour in shade: lavender decks, Windurst Waters); snow about half;
+// leaves and grass a waxy third; sand and soil, dry and crumbly, a fifth; fabric and paper a faint sheen. Scenery with
+// no kind is matte (the shine's rule by surface). (look_bounce.hlsl's kCharacterRough is the same table.)
+static constexpr uint8_t roughness[] = {0, 107, 215, 34, 224, 230, 179, 235, 235, 204, 48, 82, 18};
 // The grids lie in columns of 512 (32 cells a side each; scenery_renderer.cpp's ps_sun_own finds grid t at column
 // t / 512, row t % 512): Direct3D 12's 16384 a side holds 512 columns of them.
 constexpr UINT kGridColumn = 512;
@@ -113,6 +116,15 @@ int material_grid_tile(Image &image) {
             image.material_grid = int(found - std::begin(grids)) + 1;
     }
     return image.material_grid;
+}
+
+bool material_grid_has_metal(int tile) {
+    static const auto metal = [] {   // (once for all grids)
+        std::vector<bool> v;
+        for (const Grid &grid : grids) v.push_back(std::memchr(grid.cells, '0' + 3, 1024) != nullptr);
+        return v;
+    }();
+    return tile > 0 && size_t(tile) <= metal.size() && metal[size_t(tile) - 1];
 }
 
 void prepare_material_grids(Image &atlas, Device *device) {

@@ -1,5 +1,7 @@
 #include "scene_view_query.hpp"
 #include "client_discovery.hpp"
+#include "guarded_read.hpp"
+#include "memory_reader.hpp"
 #include <algorithm>
 #include <cmath>
 #include <cstring>
@@ -10,22 +12,8 @@
 namespace xi12::native {
 using namespace DirectX;
 namespace {
-template<class T> T rd(uintptr_t p) { T value; std::memcpy(&value,reinterpret_cast<const void *>(p),sizeof value); return value; }
 XMVECTOR load(const XMFLOAT3 &v) { return XMLoadFloat3(&v); }
 float dot(FXMVECTOR a, FXMVECTOR b) { return XMVectorGetX(XMVector3Dot(a,b)); }
-bool readable(uintptr_t address,size_t bytes) {
-    if (!address || bytes > UINTPTR_MAX-address) return false;
-    const auto end=address+bytes;
-    while(address<end) {
-        MEMORY_BASIC_INFORMATION info{};
-        if (!VirtualQuery(reinterpret_cast<const void *>(address),&info,sizeof info) || info.State!=MEM_COMMIT ||
-            (info.Protect & (PAGE_NOACCESS|PAGE_GUARD))) return false;
-        const uintptr_t next=uintptr_t(info.BaseAddress)+uintptr_t(info.RegionSize);
-        if(next<=address) return false;
-        address=(std::min)(next,end);
-    }
-    return true;
-}
 // A snapshot touches tens of thousands of records in a few allocation
 // regions. Reuse VirtualQuery results only during that single snapshot;
 // the per-frame refresh reads under a structured exception guard instead.
