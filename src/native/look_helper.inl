@@ -2150,7 +2150,9 @@ void helper_frame_end(const LookOptions &want) {
     }
     helper_sr_armed_=helper_sr_armed_ || want.dlss;
     if (!want.helper) { helper_gate_="off"; return; }
-    if (want.look && (stereo_.mode || stereo_.producer.configured())) { eyes_publish(want); return; }   // VR: the eyes' (look_eyes.inl)
+    // VR: the eyes' (look_eyes.inl). What follows is flat's twin of eyes_publish: a change to DLSS's mode, the keys or the
+    // test for new pictures goes into both.
+    if (want.look && (stereo_.mode || stereo_.producer.configured())) { eyes_publish(want); return; }
     if ((link.state()!=LookLink::Starting && link.state()!=LookLink::Ready) || !world_picture_ || !world_picture_->res) return;
     const D3D12_RESOURCE_DESC d=world_picture_->res->GetDesc();
     if (!helper_source(d)) return;   // the cut says why
@@ -2218,14 +2220,29 @@ void helper_frame_end(const LookOptions &want) {
         upscaler_name(want.upscaler),mode,helper_tex_.between ? ", frame generation's check" : "",static_cast<unsigned long long>(helper_tex_.generation));
 }
 
-// The frame's light for the helper, the same for every view (the flat view, or both eyes): set once `slot.sun`,
-// `slot.sun_own`, `slot.motion_valid` and `slot.lamp_direct` are (the left eye's in VR).
-void helper_slot_light(look::Slot &slot) {
+// The hand-off's slot as flat (helper_round_trip) and the headset (eyes_cut_look) fill it alike, once the caller has set
+// its view's camera, `slot.motion_valid`, `slot.sun`, `slot.sun_own` and `slot.lamp_direct` (the left eye's in VR): the
+// view's pictures `w` x `h`, the shift its draws took (`jitter`), its depth's step (`depth16`: a 16-bit depth), a motion
+// that starts fresh (`fresh`) and its sun pictures (`targets`, for the sun's state line); then the frame's light, the same
+// for every view, and the bodies that cast. The caller adds its own (flat: frame generation and DLSS 5; VR: the right
+// eye) and hands it off.
+void helper_slot_fill(look::Slot &slot,UINT w,UINT h,const float (&jitter)[2],bool depth16,bool fresh,const LookSunTargets &targets) {
+    // the sun check view. The helper draws the sun pass's classes where the pass runs, and keeps DLSS off
+    // them (and starts it afresh after); this slot asks for it as usual.
+    // With our own sun light also the sun-only (2) and no-sun (3) views, the same way.
+    slot.sun_view=look_used_.view==ViewSun ? 1u : 0u;
     if (slot.sun_own && look_used_.view==ViewSunOnly) slot.sun_view=2;
     if (slot.sun_own && look_used_.view==ViewNoSun) slot.sun_view=3;
+    slot.mode=look_used_.helper==HelperMark ? look::ModeMark : look::ModeCopy;
+    slot.generation=helper_tex_.generation;
+    slot.render_width=w; slot.render_height=h;
+    // DLSS this frame, with the shift every world draw got (x right, y down, render pixels); the sun pass takes it too.
+    slot.sr=look_used_.dlss!=0;
+    slot.jitter[0]=slot.sun_jitter[0]=jitter[0]; slot.jitter[1]=slot.sun_jitter[1]=jitter[1];
+    // DLSS's reset: the motion starts fresh, or the helper's last picture is not last frame's (a gap in hand-offs).
+    slot.reset=fresh || !slot.motion_valid || helper_last_frame_+1!=r_.frame;
+    slot.depth_step=depth16 ? 1.f/65535 : 1.f/16777216;
     memcpy(slot.sun_light,sun_ray_,sizeof slot.sun_light);   // (the game's direction unless look_shape_sun shapes it)
-    slot.sun_jitter[0]=jitter_now_[0]; slot.sun_jitter[1]=jitter_now_[1];
-    slot.depth_step=world_depth_ && (world_depth_->format==D3DFMT_D16 || world_depth_->format==D3DFMT_D16_LOCKABLE) ? 1.f/65535 : 1.f/16777216;
     slot.scene_frame=sun_scene_frame_;
     slot.sun_strength=look_used_.sun_strength;
     // The turned faces' rule, with the sun: faces turned from it that still carry the game's sun share take other objects'
@@ -2322,6 +2339,20 @@ void helper_slot_light(look::Slot &slot) {
     slot.lamp_gain=0.f;
     if (bounce_ask_ && slot.sun_own) look_bounce_slot(slot);   // bounce light: the meters re-lit around this frame's eye
     look_lamps_slot(slot);
+    // This frame's bodies cast too, and an effect's light passes its own (in VR our body is still drawn once into the
+    // game's own picture, its pose then the one the eyes show: the bodies' pool takes it from there).
+    if (slot.sun) look_bodies_frame(slot),effect_lights_own(slot);
+    else sun_body_pool_.idle(r_.frame);   // none cast: what was kept for kSunBodyKeepFrames goes
+    if (look_used_.sun && sun_light_frame_==r_.frame) {   // (otherwise look_sun_frame said why)
+        sun_frames_+=slot.sun;
+        sun_state(slot.sun ? "active" : !helper_tex_.sun_term ? "waiting for its shared pictures" : !slot.motion_valid ?
+                  "no motion picture this frame" : !targets.written(r_.frame) ? "our scenery did not draw this frame" :
+                  "its pictures are another size");
+    }
+    // Bounce light's two pictures go back to the helper (its job writes them).
+    bounce_ff_frame_=UINT64_MAX;
+    for (unsigned i=0;i<2;++i)
+        if (bounce_pictures_[i]) r_.transition(bounce_pictures_[i].Get(),bounce_states_[i],D3D12_RESOURCE_STATE_COMMON);
 }
 
 // Right after a hand-off went (the flat view's, or both eyes'): what the next frames' scenery reads the meters by, and
@@ -2361,6 +2392,7 @@ UINT effects_before_srv_=UINT_MAX, effects_rtv_=UINT_MAX;
 uint32_t effects_masked_=0, effects_handoffs_=0;   // hand-offs with a mask drawn, of all, since the last line
 bool look_traced_wanted() const { return (look_used_.traced || look_used_.view==ViewTruth) && helper_tex_.before!=nullptr; }
 ID3D12Resource *effects_before_texture() const { return helper_tex_.before ? helper_tex_.before.Get() : helper_tex_.colour.Get(); }
+// (Its twin in the headset: eyes_copy_before, look_eyes.inl. A change to when the copy is taken goes into both.)
 void look_effects_before(bool effect=true) {
     if (effect) effects_seen_frame_=r_.frame;
     if (effects_before_frame_==r_.frame || !world_picture_ || !world_picture_->res) return;
@@ -2424,6 +2456,7 @@ void look_glow_before(const SceneryTarget &target) {
     look_effects_before();
     if (effects_before_frame_==r_.frame) r_.transition(world_picture_->res,world_picture_->state,D3D12_RESOURCE_STATE_RENDER_TARGET);   // (the ring is drawn into it next)
 }
+// (Its twin in the headset: eyes_effects_mask, look_eyes.inl. A change to when the mask is drawn goes into both.)
 void effects_mask_pass() {
     if (!helper_tex_.effects || !look_passes_.ready()) return;
     if (effects_views_generation_!=helper_tex_.generation) {   // views onto this generation's colour and mask
@@ -2574,18 +2607,6 @@ void helper_round_trip() {
         r_.transition(helper_tex_.colour.Get(),colour,D3D12_RESOURCE_STATE_COMMON);
         look::Slot slot{};
         slot.motion_valid=motion_.hand_over() && motion_made_frame_==r_.frame;   // (drawn in place: motion_frame)
-        // the sun check view. The helper draws the sun pass's classes where the pass runs, and keeps DLSS off
-        // them (and starts it afresh after); this slot asks for it as usual.
-        // With our own sun light also the sun-only (2) and no-sun (3) views, the same way (below, once it is known to draw).
-        slot.sun_view=look_used_.view==ViewSun ? 1u : 0u;
-        slot.mode=look_used_.helper==HelperMark ? look::ModeMark : look::ModeCopy;
-        slot.generation=helper_tex_.generation;
-        slot.render_width=w; slot.render_height=h;
-        // DLSS this frame, with the shift every world draw got (x right, y down, render pixels).
-        slot.sr=look_used_.dlss!=0;
-        slot.jitter[0]=jitter_now_[0]; slot.jitter[1]=jitter_now_[1];
-        // DLSS's reset: the motion starts fresh, or the helper's last picture is not last frame's (a gap in hand-offs).
-        slot.reset=motion_fresh_now_ || !slot.motion_valid || helper_last_frame_+1!=r_.frame;
         if (motion_now_.frame==r_.frame) {
             memcpy(slot.view,&motion_now_.view,64); memcpy(slot.projection,&motion_now_.projection,64);
             memcpy(slot.previous_view,&motion_before_.view,64); memcpy(slot.previous_projection,&motion_before_.projection,64);
@@ -2596,7 +2617,8 @@ void helper_round_trip() {
         // Our own sun light: what our scenery wrote this frame (it falls back to today's when its surface could not be made).
         slot.sun_own=slot.sun && sun_targets_.own(r_.frame);
         slot.lamp_direct=slot.sun_own && helper_tex_.sun_lamps && sun_targets_.lamps(r_.frame) ? look_lamp_direct(look_used_.lamp_strength) : 0.f;
-        helper_slot_light(slot);
+        helper_slot_fill(slot,w,h,jitter_now_,world_depth_ && (world_depth_->format==D3DFMT_D16 || world_depth_->format==D3DFMT_D16_LOCKABLE),
+            motion_fresh_now_,sun_targets_);
         // Frame generation: its check view (the first made frame), or its frames on screen (not under another check view):
         // as many as asked for, the pictures hold and the card allows.
         unsigned made=look_used_.view ? 1u : (std::min)((std::max)(look_used_.framegen,1u),helper_tex_.between_count());
@@ -2615,18 +2637,6 @@ void helper_round_trip() {
         slot.nr_characters=nr_mix ? look_used_.dlss5_characters : 1.f; slot.nr_effects=nr_mix ? look_used_.dlss5_effects : 1.f;
         slot.nr_sky=nr_mix ? look_used_.dlss5_sky : 1.f;
         slot.nr_flags=(nr_mix && look_used_.dlss5_lights ? 1u : 0u) | (look_used_.dlss5_compare ? 2u : 0u) | (look_used_.dlss5_automask ? 0u : 4u);
-        if (slot.sun) look_bodies_frame(slot),effect_lights_own(slot);   // this frame's bodies cast too (an effect's light passes its own)
-        else sun_body_pool_.idle(r_.frame);   // none cast: what was kept for kSunBodyKeepFrames goes
-        if (look_used_.sun && sun_light_frame_==r_.frame) {   // (otherwise look_sun_frame said why)
-            sun_frames_+=slot.sun;
-            sun_state(slot.sun ? "active" : !helper_tex_.sun_term ? "waiting for its shared pictures" : !slot.motion_valid ?
-                      "no motion picture this frame" : !sun_targets_.written(r_.frame) ? "our scenery did not draw this frame" :
-                      "its pictures are another size");
-        }
-        // Bounce light's two pictures go back to the helper (its job writes them).
-        bounce_ff_frame_=UINT64_MAX;
-        for (unsigned i=0;i<2;++i)
-            if (bounce_pictures_[i]) r_.transition(bounce_pictures_[i].Get(),bounce_states_[i],D3D12_RESOURCE_STATE_COMMON);
         helper_handed_=r_.hand_off(slot);
         r_.ensure_open();
         if (helper_handed_) helper_after_hand_off(slot);
