@@ -81,6 +81,17 @@ bool number(const char *text, float lo, float hi, float &out) {
     out = v;
     return true;
 }
+// DLSS 5's own four dials, from 0: above its top a value is taken as the top, never refused, so a look saved while they
+// reached 8 comes in whole (look_settings.hpp).
+const struct Dlss5Dial { const char *word; float LookOptions::*field; float top; } kDlss5Dials[] = {
+    {"amount", &LookOptions::dlss5_amount, look_dlss5_top}, {"tone", &LookOptions::dlss5_tone, look_dlss5_tone_top},
+    {"detail", &LookOptions::dlss5_detail, look_dlss5_detail_top}, {"skin", &LookOptions::dlss5_skin, look_dlss5_skin_top}};
+bool dlss5_dial(const char *text, const Dlss5Dial &dial, LookOptions &o) {
+    float v = 0;
+    if (!number(text, 0, INFINITY, v)) return false;
+    o.*dial.field = (std::min)(v, dial.top);
+    return true;
+}
 }
 
 bool look_parse_world(const char *text, uint32_t &world) {
@@ -272,8 +283,6 @@ void look_read_ini(LookOptions &o, const std::function<std::string(const char *k
         {"native.rt_lamps_reach", 1, 4, &LookOptions::lamp_reach}, {"native.rt_lamps_size", 0, 1, &LookOptions::lamp_size}, {"native.rt_lamps_far", 1, 5, &LookOptions::lamps_far},
         {"native.rt_ao_strength", 0, 1, &LookOptions::ao_strength}, {"native.rt_ao_radius", 0.25f, 4, &LookOptions::ao_radius},
         {"native.rt_shafts_strength", 0, 2, &LookOptions::shaft_strength},
-        {"native.dlss5_amount", 0, look_dlss5_top, &LookOptions::dlss5_amount}, {"native.dlss5_tone", 0, look_dlss5_top, &LookOptions::dlss5_tone},
-        {"native.dlss5_detail", 0, look_dlss5_top, &LookOptions::dlss5_detail}, {"native.dlss5_skin", 0, look_dlss5_top, &LookOptions::dlss5_skin},
         {"native.dlss5_keep", 0, 1, &LookOptions::dlss5_keep}, {"native.dlss5_colors", 0, 1, &LookOptions::dlss5_colors},
         {"native.dlss5_brighten", 0, 1, &LookOptions::dlss5_brighten}, {"native.dlss5_darken", 0, 1, &LookOptions::dlss5_darken},
         {"native.dlss5_characters", 0, 1, &LookOptions::dlss5_characters}, {"native.dlss5_effects", 0, 1, &LookOptions::dlss5_effects},
@@ -287,6 +296,10 @@ void look_read_ini(LookOptions &o, const std::function<std::string(const char *k
             std::snprintf(takes, sizeof takes, "%g to %g", double(n.lo), double(n.hi));
             bad(n.key, text, takes);
         }
+    }
+    for (const auto &dial : kDlss5Dials) {
+        const std::string key = std::string("native.dlss5_") + dial.word, text = get(key.c_str());
+        if (!text.empty() && !dlss5_dial(text.c_str(), dial, o)) bad(key.c_str(), text, "0 or more");
     }
     // Path tracing's Character Brightness by its older name, from before it took in the sun's share: that 1.3 is today's 1.
     if (const std::string text = get("native.rt_traced_characters"); !text.empty() && get("native.rt_traced_bodies").empty()) {
@@ -502,8 +515,6 @@ bool look_apply_command(LookOptions &o, const char *line, bool rays) {
         static const char *looks[] = {"default", "natural", "cinematic"}, *presets[] = {"faithful", "balanced", "strong", "nvidia", "full"},
                           *sizes[] = {"full", "high", "balanced", "performance"}, *models[] = {"default", "a", "b", "c", "d"};
         static const struct { const char *word; float LookOptions::*field; float top; } dials[] = {
-            {"amount", &LookOptions::dlss5_amount, look_dlss5_top}, {"tone", &LookOptions::dlss5_tone, look_dlss5_top},
-            {"detail", &LookOptions::dlss5_detail, look_dlss5_top}, {"skin", &LookOptions::dlss5_skin, look_dlss5_top},
             {"keep", &LookOptions::dlss5_keep, 1}, {"colors", &LookOptions::dlss5_colors, 1},
             {"brighten", &LookOptions::dlss5_brighten, 1}, {"darken", &LookOptions::dlss5_darken, 1},
             {"characters", &LookOptions::dlss5_characters, 1}, {"effects", &LookOptions::dlss5_effects, 1}, {"sky", &LookOptions::dlss5_sky, 1}};
@@ -526,9 +537,12 @@ bool look_apply_command(LookOptions &o, const char *line, bool rays) {
         else if (is(word, "mix")) ok = flag(count, "off", "on", next.dlss5_mix);
         else if (is(word, "automask")) ok = flag(count, "off", "on", next.dlss5_automask);
         else if (is(word, "compare")) ok = flag(count, "off", "on", next.dlss5_compare);
-        else
+        else {
+            for (const auto &dial : kDlss5Dials)
+                if (is(word, dial.word)) ok = dlss5_dial(count, dial, next);
             for (const auto &dial : dials)
                 if (is(word, dial.word)) ok = number(count, 0, dial.top, next.*dial.field);
+        }
     } else if (n == 3 && is(verb, "lamps") && is(word, "flames")) {   // ... every flame and lamp lit from its own picture (a trial)
         ok = flag(count, "off", "on", next.lamps_flames);
     } else if (n == 3 && is(verb, "lamps") && is(word, "plants")) {   // ... glowing plants and mushrooms are lamps too

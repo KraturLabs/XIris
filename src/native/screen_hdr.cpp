@@ -36,11 +36,7 @@ const char kShader[] = R"(
 cbuffer C : register(b0) { float3 tint; float white; float peak; float world_on; };   // (a float3 starts a 16-byte row)
 Texture2D<float4> picture : register(t0);
 Texture2D<float4> world : register(t1);
-float4 vs_main(uint id : SV_VertexID) : SV_Position {
-    const float2 uv = float2((id << 1) & 2, id & 2);
-    return float4(uv * float2(2, -2) + float2(-1, 1), 0, 1);
-}
-float4 ps_main(float4 pos : SV_Position) : SV_Target {
+)" XI12_HLSL_WHOLE_PICTURE R"(float4 ps_main(float4 pos : SV_Position) : SV_Target {
     const int3 p = int3(pos.xy, 0);
     float3 v = saturate(picture.Load(p).rgb);
     bool lit = false;

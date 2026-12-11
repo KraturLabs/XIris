@@ -4,6 +4,7 @@
 #include "panel/panel.hpp"
 #include "panel/panel_i18n.hpp"
 #include "panel/panel_rows.hpp"
+#include "look_settings.hpp"   // (DLSS 5's tops: the sliders stop where the renderer does)
 #include "imgui.h"
 #include <windows.h>
 #include <algorithm>
@@ -334,9 +335,14 @@ int main() {
                                "dlss5_colors", "dlss5_lights", "dlss5_brighten", "dlss5_darken", "dlss5_characters", "dlss5_effects", "dlss5_sky",
                                "dlss5_mix", "dlss5_automask", "dlss5_model", "dlss5_passes" })
             CHECK(has("experimental", v, k) && !has("dlss", v, k) && remembered(k));
-        // NVIDIA's own four dials reach 800 % (as far as its file gives a picture); our own tools are shares, to 100 %.
-        CHECK(find(rows("experimental", v), "dlss5_amount").hi == 800 && find(rows("experimental", v), "dlss5_tone").hi == 800 &&
-              find(rows("experimental", v), "dlss5_detail").hi == 800 && find(rows("experimental", v), "dlss5_skin").hi == 800 &&
+        // NVIDIA's own four dials stop where the renderer does: Amount at 800 % (as far as its file gives a picture), Light
+        // and Color at 300 %, Detail at 150 %, Faces and Skin at 400 %; our own tools are shares, to 100 %.
+        CHECK(find(rows("experimental", v), "dlss5_amount").hi == 800 && find(rows("experimental", v), "dlss5_tone").hi == 300 &&
+              find(rows("experimental", v), "dlss5_detail").hi == 150 && find(rows("experimental", v), "dlss5_skin").hi == 400 &&
+              find(rows("experimental", v), "dlss5_amount").hi == xi12::native::look_dlss5_top * 100 &&
+              find(rows("experimental", v), "dlss5_tone").hi == xi12::native::look_dlss5_tone_top * 100 &&
+              find(rows("experimental", v), "dlss5_detail").hi == xi12::native::look_dlss5_detail_top * 100 &&
+              find(rows("experimental", v), "dlss5_skin").hi == xi12::native::look_dlss5_skin_top * 100 &&
               find(rows("experimental", v), "dlss5_keep").hi == 100 && command("dlss5_amount", "8") == "dlss5 amount 8.000");
         // Its model, NVIDIA's own skin mask and our own mixing: each a setting with its command; the preset NVIDIA's Own.
         CHECK(command("dlss5_model", "0") == "dlss5 model default" && command("dlss5_model", "1") == "dlss5 model a" &&
@@ -459,6 +465,26 @@ int main() {
     CHECK(sent == (std::vector<std::string>{ "cel on", "defaults", command("dlss", "2") }));
     // A name that cannot be a file's is refused.
     CHECK(command("character ../Zulu") == 0 && command("character ") == 0);
+    // A name Windows keeps for a device (Con, Aux, Nul, Prn, Com1 ... in any case; Windows 10 reads Con.txt as the console):
+    // the file is Con_.txt, read and written as Con's. A Nul.txt that Windows 11 let be saved before is moved to Nul_.txt.
+    const auto listed = [&](const wchar_t *file) {   // (a file really there: Windows 10 answers for Con.txt too)
+        for (const auto &e : std::filesystem::directory_iterator(characters)) if (e.path().filename() == file) return true;
+        return false;
+    };
+    write(characters / L"Con_.txt", "dlss=3\n");
+    sent.clear();
+    CHECK(command("character cON") == 1);
+    frame();
+    CHECK(sent == (std::vector<std::string>{ "defaults", command("dlss", "3") }));
+    command("fps"), frame(), command("fps"), frame();
+    CHECK(read(characters / L"Con_.txt").find("show_fps=0") != std::string::npos && !listed(L"cON.txt") && !listed(L"Con.txt"));
+    write(characters / L"Nul.txt", "dlss=1\n");
+    if (listed(L"Nul.txt")) {   // (Windows 11)
+        sent.clear();
+        CHECK(command("character Nul") == 1);
+        frame();
+        CHECK(sent == (std::vector<std::string>{ "defaults", command("dlss", "1") }) && listed(L"Nul_.txt") && !listed(L"Nul.txt"));
+    }
     // Path tracing's Character Brightness saved under its older name, before it took in the sun's share: that 1.3 is
     // today's 1, so a saved 1.5 comes over as 1.5 / 1.3 and the character looks as it did.
     sent.clear();
@@ -529,6 +555,14 @@ int main() {
     CHECK(command("character Juno") == 1);
     frame();
     CHECK(sent == (std::vector<std::string>{ "defaults", command("spell_light", "0.5") }));
+    // DLSS 5's dials saved at 800 % (before their tops): sent as saved, never dropped, so the renderer takes each at its
+    // top (look-settings-test) with the rest of the look; a settings code carries them the same way.
+    write(characters / L"Juno.txt", "format=4\ndlss5_tone=8.000\ndlss5_detail=8.000\ndlss5_skin=8.000\n");
+    command("character Zulu"), frame(), sent.clear();
+    CHECK(command("character Juno") == 1);
+    frame();
+    CHECK(sent == (std::vector<std::string>{ "defaults", "dlss5 tone 8.000", "dlss5 detail 8.000", "dlss5 skin 8.000" }));
+    CHECK(from_code("XIris:format=3;dlss5_tone=8;dlss5_detail=8;dlss5_skin=8") == "format=3\ndlss5_tone=8\ndlss5_detail=8\ndlss5_skin=8\n");
     // Another character: the start values first, then theirs.
     sent.clear();
     write(characters / L"Yuki.txt", "aniso=4\n");
