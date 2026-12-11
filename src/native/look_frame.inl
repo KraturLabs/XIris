@@ -7,7 +7,6 @@ LookPasses look_passes_;
 bool look_hooks_tried_=false, look_copy_ready_=false, look_names_ready_=false;
 const char *look_off_reason_=nullptr;           // why the choices are not in use (VR, a missing contract)
 const char *look_unavailable_=nullptr;          // why the cut could not be installed
-std::string look_report_;                       // the status last published (only republished when it changes)
 std::string look_state_;                        // what took effect, as key=value lines (the options window's)
 uint64_t look_live_since_=0;                    // the frame a live control last changed (logged once it settles)
 LONGLONG sun_run_last_=0;                       // the sped-up day: its last frame (QueryPerformanceCounter; 0: not running) ...
@@ -568,29 +567,6 @@ void look_frame_end() {
     if (vr) { shift.jitter=JitterOff; shift.mip_bias=0; }   // (the flat window is not DLSS's picture in VR)
     look_shift_frame(shift,dlss_output);
     if (vr) eyes_shift_frame(want);   // the eyes' own (look_eyes.inl)
-    // What is on screen, for /look status and the add-on's label (published only when it changes).
-    char report[768];
-    if (!want.look)
-        snprintf(report,sizeof report,"On screen: the game's picture%s%s%s.",look_off_reason_?" (":"",look_off_reason_?look_off_reason_:"",look_off_reason_?")":"");
-    else if (!world_picture_ || !world_depth_)
-        snprintf(report,sizeof report,"On screen: XIris, waiting for the first frames of the world.");
-    else snprintf(report,sizeof report,"On screen: XIris, world picture %ux%u (the game's setting %ux%u) in a %ux%u window, %s copy, names %s.%s%s%s",
-        world_picture_->real_width(),world_picture_->real_height(),world_picture_->width,world_picture_->height,
-        backbuffer_->width(),backbuffer_->height(),want.resize?"our sharp":"the game's",want.names_after?"after the copy":"in the world picture",
-        look_fallback_?" Size back at the game's: ":"",look_fallback_?look_fallback_:"",
-        look_.names_after && !want.names_after?(names_failed_?" Names stay in the world picture (names layer unavailable).":" Names stay in the world picture (name pass not available).") : "");
-    if (want.look && world_picture_ && world_depth_) {
-        const size_t used=strlen(report);
-        snprintf(report+used,sizeof report-used," Motion: %s.",want.motion ? motion_state_ : "off");
-        if (shift.jitter) {   // what is applied (the shift DLSS brings waits until DLSS runs)
-            const size_t at=strlen(report);
-            if (shift.jitter==JitterBig) snprintf(report+at,sizeof report-at," Camera shift: the big test shift.");
-            else snprintf(report+at,sizeof report-at," Camera shift: on, %u steps.",jitter_phases_);
-        } else if (want.jitter) { const size_t at=strlen(report); snprintf(report+at,sizeof report-at," Camera shift: off until the upscaler runs."); }
-        if (shift.mip_bias) { const size_t at=strlen(report); snprintf(report+at,sizeof report-at," Texture sharpness: mip bias %.2f.",mip_bias_now_); }
-        if (want.helper) { const size_t at=strlen(report); snprintf(report+at,sizeof report-at,"%s",helper_report().c_str()); }
-    }
-    if (look_report_!=report) { look_report_=report; look_settings_report(look_report_); }
     if (r_.frame%8==0) {   // what took effect, for the options window (a few times a second is plenty)
         shown_rate();
         const std::string state=look_values_state(want);

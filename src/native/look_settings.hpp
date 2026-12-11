@@ -747,7 +747,6 @@ float look_mip_bias(uint64_t world_pixels, uint64_t window_pixels);
 
 void look_settings_init(const LookOptions &defaults, const std::wstring &command_path);
 bool look_settings_poll(LookOptions &cached);       // render thread, once per frame: true when the choices changed
-void look_settings_report(const std::string &what); // what the renderer made of them (sizes, anything unavailable)
 // What took effect, as key=value lines for the add-on's options window (render thread, when it changes).
 void look_settings_state(const std::string &values);
 std::string look_values(const LookOptions &o);       // the choices as key=value lines (also used by the tests)
@@ -756,7 +755,6 @@ void look_settings_panel(int (*handler)(const char *words));
 }
 
 extern "C" __declspec(dllexport) int __cdecl xi12_look_command(const char *line);
-extern "C" __declspec(dllexport) unsigned __cdecl xi12_look_status(char *out, unsigned size);
 // The choices and what took effect, as "key=value" lines (format 1), for the add-on's options window. Returns the full
 // length; `out` gets as much as fits.
 extern "C" __declspec(dllexport) unsigned __cdecl xi12_look_values(char *out, unsigned size);
