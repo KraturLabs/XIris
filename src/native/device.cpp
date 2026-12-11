@@ -833,6 +833,9 @@ namespace xi12::native
 				}
 				vr_ui_candidate_.Reset();
 			}
+			// (the setting reaches the producer also while the headset shows nothing: spacewarp turned off can bring it back)
+			if (stereo_.producer.configured())
+				stereo_.producer.warp(look_.vr_spacewarp != 0, nullptr);
 			if (stereo_.begin_frame())
 				stereo_projection_dirty_ = true;
 			vr_pad_.frame(stereo_.mode && stereo_.producer.active() ? &stereo_.producer.view().pad : nullptr);
@@ -3418,8 +3421,9 @@ namespace xi12::native
 			if (recording_) { recording_->tss[(stage << 8) | t] = v; return D3D_OK; }
 			if (tss_[stage][t] == v) return D3D_OK;
 			flush_ui();
+			const bool projected = t == D3DTSS_TEXTURETRANSFORMFLAGS && ((tss_[stage][t] ^ v) & D3DTTFF_PROJECTED);   // (no sharper filter on a projected texture)
 			tss_[stage][t] = v;
-			if ((t >= D3DTSS_ADDRESSU && t <= D3DTSS_MAXANISOTROPY) || t == D3DTSS_ADDRESSW)
+			if ((t >= D3DTSS_ADDRESSU && t <= D3DTSS_MAXANISOTROPY) || t == D3DTSS_ADDRESSW || projected)
 				dirty_ |= DIRTY_SAMPLERS;
 			return D3D_OK;
 		}

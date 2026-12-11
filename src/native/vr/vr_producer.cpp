@@ -69,9 +69,18 @@ namespace xi12::native
 
 	bool VrProducer::connect(const vr::HostState &host)
 	{
+		// (the last connection's pictures go now: the headset program must not read them as ready if this one fails)
+		if (producer_.pid)
+			vr::publish(header_->producer_sequence, header_->producer, vr::ProducerState{});
 		release_resources();
 		host_pid_ = host.pid;
 		host_generation_ = host.generation;
+		// The sizes this try is for: a failed one is tried again once, when one of them changes (begin_frame).
+		const bool warping = warp_on_ && warp_width_ && warp_height_;
+		tried_ui_width_ = ui_width_;
+		tried_ui_height_ = ui_height_;
+		tried_warp_width_ = warping ? warp_width_ : 0;
+		tried_warp_height_ = warping ? warp_height_ : 0;
 		if (host.adapter_luid != vr::luid_bits(r_->dev->GetAdapterLuid()))
 		{
 			log("native: VR presenter adapter does not match the renderer");
@@ -130,7 +139,6 @@ namespace xi12::native
 			}
 		}
 		// Spacewarp: each eye's depth and motion, a slice each, at the size the eyes are drawn at (the look's motion size).
-		const bool warping = warp_on_ && warp_width_ && warp_height_;
 		if (warping)
 		{
 			desc.Width = warp_width_;
@@ -198,11 +206,12 @@ namespace xi12::native
 		const bool reachable = (header_ || (r_->frame % 30 == 0 && open_mapping())) &&
 			vr::snapshot(header_->host_sequence, header_->host, host) && host.pid &&
 			render_qpc_ - host.qpc <= max_pose_age_;
-		// (Spacewarp's pair made, resized or dropped: a new generation, the presenter opening it afresh.)
+		// (Spacewarp's pair made, resized or dropped: a new generation, the presenter opening it afresh. A changed size
+		// also gives a failed connection one new try: spacewarp turned off again brings the headset back.)
 		const bool warping = warp_on_ && warp_width_ && warp_height_;
 		if (reachable && (host.pid != host_pid_ || host.generation != host_generation_ ||
-			(ready_ && (producer_.ui_width != ui_width_ || producer_.ui_height != ui_height_ ||
-				producer_.motion_width != (warping ? warp_width_ : 0) || producer_.motion_height != (warping ? warp_height_ : 0)))))
+			tried_ui_width_ != ui_width_ || tried_ui_height_ != ui_height_ ||
+			tried_warp_width_ != (warping ? warp_width_ : 0) || tried_warp_height_ != (warping ? warp_height_ : 0)))
 			connect(host);
 		if(reachable && producer_.pid) {
             if(producer_.panel.revision!=panel_.revision || producer_.warp!=(warp_on_ ? 1u : 0u)) {

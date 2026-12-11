@@ -113,6 +113,9 @@ namespace xi12::native
 		UINT export_rtv_[2]{UINT(-1), UINT(-1)};
 		float render_scale_ = 1;
 		bool export_failed_ = false;   // the headset's own-size picture could not be made: the eyes at the headset's size since
+		// The eye pictures could not be made at this size, for this start of the headset program (0: none failed).
+		UINT failed_width_ = 0, failed_height_ = 0;
+		uint32_t failed_generation_ = 0;
 		uint64_t out_frame_ = UINT64_MAX;
 		bool make_export();
 		Microsoft::WRL::ComPtr<ID3D12Resource> panel_;
