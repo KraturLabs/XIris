@@ -711,6 +711,17 @@ int main(int argc,char **argv) {
             const unsigned before=allocations;
             CHECK(steady.capture(addr(actor),addr(model),addr(manager),0x123456) && allocations==before);
         }
+        {   // Another clip at a freed one's address: the kept copy goes when the clip's own bytes (from +0x30) change, and
+            // stays when only the game's bookkeeping before them does (+0x18 changes in play; code review finding 13).
+            OwnedActorAnimation kept; CHECK(kept.capture(addr(actor),addr(model),addr(manager),0x123456));
+            const auto first=kept.inputs().nodes[0].clip;
+            put(clip,0x18,uint32_t(7));
+            CHECK(kept.capture(addr(actor),addr(model),addr(manager),0x123456) && kept.inputs().nodes[0].clip==first);
+            put(clip,0x3a+48,3.f);
+            CHECK(kept.capture(addr(actor),addr(model),addr(manager),0x123456) && kept.inputs().nodes[0].clip!=first);
+            float now; memcpy(&now,kept.inputs().nodes[0].clip->bytes.data()+0x3a+48,sizeof now); CHECK(now==3.f);
+            put(clip,0x3a+48,2.f); put(clip,0x18,uint32_t(0));
+        }
         CHECK(owned_animation.capture(addr(actor),addr(model),addr(manager),0x123456));
         float sentinel; memcpy(&sentinel,model.data()+0xbc,sizeof sentinel); CHECK(sentinel==-1.f);
         auto pose=owned_animation.evaluate(1); CHECK(pose && pose->matrices.size()==16);
