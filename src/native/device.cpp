@@ -429,11 +429,10 @@ namespace xi12::native
 			// Labels (names, damage numbers) in the eyes: with a headset, or with the synthetic test eyes (native.vr_stereo
 			// without a headset) when asked for, so their eye pictures can show them.
 			if ((stereo_.producer.configured() || cfg_int("native.vr_stereo")) && cfg_int("native.vr_labels", 1)) {
-                if (cfg_int("native.vr_name_pass",0)) vr_names_.init(this,[](void *p,VrNames &names) { static_cast<Device *>(p)->draw_world_labels(names); });
-				else vr_names_.init_scope(this,names_pass);
-				vr_labels_installed_ = vr_labels_.init(vr_names_.per_eye());
+				vr_names_.init_scope(this,names_pass);
+				vr_labels_installed_ = vr_labels_.init();
             }
-            if(stereo_.producer.configured() && !vr_names_.cursor_owned()) vr_cursor_installed_=vr_cursor_.init();
+            if(stereo_.producer.configured()) vr_cursor_installed_=vr_cursor_.init();
 			vr_ui_enabled_ = stereo_.producer.configured() && cfg_int("native.vr_ui", 1);
 			if (vr_ui_enabled_) ui_windows_.init(this, [](void *p) { static_cast<Device *>(p)->flush_ui(); });
 			if (stereo_.producer.configured() && cfg_int("native.vr_pad", 1)) vr_pad_.init();
@@ -842,16 +841,6 @@ namespace xi12::native
 				vr_camera_.frame(stereo_.mode ? &stereo_.producer.view() : nullptr);
 			if (vr_labels_installed_)
 				vr_labels_.frame(stereo_.mode != 0);
-            bool names_enabled=!(vr_skip_&16);
-            vr_names_.labelscale=vr_options_.labelscale; vr_names_.cursorscale=vr_options_.cursorscale;
-#ifdef XI12_SCENE_DEBUG
-            if(scenery_) {
-                names_enabled=names_enabled && scenery_->inspection.name_pass!=0;
-                if(scenery_->inspection.name_scale>0)vr_names_.labelscale=scenery_->inspection.name_scale;
-                if(scenery_->inspection.cursor_scale>0)vr_names_.cursorscale=scenery_->inspection.cursor_scale;
-            }
-#endif
-            vr_names_.frame(stereo_.mode != 0,names_enabled);
             if (vr_cursor_installed_) vr_cursor_.frame(stereo_.mode != 0);
 			if (dump_)
 			{
@@ -1671,43 +1660,6 @@ namespace xi12::native
             r_.ensure_open();invalidate_owned_state();
         }
 #endif
-        void draw_world_labels(VrNames &names) {
-            if (!stereo_.mode || !stereo_selected_ || (!names.cursor_scope() && (rt_!=stereo_scene_.Get() || ds_!=stereo_scene_depth_.Get())) || recording_) return;
-            flush_ui();
-            // Pending mirrored effects must precede this independent pass.
-            if (r_.eye_commands) r_.submit();
-            r_.ensure_open();
-            DWORD saved_rs[256],saved_tss[8][32]; D3DMATRIX saved_xf[14];
-            memcpy(saved_rs,rs_,sizeof rs_); memcpy(saved_tss,tss_,sizeof tss_); memcpy(saved_xf,xf_,sizeof xf_);
-            IDirect3DBaseTexture8 *saved_tex[8]; memcpy(saved_tex,tex_,sizeof tex_);
-            for (auto *texture:saved_tex) if(texture) texture->AddRef();
-            const auto saved_vs=vs_,saved_ps=ps_; const auto saved_stream=streams_[0];
-            if(saved_stream.vb) saved_stream.vb->AddRef();
-            const auto saved_vp=vp_; const auto *saved_target=independent_view_target_;
-            // Native cursor projection calls SetTransform. Keep its temporary eye
-            // view from becoming the reference camera used to derive the next eye.
-            const auto saved_camera_view=camera_view_; const auto saved_camera_far=camera_far_;
-            for (unsigned i=0;i<2;++i) {
-                SceneryTarget target; DirectX::XMFLOAT4X4 view,projection;
-                if (!stereo_.scenery_view(i,saved_camera_view,target,view,projection)) continue;
-                // The look in the eyes: names into their own layer, drawn without DLSS's shift (look_eyes.inl).
-                if (eyes_names_target(i,target)) memcpy(&projection,&stereo_.plain_projection(i),64);
-                independent_view_target_=&target;
-                memcpy(&xf_[0],&view,64); memcpy(&xf_[1],&projection,64);
-                invalidate_owned_state();
-                // CPU glyph positions use the game's reference pixel dimensions.
-                // The independent target viewport scales that picture into the eye.
-                names.draw_eye(xf_[0],xf_[1],saved_camera_view,i);
-                flush_ui();
-            }
-            independent_view_target_=saved_target; memcpy(rs_,saved_rs,sizeof rs_); memcpy(tss_,saved_tss,sizeof tss_);
-            memcpy(xf_,saved_xf,sizeof xf_);
-            for(unsigned i=0;i<8;++i) { SetTexture(i,saved_tex[i]); if(saved_tex[i]) saved_tex[i]->Release(); }
-            SetStreamSource(0,saved_stream.vb,saved_stream.stride); if(saved_stream.vb) saved_stream.vb->Release();
-            vs_=saved_vs; ps_=saved_ps; vp_=saved_vp;
-            camera_view_=saved_camera_view;camera_far_=saved_camera_far;
-            invalidate_owned_state();
-        }
 		void invalidate_owned_state() {
 			r_.list->SetGraphicsRootSignature(r_.root);
 			dirty_=DIRTY_ALL; bound_pso_=nullptr; bound_topo_=D3D_PRIMITIVE_TOPOLOGY_UNDEFINED;
@@ -4029,7 +3981,7 @@ namespace xi12::native
             }
             // Bounded screen-space UI quads. FFXI chat uses depth testing with
 			// zero-depth vertices; names/effects at world depth stay on the original path.
-			if (ui_batch_ && !recording_ && !dump_ && !vr_names_.drawing() && !vr_names_.cursor_sprite() && !names_scope_ && type == D3DPT_TRIANGLESTRIP && prims == 2 &&
+			if (ui_batch_ && !recording_ && !dump_ && !names_scope_ && type == D3DPT_TRIANGLESTRIP && prims == 2 &&
 				stride == 28 && vs_ == 0x144 && !ps_ &&
 				rs_[D3DRS_SHADEMODE] == D3DSHADE_GOURAUD &&
 				(!rs_[D3DRS_ZENABLE] ||
@@ -4362,7 +4314,7 @@ namespace xi12::native
 
 		bool is_panel_draw(const DrawKey &key, const VertexDecl &decl)
 		{
-            if(independent_view_target_ || vr_names_.cursor_sprite()) return false;
+            if(independent_view_target_) return false;
 			if (!vr_ui_enabled_ || !stereo_.mode || !stereo_selected_ || !key.write_mask ||
                 (!decl.rhw && (xf_[1]._34!=0 || xf_[1]._44==0)) ||
                 (vr_cursor_draw_ && (stereo_label_constants_ || label_flat_)))
@@ -4480,7 +4432,7 @@ namespace xi12::native
 #ifdef XI12_SCENE_DEBUG
                 if (drawing_flare_) ++flare_draw_count_;
 #endif
-                draw(); count_sun_draw(); if(effect_recipe_drawing_) ++effect_recipe_draws_; if(vr_names_.drawing()) { if(vr_names_.cursor_scope()) ++vr_names_.cursor_draws; else ++vr_names_.glyphs; ++stereo_.eye_commands; } return; }
+                draw(); count_sun_draw(); if(effect_recipe_drawing_) ++effect_recipe_draws_; return; }
             // A body our copy covers on the main view: its game draws stay out of the game's picture (ours is drawn there).
             const bool actor_main_covered=scenery_ && scenery_->original_actor_in_picture;
             if(screen_copy_scope_ && !independent_view_target_ && stereo_selected_ && stereo_scene_ &&
@@ -4926,14 +4878,9 @@ namespace xi12::native
 			stereo_pso_ = nullptr;
 			panel_pso_ = nullptr;
             const bool independent_actor = independent_view_target_ != nullptr;
-            // VR's per-eye names (VrNames::draw_eye): each name's glyphs a card at its place in the world, mapped into this
-            // eye (name_card_clip), the VR name size around the name's own point.
-            const bool name_card=independent_actor && stereo_.mode && decl->rhw &&
-                (label_layer_ || (vr_names_.drawing() && !vr_names_.cursor_scope()));
-            if(name_card!=name_card_on_ || (name_card && (label_layer_ || name_card_serial_!=vr_names_.anchor_serial))) {
-                dirty_|=DIRTY_VSCOMMON;name_card_on_=name_card;name_card_serial_=vr_names_.anchor_serial;
-                if(name_card) name_card_clip_=label_layer_ ? label_layer_clip_ : name_card_clip();
-            }
+            // A label's card in an eye's names layer (label_layer_clip_, look_eyes.inl).
+            const bool name_card=independent_actor && stereo_.mode && decl->rhw && label_layer_;
+            if(name_card || name_card_on_) { dirty_|=DIRTY_VSCOMMON;name_card_on_=name_card; }
 			const bool screen_overlay = stereo_.mode && screen_overlay_draw();
             const bool stereo_draw = !independent_actor && stereo_.mode && (screen_overlay || prepare_stereo_target(*decl));
 			const bool stereo_label = !independent_actor && stereo_.mode && decl->rhw && !label_flat_ && prepare_stereo_label();
@@ -5508,7 +5455,7 @@ namespace xi12::native
 					c.depth[2] = stereo_label_constants_ ? 1.f : 0.f;
                     c.depth[3] = sprite ? 1.f : 0.f;
                     StereoVSConstants eyes{c, {camera_flags?camera_clips[0]:sprite?sprite_clips[0]:stereo_.clip[0], camera_flags?camera_clips[1]:sprite?sprite_clips[1]:stereo_.clip[1]},
-                        name_card_on_?name_card_clip_:(stereo_effect_tc_ || stereo_effect_batch_)?stereo_.texture_rotations:stereo_label_from_screen_};
+                        name_card_on_?label_layer_clip_:(stereo_effect_tc_ || stereo_effect_batch_)?stereo_.texture_rotations:stereo_label_from_screen_};
 					memcpy(a.cpu, &eyes, sizeof eyes);
 					if (stereo_.mode == 2)
 					{
@@ -6114,7 +6061,7 @@ namespace xi12::native
                 fputc(']',f);
             }
 #endif
-            if(independent_view_target_) fprintf(f," independent_view %u names %u cursor %u",independent_view_target_->view_id,unsigned(vr_names_.drawing()),unsigned(vr_names_.cursor_scope()));
+            if(independent_view_target_) fprintf(f," independent_view %u",independent_view_target_->view_id);
 			// Effects groundwork: screen-space (rhw), perspective, full viewport, and whether the draw meets the conditions
 			// under which our VR eyes re-issue a 3D scene draw (prepare_stereo_target, before its stereo-mode checks).
 			{
@@ -6390,34 +6337,6 @@ namespace xi12::native
         bool invisible_body_ = false;
 		bool stereo_label_valid_ = false, stereo_label_constants_ = false, stereo_sprite_constants_ = false;
         bool name_card_on_=false;
-        uint64_t name_card_serial_=0;
-        D3DMATRIX name_card_clip_{};
-        // A name's card (VrNames::draw_eye): from its layout's pixels (the game's viewport, as pretransformed draws map
-        // them) to this eye's clip space: each pixel on the plane through the name, square to its card camera, then the
-        // eye's camera. The VR name size (labelscale) scales the card around the name's own point.
-        D3DMATRIX name_card_clip() const {
-            using namespace DirectX;
-            const auto &n=vr_names_;
-            const auto load=[](const D3DMATRIX &m) { return XMLoadFloat4x4(reinterpret_cast<const XMFLOAT4X4 *>(&m)); };
-            const XMMATRIX card=load(n.card_view), K=XMMatrixInverse(nullptr,card)*load(n.eye_view)*load(n.eye_projection);
-            const D3DMATRIX &P=n.card_projection;
-            const XMVECTOR at=XMVector3Transform(XMVectorSet(n.anchor_world[0],n.anchor_world[1],n.anchor_world[2],1),card);
-            const float z=XMVectorGetZ(at),w=z*P._34+P._44,W=float((std::max)(1ul,vp_.Width)),H=float((std::max)(1ul,vp_.Height));
-            // Card space x = (ndc x * w - z P31 - P41) / P11 (y alike), ndc from pixels as the pretransformed path maps them.
-            float ax=2.f/W*w/P._11,bx=(((.5f-float(vp_.X))*2.f/W-1.f)*w-z*P._31-P._41)/P._11;
-            float ay=-2.f/H*w/P._22,by=((1.f-(.5f-float(vp_.Y))*2.f/H)*w-z*P._32-P._42)/P._22;
-            // The name's own pixel, and the card scaled around it.
-            const float s=n.labelscale,px=(XMVectorGetX(at)*P._11+z*P._31+P._41)/w,py=(XMVectorGetY(at)*P._22+z*P._32+P._42)/w;
-            const float x0=(px+1)*.5f*W+float(vp_.X)-.5f,y0=(1-py)*.5f*H+float(vp_.Y)-.5f;
-            bx+=(1-s)*ax*x0; by+=(1-s)*ay*y0; ax*=s; ay*=s;
-            XMFLOAT4X4 k,m{}; XMStoreFloat4x4(&k,K);
-            for(int j=0;j<4;++j) {
-                m.m[0][j]=ax*k.m[0][j]; m.m[1][j]=ay*k.m[1][j];
-                m.m[3][j]=bx*k.m[0][j]+by*k.m[1][j]+z*k.m[2][j]+k.m[3][j];
-            }
-            D3DMATRIX out; memcpy(&out,&m,sizeof out);
-            return out;
-        }
 		D3DMATRIX camera_view_{};   // last view with a camera position (SetTransform); see the damage-number labels
 		D3DMATRIX stereo_world_projection_{}, stereo_label_from_screen_{};
 		uint64_t stereo_eye_start_ = 0;

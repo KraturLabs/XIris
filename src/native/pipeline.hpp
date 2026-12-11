@@ -69,7 +69,7 @@ namespace xi12::native
 		uint8_t cull = 0, fill = 0, topology = 0;
 		int8_t zbias = 0;
 		uint8_t panel = 0;      // transparent VR UI output, otherwise the reference blend contract
-		// A name's glyphs in one eye (VR's per-eye name pass, pretransformed): a card in the world, its pixels mapped to
+		// A label's glyphs in one eye's names layer (the look in the eyes, pretransformed): a card in the world, its pixels mapped to
 		// the eye's clip space by the VR constants' label_from_screen (Device's name card).
 		uint8_t name_card = 0;
 		uint8_t reserved[7] = {};   // (no implicit padding: the key is hashed byte for byte)
@@ -115,7 +115,10 @@ namespace xi12::native
 			UINT flags = D3DCOMPILE_OPTIMIZATION_LEVEL2);
 	private:
 		Renderer *r_ = nullptr;
-		std::unordered_map<uint64_t, ID3D12PipelineState *> psos_;
+		// By the whole key, hashed four bytes a step (fnv1a's 128 byte steps of 64-bit multiplies were most of a lookup)
+		struct KeyHash { size_t operator()(const DrawKey &k) const noexcept { return hash_words(&k, sizeof k); } };
+		struct KeyEq { bool operator()(const DrawKey &a, const DrawKey &b) const noexcept { return memcmp(&a, &b, sizeof a) == 0; } };
+		std::unordered_map<DrawKey, ID3D12PipelineState *, KeyHash, KeyEq> psos_;
 		std::unordered_map<uint64_t, ID3DBlob *> blobs_;
 		HRESULT compile_dxil(const std::string &src, const wchar_t *entry, const wchar_t *target, ID3DBlob **code, ID3DBlob **errors);
 		std::string ff_vs_source(const DrawKey &k, const VertexDecl &decl);

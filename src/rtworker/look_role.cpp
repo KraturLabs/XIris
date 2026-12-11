@@ -70,8 +70,7 @@ Texture2D<float4> colour : register(t0);
 Texture2D<float4> dlss : register(t1);     // DLSS's picture: the job's base instead of colour when mode has bit 8
 Texture2D<float4> sunlit : register(t2);   // the sun pass's picture: the base instead of colour when mode has bit 16
 RWTexture2D<float4> result : register(u0);
-RWStructuredBuffer<float> seen : register(u1);   // the eye's measure: a brightness for each cell of a 32 x 18 grid
-cbuffer job : register(b0) { uint mode, width, height, unused, source_width, source_height, eye, seen_at; };
+cbuffer job : register(b0) { uint mode, width, height, unused, source_width, source_height; };
 [numthreads(8, 8, 1)]
 void main(uint3 id : SV_DispatchThreadID) {
     if (id.x >= width || id.y >= height) return;
@@ -80,21 +79,7 @@ void main(uint3 id : SV_DispatchThreadID) {
     const uint2 at = id.xy * uint2(source_width, source_height) / uint2(width, height);
     float4 c = (mode & 8) ? dlss[id.xy] : (mode & 16) ? sunlit[at] : colour[at];
     if (m == 2 && id.x < 64 && id.y < 64) c = float4(1, 0, 1, 1);
-    if (eye) c.rgb *= asfloat(eye);   // eyes that adapt: the whole picture brighter or darker (an 8-bit store clamps it)
     result[id.xy] = c;
-}
-// The eye's measure of the job's picture before DLSS (the game's, or the sun pass's): each thread one cell of the grid,
-// the mean brightness of 16 points spread over it.
-[numthreads(32, 18, 1)]
-void measure(uint3 id : SV_DispatchThreadID) {
-    float sum = 0;
-    for (uint j = 0; j < 4; ++j)
-        for (uint i = 0; i < 4; ++i) {
-            const uint2 at = min(uint2((float2(id.xy * 4 + uint2(i, j)) + 0.5) / float2(128, 72) * float2(source_width, source_height)),
-                                 uint2(source_width, source_height) - 1);
-            sum += dot(saturate((mode & 16) ? sunlit[at].rgb : colour[at].rgb), float3(0.299, 0.587, 0.114));   // (an HDR world's as its SDR picture's)
-        }
-    seen[seen_at + id.y * 32 + id.x] = sum / 16;
 }
 )";
 #ifdef XI12_NGX
@@ -215,7 +200,6 @@ constexpr size_t kTimeRows = 65536;   // jobs kept for look-times.csv (as the re
 static_assert(kTimePoints <= 255, "a point fits the order list's byte");
 constexpr uint32_t kBaseDlss = 8;   // with any mode: the base picture is DLSS's, not the game's
 constexpr uint32_t kBaseSun = 16;   // with any mode: the base picture is the sun pass's (the game's with the shadows)
-constexpr uint32_t kEyeCells = 32 * 18;   // the eye's measure (kShader `measure`): a brightness per cell, per job slot
 // The generation's descriptor heap: the copy's table (colour, DLSS's output, the sun pass's picture; the result). The
 // sun pass's own views are in the scene's heap, which it binds.
 constexpr unsigned kHeapSize = 4;
@@ -621,7 +605,7 @@ class Helper {
     // One view's picture work inside a job (record): the sun pass, a bounce check view, DLSS and the final copy into
     // `g`'s result. `bounce_done`: the meters were re-lit in this job. Sets `sr_done` for record's retry.
     void view_job(ID3D12GraphicsCommandList2 *list, Opened &g, const Slot *slot, uint32_t width, uint32_t height, unsigned r,
-                  bool bounce_done, bool measure, bool &sr_wanted, bool &sr_done, bool &viewed, bool &sun_done);
+                  bool bounce_done, bool &sr_wanted, bool &sr_done, bool &viewed, bool &sun_done);
     bool ngx_up();
     void ngx_idle_down();
     void open_sr(const Generation &g, unsigned view = 0);
@@ -816,18 +800,6 @@ class Helper {
     FenceRelay relay_;
     ComPtr<ID3D12RootSignature> root_;
     ComPtr<ID3D12PipelineState> pso_;
-    // Eyes that adapt to brightness (Slot::eye): each job measures its picture into its slot of `eye_seen_` (copied back
-    // for collect()); `eye_now_` follows the measures within a tenth of a second, `eye_state_` (the eye) over the
-    // slot's seconds, and the job's result is scaled by (now / eye) ^ strength. Without its pipeline, no eyes (the copy).
-    ComPtr<ID3D12PipelineState> eye_pso_;
-    ComPtr<ID3D12Resource> eye_seen_, eye_seen_back_;
-    const float *eye_seen_values_ = nullptr;
-    bool eye_measured_[kRing]{};    // the ring slot's job measured its picture
-    float eye_latest_ = -1;         // the newest measure read back (-1: none yet)
-    float eye_now_ = -1, eye_state_ = -1, eye_factor_ = 1;
-    LARGE_INTEGER eye_at_{};        // when the eye last moved
-    ULONGLONG eye_logged_ = 0;
-    float eye_scale(const Slot &slot);
     ComPtr<ID3D12CommandAllocator> alloc_[kRing];
     ComPtr<ID3D12GraphicsCommandList2> list_[kRing];   // 2: the sun pass clears its counts with WriteBufferImmediate
     ComPtr<ID3D12QueryHeap> queries_;
@@ -1552,38 +1524,19 @@ HRESULT Helper::start() {
         ranges[1].RangeType = D3D12_DESCRIPTOR_RANGE_TYPE_UAV;
         ranges[1].NumDescriptors = 1;
         ranges[1].OffsetInDescriptorsFromTableStart = 3;
-        D3D12_ROOT_PARAMETER params[3]{};
+        D3D12_ROOT_PARAMETER params[2]{};
         params[0].ParameterType = D3D12_ROOT_PARAMETER_TYPE_32BIT_CONSTANTS;
-        params[0].Constants.Num32BitValues = 8;
+        params[0].Constants.Num32BitValues = 6;
         params[1].ParameterType = D3D12_ROOT_PARAMETER_TYPE_DESCRIPTOR_TABLE;
         params[1].DescriptorTable.NumDescriptorRanges = 2;
         params[1].DescriptorTable.pDescriptorRanges = ranges;
-        params[2].ParameterType = D3D12_ROOT_PARAMETER_TYPE_UAV;   // u1: the eye's measure
-        params[2].Descriptor.ShaderRegister = 1;
         D3D12_ROOT_SIGNATURE_DESC rd{};
-        rd.NumParameters = 3;
+        rd.NumParameters = 2;
         rd.pParameters = params;
         hr = make_root(dev_.Get(), rd, root_, &errors);
     }
     if (SUCCEEDED(hr))
         hr = make_pipeline(dev_.Get(), root_.Get(), {code->GetBufferPointer(), code->GetBufferSize()}, pso_);
-    step(hr, "the eye's measure");
-    if (SUCCEEDED(hr)) {   // the eye's measure: its program, its cells per job slot and their copy for the CPU
-        ComPtr<ID3DBlob> measure;
-        const UINT64 cells = kRing * kEyeCells * sizeof(float);
-        if (SUCCEEDED(D3DCompile(kShader, sizeof kShader - 1, "look_copy", nullptr, nullptr, "measure", "cs_5_0", D3DCOMPILE_OPTIMIZATION_LEVEL3, 0,
-                                 &measure, nullptr)) &&
-            SUCCEEDED(make_pipeline(dev_.Get(), root_.Get(), {measure->GetBufferPointer(), measure->GetBufferSize()}, eye_pso_)) &&
-            SUCCEEDED(make_buffer(dev_.Get(), cells, D3D12_HEAP_TYPE_DEFAULT, D3D12_RESOURCE_STATE_UNORDERED_ACCESS, eye_seen_)) &&
-            SUCCEEDED(make_buffer(dev_.Get(), cells, D3D12_HEAP_TYPE_READBACK, D3D12_RESOURCE_STATE_COPY_DEST, eye_seen_back_)) &&
-            SUCCEEDED(eye_seen_back_->Map(0, nullptr, reinterpret_cast<void **>(const_cast<float **>(&eye_seen_values_))))) {
-        } else {
-            eye_pso_.Reset();
-            eye_seen_values_ = nullptr;
-            if (log())
-                fprintf(log_, "eyes: unavailable (its measure could not be made); the picture as it is\n"), fflush(log_);
-        }
-    }
     step(hr, "the command lists");
     for (unsigned i = 0; i < kRing && SUCCEEDED(hr); ++i) {
         hr = dev_->CreateCommandAllocator(D3D12_COMMAND_LIST_TYPE_DIRECT, IID_PPV_ARGS(&alloc_[i]));
@@ -3943,7 +3896,7 @@ bool Helper::record(Opened &g, const Slot *slot, uint32_t width, uint32_t height
 #ifdef XI12_NGX
     nr_done_ = false;
 #endif
-    view_job(list, g, slot, width, height, r, bounce_done, true, sr_wanted, sr_done, viewed, sun_done);
+    view_job(list, g, slot, width, height, r, bounce_done, sr_wanted, sr_done, viewed, sun_done);
     bool right_sr_wanted = false, right_sr_done = false, right_viewed = false, right_sun_done = false;
     if (right) {   // the right eye: the same slot with its own camera and what was filled for it
         Slot eye = *slot;
@@ -3959,7 +3912,7 @@ bool Helper::record(Opened &g, const Slot *slot, uint32_t width, uint32_t height
         eye.sun = e.sun;
         eye.sun_own = e.sun_own;
         eye.lamp_direct = e.lamp_direct;
-        view_job(list, *right, &eye, width, height, r, bounce_done, false, right_sr_wanted, right_sr_done, right_viewed,
+        view_job(list, *right, &eye, width, height, r, bounce_done, right_sr_wanted, right_sr_done, right_viewed,
                  right_sun_done);
     }
 #ifdef XI12_NGX
@@ -4043,11 +3996,9 @@ bool Helper::record(Opened &g, const Slot *slot, uint32_t width, uint32_t height
 
 // One view's picture inside a job: the sun's shadows (before DLSS), the game's picture with them taken off, at the
 // picture's size; then a bounce check view over it, when one is asked for; DLSS when the slot asks for it and it is ready
-// for this generation (its output is then the base picture), and the base copied (with the mark in ModeMark). `measure`:
-// this view's picture is the one eyes that adapt measure (the flat view, or the left eye; the right eye takes the same
-// factor).
+// for this generation (its output is then the base picture), and the base copied (with the mark in ModeMark).
 void Helper::view_job(ID3D12GraphicsCommandList2 *list, Opened &g, const Slot *slot, uint32_t width, uint32_t height, unsigned r,
-                      bool bounce_done, bool measure, bool &sr_wanted, bool &sr_done, bool &viewed, bool &sun_done) {
+                      bool bounce_done, bool &sr_wanted, bool &sr_done, bool &viewed, bool &sun_done) {
     const uint32_t mode = slot ? slot->mode : ModeCopy;
     const unsigned v = g.view & 1, eye = TimeEye + v * kEyePoints;
     sun_done = false;
@@ -4105,10 +4056,10 @@ void Helper::view_job(ID3D12GraphicsCommandList2 *list, Opened &g, const Slot *s
     sr_wanted = slot && slot->sr && !viewed;
     sr_done = false;
     // DLSS, FSR or Ray Reconstruction straight into the result (unordered access for the whole job, record(); the
-    // renderer only reads it) when the final pass would only copy its picture byte for byte: the copy mode (no mark), no
-    // eye factor, its picture the result's size and format (sr_out is made as the result is). The final pass and DLSS's
-    // own picture are then skipped.
-    const bool direct = mode == ModeCopy && !(slot && slot->eye && eye_pso_);
+    // renderer only reads it) when the final pass would only copy its picture byte for byte: the copy mode (no mark), its
+    // picture the result's size and format (sr_out is made as the result is). The final pass and DLSS's own picture are
+    // then skipped.
+    const bool direct = mode == ModeCopy;
     bool direct_done = false;
     bool held = false;   // Ray Reconstruction refused this frame: its output still holds the last one, shown again
 #ifdef XI12_NGX
@@ -4178,11 +4129,7 @@ void Helper::view_job(ID3D12GraphicsCommandList2 *list, Opened &g, const Slot *s
         sr_frame(sr_done, up->result());   // a refused evaluate gives this frame the copy; the next frame tries again
         direct_done = direct && sr_done;
     }
-    if (direct_done) {   // (no final pass: the eye neither measured nor scaled)
-        if (measure) {
-            eye_now_ = eye_state_ = -1;   // switched on again, the eye starts where the picture is
-            eye_measured_[r] = false;
-        }
+    if (direct_done) {   // (no final pass)
 #ifdef XI12_NGX
         if (slot && !v && !viewed && !held)   // DLSS 5 on DLSS's own result (a held picture has it already)
             nr_job(list, g, *slot);
@@ -4197,34 +4144,9 @@ void Helper::view_job(ID3D12GraphicsCommandList2 *list, Opened &g, const Slot *s
         ID3D12DescriptorHeap *heaps[] = {g.heap.Get()};
         list->SetDescriptorHeaps(1, heaps);
         list->SetComputeRootSignature(root_.Get());
-        uint32_t eye_bits = 0;
-        // Eyes that adapt (never on a check view): this picture measured (before DLSS, at the picture's size), and the
-        // result scaled by the eye's factor as the measures read back so far give it. In VR the left eye is measured and
-        // both eyes take its factor.
-        const bool eyes = slot && slot->eye && eye_pso_ && !viewed;
-        if (eyes) {
-            const float factor = measure ? eye_scale(*slot) : eye_factor_;
-            std::memcpy(&eye_bits, &factor, sizeof eye_bits);
-        } else if (measure)
-            eye_now_ = eye_state_ = -1;   // switched on again, the eye starts where the picture is
-        const uint32_t constants[8] = {mode | (sr_done || held ? kBaseDlss : sun_done ? kBaseSun : 0u), out_w, out_h, 0u, width, height, eye_bits,
-                                       r * kEyeCells};
+        const uint32_t constants[6] = {mode | (sr_done || held ? kBaseDlss : sun_done ? kBaseSun : 0u), out_w, out_h, 0u, width, height};
         list->SetComputeRootDescriptorTable(1, g.heap->GetGPUDescriptorHandleForHeapStart());
-        if (eyes && measure) {   // (the measure reads the picture before DLSS: the sun pass's when it ran, else the game's)
-            const uint32_t measured[8] = {sun_done ? kBaseSun : 0u, 0, 0, 0, width, height, 0, r * kEyeCells};
-            list->SetComputeRoot32BitConstants(0, 8, measured, 0);
-            list->SetComputeRootUnorderedAccessView(2, eye_seen_->GetGPUVirtualAddress());
-            list->SetPipelineState(eye_pso_.Get());
-            list->Dispatch(1, 1, 1);
-            D3D12_RESOURCE_BARRIER t = transition(eye_seen_.Get(), D3D12_RESOURCE_STATE_UNORDERED_ACCESS, D3D12_RESOURCE_STATE_COPY_SOURCE);
-            list->ResourceBarrier(1, &t);
-            list->CopyBufferRegion(eye_seen_back_.Get(), r * kEyeCells * sizeof(float), eye_seen_.Get(), r * kEyeCells * sizeof(float), kEyeCells * sizeof(float));
-            std::swap(t.Transition.StateBefore, t.Transition.StateAfter);
-            list->ResourceBarrier(1, &t);
-        }
-        if (measure)
-            eye_measured_[r] = eyes;
-        list->SetComputeRoot32BitConstants(0, 8, constants, 0);
+        list->SetComputeRoot32BitConstants(0, 6, constants, 0);
         list->SetPipelineState(pso_.Get());
         list->Dispatch((out_w + 7) / 8, (out_h + 7) / 8, 1);
         ended(eye + EyeFinal);   // (stamped after the next barrier: the right eye's first, or the job's end)
@@ -4248,49 +4170,10 @@ bool Helper::wait_own(uint64_t value) {
     return true;
 }
 
-// The eye's factor for this job (Slot::eye): the newest measure read back moves `eye_now_` (within a tenth of a second)
-// and the eye itself (over the slot's seconds toward the light, twice that toward the dark); the factor is
-// (now / eye) ^ strength, between a half and two. A nearly black picture (a zone's fade, a loading screen) moves
-// nothing, so arriving somewhere does not dazzle by itself.
-float Helper::eye_scale(const Slot &slot) {
-    LARGE_INTEGER now, frequency;
-    QueryPerformanceCounter(&now);
-    QueryPerformanceFrequency(&frequency);
-    const float dt = eye_at_.QuadPart ? float(double(now.QuadPart - eye_at_.QuadPart) / double(frequency.QuadPart)) : 0.f;
-    eye_at_ = now;
-    if (eye_latest_ < 0)
-        return eye_factor_ = 1;
-    if (eye_state_ < 0 || dt > 2.f)   // the first measure, or after a pause: adapted to what is there
-        eye_now_ = eye_state_ = eye_latest_;
-    else if (eye_latest_ > 0.02f) {
-        const float speed = slot.eye_speed > 0.2f ? (slot.eye_speed < 20.f ? slot.eye_speed : 20.f) : 0.2f;
-        eye_now_ += (eye_latest_ - eye_now_) * (1.f - expf(-dt / 0.1f));
-        eye_state_ += (eye_now_ - eye_state_) * (1.f - expf(-dt / (eye_now_ > eye_state_ ? speed : 2 * speed)));
-    }
-    // (Into the dark the picture dims half as strongly as it dazzles into the light: dark places must stay usable.)
-    const float strength = (slot.eye_strength > 0 ? (slot.eye_strength < 1 ? slot.eye_strength : 1.f) : 0.f) * (eye_now_ < eye_state_ ? 0.5f : 1.f);
-    const float factor = powf((eye_now_ + 0.02f) / (eye_state_ + 0.02f), strength);
-    eye_factor_ = factor < 0.5f ? 0.5f : factor > 2.f ? 2.f : factor;
-    if (const ULONGLONG tick = GetTickCount64(); tick - eye_logged_ >= 250 && fabsf(eye_factor_ - 1) > 0.01f && log()) {
-        eye_logged_ = tick;   // four lines a second while the eye is adapting
-        fprintf(log_, "eyes: hand-off %llu: the picture %.3f, the eye %.3f, the factor %.3f\n", static_cast<unsigned long long>(slot.n),
-                double(eye_now_), double(eye_state_), double(eye_factor_));
-        fflush(log_);
-    }
-    return eye_factor_;
-}
-
 // The job time of the ring slot's last job, once it has run, and its sun pass's counts.
 void Helper::collect(unsigned r) {
     if (fence_->GetCompletedValue() < ring_value_[r])
         return;
-    if (eye_measured_[r]) {   // the eye's measure of that job's picture
-        eye_measured_[r] = false;
-        double sum = 0;
-        for (unsigned i = 0; i < kEyeCells; ++i)
-            sum += eye_seen_values_[r * kEyeCells + i];
-        eye_latest_ = float(sum / kEyeCells);
-    }
 #ifdef XI12_SUN
     if (const unsigned eyes = sun_traced_[r]) {   // each eye's counts, a pass each (so a pass is still one view's)
         sun_traced_[r] = 0;
@@ -4388,7 +4271,7 @@ void Helper::time_poll() {
 // look them up by name); a pass that did not run is empty; other_ms is the job's time no named span covers (begin points'
 // gaps, the right eye's start, the end). Spans take in their neighbours' small work: sun_rays_ms the pass's clears (its
 // counts, its soft tiles), lamp_rays_ms the lamps' tiles' clear and bindings, final_ms the sun pass's counts copied back,
-// bounce light's check view and the eye's measure with its readback; in VR a right eye with nothing before its final leaves
+// bounce light's check view; in VR a right eye with nothing before its final leaves
 // final_ms_0 empty and final_ms_1 holds both eyes' (no barrier between them).
 bool Helper::time_dump() const {
     FILE *f = _wfopen(time_csv_.c_str(), L"w");
