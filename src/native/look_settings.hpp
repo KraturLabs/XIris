@@ -34,9 +34,8 @@ struct LookOptions {
     float cel_outline = 0.8f, cel_width = 2.5f, cel_detail = 0.7f, cel_fade = 40.f, cel_shade = 0.5f, cel_tones = 3.f;
     uint32_t jitter_frames = 0; // the big test shift's length ("jitter big N"); it then switches itself off
     uint32_t helper = 0;        // the 64-bit look helper's round trip (LookHelper); off until DLSS needs it
-    // DLSS in the helper (LookDlss: 0 off, 1 DLAA); `dlss_last` is what "dlss toggle" switches on;
-    // `dlss_flip` (a test aid) negates the shift handed to DLSS (bit 0 x, bit 1 y).
-    uint32_t dlss = 0, dlss_last = 1, dlss_flip = 0;
+    // DLSS in the helper (LookDlss: 0 off, 1 DLAA); `dlss_last` is what "dlss toggle" switches on.
+    uint32_t dlss = 0, dlss_last = 1;
     // Which upscaler runs those modes (LookUpscaler): automatic (DLSS where it runs, else AMD's FSR), DLSS or FSR. At DLAA
     // FSR is its native anti-aliasing. The frame's choice (look_frame.inl) is never automatic: it names the one in use.
     uint32_t upscaler = 0;
@@ -61,14 +60,6 @@ struct LookOptions {
     // Not settings: with the sun on, trees, bushes, grass, fences and grilles always cast and characters (players, NPCs,
     // monsters) always take the shadows, so both equal `sun` (look_effective). Kept only for the headset's look_eyes.inl.
     uint32_t sun_cutouts = 1, sun_characters = 1;
-    // faces turned from the sun that still carry the
-    // game's sun share take other objects' shadows, while the sun is on: a ray toward the light from just off the face
-    // passes over blockers nearer than `sun_turned_gate` units (the face's own rock around its edge, where the game's
-    // smooth shading stays, where that rock is thinner than the gate) and takes the share off at full weight on one at
-    // the gate or beyond; faces turned to the light by under 0.1 fade in only over their facing's own uncertainty (full
-    // weight near the camera). Off is exactly L5's picture.
-    uint32_t sun_turned = 1;
-    float sun_turned_gate = 2.f;   // 0.25 to 20 units
     // Our own sun and moon light, while the sun is on: our scenery that is
     // not a cut-out is lit by the sun or moon from its true face (none from behind it), and the helper's ray from its
     // exact point decides where the light reaches; ambient, the zone's other light, lamps and fog stay the game's. The
@@ -93,12 +84,6 @@ struct LookOptions {
     // 06:00 and 18:00 has no step. Off is the game's light at full strength down to the horizon.
     uint32_t sun_horizon = 0;
     float sun_horizon_height = 8.f;
-    // The shadow crawl's try-outs, with our own light.
-    // `sun_path` squeezes the light's path toward overhead (1: the game's; 0.5: half the swing at half the speed);
-    // `sun_lowest` keeps the light we shade and trace with at least that many degrees above the horizon (0: the game's);
-    // `sun_hold`: that light waits while the camera is still and catches up as it turns or travels.
-    float sun_path = 1.f, sun_lowest = 0.f;
-    uint32_t sun_hold = 0;
     // With our own light: the sun's and moon's path turned this many degrees toward the south (the world's -z) about the
     // east-west axis, as a sun's path is away from the equator. The game runs them exactly east, overhead, west, so walls
     // facing north or south stand edge-on to the light all day; tilted, south walls are lit and north ones in shade, and
@@ -230,13 +215,6 @@ struct LookOptions {
     // The air, with light shafts or ground mist: `air_fog` (0 to 1) lets the air's thickness follow the game's fog range
     // (thick on a foggy day, thin on a clear one); 0: the same air everywhere, as before.
     float air_fog = 0.f;
-    // Eyes that adapt to brightness, in the helper's last step: stepping from
-    // a dark place into bright light dazzles for a moment and settles, stepping into the dark is dim at first and
-    // recovers; a steady scene is left exactly as it is (night stays night). Independent of the sun; it needs the
-    // helper (look_effective turns it on). `eyes_strength` 0 to 1 (how strong the passing effect is; into the dark half
-    // of it), `eyes_speed` 0.5 to 10 seconds (how long the eye takes toward the light; toward the dark, twice that).
-    uint32_t eyes = 0;
-    float eyes_strength = 0.5f, eyes_speed = 2.f;
     // Contact shading (ambient occlusion), with our own sun light:
     // corners, creases and the ground at a character's feet lose `ao_strength` (0 to 1) of their light other than the
     // sun's and the lamps', by how closed-in they are within `ao_radius` units (0.25 to 4). `ao_view`: the shading
@@ -404,13 +382,13 @@ inline bool look_same_picture(const LookOptions &a, const LookOptions &b) {
 inline bool LookOptions::operator==(const LookOptions &o) const {
     // (vr_dlss: the headset's DLSS, a picture change only in VR, where the frame's DLSS carries it: look_frame.inl.)
     return look_same_picture(*this, o) && vr_dlss == o.vr_dlss && vr_edge == o.vr_edge && vr_spacewarp == o.vr_spacewarp && view == o.view && jitter_frames == o.jitter_frames
-        && dlss_last == o.dlss_last && dlss_flip == o.dlss_flip && sun == o.sun && sun_strength == o.sun_strength
+        && dlss_last == o.dlss_last && sun == o.sun && sun_strength == o.sun_strength
         && sun_smooth == o.sun_smooth
-        && sun_stage == o.sun_stage && sun_hour == o.sun_hour && sun_run == o.sun_run && sun_day_minutes == o.sun_day_minutes && eyes == o.eyes && eyes_strength == o.eyes_strength && eyes_speed == o.eyes_speed
+        && sun_stage == o.sun_stage && sun_hour == o.sun_hour && sun_run == o.sun_run && sun_day_minutes == o.sun_day_minutes
         && ao == o.ao && ao_strength == o.ao_strength && ao_radius == o.ao_radius && ao_view == o.ao_view
         && shafts == o.shafts && shaft_strength == o.shaft_strength && glows == o.glows && glows_still == o.glows_still && lamp_halos == o.lamp_halos
-        && water == o.water && sun_turned == o.sun_turned && sun_turned_gate == o.sun_turned_gate && sun_own == o.sun_own && sun_rock == o.sun_rock && rock_soft == o.rock_soft && lamps_balls == o.lamps_balls && lamps_all == o.lamps_all && lamps_flames == o.lamps_flames && lamps_plants == o.lamps_plants && lamps_crystals == o.lamps_crystals && lamps_windows == o.lamps_windows && lamps_body == o.lamps_body && lamps_far == o.lamps_far && lamps_enclosed == o.lamps_enclosed
-        && sun_soft == o.sun_soft && sun_size == o.sun_size && sun_maps == o.sun_maps && sun_horizon == o.sun_horizon && sun_horizon_height == o.sun_horizon_height && sun_path == o.sun_path && sun_lowest == o.sun_lowest && sun_hold == o.sun_hold && sun_bounce == o.sun_bounce && bounce_strength == o.bounce_strength
+        && water == o.water && sun_own == o.sun_own && sun_rock == o.sun_rock && rock_soft == o.rock_soft && lamps_balls == o.lamps_balls && lamps_all == o.lamps_all && lamps_flames == o.lamps_flames && lamps_plants == o.lamps_plants && lamps_crystals == o.lamps_crystals && lamps_windows == o.lamps_windows && lamps_body == o.lamps_body && lamps_far == o.lamps_far && lamps_enclosed == o.lamps_enclosed
+        && sun_soft == o.sun_soft && sun_size == o.sun_size && sun_maps == o.sun_maps && sun_horizon == o.sun_horizon && sun_horizon_height == o.sun_horizon_height && sun_bounce == o.sun_bounce && bounce_strength == o.bounce_strength
         && bounce_sky == o.bounce_sky && bounce_back == o.bounce_back && bounce_colour == o.bounce_colour
         && bounce_floor == o.bounce_floor && bounce_lamp_strength == o.bounce_lamp_strength && bounce_caves == o.bounce_caves && bounce_ours == o.bounce_ours && cave_light == o.cave_light && min_light == o.min_light && glow_light == o.glow_light && lamps_own == o.lamps_own && lamp_strength == o.lamp_strength && lamp_reach == o.lamp_reach && lamp_size == o.lamp_size && sun_darkness == o.sun_darkness && sun_characters_shade == o.sun_characters_shade && sun_tuning == o.sun_tuning
         && game_light == o.game_light && scenery_paint == o.scenery_paint && characters_ambient == o.characters_ambient
@@ -515,10 +493,10 @@ inline LookOptions look_effective(const LookOptions &o) {
     // is off, also where a check would hold it on; the views of it fall back to the picture below.
     if (e.sun_maps) e.sun_bounce = e.lamps_own = e.ao = e.ao_view = e.traced = e.traced_view = 0;
     // The master off: the game's picture, the game's stepped sun and moon included (sun_smooth does not need `sun`).
-    if (!o.look) e.world = e.resize = e.names_after = e.motion = e.jitter = e.mip_bias = e.aniso = e.helper = e.view = e.dlss = e.sun = e.sun_smooth = e.eyes = e.framegen = e.dlss5 = 0;
+    if (!o.look) e.world = e.resize = e.names_after = e.motion = e.jitter = e.mip_bias = e.aniso = e.helper = e.view = e.dlss = e.sun = e.sun_smooth = e.framegen = e.dlss5 = 0;
     if (!o.look) { e.glows = 1; e.glows_still = 0; e.lamp_halos = 1; e.sharpen = 0.f; e.cel = 0; e.mist = 0.f; e.gear_shine = 0; }   // the game's own glow cards, as it turns them
     if (!e.sun) {   // only with the sun: switching them meanwhile changes nothing on screen
-        e.sun_cutouts = e.sun_characters = e.sun_turned = e.sun_own = 0;
+        e.sun_cutouts = e.sun_characters = e.sun_own = 0;
         if (e.view == ViewSun) e.view = ViewPicture;   // the sun view shows what the sun pass did: nothing without it
     }
     // Our own light's views show its share: nothing without it; its rock mode nothing either. (The turned faces' rule is
@@ -532,10 +510,10 @@ inline LookOptions look_effective(const LookOptions &o) {
         e.paint_shade = 1.f;   // (the dial takes the shade out from under our own light)
         e.sun_bounce = 0;   // bounce light stands on our own light
         e.sun_soft = 0;     // and so do soft edges (the exact point and face the filter needs)
-        e.sun_horizon = 0;  // the horizon fade and the crawl's try-outs shape our own light
+        e.sun_horizon = 0;  // the horizon fade shapes our own light
         e.lamps_own = 0;    // lamps of our own are lit from our own light's surface
         e.ao = e.ao_view = 0;   // contact shading starts from our own light's exact surface
-        e.sun_path = 1.f; e.sun_lowest = 0.f; e.sun_hold = 0; e.sun_tilt = 0.f; e.night = 0.f;
+        e.sun_tilt = 0.f; e.night = 0.f;
         if (e.view == ViewSunOnly || e.view == ViewNoSun) e.view = ViewPicture;
     } else e.sun_strength = 1.f;   // with our own light, Shadow darkness sets the shade (strength would split it in two)
     if (e.sun_rock == RockFlat) e.rock_soft = 0.f;   // flat lights each face by its own facing: no cut to soften
@@ -562,7 +540,6 @@ inline LookOptions look_effective(const LookOptions &o) {
         if (!e.helper) e.helper = HelperOn;
         e.motion = 1;
     }
-    if (e.eyes && !e.helper) e.helper = HelperOn;   // the eyes' step is the helper's last
     if (e.jitter == JitterBig) e.dlss = DlssOff;   // the big test shift checks the raw picture: DLSS pauses meanwhile
     if (e.dlss) {   // DLSS also takes Stage 3's shift and texture sharpness (while it runs), and the names drawn after it
         e.jitter = JitterOn;
