@@ -161,6 +161,7 @@ namespace xi12
 		{"native.vr_eye_fog", "gone", 1}, {"native.vr_query_state_restore", "gone", 1}, {"native.scene_wind_group", "gone", 1},
 		{"native.actor_handoff", "removed", 0}, {"native.object_visibility", "removed", 0}, {"native.visibility_async", "removed", 0},
 		{"native.visibility_async_audit", "removed", 0}, {"native.effect_probe_reuse", "removed", 0}, {"native.vr_head_camera", "removed", 0},
+		{"native.vr_name_pass", "removed", 0}, {"native.vr_names_timing", "removed", 0},
 		{"native.effect_billboards", "inspection", 1}, {"native.effect_crossfade", "inspection", 1}, {"native.effect_depth", "inspection", 1},
 		{"native.effect_distortion", "inspection", 1}, {"native.effect_eye_batches", "inspection", 1},
 		{"native.effect_eye_texcoords", "inspection", 1}, {"native.effect_full_distortion", "inspection", 1},
