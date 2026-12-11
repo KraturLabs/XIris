@@ -59,9 +59,6 @@ struct MapRay { float3 Origin; float TMin; float3 Direction; float TMax; };
 #else
 RaytracingAccelerationStructure scene : register(t0);
 #endif
-// The picture's rays meet a swaying plant as it stands this frame (look_scene.cpp: its instance with mask 1; its
-// first pose, kept for the light meters, has mask 2; a still shape has both).
-#define PICTURE_RAYS 1
 Texture2D<float4> colour : register(t1);
 Texture2D<float> depth : register(t2);        // the world depth as stored (near 0, far 1)
 Texture2DArray<float4> sun_term : register(t3);    // the celestial light's share of the final colour (0 elsewhere)
@@ -113,7 +110,8 @@ cbuffer job : register(b0) {
 static const float3 kViewColour[12] = {
     float3(0, 0, 0), float3(0, 1, 1), float3(0, 0.1, 0.6), float3(0, 1, 0), float3(1, 0, 0), float3(0, 1, 0), float3(1, 0, 0),
     float3(1, 1, 0), float3(1, 0.5, 0), float3(1, 0, 1), float3(0.5, 0, 0.8), float3(0.45, 0.4, 0.6)};
-float view_w(float d) { return depth_map.x / (d - depth_map.y); }
+#define LOOK_VIEW
+#include "look_common.hlsli"   // (view_w, point_at, card_shown, unoct, hash, PICTURE_RAYS)
 static const float kLongest = 4000;   // the longest ray toward the sun or moon, in units
 // An HDR world's dials (light.w's bits: hundredths, the sun's in the low half, the open sky's in the high; 0: 1, as the
 // game draws it): the sun's or moon's share on a lit surface, and the open sky.
@@ -124,19 +122,6 @@ float sky_dial() { const uint v = asuint(light.w) >> 16; return v ? v / 100.0 : 
 float3 sunlit(float3 c, float3 term, float shadow) {
     const float k = sun_dial();
     return max(c + term * (k - 1 - k * shadow), 0);
-}
-// A cut-out's stored card distance (scenery_renderer.cpp's ps_sun_cut) is the surface shown when it is the depth's own
-// within a fiftieth. A character writes none: what is stored under it is the scenery behind, farther off. Within a
-// thousandth, whole trees and patches of grass came out up to a hundredth off in some frames while walking, were taken
-// for characters, and flashed to the picture without path tracing.
-bool card_shown(float exact, float w) { return abs(exact - w) <= 0.02 * w; }
-// The world point pixel `px` shows at view distance `w` (the unshifted point (i, j) - jitter).
-float3 point_at(int2 px, float w) {
-    const float2 at = float2(px) - jitter.xy;
-    const float2 ndc = float2(2 * at.x * size.z - 1, 1 - 2 * at.y * size.w);
-    const float z = depth_map.z * w;
-    const float3 p = float3((ndc.x * w - z * projection.z) / projection.x, (ndc.y * w - z * projection.w) / projection.y, z);
-    return mul(float4(p, 1), inverse_view).xyz;
 }
 // The world point pixel `px` shows, at its depth.
 float3 world_point(int2 px) {
@@ -157,14 +142,6 @@ float3 seen_face(int2 px, float3 p) {
     float3 n = cross(dy, dx);
     n = dot(n, n) > 0 ? normalize(n) : normalize(eye - p);
     return dot(n, eye - p) < 0 ? -n : n;
-}
-// Our raster's true face normal (view space), from its octahedral 16 + 16 bits (x low, y high; scenery_renderer.cpp).
-float3 unoct(uint q) {
-    const float2 e = float2(asint(uint2(q << 16, q)) >> 16) / 32767;
-    float3 n = float3(e, 1 - abs(e.x) - abs(e.y));
-    const float t = saturate(-n.z);
-    n.xy += float2(n.x >= 0 ? -t : t, n.y >= 0 ? -t : t);
-    return normalize(n);
 }
 // A marked pixel's own card, where it is a cut-out's (a leaf, a fence slat: a card without thickness): the cut-out wrote
 // its exact view distance and its plane beside its depth (scenery_renderer.cpp's ps_sun_cut). `at`: the exact point;
@@ -188,13 +165,7 @@ bool card_at(int2 px, float w, out float3 at, out float3 plane) {
 // world draws: while DLSS shifts them, every frame, so DLSS averages the dither into a soft fade instead of keeping a
 // fixed pattern as detail; without the shift (no DLSS, nothing averages it) it holds still rather than flicker.
 float dither(uint2 px, float2 shift) {
-    uint h = (px.x | (px.y << 16)) ^ (asuint(shift.x) * 0x9e3779b9) ^ asuint(shift.y);
-    h ^= h >> 16;
-    h *= 0x7feb352d;
-    h ^= h >> 15;
-    h *= 0x846ca68b;
-    h ^= h >> 16;
-    return (h >> 8) * (1.0 / 16777216);
+    return (hash((px.x | (px.y << 16)) ^ (asuint(shift.x) * 0x9e3779b9) ^ asuint(shift.y)) >> 8) * (1.0 / 16777216);
 }
 // Lens-edge lighting: each lens
 // blurs its outer ring, and the flat eye picture has the most pixels per degree there. With it on, the sun's, lamps' and
@@ -724,33 +695,7 @@ Texture2DArray<float4> sun_paint : register(t9);
 // the surface over its distance from the lamp, weighed by each blocked lamp's light), and the tiles' bits. Soft edges'
 // filter (look_soft.hlsl) softens that share and `down_lamps` adds the light that is left to the picture.
 RWTexture2D<float4> lamp_term : register(u4);
-#include "look_lamps.hlsli"   // the lamps and the grid of world columns over them (b1)
-// The check (lamp_more.x): each lamp the picture is lit by as a ball, 0.7 units across, at the point its light comes
-// from, in the colour it gives (its own, at full brightness). Its rim says what it is: dark for a light of the game's
-// where the game has it, white where it is lit from the lamp you see, green for a lamp we gave a light. Drawn over
-// everything, at under half brightness where the scene stands in front of it. False: no ball at this pixel.
-bool lamp_ball(uint2 px, out float3 colour) {
-    colour = 0;
-    const float3 eye = inverse_view[3].xyz;
-    const float3 way = normalize(point_at(int2(px), 1) - eye);
-    const float d = depth[px];
-    const float scene = d < 1 ? length(point_at(int2(px), view_w(d)) - eye) : 1e9;
-    float nearest_ball = 1e9;
-    for (uint i = 0; i < lamp_set.x; ++i) {
-        const float3 to = lamp_at[i].xyz - eye;
-        const float along = dot(to, way), off2 = dot(to, to) - along * along;
-        if (along <= 0 || off2 > 0.35 * 0.35) continue;
-        const float t = along - sqrt(0.35 * 0.35 - off2);
-        if (t >= nearest_ball) continue;
-        nearest_ball = t;
-        const float facing = saturate(dot(normalize(eye + way * t - lamp_at[i].xyz), -way));
-        const float3 own = lamp_colour[i].rgb / max(max(lamp_colour[i].r, max(lamp_colour[i].g, lamp_colour[i].b)), 1e-4);
-        const uint kind = lamp_kind(i);
-        const float3 c = facing < 0.45 ? (kind >= 2 ? float3(0.15, 1, 0.25) : kind == 1 ? float3(1, 1, 1) : float3(0.03, 0.03, 0.03)) : own * (0.5 + 0.5 * facing);
-        colour = t > scene ? c * 0.45 : c;
-    }
-    return nearest_ball < 1e9;
-}
+#include "look_lamps.hlsli"   // the lamps and the grid of world columns over them (b1; the check: lamp_ball)
 // The lamps' light on pixel `px` (false: none). `light`: what the picture gets: without soft shadows the lamps that
 // reach it, with them every lamp in reach; then `shadow` is the share of that light something blocks and `width` the
 // penumbra's width in units. `trace` false (lens-edge lighting: its block's first pixel answers for its shadow): no
@@ -814,11 +759,7 @@ bool lamp_light(uint2 px, bool softly, bool trace, out float3 light, out float s
         const float toward = body ? 1 : max(dot(n, way), ball);
         if (toward <= 0 || (!body && ball <= 0 && dot(face, way) <= 0))
             continue;
-        const float edge = gap / reach, window = saturate(1 - edge * edge * edge * edge);
-        // (Never more than 1 of its brightest colour, and its own colour kept: the whole light is scaled down.)
-        float3 gives = lamp_colour[i].rgb * (window * window / (body ? max(max(lamp_colour[i].r, max(lamp_colour[i].g, lamp_colour[i].b)), 1e-4)
-                                                                     : max(d2, 1e-2) / toward));
-        gives /= max(1, max(gives.r, max(gives.g, gives.b)));
+        float3 gives = lamp_gives(i, gap, d2, reach, toward, body);
         if (ball > 0)
             gives *= spell_ball_share(i, ball);
         const float stop = lamp_stop(i);

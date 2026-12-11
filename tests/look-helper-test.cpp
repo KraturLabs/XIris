@@ -4767,6 +4767,12 @@ int wmain(int argc, wchar_t **argv) {
             all = trips.frame(f, look::ModeCopy);
         check(trips.drain() && all && trips.ngx_changed > 0 && trips.ngx_left == 0, "dlss5: the compare view keeps the left half ours");
         printf("dlss5: the compare view: %zu pixels changed over 4 frames, %zu of them in the left half\n", trips.ngx_changed, trips.ngx_left);
+        // ... and with our own mixing off (what the renderer sends then: nothing held back, no lights kept): the same split.
+        trips.nr_flags = 2, trips.nr_keep = 0.f, trips.nr_sky = trips.nr_effects = 1.f, trips.ngx_changed = trips.ngx_left = 0;
+        for (uint32_t f = 79; f <= 82 && all; ++f)
+            all = trips.frame(f, look::ModeCopy);
+        check(trips.drain() && all && trips.ngx_changed > 0 && trips.ngx_left == 0, "dlss5: the compare view keeps the left half ours, our mixing off");
+        trips.nr_keep = 0.5f, trips.nr_sky = trips.nr_effects = 0.5f;
         // No spot brighter or darker, and our colours: our picture (within a step of rounding).
         trips.nr_flags = 1, trips.nr_limit = 1.f, trips.nr_colours = 0.f, trips.ngx_changed = 0;
         for (uint32_t f = 23; f <= 26 && all; ++f)

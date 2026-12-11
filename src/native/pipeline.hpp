@@ -7,6 +7,21 @@
 #include <wrl/client.h>
 #include <cstdio>
 
+// Shader text more than one of our programs has, written into each where its own copy stood. A program's whole text is
+// its key in the shader cache, so a program that takes one of these as it was keeps its place there.
+// A unit vector in 16 + 16 bits, octahedral (x low, y high): the lamp surface's smooth normal and our scenery's true
+// face, which the helper reads with look_common.hlsli's unoct.
+#define XI12_HLSL_OCT16 \
+	"uint oct16(float3 n) {\n n /= abs(n.x) + abs(n.y) + abs(n.z);\n" \
+	" const float2 e = n.z >= 0 ? n.xy : (1 - abs(n.yx)) * float2(n.x >= 0 ? 1 : -1, n.y >= 0 ? 1 : -1);\n" \
+	" const int2 q = int2(round(clamp(e, -1, 1) * 32767));\n return (uint(q.x) & 0xFFFF) | (uint(q.y) << 16);\n}\n"
+// A pass over the whole picture: one triangle from three vertices without a buffer.
+#define XI12_HLSL_WHOLE_PICTURE \
+	"float4 vs_main(uint id : SV_VertexID) : SV_Position {\n" \
+	"    float2 p = float2((id << 1) & 2, id & 2);\n" \
+	"    return float4(p * float2(2, -2) + float2(-1, 1), 0, 1);\n" \
+	"}\n"
+
 namespace xi12::native
 {
 	// Constant buffer layouts shared by the HLSL generator and the device (16-byte aligned, row-major matrices).
