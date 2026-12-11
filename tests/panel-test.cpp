@@ -163,11 +163,11 @@ int main() {
         const auto find = [](const std::vector<Row> &rs, const char *key) -> Row { for (const Row &r : rs) if (r.key == key) return r; return Row{}; };
         const auto has = [&](const char *page, const Values &v, const char *key) { return !find(rows(page, v), key).key.empty(); };
         for (const std::string rt : { "maps", "yes" }) {
-            const Values v = { { "ready", "1" }, { "sun", "1" }, { "sun_own", "1" }, { "sun_cutouts", "1" }, { "state_rt", rt },
+            const Values v = { { "ready", "1" }, { "sun", "1" }, { "sun_own", "1" }, { "state_rt", rt },
                                { "sun_maps", rt == "yes" ? "1" : "0" }, { "sun_bounce", "1" }, { "lamps_own", "1" }, { "ao", "1" }, { "traced", "1" } };
             CHECK(!has("light", v, "sun_bounce") && !has("brightness", v, "glow_light") && !has("light", v, "lamps_own"));
             CHECK(has("light", v, "lamps_far") && !find(rows("light", v), "lamps_far").off && has("light", v, "sun_own"));
-            CHECK(!has("brightness", v, "traced_bodies") && !has("shadows", v, "ao") && !has("shadows", v, "plant_self"));
+            CHECK(!has("brightness", v, "traced_bodies") && !has("shadows", v, "ao"));
             CHECK(has("shadows", v, "sun_darkness") && !find(rows("shadows", v), "sun_darkness").off);
             CHECK(find(rows("checks", v), "ao_view").off && find(rows("checks", v), "view").items.size() == 9 && find(rows("effects", v), "lamp_halos").off);
             CHECK(has("brightness", v, "cave_light") && !find(rows("brightness", v), "cave_light").off && !find(rows("effects", v), "shafts").off);
@@ -431,13 +431,32 @@ int main() {
     CHECK(command("character Iris") == 1);
     frame();
     CHECK(sent == (std::vector<std::string>{ "defaults", command("sun_maps", "1"), command("traced", "1"), command("dlss", "1") }));
-    // Lamps & Torches in GI saved off comes over as Lamp GI Intensity at 0 %; the switches that are always on now are
-    // read no more.
+    // Lamps & Torches in GI saved off comes over as Lamp GI Intensity at 0 %; the settings the lighting always has now
+    // (look_always_on), saved by 1.0.13 away from what it has, are read no more and change nothing else.
     write(characters / L"Juno.txt", "format=2\nbounce_lamps=0\nbounce_lamp_strength=1.5\nsun_characters=0\nao_bodies=0\n");
     sent.clear();
     CHECK(command("character Juno") == 1);
     frame();
     CHECK(sent == (std::vector<std::string>{ "defaults", command("bounce_lamp_strength", "0") }));
+    const char *gone = "sun_cutouts=0\nsun_characters=0\nsun_layers=0\nsun_layers_drawn=1\nsun_all=0\nplant_self=0.25\nbodies_pixel=0\n"
+                       "ao_bodies=0\nbounce_lamps=1\nbounce_speed=0.05\nlamps_marked=0\nlamps_place=0\nlamps_add=0\nlamps_single=0\n"
+                       "lamps_models=0\ntraced_sky=0.25\ntraced_dome=0\n";
+    const std::string look = "format=2\nsharpen=0.25\ntraced=1\nbounce_lamp_strength=0.93\nlamp_reach=1.5\nao_strength=0.5\n";
+    std::vector<std::string> with, without;
+    write(characters / L"Juno.txt", (look + gone).c_str());
+    command("character Zulu"), frame(), sent.clear();
+    CHECK(command("character Juno") == 1);
+    frame();
+    with = sent;
+    write(characters / L"Juno.txt", look.c_str());
+    command("character Zulu"), frame(), sent.clear();
+    CHECK(command("character Juno") == 1);
+    frame();
+    without = sent;
+    CHECK(with == without && with.size() > 4);
+    // ... nor from a settings code.
+    CHECK(from_code(to_code({ { "sharpen", "0.25" } }, 3) + ";sun_cutouts=0;plant_self=0.25;traced_sky=0.25;ao_bodies=0;bounce_speed=0.05") ==
+          "format=3\nsharpen=0.25\n");
     // Spell & Ability Lighting saved before Effect Lighting's groups (format 3) stays the strength of each group it covered;
     // Weapon Glow Lighting stays its own. From format 4 Spells is Spells alone.
     write(characters / L"Juno.txt", "format=3\nspell_light=0.5\nweapon_light=2\n");

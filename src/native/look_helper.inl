@@ -347,8 +347,8 @@ look::Lamp frame_lamps_[look::max_lamps]{};
 LampPoints frame_lamp_lookup_;   // (where the GAME has each one: its own lighting leaves them out by this; own_lamp, sun_lamp_points)
 // Since the last 600-frame line: the most lamps within range in a frame, and the frames that had more than were lit.
 uint32_t lamps_in_range_most_=0,lamps_lit_then_=0,lamps_over_frames_=0;
-// Each of them: 0 the game's light where the game has it, 1 the game's light lit from the lamp you see (lamps_place),
-// 2 a light of our own for a lamp the game gave none (lamps_add). And the lamps' flames behind those two rules:
+// Each of them: 0 the game's light where the game has it, 1 the game's light lit from the lamp you see,
+// 2 a light of our own for a lamp the game gave none. And the lamps' flames behind those two rules:
 // since the last 600-frame line, the fewest and most of each in a frame.
 uint8_t frame_lamp_kinds_[look::max_lamps]{};
 uint32_t lamps_moved_least_=UINT32_MAX,lamps_moved_most_=0,lamps_added_least_=UINT32_MAX,lamps_added_most_=0;
@@ -443,7 +443,7 @@ std::unordered_map<uint32_t,float> flame_lamp_power_;   // each such lamp's powe
 // Since the last 600-frame line: the fewest and most lamps lit this way in a frame, the most that took the place of a
 // light of the game's, and the most pictures in view the game ran without drawing them.
 uint32_t flame_lamps_least_=UINT32_MAX,flame_lamps_most_=0,flame_lamps_took_most_=0,flame_off_most_=0;
-// Lamps the game leaves dark on copies of a lamp's model (lamps_models; model_lamps): each in its scene piece (its key and
+// Lamps the game leaves dark on copies of a lamp's model (model_lamps): each in its scene piece (its key and
 // model), where, and its twin (a light of zone_lights_); worked out anew when the lamp pairing or the zone's pieces change.
 struct PieceLamp { uint64_t piece=0; uint32_t twin=0; DirectX::XMFLOAT3 at{}; char model[17]{}; };
 std::vector<PieceLamp> piece_lamps_;
@@ -485,7 +485,7 @@ void note_flame_card(uintptr_t element,uint32_t flags,const float *m) {
 }
 // The copies of the picture the game is drawing (`flame`: its index in the lamp registry's list), none: nullptr.
 const std::vector<FlameCopy> *flame_copies_of(int32_t flame) const {
-    if (flame<0 || flame_copies_.empty() || !look_used_.look || !look_used_.lamps_models || !scenery_ || !scenery_->registry.lamps ||
+    if (flame<0 || flame_copies_.empty() || !look_used_.look || !look_used_.lamps_own || !scenery_ || !scenery_->registry.lamps ||
         scenery_->registry.lamps->flames_version()!=flame_copies_version_) return nullptr;
     const auto found=flame_copies_.find(uint32_t(flame));
     return found!=flame_copies_.end() ? &found->second : nullptr;
@@ -729,7 +729,7 @@ void look_bounce_slot(look::Slot &slot) {
         }
     }
     memcpy(slot.bounce_sun,bounce_sun_,sizeof slot.bounce_sun); memcpy(slot.bounce_sky,bounce_sky_,sizeof slot.bounce_sky);
-    slot.bounce_back=look_used_.bounce_back; slot.bounce_colour=look_used_.bounce_colour; slot.bounce_speed=look_used_.bounce_speed;
+    slot.bounce_back=look_used_.bounce_back; slot.bounce_colour=look_used_.bounce_colour; slot.bounce_speed=0.5f;
     // The game's own light made ours: how much of each piece's game light a closed-in surface takes (Cave Brightness, in
     // caves only: open zones are lit as before it), the share of open sky round it at which it takes none, and how much of a
     // cave the zone is (every spot closed in there).
@@ -737,7 +737,7 @@ void look_bounce_slot(look::Slot &slot) {
     slot.cave=look_used_.bounce_ours ? cave_share_ : 0.f;
     slot.bounce_view=look_used_.view==ViewBounceMeters ? uint32_t(look::BounceViewMeters) : look_used_.view==ViewBounceRays ? uint32_t(look::BounceViewRays) :
                      look_used_.view==ViewTruth ? uint32_t(look::BounceViewTrue) : 0u;
-    slot.lamp_gain=look_used_.bounce_lamps ? look_used_.bounce_lamp_strength : 0.f;   // lamps and torches in the meters
+    slot.lamp_gain=look_used_.bounce_lamp_strength;   // lamps and torches in the meters (0: none)
 }
 // Far glow cards. The game draws its glows as cards kept flat to the screen
 // (effect elements with flag word bit 0 set and bits 0x1c0 clear: its matrix builder writes the card's own scale and
@@ -888,8 +888,8 @@ void look_glow_world() {
 // have the lamp surface.
 void look_lamps_frame(bool own) {
     frame_lamp_count_=0; frame_lamps_frame_=r_.frame; frame_lamp_lookup_.clear();
-    lamps_marked_=own && look_used_.lamps_marked!=0 && scenery_ && scenery_->color.cut_ready();
-    if ((own || (look_used_.sun_bounce && look_used_.bounce_lamps)) && scenery_) {
+    lamps_marked_=own && scenery_ && scenery_->color.cut_ready();
+    if ((own || (look_used_.sun_bounce && look_used_.bounce_lamp_strength>0.f)) && scenery_) {
         if (bounce_lamp_epoch_!=sun_epoch_) {
             bounce_lamp_power_.clear(); lamp_kept_.clear(); lamp_kind_.clear(); lamp_last_.clear(); added_lamp_power_.clear(); added_at_once_.clear(); crystal_npc_power_.clear();
             zone_lights_.clear(); lamp_kinds_.clear(); flame_by_.clear(); lights_with_flame_.clear(); added_lamps_.clear(); lamp_pairing_version_=UINT32_MAX;
@@ -1010,16 +1010,16 @@ void look_lamps_frame(bool own) {
         // under its flame, or gave the lamp none. A KIND of picture (what it shows, sheet or flat) is a light source's
         // once one of its flames stands within 2.5 units of a point light in this zone. Flames within 2 units of each
         // other are one lamp (a lantern's flame and its halo).
-        //   lamps_place: a scenery light of the game's with such a flame within 2.5 units is lit from the flame's place
+        //   At its flame: a scenery light of the game's with such a flame within 2.5 units is lit from the flame's place
         //     (a sheet before a flat picture, then the nearer).
-        //   lamps_add: a lamp none of whose flames stands by a scenery light gets the light of its nearest lit twin (the
+        //   Added: a lamp none of whose flames stands by a scenery light gets the light of its nearest lit twin (the
         //     nearest scenery light that stands by a flame, at its own strength as last read, so it is dark by day when
         //     its twin is); one the server switches, once the game has shown it lit.
         // The zone's lights and what follows from them are kept from frame to frame: the registry is without its lights
         // for a frame or more whenever the game swaps a part of a town (its records start anew), and lamps must not blink.
         uint32_t moved=0,added=0;
         auto *registry=scenery_->registry.lamps;
-        if (own && (look_used_.lamps_place || look_used_.lamps_add) && registry && registry->flames_confirmed()) {
+        if (own && registry && registry->flames_confirmed()) {
             const auto &flames=registry->flames();
             constexpr float kBy=2.5f*2.5f,kSame=2.f*2.f,kMoved=0.05f*0.05f;
             const auto d2=[](const DirectX::XMFLOAT3 &a,const DirectX::XMFLOAT3 &b) { const float x=a.x-b.x,y=a.y-b.y,z=a.z-b.z; return x*x+y*y+z*z; };
@@ -1045,7 +1045,6 @@ void look_lamps_frame(bool own) {
                 }
             });
             // (A light that moves, a ship's, asks for this at most twice a second.)
-            static uint32_t single_was=UINT32_MAX;
             // Which glowing things are lamps (lamps_plants, lamps_crystals, lamps_windows): a flame painted
             // as one whose switch is off is not a light source's, gives no light of ours and takes none of the game's.
             const uint32_t glows=(look_used_.lamps_plants ? 1u : 0u)|(look_used_.lamps_crystals ? 2u : 0u)|(look_used_.lamps_windows ? 4u : 0u);
@@ -1053,11 +1052,10 @@ void look_lamps_frame(bool own) {
                 return f.glow==GlowPlant ? (glows&1)!=0 : f.glow==GlowCrystal ? (glows&2)!=0 : f.glow==GlowWindow ? (glows&4)!=0 : true;
             };
             static uint32_t glows_was=UINT32_MAX;
-            const bool single_changed=single_was!=look_used_.lamps_single || glows_was!=glows;
-            single_was=look_used_.lamps_single;
-            if (glows_was!=glows) lamp_kinds_.clear();   // (a kind once a light source's stays one: not across this switch)
+            const bool glows_changed=glows_was!=glows;
+            if (glows_changed) lamp_kinds_.clear();   // (a kind once a light source's stays one: not across this switch)
             glows_was=glows;
-            if (new_light || single_changed || lamp_pairing_version_!=registry->flames_version() || flame_by_.size()!=flames.size() ||
+            if (new_light || glows_changed || lamp_pairing_version_!=registry->flames_version() || flame_by_.size()!=flames.size() ||
                 (light_moved && r_.frame>=lamp_pairing_frame_+30)) {
                 lamp_pairing_version_=registry->flames_version(); lamp_pairing_frame_=r_.frame;
                 const size_t n=flames.size();
@@ -1105,12 +1103,12 @@ void look_lamps_frame(bool own) {
                     }
                     if (best>=0) added_lamps_.push_back({uint32_t(i),twin});
                 }
-                // One light a lamp (lamps_single): a lamp with a scenery light of the game's within 4 units of its flame
+                // One light a lamp: a lamp with a scenery light of the game's within 4 units of its flame
                 // has its own light, hung farther than the 2.5 units that light it from the flame; it gets no second one.
                 // A light another lamp's flame took is that lamp's, not this one's (Port Jeuno's airship arches: the lamp
                 // above the arch outside took its light, 4.2 units from the lamp in the arch, which went dark).
                 constexpr float kOwnNear=4.f*4.f;
-                if (look_used_.lamps_single) added_lamps_.erase(std::remove_if(added_lamps_.begin(),added_lamps_.end(),[&](const AddedLamp &a) {
+                added_lamps_.erase(std::remove_if(added_lamps_.begin(),added_lamps_.end(),[&](const AddedLamp &a) {
                     for (const auto &[key,z]:zone_lights_) if (z.scenery && d2(z.at,flames[a.flame].at)<=kOwnNear &&
                         (z.flame<0 || size_t(z.flame)>=n || d2(flames[size_t(z.flame)].at,flames[a.flame].at)<=kSame)) return true;
                     return false;
@@ -1155,15 +1153,14 @@ void look_lamps_frame(bool own) {
             // carries the same light when its part is not loaded.
             for (const LampLight *z:lights_with_flame_) if (z->part && z->lit && z->full>0 && z->colour[0]+z->colour[1]+z->colour[2]>0)
                 for (unsigned k=0;k<z->lamp_flame_count;++k) registry->flame_light(z->lamp_flames[k],z->light.Range,z->full,z->colour,z->always);
-            // Lamps the game leaves dark on copies of a lamp's model (lamps_models): a lantern whose other copies in the zone
+            // Lamps the game leaves dark on copies of a lamp's model: a lantern whose other copies in the zone
             // hold a lit lamp at one place of the model (each lit lamp at the flame its light is lit from, or the flame of a
             // lamp of ours), where a copy has neither picture nor light (model_lamps). Upper Jeuno's wall lanterns: 5 of 16.
             // (Not every time the pairing is: a ship's light that moves asks for that twice a second.)
             uint64_t inputs=1469598103934665603ull;
             for (const uint64_t v:{uint64_t(scenery_->registry.full_passes),uint64_t(registry->flames_version()),uint64_t(zone_lights_.size()),
-                uint64_t(lights_with_flame_.size()),uint64_t(look_used_.lamps_add ? added_lamps_.size()+1 : 0)}) inputs=(inputs^v)*1099511628211ull;
-            if (!look_used_.lamps_models) { piece_lamps_.clear(); piece_lamps_inputs_=UINT64_MAX; flame_copies_.clear(); scenery_->registry.set_model_lamp_places({}); }
-            else if (piece_lamps_inputs_!=inputs) {
+                uint64_t(lights_with_flame_.size()),uint64_t(added_lamps_.size()+1)}) inputs=(inputs^v)*1099511628211ull;
+            if (piece_lamps_inputs_!=inputs) {
                 piece_lamps_inputs_=inputs;
                 LARGE_INTEGER started; QueryPerformanceCounter(&started);
                 ULONG64 cycles_from=0; QueryThreadCycleTime(GetCurrentThread(),&cycles_from);   // (its own work, apart from waits for the processor)
@@ -1182,7 +1179,7 @@ void look_lamps_frame(bool own) {
                     lights.push_back(z.at);
                     if (z.flame>=0 && size_t(z.flame)<flames.size()) { lit.push_back(flames[size_t(z.flame)].at); twins.push_back(key); }
                 }
-                if (look_used_.lamps_add) for (const AddedLamp &a:added_lamps_) { lit.push_back(flames[a.flame].at); twins.push_back(a.twin); }
+                for (const AddedLamp &a:added_lamps_) { lit.push_back(flames[a.flame].at); twins.push_back(a.twin); }
                 for (const LampFlame &f:flames) all_flames.push_back(f.at);
                 const auto found=model_lamps(pieces,lit,all_flames,lights);
                 piece_lamps_.clear();
@@ -1393,7 +1390,7 @@ void look_lamps_frame(bool own) {
             }
             // (A glowing crystal's light, the game's or ours, is as wide as the crystal: nothing inside it blocks it.)
             const auto width_of=[](const LampFlame &f) { return f.glow==GlowCrystal ? kCrystalWidth : 0.f; };
-            if (look_used_.lamps_place) for (Near &e:nearest) for (const LampLight *z:lights_with_flame_) if (d2(z->at,e.point)<=kMoved) {
+            for (Near &e:nearest) for (const LampLight *z:lights_with_flame_) if (d2(z->at,e.point)<=kMoved) {
                 const DirectX::XMFLOAT3 &at=flames[size_t(z->flame)].at;
                 e.lamp.at[0]=at.x; e.lamp.at[1]=at.y; e.lamp.at[2]=at.z; e.lamp.size=width_of(flames[size_t(z->flame)]);
                 e.kind=1; ++moved;
@@ -1404,7 +1401,7 @@ void look_lamps_frame(bool own) {
             const auto share=[&](uint64_t kind,float fallback) { const auto g=kind_gain_.find(kind); return g!=kind_gain_.end() ? g->second : fallback; };
             const auto share_of=[&](const LampLight &t) { return t.always ? 1.f : t.flame>=0 && size_t(t.flame)<flames.size() ? share(kind_of(flames[size_t(t.flame)]),t.gain) : t.gain; };
             const size_t added_from=nearest.size();
-            if (look_used_.lamps_add) for (const AddedLamp &a:added_lamps_) {
+            for (const AddedLamp &a:added_lamps_) {
                 const LampFlame &f=flames[a.flame];
                 if (f.switched && !f.ran) continue;   // (one the server switches, not seen lit since the zone was entered)
                 const auto twin=zone_lights_.find(a.twin);
@@ -1425,7 +1422,7 @@ void look_lamps_frame(bool own) {
                 ++added;
             }
             const size_t added_to=nearest.size();
-            for (const PieceLamp &l:piece_lamps_) {   // (lamps_models: its twin's light, as a lamp without a light's; not while its piece is hidden)
+            for (const PieceLamp &l:piece_lamps_) {   // (a dark lantern copy: its twin's light, as a lamp without a light's; not while its piece is hidden)
                 const auto piece=scenery_->registry.objects.find(l.piece);
                 const auto twin=zone_lights_.find(l.twin);
                 if (piece==scenery_->registry.objects.end() || piece->second.hidden || twin==zone_lights_.end() || !twin->second.lit) continue;
@@ -1804,7 +1801,7 @@ static constexpr uint32_t kSunBodyAdd=0x80000000u;
 static constexpr uint32_t kSunNoCopy=0x40000000u;
 bool sun_zone_dim() const { return sun_body_brightness(sun_light_diffuse_)<kSunZoneFloor; }
 bool sun_layer_=false;
-uint64_t layers_hidden_=0;   // ("sun gamelayers" off: draws of the layers' kind not drawn since the last line)
+uint64_t layers_hidden_=0;   // (outside shadow maps: draws of the layers' kind not drawn since the last line)
 bool eye_layer_=false;   // ... in VR: its copy into both eyes takes the share (the draw into the game's own picture none)
 bool sun_game_light_off_=false, ff_layer_off_bound_=false;
 float sun_layer_darkness_=0.f;
@@ -1838,7 +1835,7 @@ SunBodyLight sun_body_zone() const {
 // (lamp keys exist only where the lamp registry watches bodies: the eyes, M3/M4 and the inspection build's
 // native.scene_light_keys; in flat play there are none). 0 while characters take no share this frame.
 template<class Tint> uint32_t sun_body_material_copies(const scene::Material &m,uint32_t lamp_lights,Tint &&tint) {
-    if (!look_used_.sun_characters || sun_light_frame_!=r_.frame || sun_fixed_kept_) return 0;
+    if (!look_used_.sun || sun_light_frame_!=r_.frame || sun_fixed_kept_) return 0;
     SunBodyLight set[8];
     const unsigned n=(std::min)(m.light_count,8u);
     for (unsigned i=0;i<n;++i) {
@@ -1893,7 +1890,7 @@ uint32_t sun_body_draw(const VertexDecl &decl,bool translated) {
     // A zone whose fixed light is kept as the game draws it (sun_fixed_kept_): no share of a sun, but the lamp surface still,
     // so our lamps light characters there as everywhere else (the zone's own light on them stays the game's).
     sun_lamps_only_=sun_fixed_kept_;
-    if (!look_used_.sun_characters || (!body_scope_actor_ && !(eye && sun_body_view_)) || translated || ps_ || decl.rhw || !rs_[D3DRS_LIGHTING] || (stereo_.mode && !eye) ||
+    if (!look_used_.sun || (!body_scope_actor_ && !(eye && sun_body_view_)) || translated || ps_ || decl.rhw || !rs_[D3DRS_LIGHTING] || (stereo_.mode && !eye) ||
         (sun_fixed_kept_ && !lamps_marked_))
         return 0;
     if (drawing_flare_ || drawing_flare_tint_ || drawing_halo_) return 0;
@@ -1931,7 +1928,7 @@ uint32_t sun_body_draw(const VertexDecl &decl,bool translated) {
 // game's own into the world picture and its depth, outside any body, laid over the picture by its alpha, depth tested and
 // writing none. Its lights are compared with the zone's in the view's space, each through this draw's own view (the
 // layers come with the view at identity and their lights already turned by the world's). `kind`: the draw is a painted
-// daylight layer, whatever its lights ("sun gamelayers" off hides it).
+// daylight layer, whatever its lights (outside shadow maps it is not drawn).
 uint32_t sun_layer_draw(const VertexDecl &decl,bool translated,bool &kind) {
     sun_layer_=false; eye_layer_=false; kind=false;
     // VR (look_eyes.inl): the game's layer draw into its own picture is copied into both eyes, and that copy writes the
@@ -1958,7 +1955,7 @@ uint32_t sun_layer_draw(const VertexDecl &decl,bool translated,bool &kind) {
     // texture (the zone files' "ignore texture alpha" makers). Water, sand, smoke and the like take it from the texture.
     kind=tss_[0][D3DTSS_ALPHAOP]==D3DTOP_MODULATE4X && tss_[0][D3DTSS_ALPHAARG1]==D3DTA_DIFFUSE &&
         tss_[0][D3DTSS_ALPHAARG2]==D3DTA_TFACTOR;
-    if (!look_used_.sun_layers) return 0;   // (the kind found first: "sun gamelayers off" hides them either way)
+    if (!look_used_.sun_own) return 0;   // (the kind found first: outside shadow maps they are not drawn at all, device.cpp)
     SunBodyLight set[32];
     const unsigned n=unsigned((std::min)(lights_.size(),size_t(32)));
     const D3DMATRIX &v=xf_[0];
@@ -2234,8 +2231,8 @@ void helper_slot_light(look::Slot &slot) {
     slot.sun_soft=slot.sun_own && look_used_.sun_soft ? look_used_.sun_size : 0.f;   // soft shadow edges, with our own light
     // Contact shading (ambient occlusion), with our own light; one line at each change (cost runs split by it).
     slot.ao_strength=slot.sun_own && look_used_.ao ? look_used_.ao_strength : 0.f;
-    slot.ao_radius=look_used_.ao_radius; slot.ao_view=(look_used_.ao_view ? 1u : 0u) | (look_used_.ao_bodies ? 0u : 2u);   // (bit 1: characters left out)
-    slot.plant_pass=slot.sun_own ? 1.f-look_used_.plant_self : 0.f;   // (look_effective: 1 without trees casting)
+    slot.ao_radius=look_used_.ao_radius; slot.ao_view=(look_used_.ao_view ? 1u : 0u) | (look_used_.ao_view && !look_.ao ? 2u : 0u);   // (bit 1: characters left out, in the check view of AO switched off)
+    slot.plant_pass=0.f;
     // Lens-edge lighting, in the headset's eyes only: the tangent of the angle it starts at.
     slot.edge=(stereo_.mode || stereo_.producer.configured()) && look_used_.vr_edge>0 ? std::tan(look_used_.vr_edge*3.14159265f/180) : 0.f;
     slot.fog_colour=scenery_ ? scenery_->color.fog_colour() : 0u;   // (the true picture's fog)
@@ -2252,7 +2249,7 @@ void helper_slot_light(look::Slot &slot) {
                       (look_used_.traced_screen ? uint32_t(look::TracedScreen) : 0u) |
                       (look_used_.water && slot.sun_own ? uint32_t(look::TracedWaterDepth) : 0u) |   // (our scenery writes it: scenery_renderer.cpp)
                       (sky_cube_frame_==r_.frame ? uint32_t(look::TracedSkyRound) : 0u) |   // (the sky drawn round the eye: sky_cube_draws)
-                      uint32_t((look_used_.traced_sky>0 ? look_used_.traced_sky<1 ? look_used_.traced_sky : 1.f : 0.f)*255.f+.5f)<<look::TracedSkyShift |
+                      255u<<look::TracedSkyShift |
                       (bounce_ff_frame_==r_.frame && bounce_ff_.closed[0]>0 && bounce_ff_.closed[0]<=0.5f ?   // (closed-in places, where drawn so)
                            uint32_t(bounce_ff_.closed[0]*100000.f+.5f)<<look::TracedClosedShift : 0u);
     for (int i=0;i<3;++i) slot.traced_least[i]=bounce_least_[i];
@@ -2285,7 +2282,7 @@ void helper_slot_light(look::Slot &slot) {
     // horizon up; none without a dome this frame (indoors).
     slot.sky_rings=0;
     slot.sun_maps=look_used_.sun_maps;   // shadow maps in place of rays (a card without ray tracing has them alone)
-    if (sky_rings_frame_==r_.frame && sky_ring_count_>=2 && look_used_.traced_dome) {
+    if (sky_rings_frame_==r_.frame && sky_ring_count_>=2) {
         SkyRing rings[16];
         std::copy(sky_rings_,sky_rings_+sky_ring_count_,rings);
         std::sort(rings,rings+sky_ring_count_,[](const SkyRing &a,const SkyRing &b) { return a.height<b.height; });
@@ -2614,7 +2611,7 @@ void helper_round_trip() {
         slot.nr_characters=nr_mix ? look_used_.dlss5_characters : 1.f; slot.nr_effects=nr_mix ? look_used_.dlss5_effects : 1.f;
         slot.nr_sky=nr_mix ? look_used_.dlss5_sky : 1.f;
         slot.nr_flags=(nr_mix && look_used_.dlss5_lights ? 1u : 0u) | (look_used_.dlss5_compare ? 2u : 0u) | (look_used_.dlss5_automask ? 0u : 4u);
-        if (slot.sun && look_used_.sun_characters) look_bodies_frame(slot),effect_lights_own(slot);   // this frame's bodies cast too (an effect's light passes its own)
+        if (slot.sun) look_bodies_frame(slot),effect_lights_own(slot);   // this frame's bodies cast too (an effect's light passes its own)
         else sun_body_pool_.idle(r_.frame);   // none cast: what was kept for kSunBodyKeepFrames goes
         if (look_used_.sun && sun_light_frame_==r_.frame) {   // (otherwise look_sun_frame said why)
             sun_frames_+=slot.sun;
@@ -3118,7 +3115,7 @@ std::string look_values_state(const LookOptions &want) const {
         world_picture_ ? world_picture_->real_width() : 0u,world_picture_ ? world_picture_->real_height() : 0u,
         backbuffer_ ? backbuffer_->width() : 0u,backbuffer_ ? backbuffer_->height() : 0u,
         legacy_shadows_state(),scenery_detail_state(),want.dlss,look_fallback_ ? look_fallback_ : "",sun_own,bounce,
-        (want.sun_bounce && want.bounce_lamps) || want.lamps_own ? bounce_lamps_sent_ : 0u,
+        (want.sun_bounce && want.bounce_lamp_strength>0.f) || want.lamps_own ? bounce_lamps_sent_ : 0u,
         headset ? 1u : 0u,rt,rt_why,features,dlss_available,dlss_why,traced,want.upscaler==UpscalerFsr ? "fsr" : "dlss",fsr_available,fsr_why);
     // The material maps: the pack's state and the textures drawn with maps (off: the dial at 0, or no light of ours yet).
     // XIris's own timing (game_time.cpp): on, or off and why (the game's own timing holds).
@@ -3316,7 +3313,7 @@ bool look_sun_frame(const SceneRegistry &scene,const DirectX::XMFLOAT3 &eye,cons
         QueryPerformanceCounter(&started);
         // The texture level's bias the helper takes for cut-outs: our cut-outs' own sampler, this frame's bias.
         sun_assets_->ray_textures(look_traced_wanted() && look_used_.traced_shine>0);   // (the mirror ray reads textures)
-        sun_stats_=sun_assets_->publish_sun(scene,sun_service_,eye,look_used_.sun_cutouts!=0,scenery_->color.base_sampler(false,look_main_shift().bias,false));   // (rays: no anisotropy)
+        sun_stats_=sun_assets_->publish_sun(scene,sun_service_,eye,scenery_->color.base_sampler(false,look_main_shift().bias,false));   // (rays: no anisotropy)
         QueryPerformanceCounter(&ended);
         const double ms=double(ended.QuadPart-started.QuadPart)*tick_ms;
         sun_publish_ms_+=ms; sun_publish_most_=(std::max)(sun_publish_most_,ms); ++sun_publish_frames_;
@@ -3416,7 +3413,7 @@ bool look_sun_frame(const SceneRegistry &scene,const DirectX::XMFLOAT3 &eye,cons
                  kind.known ? "the game's marker" : "judged by the light: the game's marker was not found");
     }
     sun_areas_=!marked && !arc && sun_sky_seen_;
-    sun_all_on_=own_state==SunOwnOn && look_used_.sun_all && sunlike;
+    sun_all_on_=own_state==SunOwnOn && sunlike;
     sun_layer_darkness_=own_state==SunOwnOn ? look_used_.sun_darkness : 0.f;
     // (a blend still under way: toward the cave 1, toward the sun 2; 3: the sun by the marker, its light off the arc)
     const int blend=turning && kind.weight<1.f ? kind.to ? 1 : 2 : marked && kind.fixed<=0.f && !arc ? 3 : 0;
@@ -3470,7 +3467,7 @@ bool look_sun_frame(const SceneRegistry &scene,const DirectX::XMFLOAT3 &eye,cons
             static_cast<unsigned long long>(sun_frames_),since[0] ? double(since[1])/double(since[0]) : 0.0,
             since[1] ? double(since[2])/double(since[1]) : 0.0);
         sun_publish_ms_=sun_publish_most_=0; sun_publish_frames_=sun_overflow_most_=sun_overflow_frames_=0;
-        if (look_used_.sun_characters)   // what took its share since the last line
+        if (look_used_.sun)   // what took its share since the last line
             log("native: sun: characters: %llu lit character draws took their sun share since the last line (%llu of them the "
                 "game's own); more into the world picture were drawn as before: %llu after the cut, %llu without the sun's "
                 "pictures (none that frame, another size or no depth)",
@@ -3513,7 +3510,7 @@ bool look_sun_frame(const SceneRegistry &scene,const DirectX::XMFLOAT3 &eye,cons
                     lamp_kinds_most_[1],lamp_kinds_least_[2],lamp_kinds_most_[2],lamp_kind_changes_,100.f*lamp_step_most_[0],100.f*lamp_step_most_[1]);
             for (unsigned k=0;k<3;++k) { lamp_kinds_least_[k]=UINT32_MAX; lamp_kinds_most_[k]=0; }
             lamp_kind_changes_=0; lamp_step_most_[0]=lamp_step_most_[1]=0;
-            if (scenery_ && scenery_->registry.lamps && (look_used_.lamps_place || look_used_.lamps_add)) {
+            if (scenery_ && scenery_->registry.lamps && look_used_.lamps_own) {
                 const auto *lamps=scenery_->registry.lamps;
                 if (!lamps->flames_confirmed())
                     log("native: lamps you see: not in use here (%u of this zone's lights read as the layout expects, %u do not; three "
@@ -3550,13 +3547,13 @@ bool look_sun_frame(const SceneRegistry &scene,const DirectX::XMFLOAT3 &eye,cons
             lamp_list_due_=look_used_.lamps_balls!=0;
             light_centre_switches_=bounce_cells_moved_=0;
         }
-        if (sun_own_state_==SunOwnOn && look_used_.sun_layers)   // the game's sun-lit scenery layers that took their share since the last line
+        if (sun_own_state_==SunOwnOn && look_used_.sun_own)   // the game's sun-lit scenery layers that took their share since the last line
             log("native: sun: layers: %llu of the game's sun-lit scenery layer draws took their sun share since the last line; %llu more "
                 "draws of their kind had no light that is the zone light's copy and kept the game's light (the nearest directional "
                 "light among them: %.2f degrees off the zone light's direction, %.2f of its brightness)",
                 static_cast<unsigned long long>(sun_layer_draws_),static_cast<unsigned long long>(sun_layer_misses_),
                 sun_layer_misses_ && sun_layer_miss_off_<360.f ? sun_layer_miss_off_ : 0.f,sun_layer_misses_ ? sun_layer_miss_share_ : 0.f);
-        if (layers_hidden_) { log("native: sun: layers: %llu of the game's layer draws not drawn since the last line (\"sun gamelayers off\", the default)", static_cast<unsigned long long>(layers_hidden_)); layers_hidden_=0; }
+        if (layers_hidden_) { log("native: sun: layers: %llu of the game's layer draws not drawn since the last line (outside shadow maps)", static_cast<unsigned long long>(layers_hidden_)); layers_hidden_=0; }
         if (scenery_ && (scenery_->registry.view_lists_missed[0] || scenery_->registry.view_lists_missed[1] || scenery_->registry.view_lists_missed[2])) {
             auto &missed=scenery_->registry.view_lists_missed;
             log("native: camera lists: %llu lookups since the last line found none at the eye: %llu took the game's own list, "
@@ -3585,7 +3582,7 @@ bool look_sun_frame(const SceneRegistry &scene,const DirectX::XMFLOAT3 &eye,cons
         lamp_ff_out_=lamp_ff_kept_=0;
         memset(sun_body_draws_,0,sizeof sun_body_draws_); sun_body_stock_draws_=0; sun_layer_draws_=0;
         sun_layer_misses_=0; sun_layer_miss_off_=360.f; sun_layer_miss_share_=0.f;
-        if (look_used_.sun_characters) {   // what cast since the last line, what was left out and why, the helper's builds
+        if (look_used_.sun) {   // what cast since the last line, what was left out and why, the helper's builds
             const SunBodyPool::Stats &b=sun_body_pool_.stats();
             const SunBodyLedger::Stats &l=sun_body_pool_.ledger();
             uint64_t builds=0,rays=0; double total=0,most=0; unsigned bodies=0,triangles=0;
