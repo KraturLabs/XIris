@@ -52,6 +52,7 @@ public:
     uint64_t made_shown() const { return made_shown_; }
     uint64_t skipped() const { return skipped_; }
     uint64_t withheld() const { return withheld_; }
+    uint64_t failed() const { return failed_; }
 
 private:
     // `spacing`: the game's real frames' own spacing, smoothed, as the game hands them over (never the presenter's own).
@@ -66,7 +67,9 @@ private:
     Renderer *renderer_ = nullptr;
     ID3D12CommandQueue *queue_ = nullptr;
     ID3D12Fence *fence_ = nullptr;           // our queue's: each copy signals the next value
-    HANDLE fence_event_ = nullptr, game_event_ = nullptr, timer_ = nullptr;
+    // One event for each thread that waits on fence_: the thread's (fence_event_) and the game's in next() (slot_event_).
+    // (On one shared event a signal could wake the other thread, and the one it was for slept out its 100 ms.)
+    HANDLE fence_event_ = nullptr, slot_event_ = nullptr, game_event_ = nullptr, timer_ = nullptr;
     static constexpr unsigned kLists = 4;
     ID3D12CommandAllocator *alloc_[kLists] = {};
     uint64_t alloc_value_[kLists] = {};
