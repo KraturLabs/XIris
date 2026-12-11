@@ -100,7 +100,10 @@ const std::unordered_map<std::string, Form> &commands() {
         { "dlss5", cmd_switch("dlss5") }, { "dlss5_look", cmd("dlss5 look", word(0, { "default", "natural", "cinematic" }, "default")) },
         { "dlss5_amount", cmd_number("dlss5 amount") }, { "dlss5_tone", cmd_number("dlss5 tone") },
         { "dlss5_detail", cmd_number("dlss5 detail") }, { "dlss5_skin", cmd_number("dlss5 skin") },
-        { "dlss5_preset", cmd("dlss5 preset", word(1, { "faithful", "balanced", "strong" }, "balanced")) },
+        { "dlss5_preset", cmd("dlss5 preset", word(1, { "faithful", "balanced", "strong", "nvidia", "full" }, "full")) },
+        { "dlss5_passes", cmd_number("dlss5 passes") },
+        { "dlss5_mix", cmd_switch("dlss5 mix") }, { "dlss5_automask", cmd_switch("dlss5 automask") },
+        { "dlss5_model", cmd("dlss5 model", word(0, { "default", "a", "b", "c", "d" }, "default")) },
         { "dlss5_size", cmd("dlss5 size", word(0, { "full", "high", "balanced", "performance" }, "full")) },
         { "dlss5_keep", cmd_number("dlss5 keep") }, { "dlss5_colors", cmd_number("dlss5 colors") }, { "dlss5_lights", cmd_switch("dlss5 lights") },
         { "dlss5_brighten", cmd_number("dlss5 brighten") }, { "dlss5_darken", cmd_number("dlss5 darken") },
@@ -564,6 +567,7 @@ std::vector<Row> traced(const C &c) {
 // The Experimental tab: trials, off at first, beside what they would replace.
 std::vector<Row> experimental(const C &c) {
     const bool nr_no = c.is("state_dlss5_available", "no"), nr_off = nr_no || !c.on("dlss5");   // DLSS 5 cannot run here; its dials greyed
+    const bool nr_mix_off = nr_off || !c.on("dlss5_mix");   // XIris's own mixing off: its tools greyed (they do nothing)
     return {
         toggle("lamps_flames", "Flame-First Lamps (Trial)", "Not finished. Every fire, torch, candle and lamp gives light at "
             "its flame, where the game draws it, in the colour the game gives its kind, coming on and going off with the "
@@ -580,33 +584,45 @@ std::vector<Row> experimental(const C &c) {
             .off(nr_no).vr_why("Not in VR").any_card(),
         state(nr_no ? f(tr("DLSS 5 is unavailable: %s."), c.str("state_dlss5_why", "?").c_str())
             : !c.on("dlss5") ? "" : c.is("state_dlss5", "on") ? "Active." : c.is("state_dlss5", "making") ? "Starting (a few seconds the first time)."
-            : c.is("state_dlss5", "waiting") ? "Waiting for your character to enter the world."
             : c.is("state_dlss5", "stalled") ? "Paused: its last frame was refused; the plain picture until it recovers." : ""),
-        choice("dlss5_preset", "DLSS 5 Preset", { { 1, "Faithful" }, { 2, "Balanced" }, { 3, "Strong" } }, "Sets Light and Color, Detail and Keep XIris's Lighting together. Faithful: XIris's own light and colors stay, and DLSS 5 adds detail only. Balanced: a little of its own light. Strong: its own light and color. Custom: one of the three changed since.")
+        choice("dlss5_preset", "DLSS 5 Preset", { { 5, "Full" }, { 4, "NVIDIA's Own" }, { 1, "Faithful" }, { 2, "Balanced" }, { 3, "Strong" } }, "The first two are DLSS 5's picture as NVIDIA's model makes it, with XIris's Mixing off. Full: Light and Color and Detail at 100%, where most DLSS 5 tools start them. NVIDIA's Own: 30% and 70%, where NVIDIA's own renderer starts them, a subtler change. The other three turn XIris's Mixing on and set Light and Color, Detail and Keep XIris's Lighting together. Faithful: XIris's own light and colors stay, and DLSS 5 adds detail only. Balanced: a little of its own light. Strong: its own light and color. Custom: one of these changed since.")
             .none("Custom").off(nr_off).vr_why("Not in VR").any_card(),
+        choice("dlss5_model", "DLSS 5 Model", { { 0, "NVIDIA's Default" }, { 1, "Model A" }, { 2, "Model B" }, { 3, "Model C" }, { 4, "Model D" } }, "Which of NVIDIA's models redoes the picture. NVIDIA's Default: the one NVIDIA's file picks, so a newer file brings its newer model. The file of October 2026 holds A (the first: a stronger change, about twice the cost) and B (its default). A letter the file does not hold gives its default. A change takes a moment.")
+            .off(nr_off).vr_why("Not in VR").any_card(),
         choice("dlss5_size", "DLSS 5 Quality", { { 0, "Full" }, { 1, "High" }, { 2, "Balanced" }, { 3, "Performance" } }, "The size DLSS 5 works at: the whole picture, or 75%, 67% or 50% of it each way. Smaller is faster, and the detail it adds is softer. XIris's own picture stays sharp.")
             .off(nr_off).vr_why("Not in VR").any_card(),
         choice("dlss5_look", "DLSS 5 Look", { { 0, "Default" }, { 1, "Natural" }, { 2, "Cinematic" } }, "NVIDIA's three looks. Which one "
             "suits a place differs: try them.").off(nr_off).vr_why("Not in VR").any_card(),
-        slider("dlss5_amount", "DLSS 5 Amount", 0, 200, PCT, 100, "How far the picture goes from XIris's own toward DLSS 5's. "
-            "0%: XIris's picture, and DLSS 5 does not run. Above 100%: past DLSS 5's own picture, on everything but characters "
-            "(needs XIris's lighting on). It also strengthens what DLSS 5 gets wrong.").off(nr_off).step(5).vr_why("Not in VR").any_card(),
-        slider("dlss5_tone", "DLSS 5 Light and Color", 0, 150, PCT, 100, "How far it may change brightness and color. 0%: the "
-            "picture keeps its own. Above 100% is past NVIDIA's own range.").off(nr_off).step(5).vr_why("Not in VR").any_card(),
-        slider("dlss5_detail", "DLSS 5 Detail", 0, 150, PCT, 100, "How far it may change fine shading and the detail of "
-            "surfaces. Above 100% is past NVIDIA's own range.").off(nr_off).step(5).vr_why("Not in VR").any_card(),
-        slider("dlss5_skin", "DLSS 5 Faces and Skin", 0, 100, PCT, 100, "Its added detail on skin. Above 0% it roughens the "
-            "game's faces and darkens their eyes. 0%: faces as the game draws them.").off(nr_off).step(5).vr_why("Not in VR").any_card(),
-        slider("dlss5_keep", "Keep XIris's Lighting", 0, 100, PCT, 100, "How much of XIris's own light and shadow is kept where DLSS 5 would change it over wide areas: shadows it would lighten, lamp light it would dim. Its fine detail stays. 0%: DLSS 5's own light.").off(nr_off).step(5).vr_why("Not in VR").any_card(),
-        slider("dlss5_colors", "DLSS 5 Colors", 0, 100, PCT, 100, "How much of its color change is taken. 0%: XIris's colors, at DLSS 5's brightness.").off(nr_off).step(5).vr_why("Not in VR").any_card(),
-        slider("dlss5_brighten", "Max Brightening", 0, 100, PCT, 100, "How much brighter DLSS 5 may make any spot. 100%: no limit. 0%: never brighter than XIris's picture.").off(nr_off).step(5).vr_why("Not in VR").any_card(),
-        slider("dlss5_darken", "Max Darkening", 0, 100, PCT, 100, "How much darker DLSS 5 may make any spot. 100%: no limit. 0%: never darker than XIris's picture.").off(nr_off).step(5).vr_why("Not in VR").any_card(),
+        choice("dlss5_passes", "DLSS 5 Passes", { { 1, "1 Pass" }, { 2, "2 Passes" }, { 3, "3 Passes" }, { 4, "4 Passes" } }, "How many times NVIDIA's model runs, each time on the picture it just made. One is the usual advice: more makes a stronger change, tends to darken the picture and unsettle faces, and each pass costs the whole frame time and about 1 GB of video memory again. A change takes a moment.")
+            .off(nr_off).vr_why("Not in VR").any_card(),
+        slider("dlss5_amount", "DLSS 5 Amount", 0, 800, PCT, 100, "How far the picture goes from XIris's own toward DLSS 5's. "
+            "0%: XIris's picture, and DLSS 5 does not run. 100%: DLSS 5's own picture, the most NVIDIA's model gives. Above "
+            "100%: XIris lays DLSS 5's change on again, past its own picture, which also strengthens what DLSS 5 gets wrong.")
+            .off(nr_off).step(5).vr_why("Not in VR").any_card(),
+        slider("dlss5_tone", "DLSS 5 Light and Color", 0, 800, PCT, 100, "How far it may change brightness and color. 0%: the "
+            "picture keeps its own. NVIDIA's own range is 0 to 100%; its model takes more, and the picture comes apart the "
+            "further you go.").off(nr_off).step(5).vr_why("Not in VR").any_card(),
+        slider("dlss5_detail", "DLSS 5 Detail", 0, 800, PCT, 100, "How far it may change fine shading and the detail of "
+            "surfaces. NVIDIA's own range is 0 to 100%; its model takes more, and the picture comes apart the further you go.")
+            .off(nr_off).step(5).vr_why("Not in VR").any_card(),
+        toggle("dlss5_automask", "NVIDIA's Skin Mask", "NVIDIA's model finds faces and skin by itself, so Faces and Skin can "
+            "set their detail apart. Off: skin takes DLSS 5 Detail like everything else.").off(nr_off).vr_why("Not in VR").any_card(),
+        slider("dlss5_skin", "DLSS 5 Faces and Skin", 0, 800, PCT, 100, "Its added detail on skin. 0%: no added skin detail, "
+            "the start, because on the game's small painted faces it roughens the skin and darkens the eyes up close. "
+            "NVIDIA's own renderer starts it at 50%. Needs NVIDIA's Skin Mask.").off(nr_off || !c.on("dlss5_automask")).step(5).vr_why("Not in VR").any_card(),
+        toggle("dlss5_mix", "XIris's Mixing", "Off: DLSS 5's picture goes to the screen as NVIDIA's model made it, and the "
+            "settings below do nothing. On: XIris lays DLSS 5's change onto its own picture and can hold parts of it back "
+            "with the settings below.").off(nr_off).vr_why("Not in VR").any_card(),
+        slider("dlss5_keep", "Keep XIris's Lighting", 0, 100, PCT, 100, "How much of XIris's own light and shadow is kept where DLSS 5 would change it over wide areas: shadows it would lighten, lamp light it would dim. Its fine detail stays. 0%: DLSS 5's own light.").off(nr_mix_off).step(5).vr_why("Not in VR").any_card(),
+        slider("dlss5_colors", "DLSS 5 Colors", 0, 100, PCT, 100, "How much of its color change is taken. 0%: XIris's colors, at DLSS 5's brightness.").off(nr_mix_off).step(5).vr_why("Not in VR").any_card(),
+        slider("dlss5_brighten", "Max Brightening", 0, 100, PCT, 100, "How much brighter DLSS 5 may make any spot. 100%: no limit. 0%: never brighter than XIris's picture.").off(nr_mix_off).step(5).vr_why("Not in VR").any_card(),
+        slider("dlss5_darken", "Max Darkening", 0, 100, PCT, 100, "How much darker DLSS 5 may make any spot. 100%: no limit. 0%: never darker than XIris's picture.").off(nr_mix_off).step(5).vr_why("Not in VR").any_card(),
         slider("dlss5_characters", "DLSS 5 on Characters", 0, 100, PCT, 100, "How much of its change characters take. 0%: characters as XIris draws them. Needs XIris's lighting on (any Lighting but Off).")
-            .off(nr_off || !c.on("sun")).step(5).vr_why("Not in VR").any_card(),
+            .off(nr_mix_off || !c.on("sun")).step(5).vr_why("Not in VR").any_card(),
         slider("dlss5_effects", "DLSS 5 on Spells and Effects", 0, 100, PCT, 100, "How much of its change the game's spells, glows and particles take. Needs Reduce Particle Ghosting (Upscaling tab).")
-            .off(nr_off || !c.on("dlss_effects")).step(5).vr_why("Not in VR").any_card(),
-        slider("dlss5_sky", "DLSS 5 on the Sky", 0, 100, PCT, 100, "How much of its change the sky takes. Lower: a calmer sky.").off(nr_off).step(5).vr_why("Not in VR").any_card(),
-        toggle("dlss5_lights", "Keep Bright Lights", "Flames, glows and the bright cores of spells stay as XIris draws them.").off(nr_off).vr_why("Not in VR").any_card(),
+            .off(nr_mix_off || !c.on("dlss_effects")).step(5).vr_why("Not in VR").any_card(),
+        slider("dlss5_sky", "DLSS 5 on the Sky", 0, 100, PCT, 100, "How much of its change the sky takes. Lower: a calmer sky.").off(nr_mix_off).step(5).vr_why("Not in VR").any_card(),
+        toggle("dlss5_lights", "Keep Bright Lights", "Flames, glows and the bright cores of spells stay as XIris draws them.").off(nr_mix_off).vr_why("Not in VR").any_card(),
         toggle("dlss5_compare", "Compare: Left Half Without DLSS 5", "A check: the left half of the picture is shown without DLSS 5. Not remembered.").off(nr_off).check().vr_why("Not in VR").any_card(),
         // HDR: any card, any lighting, and with XIris graphics off too (rows() greys none of it for those).
         toggle("hdr", "HDR (Trial)", "Not finished. Sends the picture as HDR when Windows' HDR is on for this screen (Settings > "
@@ -860,9 +876,9 @@ const std::unordered_map<std::string, std::vector<Section>> &layouts() {
             { "HDR", { "hdr", ">hdr_white", ">hdr_peak", ">hdr_sun", ">hdr_sky" }, "Trials of new features, off at first. They may change or go away." },
             { "Lamps", { "lamps_flames" }, nullptr },
             { "Water", { "water" }, nullptr },
-            { "DLSS 5", { "dlss5", ">dlss5_preset", ">dlss5_size", ">dlss5_look", ">dlss5_amount", ">dlss5_tone", ">dlss5_detail", ">dlss5_skin",
-                          ">dlss5_keep", ">dlss5_colors", ">dlss5_brighten", ">dlss5_darken", ">dlss5_characters", ">dlss5_effects", ">dlss5_sky",
-                          ">dlss5_lights", ">dlss5_compare" }, nullptr } } },
+            { "DLSS 5", { "dlss5", ">dlss5_preset", ">dlss5_model", ">dlss5_size", ">dlss5_look", ">dlss5_passes", ">dlss5_amount", ">dlss5_tone", ">dlss5_detail",
+                          ">dlss5_automask", ">>dlss5_skin", ">dlss5_mix", ">>dlss5_keep", ">>dlss5_colors", ">>dlss5_brighten", ">>dlss5_darken",
+                          ">>dlss5_characters", ">>dlss5_effects", ">>dlss5_sky", ">>dlss5_lights", ">dlss5_compare" }, nullptr } } },
         { "checks", {
             { "Views", { "@checks", "view", "traced_view", "ao_view", "lamps_balls", "material_check" }, nullptr },
             { "Time of Day", { "sun_stage", ">sun_hour", "sun_run", ">sun_day_minutes" }, nullptr },
@@ -1077,14 +1093,16 @@ const std::vector<std::string> &order() {
         "traced_surfaces", "traced_screen", "traced_water", "traced_regen", "material_maps", "ao", "shaft_strength", "shafts",
         "glows_still", "glows", "lamp_halos", "sun_own",
         "sun_strength", "sun_darkness", "sun_characters_shade", "sun", "upscaler", "dlss", "vr_dlss", "vr_edge", "vr_spacewarp", "framegen_by",
-        "framegen", "dlss5_preset", "dlss5_size", "dlss5_look", "dlss5_amount", "dlss5_tone", "dlss5_detail", "dlss5_skin", "dlss5_keep", "dlss5_colors",
+        "framegen", "dlss5_preset", "dlss5_mix", "dlss5_model", "dlss5_passes", "dlss5_size", "dlss5_look", "dlss5_amount", "dlss5_tone", "dlss5_detail", "dlss5_automask", "dlss5_skin", "dlss5_keep", "dlss5_colors",
         "dlss5_lights", "dlss5_brighten", "dlss5_darken", "dlss5_characters", "dlss5_effects", "dlss5_sky", "dlss5", "show_fps", "panel_size" };
     return list;
 }
 bool remembered(const std::string &key) { return std::find(order().begin(), order().end(), key) != order().end(); }
 bool local(const std::string &key) { return key == "show_fps" || key == "panel_size"; }   // the FPS counter (/xiris fps), the panel's size
+// What a settings code carries: the look. Left out: this PC's own (`own`: its frame rate, upscaling and VR settings, and
+// HDR's switch and two brightness values, which describe the player's screen; the two HDR look dials are shared).
 bool shared(const std::string &key) {
-    static const std::vector<std::string> own = { "vsync", "fps_limit", "fps_background", "upscaler", "dlss", "dlss_effects",
+    static const std::vector<std::string> own = { "vsync", "hdr", "hdr_white", "hdr_peak", "fps_limit", "fps_background", "upscaler", "dlss", "dlss_effects",
         "vr_dlss", "vr_edge", "vr_spacewarp", "framegen_by", "framegen" };
     return remembered(key) && !local(key) && std::find(own.begin(), own.end(), key) == own.end();
 }
