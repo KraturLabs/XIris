@@ -262,6 +262,7 @@ namespace xi12::native
 			if (s == 0) {
 				material_state = 0;   // its top level written anew: its material maps looked up again
 				material_grid = -1;
+				material_picture = -1;
 			}
 
 		}

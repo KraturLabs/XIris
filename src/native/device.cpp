@@ -7,6 +7,7 @@
 #include "native_owned_memory.hpp"
 #include "stereo.hpp"
 #include "vr_camera.hpp"
+#include "vr_camera_math.hpp"
 #include "vr_labels.hpp"
 #include "ui_windows.hpp"
 #include "vr_pad.hpp"
@@ -429,11 +430,10 @@ namespace xi12::native
 			// Labels (names, damage numbers) in the eyes: with a headset, or with the synthetic test eyes (native.vr_stereo
 			// without a headset) when asked for, so their eye pictures can show them.
 			if ((stereo_.producer.configured() || cfg_int("native.vr_stereo")) && cfg_int("native.vr_labels", 1)) {
-                if (cfg_int("native.vr_name_pass",0)) vr_names_.init(this,[](void *p,VrNames &names) { static_cast<Device *>(p)->draw_world_labels(names); });
-				else vr_names_.init_scope(this,names_pass);
-				vr_labels_installed_ = vr_labels_.init(vr_names_.per_eye());
+				vr_names_.init_scope(this,names_pass);
+				vr_labels_installed_ = vr_labels_.init();
             }
-            if(stereo_.producer.configured() && !vr_names_.cursor_owned()) vr_cursor_installed_=vr_cursor_.init();
+            if(stereo_.producer.configured()) vr_cursor_installed_=vr_cursor_.init();
 			vr_ui_enabled_ = stereo_.producer.configured() && cfg_int("native.vr_ui", 1);
 			if (vr_ui_enabled_) ui_windows_.init(this, [](void *p) { static_cast<Device *>(p)->flush_ui(); });
 			if (stereo_.producer.configured() && cfg_int("native.vr_pad", 1)) vr_pad_.init();
@@ -757,10 +757,7 @@ namespace xi12::native
 #ifdef XI12_SCENE_DEBUG
             if(scenery_ && scenery_->snapshot_frame==r_.frame && scenery_->rendered_frame==r_.frame) scenery_->registry.compare_view();
             if(scenery_) scenery_->inspection.owned_color_ready=scenery_->rendered_frame==r_.frame;
-            if (scenery_ && scenery_->inspection.present(*bb, environment_.light())) {
-                dirty_ = DIRTY_ALL; bound_pso_ = nullptr; bound_topo_ = D3D_PRIMITIVE_TOPOLOGY_UNDEFINED;
-                memset(bound_vb_, 0, sizeof(bound_vb_)); memset(bound_stride_, 0, sizeof(bound_stride_)); bound_ib_ = 0;
-            }
+            if (scenery_ && scenery_->inspection.present(*bb, environment_.light())) invalidate_owned_state();
             if(scenery_ && scenery_->inspection.capture_pair && scenery_->pair_frame==r_.frame) {
                 scenery_->inspection.capture_pair=false;
                 capture_owned_pair();
@@ -822,8 +819,8 @@ namespace xi12::native
                 vr_labels_.scale=vr_options_.labelscale;vr_cursor_.scale=vr_options_.cursorscale;
                 stereo_.producer.settings({vr_options_.ui_dist,vr_options_.ui_size,vr_options_.ui_down,vr_options_.scale,vr_options_.revision,0},
                     (recenter!=vr_options_.recenter ? vr::Recenter:0)|(restart!=vr_options_.restart ? vr::Restart:0));
-                log("native: VR settings revision=%u level=%.0f follow=%.0f labelscale=%.3f cursorscale=%.3f",
-                    vr_options_.revision,vr_options_.level,vr_options_.follow,vr_options_.labelscale,vr_options_.cursorscale);
+                log("native: VR settings revision=%u level=%.0f follow=%.0f zoom=%.0f labelscale=%.3f cursorscale=%.3f",
+                    vr_options_.revision,vr_options_.level,vr_options_.follow,vr_options_.zoom,vr_options_.labelscale,vr_options_.cursorscale);
             }
 			if (vr_ui_candidate_)
 			{
@@ -837,6 +834,9 @@ namespace xi12::native
 				}
 				vr_ui_candidate_.Reset();
 			}
+			// (the setting reaches the producer also while the headset shows nothing: spacewarp turned off can bring it back)
+			if (stereo_.producer.configured())
+				stereo_.producer.warp(look_.vr_spacewarp != 0, nullptr);
 			if (stereo_.begin_frame())
 				stereo_projection_dirty_ = true;
 			vr_pad_.frame(stereo_.mode && stereo_.producer.active() ? &stereo_.producer.view().pad : nullptr);
@@ -845,16 +845,6 @@ namespace xi12::native
 				vr_camera_.frame(stereo_.mode ? &stereo_.producer.view() : nullptr);
 			if (vr_labels_installed_)
 				vr_labels_.frame(stereo_.mode != 0);
-            bool names_enabled=!(vr_skip_&16);
-            vr_names_.labelscale=vr_options_.labelscale; vr_names_.cursorscale=vr_options_.cursorscale;
-#ifdef XI12_SCENE_DEBUG
-            if(scenery_) {
-                names_enabled=names_enabled && scenery_->inspection.name_pass!=0;
-                if(scenery_->inspection.name_scale>0)vr_names_.labelscale=scenery_->inspection.name_scale;
-                if(scenery_->inspection.cursor_scale>0)vr_names_.cursorscale=scenery_->inspection.cursor_scale;
-            }
-#endif
-            vr_names_.frame(stereo_.mode != 0,names_enabled);
             if (vr_cursor_installed_) vr_cursor_.frame(stereo_.mode != 0);
 			if (dump_)
 			{
@@ -1240,6 +1230,10 @@ namespace xi12::native
 			memcpy(ordinary_stage, tss_[1], sizeof ordinary_stage);
 			const auto ordinary_alpha_arg = tss_[0][D3DTSS_ALPHAARG2];
 			float light_gain = -1.f;
+			// Each picture's material (material_maps.hpp's material_character) for path tracing's Reflections by Surface,
+			// with the scenery's finish grids, made ready before any pass binds them (prepare).
+			const bool materials = look_traced_wanted() && look_used_.traced_surfaces && look_used_.traced_shine > 0;
+			char_grids_ = materials && scenery_ ? scenery_->color.material_grids() : nullptr;
 			for (const auto &part : parts)
 			{
 				vs_ = part.declaration;
@@ -1313,6 +1307,9 @@ namespace xi12::native
 						dirty_ |= DIRTY_FFVS;
 					}
 					tex_[0] = pass.texture;
+					Image *picture = materials ? image_of(pass.texture) : nullptr;
+					const uint32_t picture_material = picture ? material_character(*picture) & (char_grids_ ? ~0u : 15u) : 0;
+					if (picture_material != char_material_) { char_material_ = picture_material; dirty_ |= DIRTY_PSCOMMON; }
 					SetRenderState(D3DRS_AMBIENT, pass.ambient);
 					// (gear shine as the PS2 drew it: at full strength, where the PC adds half)
 					SetRenderState(D3DRS_TEXTUREFACTOR, look_used_.gear_shine && pass.environment && pass.environment_coords == D3DTSS_TCI_CAMERASPACENORMAL
@@ -1339,6 +1336,8 @@ namespace xi12::native
 					break;
 			}
 			body_gain_ = 1; body_flash_ = 0;
+			if (char_material_) dirty_ |= DIRTY_PSCOMMON;
+			char_material_ = 0; char_grids_ = nullptr;
 			memcpy(rs_, render, sizeof render);
 			memcpy(tss_, stages, sizeof stages);
 			material_ = old_material;
@@ -1674,43 +1673,6 @@ namespace xi12::native
             r_.ensure_open();invalidate_owned_state();
         }
 #endif
-        void draw_world_labels(VrNames &names) {
-            if (!stereo_.mode || !stereo_selected_ || (!names.cursor_scope() && (rt_!=stereo_scene_.Get() || ds_!=stereo_scene_depth_.Get())) || recording_) return;
-            flush_ui();
-            // Pending mirrored effects must precede this independent pass.
-            if (r_.eye_commands) r_.submit();
-            r_.ensure_open();
-            DWORD saved_rs[256],saved_tss[8][32]; D3DMATRIX saved_xf[14];
-            memcpy(saved_rs,rs_,sizeof rs_); memcpy(saved_tss,tss_,sizeof tss_); memcpy(saved_xf,xf_,sizeof xf_);
-            IDirect3DBaseTexture8 *saved_tex[8]; memcpy(saved_tex,tex_,sizeof tex_);
-            for (auto *texture:saved_tex) if(texture) texture->AddRef();
-            const auto saved_vs=vs_,saved_ps=ps_; const auto saved_stream=streams_[0];
-            if(saved_stream.vb) saved_stream.vb->AddRef();
-            const auto saved_vp=vp_; const auto *saved_target=independent_view_target_;
-            // Native cursor projection calls SetTransform. Keep its temporary eye
-            // view from becoming the reference camera used to derive the next eye.
-            const auto saved_camera_view=camera_view_; const auto saved_camera_far=camera_far_;
-            for (unsigned i=0;i<2;++i) {
-                SceneryTarget target; DirectX::XMFLOAT4X4 view,projection;
-                if (!stereo_.scenery_view(i,saved_camera_view,target,view,projection)) continue;
-                // The look in the eyes: names into their own layer, drawn without DLSS's shift (look_eyes.inl).
-                if (eyes_names_target(i,target)) memcpy(&projection,&stereo_.plain_projection(i),64);
-                independent_view_target_=&target;
-                memcpy(&xf_[0],&view,64); memcpy(&xf_[1],&projection,64);
-                invalidate_owned_state();
-                // CPU glyph positions use the game's reference pixel dimensions.
-                // The independent target viewport scales that picture into the eye.
-                names.draw_eye(xf_[0],xf_[1],saved_camera_view,i);
-                flush_ui();
-            }
-            independent_view_target_=saved_target; memcpy(rs_,saved_rs,sizeof rs_); memcpy(tss_,saved_tss,sizeof tss_);
-            memcpy(xf_,saved_xf,sizeof xf_);
-            for(unsigned i=0;i<8;++i) { SetTexture(i,saved_tex[i]); if(saved_tex[i]) saved_tex[i]->Release(); }
-            SetStreamSource(0,saved_stream.vb,saved_stream.stride); if(saved_stream.vb) saved_stream.vb->Release();
-            vs_=saved_vs; ps_=saved_ps; vp_=saved_vp;
-            camera_view_=saved_camera_view;camera_far_=saved_camera_far;
-            invalidate_owned_state();
-        }
 		void invalidate_owned_state() {
 			r_.list->SetGraphicsRootSignature(r_.root);
 			dirty_=DIRTY_ALL; bound_pso_=nullptr; bound_topo_=D3D_PRIMITIVE_TOPOLOGY_UNDEFINED;
@@ -2731,7 +2693,7 @@ namespace xi12::native
 				s.color.rock_soft(look_used_.rock_soft); s.color.night(night_ambient_,night_moon_);
 				s.color.material_maps(look_used_.material_maps,material_pack_dir(),look_used_.material_check!=0,
 				    look_traced_wanted() && look_used_.traced_surfaces && look_used_.traced_shine>0);
-				s.color.sun_targets(sun_targets,look_used_.sun_cutouts!=0,look_used_.view==ViewSunOnly,look_used_.sun_rock==RockFlat,look_used_.sun_darkness,
+				s.color.sun_targets(sun_targets,true,look_used_.view==ViewSunOnly,look_used_.sun_rock==RockFlat,look_used_.sun_darkness,
 					look_used_.game_light!=0,1.f-look_used_.paint_shade,sun_all_on_,sun_fixed_kept_,
 					sun_fixed_kept_ ? look_used_.cave_light : 1.f,sun_areas_);
 				s.color.sun_shape(sun_fade_,sun_ray_shaped_ ? sun_ray_ : nullptr);
@@ -2759,7 +2721,7 @@ namespace xi12::native
 			if(stereo_.mode && s.rendered_frame==r_.frame) {
 				VertexDecl scene_decl{};
 				if(prepare_stereo_target(scene_decl)) {
-					D3DMATRIX room; stereo_.set_camera_basis(xf_[0],vr_camera_.room_from_view(room)?&room:nullptr);
+					D3DMATRIX room; stereo_.set_camera_basis(xf_[0],vr_camera_.room_from_view(room)?&room:nullptr,vr_zoom_forward_now());
 					stereo_.set_projection(xf_[1],xf_[1]);
                     DirectX::XMFLOAT3 fade_eyes[2];stereo_.scenery_eye_centers(xf_[0],fade_eyes);
                     actor_view_fade_head(s.registry,r_.frame,{(fade_eyes[0].x+fade_eyes[1].x)*.5f,
@@ -3240,11 +3202,7 @@ namespace xi12::native
             flush_ui();
             Image *bb=backbuffer_->img;
             scenery_->inspection.owned_color_ready=scenery_->rendered_frame==r_.frame;
-            if(scenery_->inspection.present(*bb,environment_.light())) {
-                r_.list->SetGraphicsRootSignature(r_.root);
-                dirty_=DIRTY_ALL; bound_pso_=nullptr; bound_topo_=D3D_PRIMITIVE_TOPOLOGY_UNDEFINED;
-                memset(bound_vb_,0,sizeof(bound_vb_)); memset(bound_stride_,0,sizeof(bound_stride_)); bound_ib_=0;
-            }
+            if(scenery_->inspection.present(*bb,environment_.light())) invalidate_owned_state();
         }
 #endif
 		HRESULT STDMETHODCALLTYPE BeginScene() override { return D3D_OK; }
@@ -3473,8 +3431,9 @@ namespace xi12::native
 			if (recording_) { recording_->tss[(stage << 8) | t] = v; return D3D_OK; }
 			if (tss_[stage][t] == v) return D3D_OK;
 			flush_ui();
+			const bool projected = t == D3DTSS_TEXTURETRANSFORMFLAGS && ((tss_[stage][t] ^ v) & D3DTTFF_PROJECTED);   // (no sharper filter on a projected texture)
 			tss_[stage][t] = v;
-			if ((t >= D3DTSS_ADDRESSU && t <= D3DTSS_MAXANISOTROPY) || t == D3DTSS_ADDRESSW)
+			if ((t >= D3DTSS_ADDRESSU && t <= D3DTSS_MAXANISOTROPY) || t == D3DTSS_ADDRESSW || projected)
 				dirty_ |= DIRTY_SAMPLERS;
 			return D3D_OK;
 		}
@@ -3944,20 +3903,12 @@ namespace xi12::native
             if (scene_registry) scene_registry->observe_draw(streams_[0].vb, xf_[10]);
 #endif
 			const UINT n = index_count(type, prims);
-			if (type == D3DPT_TRIANGLESTRIP && vs_ == (D3DFVF_XYZ | D3DFVF_DIFFUSE) && streams_[0].vb && streams_[0].stride >= 16)
-			{
-				const BufferStore &b = streams_[0].vb->buf;
-				const uint8_t *base = b.dynamic ? b.slice.cpu : (b.shadow.empty() ? nullptr : b.shadow.data());
-				if (base && SIZE_T(start + n) * streams_[0].stride <= b.size)
-					sky_dome_strip(base + SIZE_T(start) * streams_[0].stride, streams_[0].stride, n);
-			}
-			if (dump_ && streams_[0].vb && streams_[0].stride)
-			{
-				const BufferStore &b = streams_[0].vb->buf;
-				const uint8_t *base = b.dynamic ? b.slice.cpu : (b.shadow.empty() ? nullptr : b.shadow.data());
-				if (base && SIZE_T(start + 4) * streams_[0].stride <= b.size)
-					dump_vertices(base + SIZE_T(start) * streams_[0].stride, streams_[0].stride, (std::min)(n, 4u));
-			}
+			if (type == D3DPT_TRIANGLESTRIP && vs_ == (D3DFVF_XYZ | D3DFVF_DIFFUSE) && streams_[0].stride >= 16)
+				if (const uint8_t *v = stream_vertices(start, n))
+					sky_dome_strip(v, streams_[0].stride, n);
+			if (dump_)
+				if (const uint8_t *v = stream_vertices(start, 4))
+					dump_vertices(v, streams_[0].stride, (std::min)(n, 4u));
 			if (type == D3DPT_TRIANGLEFAN)
 			{
 				if (!fan_indices(prims, nullptr, D3DFMT_UNKNOWN))
@@ -4011,11 +3962,8 @@ namespace xi12::native
 			const auto count = index_count(type, prims);
 #ifdef XI12_SCENE_DEBUG
             if (dump_ && streams_[0].vb && streams_[0].stride) {
-                const auto &b=streams_[0].vb->buf;
-                const auto *data=b.dynamic?b.slice.cpu:b.shadow.data();
-                const size_t first=size_t(base_vertex_)+min_vertex;
                 fprintf(dump_," indexed start %u count %u base %u minimum %u vb %p stride %u\n",start,count,base_vertex_,min_vertex,streams_[0].vb,streams_[0].stride);
-                if (data && (first+4)*streams_[0].stride<=b.size) dump_vertices(data+first*streams_[0].stride,streams_[0].stride,4);
+                if (const uint8_t *v=stream_vertices(UINT(base_vertex_)+min_vertex,4)) dump_vertices(v,streams_[0].stride,4);
             }
 #endif
 			draw_indexed(count, start, base_vertex_);
@@ -4047,7 +3995,7 @@ namespace xi12::native
             }
             // Bounded screen-space UI quads. FFXI chat uses depth testing with
 			// zero-depth vertices; names/effects at world depth stay on the original path.
-			if (ui_batch_ && !recording_ && !dump_ && !vr_names_.drawing() && !vr_names_.cursor_sprite() && !names_scope_ && type == D3DPT_TRIANGLESTRIP && prims == 2 &&
+			if (ui_batch_ && !recording_ && !dump_ && !names_scope_ && type == D3DPT_TRIANGLESTRIP && prims == 2 &&
 				stride == 28 && vs_ == 0x144 && !ps_ &&
 				rs_[D3DRS_SHADEMODE] == D3DSHADE_GOURAUD &&
 				(!rs_[D3DRS_ZENABLE] ||
@@ -4304,11 +4252,24 @@ namespace xi12::native
             }
             const float sx=float(target->width())/client.right,sy=float(target->height())/client.bottom;
             if(stereo_.draw_pointer(this,pipe_,pointer_image_,(float(mouse.x)-pointer_hot_x_)*sx,(float(mouse.y)-pointer_hot_y_)*sy,
-                pointer_width_*sx,pointer_height_*sy)) {
-                dirty_=DIRTY_ALL;bound_pso_=nullptr;bound_topo_=D3D_PRIMITIVE_TOPOLOGY_UNDEFINED;
-                memset(bound_vb_,0,sizeof bound_vb_);memset(bound_stride_,0,sizeof bound_stride_);bound_ib_=0;
-            }
+                pointer_width_*sx,pointer_height_*sy)) invalidate_owned_state();
         }
+
+		// Page Up/Page Down in the headset: the eyes move toward the point the game's camera looks at (the flat picture's
+		// middle, on the character) until it looks as much bigger as the game's narrower field of view makes it
+		// (vr_zoom_forward), as a view-space z shift. Farther than a play camera goes (40 units: a cutscene's camera), no move.
+		float vr_zoom_forward_now()
+		{
+			const float look = xf_[1]._34 < 0 ? -1.f : 1.f;   // the way the camera looks along its view-space z
+			const float zoom = vr_options_.zoom != 0 ? vr_camera_.zoom() : 1.f, ahead = vr_camera_.look_distance();
+			const float move = ahead <= 40.f ? vr_zoom_forward(zoom, ahead) : 0.f;
+			if (const auto now = GetTickCount64(); std::abs(zoom - vr_zoom_said_) > .05f && now - vr_zoom_said_ms_ >= 1000) {
+				vr_zoom_said_ = zoom; vr_zoom_said_ms_ = now;   // (at most once a second, once the zoom has changed)
+				log("native: VR zoom: the eyes move %.2f units toward what the camera looks at, %.2f units ahead (the game's zoom %.2f x)",
+					move, ahead, zoom);
+			}
+			return -look * move;
+		}
 
 		bool full_stereo_viewport() const
 		{
@@ -4335,7 +4296,7 @@ namespace xi12::native
 				if (stereo_.producer.configured())
 				{
 					D3DMATRIX room;
-					stereo_.set_camera_basis(xf_[0], vr_camera_.room_from_view(room) ? &room : nullptr);
+					stereo_.set_camera_basis(xf_[0], vr_camera_.room_from_view(room) ? &room : nullptr, vr_zoom_forward_now());
 				}
 			}
 			if (rt_ != stereo_scene_.Get() || ds_ != stereo_scene_depth_.Get())
@@ -4383,7 +4344,7 @@ namespace xi12::native
 
 		bool is_panel_draw(const DrawKey &key, const VertexDecl &decl)
 		{
-            if(independent_view_target_ || vr_names_.cursor_sprite()) return false;
+            if(independent_view_target_) return false;
 			if (!vr_ui_enabled_ || !stereo_.mode || !stereo_selected_ || !key.write_mask ||
                 (!decl.rhw && (xf_[1]._34!=0 || xf_[1]._44==0)) ||
                 (vr_cursor_draw_ && (stereo_label_constants_ || label_flat_)))
@@ -4501,7 +4462,7 @@ namespace xi12::native
 #ifdef XI12_SCENE_DEBUG
                 if (drawing_flare_) ++flare_draw_count_;
 #endif
-                draw(); count_sun_draw(); if(effect_recipe_drawing_) ++effect_recipe_draws_; if(vr_names_.drawing()) { if(vr_names_.cursor_scope()) ++vr_names_.cursor_draws; else ++vr_names_.glyphs; ++stereo_.eye_commands; } return; }
+                draw(); count_sun_draw(); if(effect_recipe_drawing_) ++effect_recipe_draws_; return; }
             // A body our copy covers on the main view: its game draws stay out of the game's picture (ours is drawn there).
             const bool actor_main_covered=scenery_ && scenery_->original_actor_in_picture;
             if(screen_copy_scope_ && !independent_view_target_ && stereo_selected_ && stereo_scene_ &&
@@ -4747,7 +4708,8 @@ namespace xi12::native
 			}
 			if (r_.epoch != epoch_)
 			{
-				// A new command list: nothing is bound, and transient uploads from older lists may be recycled.
+				// A new command list: nothing is bound, and transient uploads from older lists may be recycled. (Not
+				// invalidate_owned_state(): the renderer set our root signature as it opened the list; more is cleared here.)
 				epoch_ = r_.epoch;
 				dirty_ = DIRTY_ALL;
 				bound_pso_ = nullptr;
@@ -4946,14 +4908,9 @@ namespace xi12::native
 			stereo_pso_ = nullptr;
 			panel_pso_ = nullptr;
             const bool independent_actor = independent_view_target_ != nullptr;
-            // VR's per-eye names (VrNames::draw_eye): each name's glyphs a card at its place in the world, mapped into this
-            // eye (name_card_clip), the VR name size around the name's own point.
-            const bool name_card=independent_actor && stereo_.mode && decl->rhw &&
-                (label_layer_ || (vr_names_.drawing() && !vr_names_.cursor_scope()));
-            if(name_card!=name_card_on_ || (name_card && (label_layer_ || name_card_serial_!=vr_names_.anchor_serial))) {
-                dirty_|=DIRTY_VSCOMMON;name_card_on_=name_card;name_card_serial_=vr_names_.anchor_serial;
-                if(name_card) name_card_clip_=label_layer_ ? label_layer_clip_ : name_card_clip();
-            }
+            // A label's card in an eye's names layer (label_layer_clip_, look_eyes.inl).
+            const bool name_card=independent_actor && stereo_.mode && decl->rhw && label_layer_;
+            if(name_card || name_card_on_) { dirty_|=DIRTY_VSCOMMON;name_card_on_=name_card; }
 			const bool screen_overlay = stereo_.mode && screen_overlay_draw();
             const bool stereo_draw = !independent_actor && stereo_.mode && (screen_overlay || prepare_stereo_target(*decl));
 			const bool stereo_label = !independent_actor && stereo_.mode && decl->rhw && !label_flat_ && prepare_stereo_label();
@@ -5012,8 +4969,8 @@ namespace xi12::native
 			bool layer_kind = false;   // (this draw's own answer: a character's draw is never of the layers' kind)
 			if (!sun_draw_mask_ && !sun_draw_kind_)   // or one of the game's sun-lit scenery layers, with our own light
 				sun_draw_mask_ = sun_layer_draw(*decl, vso != nullptr, layer_kind);
-			// "sun gamelayers off" (ray and path tracing: look_always_on): a draw of the layers' kind is not drawn at all.
-			if (!look_used_.sun_layers_drawn && layer_kind) { sun_layer_ = false; sun_draw_mask_ = 0; sun_draw_kind_ = SunDrawNone; ++layers_hidden_; return false; }
+			// Outside shadow maps (ray and path tracing): a draw of the layers' kind is not drawn at all.
+			if (!look_used_.sun_maps && layer_kind) { sun_layer_ = false; sun_draw_mask_ = 0; sun_draw_kind_ = SunDrawNone; ++layers_hidden_; return false; }
 			// Lamps and torches as our own lights on characters: such a draw (never a layer) writes the lamp surface too.
 			sun_draw_lamps_ = sun_draw_mask_ && !sun_layer_ && lamps_marked_ && frame_lamps_frame_ == r_.frame &&
 				(independent_view_target_ ? sun_targets_for(*independent_view_target_) : sun_targets_).lamps(r_.frame);
@@ -5051,6 +5008,11 @@ namespace xi12::native
 					if (cube)
 						cube_mask |= 1u << s;
 				}
+			}
+			if (char_grids_ && char_material_ >= 16 && !tex_[3])   // (its finish grid: the lamp surface reads it from t3)
+			{
+				r_.transition(char_grids_->res, char_grids_->state, D3D12_RESOURCE_STATE_PIXEL_SHADER_RESOURCE | D3D12_RESOURCE_STATE_NON_PIXEL_SHADER_RESOURCE);
+				srvs[3] = r_.srv_cpu.at(char_grids_->srv);
 			}
 			if (ps_)
 			{
@@ -5295,7 +5257,7 @@ namespace xi12::native
 				// (A character in a zone whose fixed light the game keeps takes only our lamps: sun_lamps_only_.)
 				if (!eye_layer_)   // (VR's layer: the light split for the eyes' copy alone, below)
 					k.ff_vs |= FFVS_SUN_TERM | (!sun_layer_ && sun_body_fade_ < 1.f ? FFVS_SUN_TERM_FADED : 0u) |
-						(!sun_layer_ && !sun_lamps_only_ && look_used_.bodies_pixel ? FFVS_SUN_PIXEL : 0u);   // (a character: its sun and moon per pixel)
+						(!sun_layer_ && !sun_lamps_only_ && look_used_.sun ? FFVS_SUN_PIXEL : 0u);   // (a character: its sun and moon per pixel)
 				// Bounce light: such a draw (a character, one of the game's sun-lit layers) reads the light meters too, in
 				// a frame our scenery does.
 				if (bounce_ff_frame_ == r_.frame && !sun_lamps_only_ && !vso && (k.ff_vs & FFVS_LIGHTING) && !(k.ff_vs & FFVS_RHW))
@@ -5424,7 +5386,7 @@ namespace xi12::native
 				// go: the covered light with "no painted sunlight under roofs"; a lamp's directional light while our own
 				// lamps light the character, and anything else unmatched during the hand-over's swing.
 				const uint32_t body_rule = !(sun_draw_mask_ && !sun_layer_ && sun_all_on_) ? 0u :
-					(look_used_.sun_layers ? 1u : 0u) | (sun_draw_lamps_ || sun_swinging_ ? 2u : 0u);
+					(look_used_.sun_own ? 1u : 0u) | (sun_draw_lamps_ || sun_swinging_ ? 2u : 0u);
 				if (dirty_ & DIRTY_FFVS || !ffvs_addr_ || !ff_bound_ || ff_sun_bound_ != sun_draw_mask_ || ff_lamps_bound_ != own_lamps || ff_body_rule_bound_ != body_rule ||
 					ff_shade_bound_ != body_shade || ff_shade_sources_ != shade_sources || ff_ambient_off_bound_ != body_ambient_off || ff_fixed_bound_ != body_fixed ||
 					ff_layer_off_bound_ != layer_light_off || (sun_draw_mask_ && ff_shape_bound_ != sun_shape_serial_))
@@ -5528,7 +5490,7 @@ namespace xi12::native
 					c.depth[2] = stereo_label_constants_ ? 1.f : 0.f;
                     c.depth[3] = sprite ? 1.f : 0.f;
                     StereoVSConstants eyes{c, {camera_flags?camera_clips[0]:sprite?sprite_clips[0]:stereo_.clip[0], camera_flags?camera_clips[1]:sprite?sprite_clips[1]:stereo_.clip[1]},
-                        name_card_on_?name_card_clip_:(stereo_effect_tc_ || stereo_effect_batch_)?stereo_.texture_rotations:stereo_label_from_screen_};
+                        name_card_on_?label_layer_clip_:(stereo_effect_tc_ || stereo_effect_batch_)?stereo_.texture_rotations:stereo_label_from_screen_};
 					memcpy(a.cpu, &eyes, sizeof eyes);
 					if (stereo_.mode == 2)
 					{
@@ -5558,6 +5520,8 @@ namespace xi12::native
                 }
 				if (term_fade)   // never with a halo (sun_body_draw)
 					c.alpha_ref[1] = term_fade;
+				if (char_material_ && !drawing_halo_)   // a character's picture's material (pipeline.cpp's lamp surface)
+					c.alpha_ref[2] = float(char_material_);
 				pscommon_fade_ = term_fade;
 				UploadAlloc a = r_.upload(sizeof(c), 256);
 				memcpy(a.cpu, &c, sizeof(c));
@@ -5848,36 +5812,21 @@ namespace xi12::native
 				log("native: the game's character shadows cannot be switched (%s)", reason);
 				return;
 			}
-			std::memcpy(legacy_shadow_original_.data(), reinterpret_cast<const void *>(branch), legacy_shadow_original_.size());
-			legacy_shadow_module_ = module;
-			legacy_shadow_branch_ = branch;
+			const auto *code = reinterpret_cast<const uint8_t *>(branch);
+			legacy_shadow_ = {module, {branch, branch + 1}, {code[0], code[1]}, {0x90, 0xe9}};   // (a nop, and the branch's jump always taken)
 			log("native: the game's character shadow branch found (FFXiMain+0x%X)", unsigned(branch - base));
 		}
 
 		void set_legacy_shadows(bool on)
 		{
 			legacy_shadows_asked_ = on;   // asked once; legacy_shadows_state() reads what the bytes now say
-			if (!legacy_shadow_branch_ || GetModuleHandleW(L"FFXiMain.dll") != legacy_shadow_module_)
-				return;
-			const auto *now = reinterpret_cast<const uint8_t *>(legacy_shadow_branch_);
-			const bool patched = std::memcmp(now, legacy_shadow_off_, sizeof legacy_shadow_off_) == 0;
-			const bool original = std::memcmp(now, legacy_shadow_original_.data(), sizeof legacy_shadow_off_) == 0;
-			if (on && patched)
+			switch (legacy_shadow_.set(!on))   // (ours is off)
 			{
-				if (game::write_code(legacy_shadow_branch_, legacy_shadow_original_.data(), sizeof legacy_shadow_off_))
-					log("native: the game's character shadows on");
-				else
-					log("native: the game's character shadows could not be switched on (branch write failed)");
+			case game::CodeSwitch::Switched: log("native: the game's character shadows %s", on ? "on" : "off"); break;
+			case game::CodeSwitch::Failed: log("native: the game's character shadows could not be switched %s (branch write failed)", on ? "on" : "off"); break;
+			case game::CodeSwitch::Changed: log("native: the game's character shadow branch changed since start; left alone"); break;
+			default: break;
 			}
-			else if (!on && original)
-			{
-				if (game::write_code(legacy_shadow_branch_, legacy_shadow_off_, sizeof legacy_shadow_off_))
-					log("native: the game's character shadows off");
-				else
-					log("native: the game's character shadows could not be switched off (branch write failed)");
-			}
-			else if (!patched && !original)
-				log("native: the game's character shadow branch changed since start; left alone");
 		}
 
 		// Full detail in the game's own drawing: its scenery routine loads the far, middle or near mesh slot by squared
@@ -5897,11 +5846,7 @@ namespace xi12::native
 			}
 			const auto *code = reinterpret_cast<const uint8_t *>(select);
 			note_scenery_detail(select);   // later discoveries (the inspection view) read these originals
-			detail_original_[0] = code[28];
-			detail_original_[1] = code[52];
-			detail_near_ = code[57];
-			detail_module_ = module;
-			detail_select_ = select;
+			detail_ = {module, {select + 28, select + 52}, {code[28], code[52]}, {code[57], code[57]}};   // (the far and middle loads read the near slot)
 			log("native: the game's scenery detail choice found (FFXiMain+0x%X)", unsigned(select - uintptr_t(module)));
 		}
 
@@ -5910,57 +5855,25 @@ namespace xi12::native
 			detail_asked_ = on;
 			if (scenery_)
 				scenery_->registry.full_detail = on;
-			if (!detail_select_ || GetModuleHandleW(L"FFXiMain.dll") != detail_module_)
-				return;
-			const auto *code = reinterpret_cast<const uint8_t *>(detail_select_);
-			const bool original = code[28] == detail_original_[0] && code[52] == detail_original_[1];
-			const bool near_only = code[28] == detail_near_ && code[52] == detail_near_;
-			if (on == near_only)
-				return;
-			if (!original && !near_only)
+			switch (detail_.set(on))
 			{
-				log("native: the game's scenery detail choice changed since start; left alone");
-				return;
+			case game::CodeSwitch::Switched: log("native: full detail %s in the game's own drawing", on ? "on" : "off"); break;
+			case game::CodeSwitch::Failed: log("native: full detail could not be switched %s in the game's own drawing (code write failed)", on ? "on" : "off"); break;
+			case game::CodeSwitch::Changed: log("native: the game's scenery detail choice changed since start; left alone"); break;
+			default: break;
 			}
-			const uint8_t far_byte = on ? detail_near_ : detail_original_[0], middle_byte = on ? detail_near_ : detail_original_[1];
-			if (game::write_code(detail_select_ + 28, &far_byte, 1) && game::write_code(detail_select_ + 52, &middle_byte, 1))
-				log("native: full detail %s in the game's own drawing", on ? "on" : "off");
-			else
-				log("native: full detail could not be switched %s in the game's own drawing (code write failed)", on ? "on" : "off");
 		}
 
 		void restore_scenery_detail()
 		{
-			if (detail_select_ && GetModuleHandleW(L"FFXiMain.dll") == detail_module_)
-			{
-				const auto *code = reinterpret_cast<const uint8_t *>(detail_select_);
-				if (code[28] == detail_near_ && code[52] == detail_near_)
-				{
-					if (game::write_code(detail_select_ + 28, &detail_original_[0], 1) && game::write_code(detail_select_ + 52, &detail_original_[1], 1))
-						log("native: the game's scenery detail choice restored");
-					else
-						log("native: the game's scenery detail choice restore failed");
-				}
-			}
-			detail_select_ = 0;
+			if (const auto r = detail_.restore(); r != game::CodeSwitch::Same)
+				log(r == game::CodeSwitch::Switched ? "native: the game's scenery detail choice restored" : "native: the game's scenery detail choice restore failed");
 		}
 
 		void restore_legacy_shadows()
 		{
-			if (!legacy_shadow_branch_ || GetModuleHandleW(L"FFXiMain.dll") != legacy_shadow_module_)
-				return;
-			auto patched = legacy_shadow_original_;
-			std::memcpy(patched.data(), legacy_shadow_off_, sizeof legacy_shadow_off_);
-			if (std::memcmp(reinterpret_cast<const void *>(legacy_shadow_branch_), patched.data(), patched.size()) == 0)
-			{
-				if (!game::write_code(legacy_shadow_branch_, legacy_shadow_original_.data(), sizeof legacy_shadow_off_))
-				{
-					log("native: legacy character shadow branch restore failed");
-					return;
-				}
-				log("native: legacy character shadow branch restored");
-			}
-			legacy_shadow_branch_ = 0;
+			if (const auto r = legacy_shadow_.restore(); r != game::CodeSwitch::Same)
+				log(r == game::CodeSwitch::Switched ? "native: legacy character shadow branch restored" : "native: legacy character shadow branch restore failed");
 		}
 
 		void reset_state()
@@ -6185,7 +6098,7 @@ namespace xi12::native
                 fputc(']',f);
             }
 #endif
-            if(independent_view_target_) fprintf(f," independent_view %u names %u cursor %u",independent_view_target_->view_id,unsigned(vr_names_.drawing()),unsigned(vr_names_.cursor_scope()));
+            if(independent_view_target_) fprintf(f," independent_view %u",independent_view_target_->view_id);
 			// Effects groundwork: screen-space (rhw), perspective, full viewport, and whether the draw meets the conditions
 			// under which our VR eyes re-issue a 3D scene draw (prepare_stereo_target, before its stereo-mode checks).
 			{
@@ -6262,8 +6175,8 @@ namespace xi12::native
 		uint64_t sky_rings_frame_ = UINT64_MAX;
 		void sky_dome_strip(const uint8_t *v, UINT stride, UINT count)
 		{
-			if (count < 4 || rs_[D3DRS_ZWRITEENABLE])
-				return;
+			if (count < 4 || rs_[D3DRS_ZWRITEENABLE] || (sky_cube_drawing_ && independent_view_target_))
+				return;   // (a face of the sky round the eye: the game's own draw of it read these corners just now)
 			const D3DMATRIX &view = xf_[0], &world = xf_[10];
 			if (view._41 != 0 || view._42 != 0 || view._43 != 0 || (view._11 == 1 && view._22 == 1 && view._33 == 1))
 				return;
@@ -6272,10 +6185,12 @@ namespace xi12::native
 			if (sky_rings_frame_ != r_.frame) { sky_rings_frame_ = r_.frame; sky_ring_count_ = 0; }
 			for (UINT i = 0; i < 2; ++i)   // (a strip's first two corners: its lower ring's and its upper ring's)
 			{
+				uint8_t corner[16];
+				upload_read(v + SIZE_T(i) * stride, corner, 16);   // (a dynamic buffer's: upload memory)
 				float p[3];
 				uint32_t c;
-				memcpy(p, v + SIZE_T(i) * stride, 12);
-				memcpy(&c, v + SIZE_T(i) * stride + 12, 4);
+				memcpy(p, corner, 12);
+				memcpy(&c, corner + 12, 4);
 				const float r = sqrtf(p[0] * p[0] + p[1] * p[1] + p[2] * p[2]);
 				if (!(r > 1.f))
 					return;
@@ -6383,6 +6298,7 @@ namespace xi12::native
         VrCursor vr_cursor_;
         bool vr_cursor_installed_=false,vr_cursor_draw_=false;
         VrOptions vr_options_;
+        float vr_zoom_said_=1;ULONGLONG vr_zoom_said_ms_=0;   // the zoom last logged, and when
         bool vr_ui_backbuffer_ready_=false;
         bool mouse_confined_=false;
         uint32_t vr_skip_=0,eye_class_=0;
@@ -6459,70 +6375,21 @@ namespace xi12::native
         bool invisible_body_ = false;
 		bool stereo_label_valid_ = false, stereo_label_constants_ = false, stereo_sprite_constants_ = false;
         bool name_card_on_=false;
-        uint64_t name_card_serial_=0;
-        D3DMATRIX name_card_clip_{};
-        // A name's card (VrNames::draw_eye): from its layout's pixels (the game's viewport, as pretransformed draws map
-        // them) to this eye's clip space: each pixel on the plane through the name, square to its card camera, then the
-        // eye's camera. The VR name size (labelscale) scales the card around the name's own point.
-        D3DMATRIX name_card_clip() const {
-            using namespace DirectX;
-            const auto &n=vr_names_;
-            const auto load=[](const D3DMATRIX &m) { return XMLoadFloat4x4(reinterpret_cast<const XMFLOAT4X4 *>(&m)); };
-            const XMMATRIX card=load(n.card_view), K=XMMatrixInverse(nullptr,card)*load(n.eye_view)*load(n.eye_projection);
-            const D3DMATRIX &P=n.card_projection;
-            const XMVECTOR at=XMVector3Transform(XMVectorSet(n.anchor_world[0],n.anchor_world[1],n.anchor_world[2],1),card);
-            const float z=XMVectorGetZ(at),w=z*P._34+P._44,W=float((std::max)(1ul,vp_.Width)),H=float((std::max)(1ul,vp_.Height));
-            // Card space x = (ndc x * w - z P31 - P41) / P11 (y alike), ndc from pixels as the pretransformed path maps them.
-            float ax=2.f/W*w/P._11,bx=(((.5f-float(vp_.X))*2.f/W-1.f)*w-z*P._31-P._41)/P._11;
-            float ay=-2.f/H*w/P._22,by=((1.f-(.5f-float(vp_.Y))*2.f/H)*w-z*P._32-P._42)/P._22;
-            // The name's own pixel, and the card scaled around it.
-            const float s=n.labelscale,px=(XMVectorGetX(at)*P._11+z*P._31+P._41)/w,py=(XMVectorGetY(at)*P._22+z*P._32+P._42)/w;
-            const float x0=(px+1)*.5f*W+float(vp_.X)-.5f,y0=(1-py)*.5f*H+float(vp_.Y)-.5f;
-            bx+=(1-s)*ax*x0; by+=(1-s)*ay*y0; ax*=s; ay*=s;
-            XMFLOAT4X4 k,m{}; XMStoreFloat4x4(&k,K);
-            for(int j=0;j<4;++j) {
-                m.m[0][j]=ax*k.m[0][j]; m.m[1][j]=ay*k.m[1][j];
-                m.m[3][j]=bx*k.m[0][j]+by*k.m[1][j]+z*k.m[2][j]+k.m[3][j];
-            }
-            D3DMATRIX out; memcpy(&out,&m,sizeof out);
-            return out;
-        }
 		D3DMATRIX camera_view_{};   // last view with a camera position (SetTransform); see the damage-number labels
 		D3DMATRIX stereo_world_projection_{}, stereo_label_from_screen_{};
 		uint64_t stereo_eye_start_ = 0;
 		uint64_t stereo_label_scope_ = 0, vr_ui_unsupported_blends_ = 0;
 		std::unordered_set<uint32_t> vr_ui_blends_logged_;   // (the blends turned away from the panel, logged once each)
-		static constexpr uint8_t legacy_shadow_off_[2]{0x90, 0xe9};
-		std::array<uint8_t, 6> legacy_shadow_original_{};
-		uintptr_t legacy_shadow_branch_ = 0;
-		HMODULE legacy_shadow_module_ = nullptr;
+		game::CodeSwitch legacy_shadow_;   // the game's character-shadow branch (discover_legacy_shadows)
 		bool legacy_shadows_asked_ = true;   // the game's own state until set_legacy_shadows runs
-		uintptr_t detail_select_ = 0;            // the game's scenery detail choice (discover_scenery_detail)
-		HMODULE detail_module_ = nullptr;
-		uint8_t detail_original_[2]{}, detail_near_ = 0;
+		game::CodeSwitch detail_;            // the game's scenery detail choice (discover_scenery_detail)
 		bool detail_asked_ = false;
 		// What the game's detail choice says now: "on" (near slot only, ours), "off" (the game's), "changed" (neither:
 		// another tool) or "unavailable" (not found).
-		const char *scenery_detail_state() const
-		{
-			if (!detail_select_ || GetModuleHandleW(L"FFXiMain.dll") != detail_module_)
-				return "unavailable";
-			const auto *code = reinterpret_cast<const uint8_t *>(detail_select_);
-			if (code[28] == detail_near_ && code[52] == detail_near_)
-				return "on";
-			return code[28] == detail_original_[0] && code[52] == detail_original_[1] ? "off" : "changed";
-		}
+		const char *scenery_detail_state() const { return detail_.state("on", "off"); }
 		// What the game's character-shadow branch says now: "on" (the game's own code), "off" (ours), "changed" (neither,
 		// another tool patched it) or "unavailable" (not found).
-		const char *legacy_shadows_state() const
-		{
-			if (!legacy_shadow_branch_ || GetModuleHandleW(L"FFXiMain.dll") != legacy_shadow_module_)
-				return "unavailable";
-			const auto *now = reinterpret_cast<const uint8_t *>(legacy_shadow_branch_);
-			if (std::memcmp(now, legacy_shadow_off_, sizeof legacy_shadow_off_) == 0)
-				return "off";
-			return std::memcmp(now, legacy_shadow_original_.data(), sizeof legacy_shadow_off_) == 0 ? "on" : "changed";
-		}
+		const char *legacy_shadows_state() const { return legacy_shadow_.state("off", "on"); }
 		bool has4444_ = false;
 		BOOL cursor_ = FALSE;
 		D3DGAMMARAMP gamma_ = {};
@@ -6538,6 +6405,8 @@ namespace xi12::native
         std::unordered_map<uint64_t,Microsoft::WRL::ComPtr<IDirect3DTexture8>> glow_targets_; // by size: the picture a body's glow is taken from
         GlowPass glow_pass_;
         float body_gain_=1,body_own_light_=0,body_flash_=0;   // the body's pass being drawn (FFVSConstants::body)
+        uint32_t char_material_=0;      // ... its picture's material (material_character; PSCommon's alpha_ref[2])
+        Image *char_grids_=nullptr;     // ... and the finish grids it may read (draw_actor)
         const SceneryTarget *independent_view_target_=nullptr;
 		D3DVIEWPORT8 vp_ = {};
 		float clip_[6][4] = {};

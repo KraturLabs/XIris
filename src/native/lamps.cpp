@@ -1,5 +1,6 @@
 #include "lamps.hpp"
 #include "memory_reader.hpp"
+#include "guarded_read.hpp"
 #include "client_discovery.hpp"
 #include "native.hpp"
 #include "game.hpp"
@@ -15,8 +16,6 @@
 
 namespace xi12::native {
 namespace {
-template<class T> T rd(uintptr_t p) { T v;memcpy(&v,reinterpret_cast<const void *>(p),sizeof v);return v; }
-void jump(uint8_t *out,uintptr_t at,uintptr_t target) { out[0]=0xe9;const auto rel=int32_t(target-at-5);memcpy(out+1,&rel,4); }
 bool finite(const DirectX::XMFLOAT3 &v) { return std::isfinite(v.x)&&std::isfinite(v.y)&&std::isfinite(v.z); }
 // Memory is asked about before a structure new to us is read from it; the stretches already asked about answer for
 // all that lies in them (memory_reader.hpp). Windows answers this game's process slowly, and a town part's new lamps
@@ -260,17 +259,17 @@ static const char *discover_body_lights(ClientText text,uintptr_t pool,uintptr_t
 }
 bool LampRegistry::observe_bodies() {
     if(!installed_) return false;
-    if(body_hook_.target) return true;
+    if(body_hook_.installed) return true;
     const auto text=ClientText::loaded(uintptr_t(GetModuleHandleW(L"FFXiMain.dll")));
     uintptr_t copier=0;
     if(const auto reason=discover_body_lights(text,layout_.pool,copier,body_slots_)) { log("native: no lamp identity on bodies (%s); game path kept",reason);return false; }
-    if(!install(body_hook_,copier,reinterpret_cast<void *>(&copy_body_lights))) { log("native: no lamp identity on bodies (hook refused)");return false; }
-    body_original_=body_hook_.trampoline;
+    if(!game::install(body_hook_,copier,reinterpret_cast<void *>(&copy_body_lights),6)) { log("native: no lamp identity on bodies (hook refused)");return false; }
+    body_original_=uintptr_t(body_hook_.trampoline);
     log("native: body lamp identity observer on the actor-light copier +0x%x (slots +0x%x); observer only",unsigned(copier-text.start),body_slots_);
     return true;
 }
 void __fastcall LampRegistry::copy_body_lights(uintptr_t actor,void *,const uintptr_t *lights) {
-    if(auto self=active_) if(self->body_hook_.target) {
+    if(auto self=active_) if(self->body_hook_.installed) {
         auto &keys=self->body_keys_[actor];
         for(unsigned k=0;k<4;++k) {
             const auto p=lights?lights[k]:0;keys[k]=0;
@@ -281,42 +280,29 @@ void __fastcall LampRegistry::copy_body_lights(uintptr_t actor,void *,const uint
     using Original=void(__thiscall *)(uintptr_t,const uintptr_t *);
     reinterpret_cast<Original>(body_original_)(actor,lights);
 }
-bool LampRegistry::install(Hook &h,uintptr_t target,void *callback) {
-    // Each verified six-byte prefix holds whole instructions and no relative operands.
-    auto memory=static_cast<uint8_t *>(VirtualAlloc(nullptr,32,MEM_COMMIT|MEM_RESERVE,PAGE_EXECUTE_READWRITE));
-    if(!memory) return false;
-    memcpy(memory,reinterpret_cast<void *>(target),6);jump(memory+6,uintptr_t(memory)+6,target+6);
-    FlushInstructionCache(GetCurrentProcess(),memory,11);
-    h.target=target;h.trampoline=uintptr_t(memory);h.callback=callback;memcpy(h.saved,memory,6);
-    uint8_t patch[6];jump(patch,target,uintptr_t(callback));patch[5]=0x90;
-    return game::write_code(target,patch,6);
-}
-void LampRegistry::remove(Hook &h) {
-    if(h.target && game::is_jump_to(h.target,h.callback)) game::write_code(h.target,h.saved,6);
-    // Retain the tiny trampoline for any outer observer chain, as existing detours do.
-    h.target=0;
-}
 bool LampRegistry::init(Renderer &r) {
     if(active_) return false;
     const auto text=ClientText::loaded(uintptr_t(GetModuleHandleW(L"FFXiMain.dll")));
     if(const auto reason=discover_lamps(text,layout_)) { log("native: M2 lamps unavailable (%s)",reason);return false; }
     renderer_=&r;active_=this;eye_fade_=cfg_int("native.vr_lamp_fade",1)!=0;
-    if(!install(interpreter_hook_,layout_.interpreter,reinterpret_cast<void *>(&interpret))) { active_=nullptr;return false; }
-    interpreter_original_=interpreter_hook_.trampoline;
-    if(!install(retire_hook_,layout_.retire,reinterpret_cast<void *>(&retire))) { remove(interpreter_hook_);active_=nullptr;return false; }
-    retire_original_=retire_hook_.trampoline;installed_=true;
+    // Each hook's verified six-byte prefix holds whole instructions and no relative operands.
+    if(!game::install(interpreter_hook_,layout_.interpreter,reinterpret_cast<void *>(&interpret),6)) { active_=nullptr;return false; }
+    interpreter_original_=uintptr_t(interpreter_hook_.trampoline);
+    if(!game::install(retire_hook_,layout_.retire,reinterpret_cast<void *>(&retire),6)) { game::remove(interpreter_hook_);active_=nullptr;return false; }
+    retire_original_=uintptr_t(retire_hook_.trampoline);installed_=true;
     // A generator's own op stream, which makes its elements and stops making them while its box is out of the game's
     // view. Without it a lit lantern's flame copied into its dark copies stops being made while the lit lantern is off
     // the screen.
-    if(const auto run=discover_generator_run(text); run && install(generator_hook_,run,reinterpret_cast<void *>(&run_generator))) {
-        generator_original_=generator_hook_.trampoline;
+    if(const auto run=discover_generator_run(text); run && game::install(generator_hook_,run,reinterpret_cast<void *>(&run_generator),6)) {
+        generator_original_=uintptr_t(generator_hook_.trampoline);
         log("native: lamps: generators' own op stream hooked at +0x%x",unsigned(run-uintptr_t(GetModuleHandleW(L"FFXiMain.dll"))));
     } else log("native: lamps: generators' own op stream %s; a lantern's copied flame shows only while the lit lantern is in view",run ? "not hooked" : "not found");
     log("native: M2 authored lamp observer enabled; original scheduler/publication retained");return true;
 }
 void LampRegistry::shutdown() {
     if(!installed_) return;
-    remove(interpreter_hook_);remove(retire_hook_);remove(body_hook_);remove(generator_hook_);body_keys_.clear();active_=nullptr;installed_=false;
+    for(auto *h:{&interpreter_hook_,&retire_hook_,&body_hook_,&generator_hook_}) game::remove(*h);   // (a trampoline is kept: a call may be inside it)
+    body_keys_.clear();active_=nullptr;installed_=false;
     log("native: M2 lamps stopped; generations=%llu retirements=%llu snapshots=%llu",next_generation_,retirements_,snapshots_);
     sources_.clear();bound_.clear();resolved_={};
 }
@@ -761,21 +747,6 @@ bool LampRegistry::light(unsigned pool,uint32_t reference,D3DLIGHT8 &out,uint32_
     if(fade) *fade=eye_fade_ && b->source.camera_fade_only && b->source.fade_far>b->source.fade_near ? DirectX::XMFLOAT2{b->source.fade_near,b->source.fade_far} : DirectX::XMFLOAT2{};
     if(!disabled_.empty() && disabled_.count(b->key)) { out.Diffuse={};out.Ambient={};out.Theta=0;out.Attenuation2=1; }
     return true;
-}
-bool LampRegistry::shadow_light(uint32_t requested,uint32_t &key,uint64_t &generation,D3DLIGHT8 &out) const {
-    const Bound *chosen=nullptr;
-    if(requested) {
-        const auto found=bound_.find(requested);
-        if(found==bound_.end() || !found->second.ready || disabled_.count(requested)) return false;
-        chosen=&found->second;
-    }
-    else
-    for(const auto &[id,b]:bound_) {
-        if(!b.ready || disabled_.count(id)) continue;
-        if(!chosen || id<chosen->key) chosen=&b;
-    }
-    if(!chosen) return false;
-    key=chosen->key; generation=chosen->source.generation; out=chosen->light; return true;
 }
 void LampRegistry::disable(uint32_t key,bool disabled) { if(disabled) disabled_.insert(key);else disabled_.erase(key); }
 void LampRegistry::dump(FILE *f) const {

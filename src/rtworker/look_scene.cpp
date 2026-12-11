@@ -80,8 +80,6 @@ bool LookScene::open(const wchar_t *mapping, ID3D12Device *device, ID3D12Command
     queue_ = queue;
     fence_ = fence;
     fence_value_ = fence_value;
-    c_->worker_pid = GetCurrentProcessId();
-    InterlockedExchange(&c_->state, rt::Ready);
     why_ = "open, no scene yet";
     result_ = 0;
     return true;
@@ -325,7 +323,8 @@ HRESULT LookScene::build_asset(Pending &asset) {
         return failed(hr, "shape %u's build could not be submitted", slot.serial);
     }
     shape.used = newest_frame_;
-    InterlockedIncrement(alpha ? &c_->alpha_built : &c_->opaque_built);
+    if (alpha)
+        InterlockedIncrement(&c_->alpha_built);
     shapes_[slot.serial] = std::move(shape);
     return S_OK;
 }
@@ -690,7 +689,6 @@ void LookScene::update(uint64_t completed) {
                 failed(hr, "frame %llu's scene could not be built", (unsigned long long)oldest->frame);
                 why_ = "the scene could not be built";
                 result_ = unsigned(hr);
-                InterlockedIncrement(&c_->tlas_failures);
             } else {
                 MapCasters maps = maps_wanted_ ? map_casters(*oldest) : nullptr;
                 if (!trace)
@@ -722,14 +720,11 @@ void LookScene::update(uint64_t completed) {
         retire(std::move(it->second));
         it = shapes_.erase(it);
     }
-    InterlockedIncrement(&c_->heartbeat);
 }
 
 void LookScene::close() {
-    if (c_) {
-        InterlockedExchange(&c_->state, rt::Stopped);
+    if (c_)
         UnmapViewOfFile(c_);
-    }
     if (mapping_)
         CloseHandle(mapping_);
     c_ = nullptr;

@@ -175,23 +175,13 @@ bool LookMotion::make(Picture &p, UINT w, UINT h, DXGI_FORMAT format, DXGI_FORMA
     return true;
 }
 void LookMotion::drop(Picture &p) {
+    // The helper's goes back as it was taken (flat lets one go after a frame that was not handed over, or that the
+    // outlines read after the hand-off, and may take the same one again).
+    if (p.shared) r_->transition(p.res.Get(), p.state, D3D12_RESOURCE_STATE_COMMON);
     if (p.res) r_->release_later(p.res.Detach());
     if (p.srv != UINT_MAX) r_->srv_cpu.release(p.srv);
     if (p.rtv != UINT_MAX) r_->rtv_cpu.release(p.rtv);
     p = {};
-}
-bool LookMotion::copy_out(ID3D12Resource *motion, ID3D12Resource *depth, UINT w, UINT h) {
-    if (!motion_.res || !depth_.res || motion_.width != w || motion_.height != h) return false;
-    r_->transition(motion_.res.Get(), motion_.state, D3D12_RESOURCE_STATE_COPY_SOURCE);
-    r_->transition(depth_.res.Get(), depth_.state, D3D12_RESOURCE_STATE_COPY_SOURCE);
-    D3D12_RESOURCE_STATES states[2]{D3D12_RESOURCE_STATE_COMMON, D3D12_RESOURCE_STATE_COMMON};
-    r_->transition(motion, states[0], D3D12_RESOURCE_STATE_COPY_DEST);
-    r_->transition(depth, states[1], D3D12_RESOURCE_STATE_COPY_DEST);
-    r_->list->CopyResource(motion, motion_.res.Get());
-    r_->list->CopyResource(depth, depth_.res.Get());
-    r_->transition(motion, states[0], D3D12_RESOURCE_STATE_COMMON);
-    r_->transition(depth, states[1], D3D12_RESOURCE_STATE_COMMON);
-    return true;
 }
 void LookMotion::read(Picture &p) {
     r_->transition(p.res.Get(), p.state, D3D12_RESOURCE_STATE_PIXEL_SHADER_RESOURCE | D3D12_RESOURCE_STATE_NON_PIXEL_SHADER_RESOURCE);

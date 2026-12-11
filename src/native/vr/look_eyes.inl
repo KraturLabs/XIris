@@ -33,7 +33,7 @@ bool eyes_check_view() const {
     const uint32_t v=look_used_.view;
     return (v==ViewMotion || v==ViewDepth || v==ViewKind) && eye_colour_srv_[0]!=UINT_MAX && eye_colour_srv_[1]!=UINT_MAX;
 }
-// Names and the target arrow in the eyes (draw_world_labels): while the look is drawn there, into a layer of their own per
+// Names and the target arrow in the eyes: while the look is drawn there, into a layer of their own per
 // eye (its depth a copy of the eye's), laid over the eye's lit picture at the cut, as flat's names after its copy: no
 // light, shadow or DLSS on them.
 Microsoft::WRL::ComPtr<IDirect3DTexture8> eye_names_[2];
@@ -258,7 +258,7 @@ void eyes_drop_names() {
         eye_names_dsv_[i]=UINT_MAX; eye_names_depth_state_[i]=D3D12_RESOURCE_STATE_COMMON; eye_names_frame_[i]=UINT64_MAX;
     }
 }
-// In draw_world_labels, for eye `i`: its names layer as the target its name draws take, cleared and its depth copied
+// For eye `i`: its names layer as the target its name draws take, cleared and its depth copied
 // from the eye's at the frame's first call. False (the target untouched): names go into the eye as before, because the
 // look is not drawn there this frame.
 bool eyes_names_target(unsigned i,SceneryTarget &target) {
@@ -509,7 +509,7 @@ void eyes_cut_look() {
                 slot.mode=look_used_.helper==HelperMark ? look::ModeMark : look::ModeCopy;
                 slot.sun_view=look_used_.view==ViewSun ? 1u : 0u;
                 slot.generation=helper_tex_.generation;
-                slot.render_width=w; slot.render_height=h; slot.output_width=helper_result_[0]; slot.output_height=helper_result_[1];
+                slot.render_width=w; slot.render_height=h;
                 slot.sr=look_used_.dlss!=0;
                 slot.jitter[0]=eye_jitter_[0]; slot.jitter[1]=eye_jitter_[1];   // (both eyes the same)
                 const auto camera=[&](unsigned i,float *view,float *projection,float *previous_view,float *previous_projection) {
@@ -699,18 +699,19 @@ void eyes_publish(const LookOptions &want) {
     }
     const UINT ow=stereo_.scaled() ? stereo_.out_width : w, oh=stereo_.scaled() ? stereo_.out_height : h;
     // Path tracing in the eyes (version 39): Ray Reconstruction for each eye is made with the pictures, as flat's.
-    const uint32_t traced_key=want.traced && mode ? 2u | (want.traced_preset&3u)<<4 |
-        (want.traced_regen && want.upscaler==UpscalerFsr ? look::GenerationRegen : 0u) : 0u;   // (AMD's Ray Regeneration: with FSR)
+    uint32_t sun=0;   // (the light's parts as flat's: look_helper.inl's helper_light_key)
+    const uint32_t traced_key=(want.traced && mode ? 2u | (want.traced_preset&3u)<<4 |
+        (want.traced_regen && want.upscaler==UpscalerFsr ? look::GenerationRegen : 0u) : 0u) | helper_light_key(want,sun);   // (AMD's Ray Regeneration: with FSR)
     if (helper_tex_.generation && helper_tex_.right && helper_size_[0]==w && helper_size_[1]==h && helper_result_[0]==ow &&
         helper_result_[1]==oh && helper_format_==format && helper_sr_mode_==mode && !helper_sr_retry_ && helper_sr_published_==helper_sr_armed_ &&
-        helper_traced_key_==traced_key && helper_upscaler_==want.upscaler) return;
+        helper_traced_key_==traced_key && helper_upscaler_==want.upscaler && helper_sun_==sun) return;
     helper_drop();
     look::Generation g{};
     g.colour_format=format; g.render_width=w; g.render_height=h; g.result_width=ow; g.result_height=oh;
     g.result_format=DXGI_FORMAT_R8G8B8A8_UNORM;
-    g.dlss=mode; g.sun=1; g.views=2; g.before=traced_key | (want.upscaler==UpscalerFsr ? look::GenerationFsr : 0u);
+    g.dlss=mode; g.sun=sun; g.views=2; g.before=traced_key | (want.upscaler==UpscalerFsr ? look::GenerationFsr : 0u);
     if (!link.publish(g,helper_tex_) || !helper_tex_.right) return;
-    helper_traced_key_=traced_key; helper_upscaler_=want.upscaler;
+    helper_traced_key_=traced_key; helper_sun_=sun; helper_upscaler_=want.upscaler;
     helper_size_[0]=w; helper_size_[1]=h; helper_result_[0]=ow; helper_result_[1]=oh; helper_format_=format; helper_sr_mode_=mode;
     helper_sr_published_=helper_sr_armed_; helper_sr_retry_=false;
     D3D12_SHADER_RESOURCE_VIEW_DESC s{};

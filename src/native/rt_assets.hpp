@@ -26,11 +26,11 @@ class RtAssets {
     // (set before publish_sun; a change sends each shape anew, since its key carries its textures).
     void ray_textures(bool on) { ray_textures_ = on; }
     // the ray-traced sun: this frame's casters for the
-    // look helper at the LOD the camera at `eye` draws: our opaque scenery, and with `cutouts` the cut-outs the game
+    // look helper at the LOD the camera at `eye` draws: our opaque scenery, and the cut-outs the game
     // would draw from `eye` by its own distance rule (fading out toward it), nearest first in what the opaque ones leave
     // of rt::max_placements; the shapes they still lack, nearest first, opaque before cut-outs, as many as the ring has
     // free slots; and `sampler` (the main view's, for the texture level's bias).
-    SunStats publish_sun(const SceneRegistry &scene, RtService &service, const DirectX::XMFLOAT3 &eye, bool cutouts,
+    SunStats publish_sun(const SceneRegistry &scene, RtService &service, const DirectX::XMFLOAT3 &eye,
                          const D3D12_SAMPLER_DESC &sampler);
 
   private:
