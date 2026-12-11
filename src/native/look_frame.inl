@@ -7,7 +7,6 @@ LookPasses look_passes_;
 bool look_hooks_tried_=false, look_copy_ready_=false, look_names_ready_=false;
 const char *look_off_reason_=nullptr;           // why the choices are not in use (VR, a missing contract)
 const char *look_unavailable_=nullptr;          // why the cut could not be installed
-std::string look_report_;                       // the status last published (only republished when it changes)
 std::string look_state_;                        // what took effect, as key=value lines (the options window's)
 uint64_t look_live_since_=0;                    // the frame a live control last changed (logged once it settles)
 LONGLONG sun_run_last_=0;                       // the sped-up day: its last frame (QueryPerformanceCounter; 0: not running) ...
@@ -51,10 +50,10 @@ void look_forget(Image *img) {
     if (world_depth_==img) world_depth_=nullptr;
 }
 // Re-back one image (see Image::reback) and drop every binding cache that could still name its old resource.
-bool look_reback(Image *img, UINT w, UINT h) {
-    if (w==img->real_width() && h==img->real_height()) return true;
-    if (img==backbuffer_->img || (auto_ds_ && img==auto_ds_->img) || !img->reback(this,w,h)) {
-        log("native: look: picture %ux%u could not be drawn at %ux%u", img->width, img->height, w, h);
+bool look_reback(Image *img, UINT w, UINT h, bool as_float=false) {
+    if (w==img->real_width() && h==img->real_height() && as_float==img->wide()) return true;
+    if (img==backbuffer_->img || (auto_ds_ && img==auto_ds_->img) || !img->reback(this,w,h,as_float)) {
+        log("native: look: picture %ux%u could not be drawn at %ux%u%s", img->width, img->height, w, h, as_float ? " in floats" : "");
         return false;
     }
     look_track(img);
@@ -90,6 +89,7 @@ void look_size_game_picture() {
         }
     }
     if (into!=game_picture_draw_) { game_picture_draw_=into; dirty_|=DIRTY_FFVS; }
+    replay_took_=replay_take(into);   // (a spell's haze step: held, distort_replay.inl)
 }
 // A picture of the game's own size bound with the world depth while that depth is at our size (the visibility checks'
 // scratch: full-screen quads that test the depth and never write it): it gets the world depth resampled to the size the
@@ -164,6 +164,7 @@ bool look_copy_quad(D3DPRIMITIVETYPE type,UINT prims,UINT stride) const {
 }
 // Called from DrawPrimitiveUP ahead of UI batching. Returns true when it drew the call itself.
 bool look_copy_draw(D3DPRIMITIVETYPE type,UINT prims,const void *data,UINT stride,HRESULT &result) {
+    replay_flush();   // (spells' haze steps held: distort_replay.inl)
     if (!(final_copy_scope_ || after_final_copy_) || !look_copy_quad(type,prims,stride)) return false;
     Image *src=image_of(tex_[0]);
     const DWORD diffuse=reinterpret_cast<const DWORD *>(static_cast<const uint8_t *>(data)+16)[0];
@@ -194,7 +195,10 @@ bool look_copy_draw(D3DPRIMITIVETYPE type,UINT prims,const void *data,UINT strid
     result=draw_up(type,prims,data,stride);
     framegen_copying_=false;
     tex_[0]=saved; dirty_|=DIRTY_TEX;
-    if (final_copy_scope_) framegen_layers_begin(diffuse);
+    if (final_copy_scope_) {   // (MODULATE2X: the HDR world goes to the screen times this, as the window image did)
+        for (int k=0;k<3;++k) r_.hdr_tint[k]=2.f*float((diffuse>>(16-8*k))&255)/255.f;
+        framegen_layers_begin(diffuse);
+    }
     else framegen_menu_begin(diffuse);
     return true;
 }
@@ -219,6 +223,7 @@ bool cel_inputs(LookPasses::Outline &o, float share=0.f) {
 // W = the world picture at the bound target's size (the window), with the names layer over it. With the helper's
 // result this frame, W is made from that instead (the world picture's size at Stage 4).
 bool make_window_image() {
+    replay_flush();   // (spells' haze steps held: distort_replay.inl)
     const UINT w=rt_->width(), h=rt_->height();
     if (!world_picture_ || !world_picture_->res || !distortion_texture(window_image_,w,h,D3DFMT_A8R8G8B8)) return false;
     Image &out=static_cast<Texture8 *>(window_image_.Get())->img;
@@ -242,8 +247,11 @@ bool make_window_image() {
     const bool outlined=!motion_view_srv_.ptr && cel_inputs(outline);
     D3D12_CPU_DESCRIPTOR_HANDLE body_view{};
     const D3D12_CPU_DESCRIPTOR_HANDLE *body=motion_view_srv_.ptr ? nullptr : body_layer_view(body_view);
+    // An HDR world's light beside W (the helper's float result this frame, not a check view): to the screen at Present.
+    const bool hdr=helper_handed_ && helper_hdr_ && !helper_between_shown_ && !motion_view_srv_.ptr;
     look_passes_.window(out.rtv_handle(this,0),w,h,world,source_w,source_h,layer ? &names : nullptr,look_used_.resize!=0,nullptr,
-        motion_view_srv_.ptr ? 0.f : look_used_.sharpen,nullptr,nullptr,outlined ? &outline : nullptr,body);   // (not a check view)
+        motion_view_srv_.ptr ? 0.f : look_used_.sharpen,nullptr,nullptr,outlined ? &outline : nullptr,body,hdr ? &hdr_world_ : nullptr);   // (not a check view)
+    if (hdr) hdr_world_frame_=r_.frame;
     if (r_.frame_times) { r_.ensure_open(); r_.frame_times->gpu_mark(r_.list,FrameTimes::WindowEnd); }
     if (helper_handed_) r_.transition(helper_out,helper_out_state,D3D12_RESOURCE_STATE_COMMON);
     invalidate_owned_state();
@@ -277,6 +285,7 @@ void look_name_bounds(const void *data, UINT stride, UINT first, UINT count) {
 
 // ---- names after the copy -------------------------------------------------------------------------------------------
 void look_names_scope(bool begin) {
+    replay_flush();   // (spells' haze steps held: distort_replay.inl)
     flush_ui();
     names_scope_=begin && look_used_.look && look_used_.names_after;
     if (!begin && independent_view_target_==&names_target_) {
@@ -295,6 +304,7 @@ void look_route_names(const VertexDecl &decl) {
 }
 // Once per frame, at the first name draw: the layer cleared, and the names depth filled from the world depth.
 bool begin_names_layer() {
+    replay_flush();   // (spells' haze steps held: distort_replay.inl)
     if (names_drawn_) return true;
     if (names_failed_) return false;
     const UINT w=backbuffer_->width(), h=backbuffer_->height();
@@ -327,6 +337,41 @@ bool begin_names_layer() {
     return true;
 }
 
+// HDR output (screen_hdr.hpp): HDR10 while the setting asks and Windows shows HDR on the window's screen. The screen is
+// looked at again when the window moves to another or Windows' displays change (checked twice a second at 60: cheap).
+ScreenWatch screen_watch_;
+ScreenHdr screen_hdr_{};
+uint32_t hdr_asked_=0;
+uint64_t hdr_world_frame_=UINT64_MAX;   // the frame the window pass last wrote the HDR world
+LookPasses::Picture hdr_world_;          // its picture (the window's size; 88 MB at 5120 x 2160)
+bool hdr_refused_=false;   // a switch to HDR10 failed: not tried again until the screen or the setting changes
+void hdr_frame() {
+    if (r_.frame%30==1 && screen_watch_.changed(r_.hwnd)) {
+        screen_hdr_=screen_watch_.now(r_.hwnd);
+        hdr_refused_=false;
+        log("native: HDR: the window's screen %s (its brightest %.0f nits, Windows' SDR content brightness %.0f nits)",
+            !screen_hdr_.found ? "was not found" : screen_hdr_.on ? "shows HDR" : "shows SDR",screen_hdr_.peak,screen_hdr_.white);
+    }
+    if (look_.hdr!=hdr_asked_) { hdr_asked_=look_.hdr; hdr_refused_=false; }
+    if (!r_.hdr || !helper_hdr_) {   // (no HDR world: its pictures go)
+        look_passes_.drop(hdr_world_);
+        framegen_worlds_drop();
+    }
+    r_.hdr_peak=look_.hdr_peak>0 ? look_.hdr_peak : screen_hdr_.peak>0 ? screen_hdr_.peak : 1000.f;
+    // shortcut: Windows' SDR content brightness is read when the screen changes, not when its slider moves; re-read it if players ask.
+    r_.hdr_white=look_.hdr_white>0 ? (std::max)(look_.hdr_white,80.f) : screen_hdr_.white>0 ? screen_hdr_.white : 203.f;
+    const bool want=look_.hdr && screen_hdr_.on && !hdr_refused_;
+    if (want==r_.hdr) return;
+    if (presenter_.running()) {   // (frame generation starts again at the next Present, on the new buffers)
+        log("native: frame generation paused for the screen's format after %llu frames shown, %llu of them made",
+            static_cast<unsigned long long>(presenter_.shown()+presenter_.made_shown()),static_cast<unsigned long long>(presenter_.made_shown()));
+        presenter_.stop();
+    }
+    hdr_refused_=!r_.set_hdr(want) && want;
+}
+const char *hdr_state() const {
+    return r_.hdr ? "on" : !look_.hdr ? "off" : !screen_hdr_.on ? "sdr screen" : "failed";
+}
 // An Invisible body's layer (Device::draw_actor_faded over the light): the window's size, cleared at the body's first
 // draw of the frame; the window pass frosts the picture under it, then lays it over, under the names.
 Microsoft::WRL::ComPtr<IDirect3DTexture8> body_layer_;
@@ -366,9 +411,8 @@ void look_frame_end() {
         }
         // A switch is logged at once; a live control being dragged (the sun's strength, a lamp's reach) once it
         // settles (look_live_since_ below), so a drag does not write a line a frame.
-        if (!look_same_picture(look_,before) || look_.sun!=before.sun || (look_.sun && (look_.sun_cutouts!=before.sun_cutouts ||
-            look_.sun_characters!=before.sun_characters || look_.sun_turned!=before.sun_turned || look_.sun_own!=before.sun_own ||
-            look_.sun_rock!=before.sun_rock || look_.sun_bounce!=before.sun_bounce || look_.sun_soft!=before.sun_soft || look_.lamps_own!=before.lamps_own)) || look_.sun_smooth!=before.sun_smooth || look_.eyes!=before.eyes || look_.vsync!=before.vsync ||
+        if (!look_same_picture(look_,before) || look_.sun!=before.sun || (look_.sun && (look_.sun_turned!=before.sun_turned || look_.sun_own!=before.sun_own ||
+            look_.sun_rock!=before.sun_rock || look_.sun_bounce!=before.sun_bounce || look_.sun_soft!=before.sun_soft || look_.lamps_own!=before.lamps_own)) || look_.sun_smooth!=before.sun_smooth || look_.eyes!=before.eyes || look_.vsync!=before.vsync || look_.hdr!=before.hdr ||
             look_.game_shadows!=before.game_shadows || look_.detail!=before.detail || look_.dlss!=before.dlss || look_.vr_dlss!=before.vr_dlss || look_.view!=before.view)
             { log("native: look: %s",look_describe(look_).c_str()); look_live_since_=0; }
         else if (!(look_==before)) look_live_since_=r_.frame;
@@ -386,6 +430,7 @@ void look_frame_end() {
     // detail (the game's code here at Present; our scenery's choice from the next frame on, the same frame as the game's).
     // (In the headset the headset paces the frames: the mirror window waiting for the monitor would only hold the eyes back.)
     r_.sync_interval=look_.vsync && !stereo_.mode && !stereo_.producer.configured() ? 1 : 0;
+    hdr_frame();
     if ((look_.detail!=0)!=detail_asked_) set_scenery_detail(look_.detail!=0);
     if (scenery_) scenery_->registry.full_detail=look_.detail!=0;
     // VR eyes configured: the look is drawn in the headset's eyes (look_eyes.inl), never through the flat cut (the eye
@@ -404,6 +449,9 @@ void look_frame_end() {
     // A card that cannot run the upscaler in use (DLSS there, or FSR without AMD's files): none, whatever the mode chosen
     // (else an upscaling mode drew the picture smaller and only stretched it back, and in the headset the eyes' step stayed shut).
     if (upscaler_impossible(chosen.upscaler)) chosen.dlss=DlssOff;
+    // Hall of the Gods (zone 251): the game marks its hall as water 1.6 units over the floor and draws none there (a sheet
+    // nobody sees at that height): Water (Trial) put a mirror over the floor. Its marked water is left out.
+    if (chosen.water && environment_.zone_kind().zone==251) chosen.water=0;
     LookOptions want=look_effective(chosen);
     // Spacewarp in the headset: the eyes' depth and motion are made in the helper's step (eyes_cut_look), so it keeps the
     // helper on (a plain copy where nothing else asks for it), with or without DLSS.
@@ -422,16 +470,15 @@ void look_frame_end() {
     {
         long sun=look::PartOff; unsigned code=0,casters=0,assets=0;
         r_.look_link.sun_status(sun,code,casters,assets);
-        const bool ours=want.look && want.sun && want.sun_characters && sun==look::PartReady;
+        const bool ours=want.look && want.sun && sun==look::PartReady;
         const bool game=look_.game_shadows && !ours;
         if (game!=legacy_shadows_asked_) set_legacy_shadows(game);
     }
-    if (!look_same_picture(want,look_used_) || want.sun!=look_used_.sun || want.sun_cutouts!=look_used_.sun_cutouts ||
-        want.sun_characters!=look_used_.sun_characters || want.sun_turned!=look_used_.sun_turned || want.sun_own!=look_used_.sun_own ||
+    if (!look_same_picture(want,look_used_) || want.sun!=look_used_.sun || want.sun_turned!=look_used_.sun_turned || want.sun_own!=look_used_.sun_own ||
         want.sun_rock!=look_used_.sun_rock || want.detail!=look_used_.detail || want.sun_bounce!=look_used_.sun_bounce || want.eyes!=look_used_.eyes || want.sun_soft!=look_used_.sun_soft) {
         screen_visibility_log("at a look change");   // the phase before it, for on/off comparisons
-        log("native: look: in use from frame %llu: look %u world %u resize %u names %u motion %u jitter %u mipbias %u helper %u dlss %u sun %u detail %u cutouts %u characters %u turned %u own %u rock %u bounce %u eyes %u soft %u: %s%s%s",static_cast<unsigned long long>(r_.frame),
-            want.look,want.world,want.resize,want.names_after,want.motion,want.jitter,want.mip_bias,want.helper,want.dlss,want.sun,want.detail,want.sun_cutouts,want.sun_characters,want.sun_turned,want.sun_own,want.sun_rock,want.sun_bounce,want.eyes,want.sun_soft,want.look ? look_describe(want).c_str() : "the game's picture",
+        log("native: look: in use from frame %llu: look %u world %u resize %u names %u motion %u jitter %u mipbias %u helper %u dlss %u sun %u detail %u turned %u own %u rock %u bounce %u eyes %u soft %u: %s%s%s",static_cast<unsigned long long>(r_.frame),
+            want.look,want.world,want.resize,want.names_after,want.motion,want.jitter,want.mip_bias,want.helper,want.dlss,want.sun,want.detail,want.sun_turned,want.sun_own,want.sun_rock,want.sun_bounce,want.eyes,want.sun_soft,want.look ? look_describe(want).c_str() : "the game's picture",
             look_off_reason_ ? "; not available: " : "",look_off_reason_ ? look_off_reason_ : "");
     }
     // the smooth sun and moon, handed to the zone environment once per change of what the frame wants; its hook
@@ -474,7 +521,7 @@ void look_frame_end() {
     // The world picture's real size: the game's, the window's, or a share of the window (a minimised window keeps it).
     // A picture that stopped being the world picture or its depth goes back to the game's size.
     for (Image *img:std::vector<Image *>(world_group_))
-        if (img!=world_picture_ && img!=world_depth_) { if (img->res_w) look_reback(img,img->width,img->height); look_forget(img); }
+        if (img!=world_picture_ && img!=world_depth_) { if (img->res_w || img->wide()) look_reback(img,img->width,img->height); look_forget(img); }
     // A size change waits until the depth bound with the world picture is known, so both change together.
     if (world_picture_ && world_depth_ && backbuffer_->width()>=64 && backbuffer_->height()>=64) {
         UINT w=world_picture_->width,h=world_picture_->height;
@@ -487,17 +534,22 @@ void look_frame_end() {
             h=(std::max)(64u,UINT((uint64_t(backbuffer_->height())*want.world+50)/100));
         }
         const UINT dw=look_map(world_depth_->width,w,world_picture_->width,true),dh=look_map(world_depth_->height,h,world_picture_->height,true);
-        if (w!=world_picture_->real_width() || h!=world_picture_->real_height() || dw!=world_depth_->real_width() || dh!=world_depth_->real_height()) {
+        // An HDR world (the helper's, as helper_frame_end makes it): the world picture in floats, so what the game's effects
+        // add together past white is kept. Each draw is still capped at white (pipeline.cpp's stages), as on the game's cards.
+        const bool wide=want.look && !vr && want.helper && r_.hdr && want.view!=ViewBetween && !look_fallback_ &&
+            world_picture_->format==D3DFMT_A8R8G8B8;
+        if (w!=world_picture_->real_width() || h!=world_picture_->real_height() || dw!=world_depth_->real_width() || dh!=world_depth_->real_height() ||
+            wide!=world_picture_->wide()) {
             const UINT old_w=world_picture_->real_width(),old_h=world_picture_->real_height();
-            const bool ok=look_reback(world_picture_,w,h) && look_reback(world_depth_,dw,dh);
+            const bool ok=look_reback(world_picture_,w,h,wide) && look_reback(world_depth_,dw,dh);
             if (!ok) {
                 look_fallback_="the world picture could not be redrawn at that size";
                 look_reback(world_picture_,world_picture_->width,world_picture_->height);
                 look_reback(world_depth_,world_depth_->width,world_depth_->height);
             }
-            log("native: look: world picture %ux%u, depth %ux%u (the game believes %ux%u), was %ux%u",world_picture_->real_width(),
-                world_picture_->real_height(),world_depth_->real_width(),world_depth_->real_height(),world_picture_->width,
-                world_picture_->height,old_w,old_h);
+            log("native: look: world picture %ux%u%s, depth %ux%u (the game believes %ux%u), was %ux%u",world_picture_->real_width(),
+                world_picture_->real_height(),world_picture_->wide() ? " in floats (an HDR world)" : "",world_depth_->real_width(),
+                world_depth_->real_height(),world_picture_->width,world_picture_->height,old_w,old_h);
         }
     }
     helper_frame_end(want);   // the helper's start, checks and shared pictures, for this size
@@ -513,29 +565,6 @@ void look_frame_end() {
     if (vr) { shift.jitter=JitterOff; shift.mip_bias=0; }   // (the flat window is not DLSS's picture in VR)
     look_shift_frame(shift,dlss_output);
     if (vr) eyes_shift_frame(want);   // the eyes' own (look_eyes.inl)
-    // What is on screen, for /look status and the add-on's label (published only when it changes).
-    char report[768];
-    if (!want.look)
-        snprintf(report,sizeof report,"On screen: the game's picture%s%s%s.",look_off_reason_?" (":"",look_off_reason_?look_off_reason_:"",look_off_reason_?")":"");
-    else if (!world_picture_ || !world_depth_)
-        snprintf(report,sizeof report,"On screen: XIris, waiting for the first frames of the world.");
-    else snprintf(report,sizeof report,"On screen: XIris, world picture %ux%u (the game's setting %ux%u) in a %ux%u window, %s copy, names %s.%s%s%s",
-        world_picture_->real_width(),world_picture_->real_height(),world_picture_->width,world_picture_->height,
-        backbuffer_->width(),backbuffer_->height(),want.resize?"our sharp":"the game's",want.names_after?"after the copy":"in the world picture",
-        look_fallback_?" Size back at the game's: ":"",look_fallback_?look_fallback_:"",
-        look_.names_after && !want.names_after?(names_failed_?" Names stay in the world picture (names layer unavailable).":" Names stay in the world picture (name pass not available).") : "");
-    if (want.look && world_picture_ && world_depth_) {
-        const size_t used=strlen(report);
-        snprintf(report+used,sizeof report-used," Motion: %s.",want.motion ? motion_state_ : "off");
-        if (shift.jitter) {   // what is applied (the shift DLSS brings waits until DLSS runs)
-            const size_t at=strlen(report);
-            if (shift.jitter==JitterBig) snprintf(report+at,sizeof report-at," Camera shift: the big test shift.");
-            else snprintf(report+at,sizeof report-at," Camera shift: on, %u steps.",jitter_phases_);
-        } else if (want.jitter) { const size_t at=strlen(report); snprintf(report+at,sizeof report-at," Camera shift: off until the upscaler runs."); }
-        if (shift.mip_bias) { const size_t at=strlen(report); snprintf(report+at,sizeof report-at," Texture sharpness: mip bias %.2f.",mip_bias_now_); }
-        if (want.helper) { const size_t at=strlen(report); snprintf(report+at,sizeof report-at,"%s",helper_report().c_str()); }
-    }
-    if (look_report_!=report) { look_report_=report; look_settings_report(look_report_); }
     if (r_.frame%8==0) {   // what took effect, for the options window (a few times a second is plenty)
         shown_rate();
         const std::string state=look_values_state(want);

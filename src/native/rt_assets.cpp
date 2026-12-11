@@ -67,7 +67,6 @@ void RtAssets::clear_assets() {
     for (auto &[key, asset] : assets_)
         release(asset);
     assets_.clear();
-    colours_.clear();
     colour_stats_[0] = colour_stats_[1] = colour_stats_[2] = 0;
     epoch_ = UINT64_MAX;
     worker_ = 0;
@@ -99,24 +98,11 @@ bool RtAssets::send(const std::shared_ptr<SceneryAsset> &asset, uint32_t pose_co
             continue;
         Image &image = static_cast<Texture8 *>(s.texture.Get())->img;
         textures[i].image = surface_images[i] = &image;
-        // Its average colour for bounce light, from the game's own copy of its pixels: the smallest level of at least 16
-        // texels a side (or the last), found once per image, kind of shape (a cut-out's by its alpha) and zone.
-        const std::pair<const Image *, bool> colour_key{&image, alpha};
-        if (const auto known = colours_.find(colour_key); known != colours_.end())
-            textures[i].colour = known->second;
-        else {
-            UINT level = 0;
-            while (level + 1 < image.levels && (std::min)(image.level_width(level + 1), image.level_height(level + 1)) >= 16)
-                ++level;
-            const UINT sub = image.sub(0, level);
-            if (sub < image.shadow.size())
-                textures[i].colour = rt_texture_colour(uint32_t(image.format), image.shadow[sub].data(), image.shadow[sub].size(),
-                                                       image.level_width(level), image.level_height(level), alpha);
-            colours_.emplace(colour_key, textures[i].colour);
-            ++colour_stats_[0];
-            colour_stats_[1] += textures[i].colour == 0;
-            colour_stats_[2] += sub >= image.shadow.size() || textures[i].colour == 0x808080;
-        }
+        // Its average colour for bounce light (a cut-out's by its alpha), from the game's own copy of its pixels.
+        textures[i].colour = texture_colour(image, alpha, 0x808080);
+        ++colour_stats_[0];
+        colour_stats_[1] += textures[i].colour == 0;
+        colour_stats_[2] += textures[i].colour == 0x808080;
         if (!alpha && !ray_textures_)
             continue;
         // (a cut-out cannot go without its texture; an opaque part then keeps its average colour for every ray)
@@ -356,7 +342,7 @@ void RtAssets::find_stand_ins(const SceneRegistry &scene, uint32_t list, size_t 
     }
 }
 RtAssets::SunStats RtAssets::publish_sun(const SceneRegistry &scene, RtService &service, const DirectX::XMFLOAT3 &eye,
-                                         bool cutouts, const D3D12_SAMPLER_DESC &sampler) {
+                                         const D3D12_SAMPLER_DESC &sampler) {
     SunStats stats{};
     auto *control = service.control();
     if (!control)
@@ -393,7 +379,7 @@ RtAssets::SunStats RtAssets::publish_sun(const SceneRegistry &scene, RtService &
         // the picture and at half in path tracing, made trees there flicker as the camera moved.)
         const bool cutout = o.alpha_mode == 1;
         float limit = 0;
-        if (cutout && (!cutouts || !scene.view_admits_distance(o, eye, limit)))
+        if (cutout && !scene.view_admits_distance(o, eye, limit))
             continue;
         const auto lod = scene.lod(o, eye);
         if (lod >= 3)
@@ -470,11 +456,9 @@ RtAssets::SunStats RtAssets::publish_sun(const SceneRegistry &scene, RtService &
         }
     if (!frame)
         return stats;
-    frame->count = frame->missing = 0;
-    frame->overflow = stats.overflow ? 1 : 0;
+    frame->count = 0;
     frame->epoch = scene.epoch;
     frame->frame = scene.frame;
-    frame->lamp_key = 0;   // the sun: no lamp
     static_assert(sizeof sampler == sizeof frame->sampler);
     memcpy(frame->sampler, &sampler, sizeof sampler);
     // In the walk's order (the registry's, the same every frame while it holds the same pieces), so a camera move alone
@@ -482,7 +466,7 @@ RtAssets::SunStats RtAssets::publish_sun(const SceneRegistry &scene, RtService &
     for (const Caster &c : casters_) {
         Shared *const shared = c.shared ? c.shared : missing_[c.missing].shared;
         if (!shared) {
-            ++frame->missing;
+            ++stats.missing;
             continue;
         }
         shared->used = scene.frame;   // the helper stamps its copy when it reads this frame
@@ -503,7 +487,6 @@ RtAssets::SunStats RtAssets::publish_sun(const SceneRegistry &scene, RtService &
         stats.sent_cutouts += c.cutout;
     }
     stats.sent = frame->count;
-    stats.missing = frame->missing;
     InterlockedExchange(&frame->state, rt::SlotReady);
     // What no frame has named for about half a minute goes, on the helper's own rule for its copy (a model left out over
     // the cap that long is sent again when it comes back): a town's parts swap in and out within one zone, each time

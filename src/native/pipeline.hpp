@@ -109,13 +109,16 @@ namespace xi12::native
 		size_t pso_count() const { return psos_.size(); }
 		double compile_ms = 0, pso_ms = 0;          // D3DCompile time, CreateGraphicsPipelineState time
 		uint64_t compiled = 0, from_disk = 0;
-		// A shader through the cache pack beside the DLL (shader-cache.bin): compiled once per install, not once per
+		// A shader through the cache pack (xiris\cache\shader-cache.bin): compiled once per install, not once per
 		// session. Null when it fails (logged). The blob stays the cache's. Our own passes' too, by Renderer::shaders.
 		ID3DBlob *compile(const std::string &src, const char *entry, const char *target, const wchar_t *dxil_target = nullptr,
 			UINT flags = D3DCOMPILE_OPTIMIZATION_LEVEL2);
 	private:
 		Renderer *r_ = nullptr;
-		std::unordered_map<uint64_t, ID3D12PipelineState *> psos_;
+		// By the whole key, hashed four bytes a step (fnv1a's 128 byte steps of 64-bit multiplies were most of a lookup)
+		struct KeyHash { size_t operator()(const DrawKey &k) const noexcept { return hash_words(&k, sizeof k); } };
+		struct KeyEq { bool operator()(const DrawKey &a, const DrawKey &b) const noexcept { return memcmp(&a, &b, sizeof a) == 0; } };
+		std::unordered_map<DrawKey, ID3D12PipelineState *, KeyHash, KeyEq> psos_;
 		std::unordered_map<uint64_t, ID3DBlob *> blobs_;
 		HRESULT compile_dxil(const std::string &src, const wchar_t *entry, const wchar_t *target, ID3DBlob **code, ID3DBlob **errors);
 		std::string ff_vs_source(const DrawKey &k, const VertexDecl &decl);

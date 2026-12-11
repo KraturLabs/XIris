@@ -1027,8 +1027,8 @@ namespace xi12::native
 
 	D3D12_GPU_DESCRIPTOR_HANDLE Renderer::gpu_sampler_table(const D3D12_SAMPLER_DESC *descs, UINT count)
 	{
-		std::string key(reinterpret_cast<const char *>(descs), sizeof(D3D12_SAMPLER_DESC) * count);
-		auto it = sampler_cache_.find(key);
+		sampler_key_.assign(reinterpret_cast<const char *>(descs), sizeof(D3D12_SAMPLER_DESC) * count);
+		auto it = sampler_cache_.find(sampler_key_);
 		if (it == sampler_cache_.end())
 		{
 			if (sampler_next_ + count > 2048)
@@ -1047,7 +1047,7 @@ namespace xi12::native
 				d.ptr += SIZE_T(slot + i) * smp_inc_;
 				dev->CreateSampler(&descs[i], d);
 			}
-			it = sampler_cache_.emplace(std::move(key), slot).first;
+			it = sampler_cache_.emplace(sampler_key_, slot).first;
 		}
 		D3D12_GPU_DESCRIPTOR_HANDLE g = sampler_gpu->GetGPUDescriptorHandleForHeapStart();
 		g.ptr += UINT64(it->second) * smp_inc_;
@@ -1086,11 +1086,20 @@ namespace xi12::native
 		ID3D12Resource *target = nullptr;
 		if (swap && SUCCEEDED(swap->GetBuffer(swap->GetCurrentBackBufferIndex(), IID_PPV_ARGS(&target))) && target) {   // (none: a lost card)
 			D3D12_RESOURCE_STATES target_state = D3D12_RESOURCE_STATE_PRESENT;
-			transition(backbuffer, bb_state, D3D12_RESOURCE_STATE_COPY_SOURCE);
-			transition(target, target_state, D3D12_RESOURCE_STATE_COPY_DEST);
-			list->CopyResource(target, backbuffer);
-			transition(target, target_state, D3D12_RESOURCE_STATE_PRESENT);
+			if (hdr) {   // (screen_hdr.cpp)
+				transition(backbuffer, bb_state, D3D12_RESOURCE_STATE_PIXEL_SHADER_RESOURCE);
+				const D3D12_CPU_DESCRIPTOR_HANDLE view = srv_cpu.at(screen_srv_);
+				dev->CreateShaderResourceView(backbuffer, nullptr, view);
+				const D3D12_GPU_DESCRIPTOR_HANDLE picture = gpu_srv_table(&view, 1);
+				to_screen(list, target, rtv_cpu.at(screen_rtv_), picture, hdr_world.ptr ? gpu_srv_table(&hdr_world, 1) : D3D12_GPU_DESCRIPTOR_HANDLE{});
+			} else {
+				transition(backbuffer, bb_state, D3D12_RESOURCE_STATE_COPY_SOURCE);
+				transition(target, target_state, D3D12_RESOURCE_STATE_COPY_DEST);
+				list->CopyResource(target, backbuffer);
+				transition(target, target_state, D3D12_RESOURCE_STATE_PRESENT);
+			}
 			target->Release();
+			hdr_world = {};   // (each frame's own)
 		}
 		if (frame_times) {   // (on the eye list when it has draws: it runs last)
 			ID3D12GraphicsCommandList *last = last_list();
@@ -1132,7 +1141,8 @@ namespace xi12::native
 	bool Renderer::resize(UINT w, UINT h)
 	{
 		wait_idle();
-		const HRESULT hr = swap ? swap->ResizeBuffers(3, w, h, DXGI_FORMAT_B8G8R8A8_UNORM, tearing ? DXGI_SWAP_CHAIN_FLAG_ALLOW_TEARING : 0)
+		const HRESULT hr = swap ? swap->ResizeBuffers(3, w, h, hdr ? DXGI_FORMAT_R10G10B10A2_UNORM : DXGI_FORMAT_B8G8R8A8_UNORM,
+		                                              tearing ? DXGI_SWAP_CHAIN_FLAG_ALLOW_TEARING : 0)
 		                        : DXGI_ERROR_DEVICE_REMOVED;
 		log("native: swapchain resized to %ux%u -> 0x%08X", w, h, hr);
 		if (FAILED(hr))
@@ -1163,6 +1173,11 @@ namespace xi12::native
 			factory->MakeWindowAssociation(hwnd, DXGI_MWA_NO_ALT_ENTER | DXGI_MWA_NO_WINDOW_CHANGES);
 			s1->QueryInterface(IID_PPV_ARGS(&swap));
 			s1->Release();
+			if (hdr && FAILED(hdr_space())) {   // (the new swap chain keeps the format, not the colour space)
+				hdr = false;
+				swap->ResizeBuffers(3, width, height, DXGI_FORMAT_B8G8R8A8_UNORM, tearing ? DXGI_SWAP_CHAIN_FLAG_ALLOW_TEARING : 0);
+				log("native: HDR: the remade swap chain refused HDR10; back to SDR");
+			}
 		}
 		if (factory)
 			factory->Release();

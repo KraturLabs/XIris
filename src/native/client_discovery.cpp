@@ -1,5 +1,6 @@
 #include "client_discovery.hpp"
 #include "game.hpp"
+#include "guarded_read.hpp"
 #include <cmath>
 #include <cstdio>
 #include <cstring>
@@ -27,11 +28,6 @@ ClientText ClientText::loaded(uintptr_t base) {
     return text;
 }
 
-static uint32_t word(uintptr_t address) {
-    uint32_t result;
-    std::memcpy(&result, reinterpret_cast<const void *>(address), sizeof result);
-    return result;
-}
 
 uintptr_t ClientText::find(const char *pattern) const {
     return game::find_unique(start, size, pattern);
