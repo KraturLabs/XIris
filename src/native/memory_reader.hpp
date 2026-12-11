@@ -13,6 +13,21 @@
 #include <cstdint>
 
 namespace xi12::native {
+// The `bytes` at `address` can be read: Windows is asked about each stretch they cross, and nothing is kept (for a check
+// made a few times, where MemoryReader below would keep answers for nothing).
+inline bool readable(uintptr_t address,size_t bytes) {
+    if (!address || bytes > UINTPTR_MAX-address) return false;
+    const auto end=address+bytes;
+    while(address<end) {
+        MEMORY_BASIC_INFORMATION info{};
+        if (!VirtualQuery(reinterpret_cast<const void *>(address),&info,sizeof info) || info.State!=MEM_COMMIT ||
+            (info.Protect & (PAGE_NOACCESS|PAGE_GUARD))) return false;
+        const uintptr_t next=uintptr_t(info.BaseAddress)+uintptr_t(info.RegionSize);
+        if(next<=address) return false;
+        address=next<end ? next : end;
+    }
+    return true;
+}
 struct MemoryReader {
     static constexpr unsigned kMostStretches=16;   // of an allocation, walked to find one stretch's start
     struct Region { uintptr_t base=0,end=0; } regions[32];

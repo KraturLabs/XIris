@@ -1,5 +1,6 @@
 #include "scenery_assets.hpp"
 #include "left_models.hpp"
+#include "guarded_read.hpp"
 #include "xi.hpp"
 #include <chrono>
 #include <cmath>
@@ -10,7 +11,6 @@
 
 namespace xi12::native {
 namespace {
-template<class T> T rd(uintptr_t p) { T v; memcpy(&v, reinterpret_cast<const void *>(p), sizeof v); return v; }
 // `n` bytes the game holds, as text (a zero a space, anything else unprintable a '?'); empty where they cannot be read.
 void text_at(uintptr_t from, char *out, size_t n) noexcept {
     out[0] = 0;

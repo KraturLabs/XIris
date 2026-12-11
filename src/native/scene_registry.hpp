@@ -81,7 +81,6 @@ struct SceneObject {
     uintptr_t refused_assets_model = 0;
     uint64_t refused_assets_owner = 0, refused_assets_revision = 0, refused_assets_tick = 0;
     uint64_t owned_pose_frame = UINT64_MAX, owned_pose_tick = UINT64_MAX;
-    uint64_t lamp_caster_frame = UINT64_MAX; // the last frame a light asked for this body as a caster
     uint64_t actor_ticks = 0, last_native_scene_tick = 0, actorless_ticks = 0;
     uint64_t look_step_frame = UINT64_MAX; // the frame our pose last took the game's draw-step head-look inputs
     // Our copy moves on our own clock while the game cannot pose this body: it has unloaded the model, or it keeps
@@ -237,7 +236,7 @@ inline constexpr uint32_t scene_mount_id_bit = 0x40000000;
 // the glass of every lantern looked at (its own texture: the crystal, its box or panel), never the hood or housing beside
 // it (the next surface out: 0.24 to 0.45 units against the glass's 0.10 to 0.23).
 uint64_t lamp_glass_surfaces(const std::vector<std::vector<DirectX::XMFLOAT3>> &surfaces, const std::vector<DirectX::XMFLOAT3> &lamps);
-// Lamps the game leaves dark on copies of a lamp's model (look's lamps_models). A placed piece: its model's name, its
+// Lamps the game leaves dark on copies of a lamp's model. A placed piece: its model's name, its
 // matrix and its model's box (the model's own space).
 struct LampModelPiece { const char *model = nullptr; DirectX::XMFLOAT4X4 world{}; DirectX::XMFLOAT3 lo{}, hi{}; };
 struct ModelLamp { uint32_t piece = 0, twin = 0, from = 0; DirectX::XMFLOAT3 at{}; };
@@ -359,7 +358,7 @@ struct SceneRegistry {
     uint32_t glass_log_stamp=0;
     DirectX::XMFLOAT3 glass_log_at{};
     uint64_t lamp_glass(const SceneObject &object, const SceneryAsset &asset) const;
-    // Lamps of ours where the game has no flame (lamps_models: a dark copy of a lantern), whose glass lamp_glass finds as
+    // Lamps of ours where the game has no flame (a dark copy of a lantern), whose glass lamp_glass finds as
     // a flame's. A changed list has each piece's glass found again as it is next drawn.
     void set_model_lamp_places(const std::vector<DirectX::XMFLOAT3> &places);
     std::vector<DirectX::XMFLOAT3> model_lamp_places;
@@ -406,12 +405,6 @@ struct SceneRegistry {
     bool actor_consumers = false, actor_eye_consumer = false;
     bool actor_gpu_skin = false;
     bool actor_background_consumer(const SceneObject &o) const;
-    // A light asks for a body as a shadow caster for this frame and the next (outside the game camera, eyes and sun
-    // off): it is then posed, deformed and published like any other background consumer. Nothing asks yet.
-    void request_lamp_caster(SceneObject &o) { o.lamp_caster_frame = frame; }
-#ifdef XI12_SCENE_DEBUG
-    uint32_t lamp_caster_test = 0; // inspection command lamp-caster: this entity is requested every frame
-#endif
     unsigned share_actor_pose = 0; // 0 off, 1 share, 2 independently audit native publication
     // Our copies draw a body the game shows see-through for Invisible (issue 98), in the main view and the eyes, at the
     // strength the game's own draw takes (owned_actor_alpha). Drawing only: it stays hidden to lighting and shadows.

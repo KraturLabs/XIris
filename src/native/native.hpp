@@ -26,6 +26,20 @@ namespace xi12::native
 {
 	class Device;
 
+	// A table's hash of a whole key: FNV-1a four bytes a step, then mixed so every bit reaches the low ones (the buckets).
+	// For keys the table still compares whole; not a key itself.
+	inline size_t hash_words(const void *data, size_t n)
+	{
+		const auto *b = static_cast<const uint8_t *>(data);
+		uint32_t h = 2166136261u, w;
+		size_t i = 0;
+		for (; i + 4 <= n; i += 4) { memcpy(&w, b + i, 4); h = (h ^ w) * 16777619u; }
+		for (; i < n; ++i) h = (h ^ b[i]) * 16777619u;
+		h ^= h >> 16; h *= 0x85ebca6bu; h ^= h >> 13; h *= 0xc2b2ae35u; h ^= h >> 16;
+		return h;
+	}
+	struct WordHash { size_t operator()(const std::string &s) const noexcept { return hash_words(s.data(), s.size()); } };
+
 	// ---- long-frame breakdown (always on; finer with native.frame_times) ----------------------------------------
 	// Where one frame's time went inside our renderer, logged at Present for a frame well over the typical one (a hitch,
 	// not every frame of a slow run): a quarter second or more, at most one line a second; with native.frame_times from
@@ -298,7 +312,10 @@ namespace xi12::native
 		UINT srv_inc_ = 0, smp_inc_ = 0, srv_cap_ = 0;
 		UINT64 srv_head_ = 0, srv_tail_ = 0;
 		std::deque<std::pair<uint64_t, UINT64>> srv_marks_;
-		std::unordered_map<std::string, UINT> sampler_cache_;
+		// Keyed by the descriptions' bytes, through one reused string and four bytes a hash step: a new string and
+		// std::hash's byte-at-a-time walk over its 208 bytes were most of a bind's cost.
+		std::unordered_map<std::string, UINT, WordHash> sampler_cache_;
+		std::string sampler_key_;
 		UINT sampler_next_ = 0;
 
 		std::mutex lists_mutex_;   // dynamic slices and deferred releases can come from resource threads
@@ -435,6 +452,7 @@ namespace xi12::native
 		uint64_t material_map = 0;
 		uint8_t material_state = 0;
 		int material_grid = -1;   // one-based tile; -1 until this top mip has been identified
+		int material_picture = -1;   // a character's picture: material_character's answer; -1 until identified
 		// Its average colour, plain and by alpha (texture_colour, rt_pack.hpp), kept from first use; bit 1 plain, bit 2 by
 		// alpha. Cleared wherever its CPU copy is written. A texture made later at a freed one's address is a new Image.
 		uint32_t colour[2]{};

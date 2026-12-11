@@ -7,6 +7,21 @@
 #include <wrl/client.h>
 #include <cstdio>
 
+// Shader text more than one of our programs has, written into each where its own copy stood. A program's whole text is
+// its key in the shader cache, so a program that takes one of these as it was keeps its place there.
+// A unit vector in 16 + 16 bits, octahedral (x low, y high): the lamp surface's smooth normal and our scenery's true
+// face, which the helper reads with look_common.hlsli's unoct.
+#define XI12_HLSL_OCT16 \
+	"uint oct16(float3 n) {\n n /= abs(n.x) + abs(n.y) + abs(n.z);\n" \
+	" const float2 e = n.z >= 0 ? n.xy : (1 - abs(n.yx)) * float2(n.x >= 0 ? 1 : -1, n.y >= 0 ? 1 : -1);\n" \
+	" const int2 q = int2(round(clamp(e, -1, 1) * 32767));\n return (uint(q.x) & 0xFFFF) | (uint(q.y) << 16);\n}\n"
+// A pass over the whole picture: one triangle from three vertices without a buffer.
+#define XI12_HLSL_WHOLE_PICTURE \
+	"float4 vs_main(uint id : SV_VertexID) : SV_Position {\n" \
+	"    float2 p = float2((id << 1) & 2, id & 2);\n" \
+	"    return float4(p * float2(2, -2) + float2(-1, 1), 0, 1);\n" \
+	"}\n"
+
 namespace xi12::native
 {
 	// Constant buffer layouts shared by the HLSL generator and the device (16-byte aligned, row-major matrices).
@@ -69,7 +84,7 @@ namespace xi12::native
 		uint8_t cull = 0, fill = 0, topology = 0;
 		int8_t zbias = 0;
 		uint8_t panel = 0;      // transparent VR UI output, otherwise the reference blend contract
-		// A name's glyphs in one eye (VR's per-eye name pass, pretransformed): a card in the world, its pixels mapped to
+		// A label's glyphs in one eye's names layer (the look in the eyes, pretransformed): a card in the world, its pixels mapped to
 		// the eye's clip space by the VR constants' label_from_screen (Device's name card).
 		uint8_t name_card = 0;
 		uint8_t reserved[7] = {};   // (no implicit padding: the key is hashed byte for byte)
@@ -115,7 +130,10 @@ namespace xi12::native
 			UINT flags = D3DCOMPILE_OPTIMIZATION_LEVEL2);
 	private:
 		Renderer *r_ = nullptr;
-		std::unordered_map<uint64_t, ID3D12PipelineState *> psos_;
+		// By the whole key, hashed four bytes a step (fnv1a's 128 byte steps of 64-bit multiplies were most of a lookup)
+		struct KeyHash { size_t operator()(const DrawKey &k) const noexcept { return hash_words(&k, sizeof k); } };
+		struct KeyEq { bool operator()(const DrawKey &a, const DrawKey &b) const noexcept { return memcmp(&a, &b, sizeof a) == 0; } };
+		std::unordered_map<DrawKey, ID3D12PipelineState *, KeyHash, KeyEq> psos_;
 		std::unordered_map<uint64_t, ID3DBlob *> blobs_;
 		HRESULT compile_dxil(const std::string &src, const wchar_t *entry, const wchar_t *target, ID3DBlob **code, ID3DBlob **errors);
 		std::string ff_vs_source(const DrawKey &k, const VertexDecl &decl);

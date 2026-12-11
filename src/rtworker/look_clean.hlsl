@@ -75,11 +75,7 @@ bool light_at(uint2 px, uint lane, out float3 light) {
     return !lane || m.a > 0;
 }
 float inverse_w(float d) { return (d - job.depth_map.y) / job.depth_map.x; }
-// look_bounce.hlsl's truth_effects: the game's effects over a light that is not the game's.
-float3 effects(float3 light, uint2 px) {
-    const float3 v = view_colour[px].rgb, b = view_before[px].rgb;
-    return light * lerp(1, min(v, b) / max(b, 1e-4), step(1.0 / 255, b)) + max(v - b, 0);
-}
+#include "look_common.hlsli"   // (effects: the game's effects over a light that is not the game's)
 
 // This frame's light's brightness around each pixel (a 5 x 5 square), for the history's clamp: the group's 8 x 8 pixels
 // and two more each way, -1 where a pixel is not ours.
@@ -257,7 +253,7 @@ void finish(uint3 id : SV_DispatchThreadID) {
     const float4 m = mirror[px];
     float3 c = smoothed[(job.step.w >> 2) & 1][px].rgb;
     c = (job.step.w & 16) ? c * matte(px) + m.a * m.rgb : c * reflects(px);   // (as one light: AMD's Ray Regeneration's result)
-    if (job.step.w & 2) c = effects(c, px);
+    if (job.step.w & 2) c = effects(c, view_colour, view_before, px);
     picture[px] = float4(max(c, 0), 1);
 }
 

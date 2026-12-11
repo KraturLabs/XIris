@@ -216,7 +216,8 @@ void effect_light_corner(UINT v,UINT at,void *out,UINT size) const {
         memcpy(out,effect_light_copy_.data()+(from-effect_light_vertices_),size);
     }
 }
-// ... from stream 0's buffer, `first` corners in.
+// ... from stream 0's buffer, `first` corners in. (Not stream_vertices(): a draw whose corner count runs past the buffer's
+// end, as the game's count for an indexed draw can, still lights by the corners there.)
 void effect_light_corners_stream(UINT first,UINT count) {
     effect_light_vertices_=nullptr;
     if((!effect_light_kind_ && effect_crystal_<0 && effect_flame_<0 && !effect_sea_) || !streams_[0].vb || !streams_[0].stride) return;

@@ -4,6 +4,8 @@
 #endif
 #include "scene_actor_visibility.hpp"
 #include "lamps.hpp"
+#include "guarded_read.hpp"
+#include "memory_reader.hpp"
 #include "xi.hpp"
 #include <algorithm>
 #include <new>
@@ -18,13 +20,6 @@ namespace xi12::native {
 using namespace DirectX;
 SceneRegistry *scene_registry = nullptr;
 namespace {
-template<class T> T rd(uintptr_t p) { T v; memcpy(&v, reinterpret_cast<const void *>(p), sizeof v); return v; }
-// Debug dumps follow game pointers only after VirtualQuery says the bytes are committed and readable.
-bool readable(uintptr_t p, size_t n) {
-    MEMORY_BASIC_INFORMATION m{};
-    return p && VirtualQuery(reinterpret_cast<const void *>(p), &m, sizeof m) && m.State == MEM_COMMIT &&
-        !(m.Protect & (PAGE_NOACCESS | PAGE_GUARD)) && p + n <= uintptr_t(m.BaseAddress) + m.RegionSize;
-}
 // The largest piece of the process's address space one reservation could still take. Walks every region (up to a few
 // milliseconds in a busy game): for rare log lines only.
 size_t largest_free_block() {
@@ -734,9 +729,6 @@ bool SceneRegistry::begin_guarded(const ZoneLight *light, uint64_t current_frame
 }
 void SceneRegistry::begin(const ZoneLight *light, uint64_t current_frame) {
     frame = current_frame; ++snapshot;
-#ifdef XI12_SCENE_DEBUG
-    if (lamp_caster_test) for (auto &[key, object] : actor_objects) if (object->entity_id == lamp_caster_test) request_lamp_caster(*object);
-#endif
     if (!light || !light->player || !layout.placement_step) { if (in_world) clear(); return; }
     auto current = world_caster_pools(light->renderer, layout);
     // A mode-3 pool is drawn by the game through the moving-zone transform (ride zones: the world outside the vessel).
@@ -2134,7 +2126,6 @@ bool SceneRegistry::actor_inputs_ready(uintptr_t actor, uintptr_t model) {
 }
 bool SceneRegistry::actor_background_consumer(const SceneObject &o) const {
     if (!actor_consumers) return true;
-    if (o.lamp_caster_frame != UINT64_MAX && o.lamp_caster_frame + 1 >= frame) return true;
     return actor_eye_consumer && (o.actor || vr_keep_unloaded_characters);
 }
 void SceneRegistry::actor_tick(uintptr_t actor, uint32_t model, uint32_t manager, uint32_t motion_start) {
@@ -2517,7 +2508,6 @@ void SceneRegistry::dump(const std::wstring &path) const {
         fprintf(f, ",\"owned_pose_frame\":%lld,\"owned_pose_bones\":%zu,\"owned_pose_hash\":%llu", o.owned_pose_frame == UINT64_MAX ? -1ll : static_cast<long long>(o.owned_pose_frame), o.owned_pose ? o.owned_pose->matrices.size() / 16 : 0, o.owned_pose ? scene_hash(o.owned_pose->matrices.data(), o.owned_pose->matrices.size() * sizeof(float)) : 0);
         fprintf(f, ",\"actor_ticks\":%llu,\"owned_pose_tick\":%lld,\"native_ready\":%s,\"native_ready_model\":%u", o.actor_ticks, o.owned_pose_tick == UINT64_MAX ? -1ll : static_cast<long long>(o.owned_pose_tick), o.native_ready?"true":"false", unsigned(o.native_ready_model));
         fprintf(f, ",\"consumer_returns\":%llu,\"consumer_return_misses\":%llu", o.consumer_returns, o.consumer_return_misses);
-        fprintf(f, ",\"lamp_caster_frame\":%lld", o.lamp_caster_frame == UINT64_MAX ? -1ll : static_cast<long long>(o.lamp_caster_frame));
         static const OwnedActorMaterials no_materials;   // (a scenery piece has none: its empty values are written, as before)
         const auto &mat = o.owned_materials ? *o.owned_materials : no_materials;
         fprintf(f, ",\"late_material_native_checks\":%llu,\"late_material_native_failures\":%llu", mat.native_checks, mat.native_failures);

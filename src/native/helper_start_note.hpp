@@ -3,7 +3,9 @@
 // the last game here used the look helper, and NVIDIA's part of it (DLSS, Ray Reconstruction, frame generation). A
 // character's look arrives only at login, so without the note the helper's start (under a second, several the first
 // time after an update) and NVIDIA's own (2 s) begin at the first frames in the world. With it the next game starts
-// them with itself (look_helper.inl). One line, "helper 1 nvidia 1"; absent or not understood: neither.
+// them with itself (look_helper.inl). One line, "helper 1 nvidia 1 light 7"; absent or not understood: neither. `light`:
+// the parts of the light it used, which the next helper opens at its start (look::EarlySun 1, EarlyBounce 2, EarlyTraced
+// 4); the rest at their first use. A note without it (an older XIris's): all three, as that XIris did.
 #include <windows.h>
 #include <cstdio>
 #include <string>
@@ -11,15 +13,18 @@
 namespace xi12::native {
 struct HelperStartNote {
     bool helper = false, nvidia = false;
-    bool operator==(const HelperStartNote &o) const { return helper == o.helper && nvidia == o.nvidia; }
+    unsigned light = 7;
+    bool operator==(const HelperStartNote &o) const { return helper == o.helper && nvidia == o.nvidia && (!helper || light == o.light); }
 };
 
 inline HelperStartNote read_helper_start_note(const std::wstring &file) {
     HelperStartNote note;
     if (FILE *f = _wfopen(file.c_str(), L"r")) {
         int helper = 0, nvidia = 0;
-        if (fscanf_s(f, "helper %d nvidia %d", &helper, &nvidia) == 2)
-            note = {helper == 1, helper == 1 && nvidia == 1};
+        unsigned light = 7;
+        const int got = fscanf_s(f, "helper %d nvidia %d light %u", &helper, &nvidia, &light);
+        if (got >= 2)
+            note = {helper == 1, helper == 1 && nvidia == 1, got == 3 ? light & 7u : 7u};
         fclose(f);
     }
     return note;
@@ -39,7 +44,7 @@ inline bool write_helper_start_note(const std::wstring &file, HelperStartNote no
     }
     if (!f)
         return false;
-    const bool written = fprintf(f, "helper %d nvidia %d\n", int(note.helper), int(note.helper && note.nvidia)) > 0;
+    const bool written = fprintf(f, "helper %d nvidia %d light %u\n", int(note.helper), int(note.helper && note.nvidia), note.light & 7u) > 0;
     return fclose(f) == 0 && written;
 }
 }

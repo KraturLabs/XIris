@@ -153,13 +153,15 @@ namespace xi12
 	// Keys that are no longer settings of the build you play. A package or document may still set them: each such line
 	// is named in the log, so none changes meaning silently. Switch gone: its fix is always on. Removed: the feature
 	// left the renderer (step 4). Inspection: a development switch only the inspection build reads. Moved: the feature
-	// is now switched by another key (`instead`), so the old line is never read.
+	// is now switched by another key (`instead`), so the old line is never read. Always: a look setting the lighting
+	// overrode every frame, now what it always does (look_always_on), whatever the line says.
 	struct SettingClass { const char *key; const char *what; int value; const char *instead = nullptr; };
 	static const SettingClass kNotSettings[] = {
 		{"native.scene_texture_completion", "gone", 1}, {"native.vr_actor_subarea_continuity", "gone", 1},
 		{"native.vr_eye_fog", "gone", 1}, {"native.vr_query_state_restore", "gone", 1}, {"native.scene_wind_group", "gone", 1},
 		{"native.actor_handoff", "removed", 0}, {"native.object_visibility", "removed", 0}, {"native.visibility_async", "removed", 0},
 		{"native.visibility_async_audit", "removed", 0}, {"native.effect_probe_reuse", "removed", 0}, {"native.vr_head_camera", "removed", 0},
+		{"native.vr_name_pass", "removed", 0}, {"native.vr_names_timing", "removed", 0},
 		{"native.effect_billboards", "inspection", 1}, {"native.effect_crossfade", "inspection", 1}, {"native.effect_depth", "inspection", 1},
 		{"native.effect_distortion", "inspection", 1}, {"native.effect_eye_batches", "inspection", 1},
 		{"native.effect_eye_texcoords", "inspection", 1}, {"native.effect_full_distortion", "inspection", 1},
@@ -176,6 +178,15 @@ namespace xi12
 		{"native.sun_moon_continuous_time", "moved", 0, "native.rt_sun_smooth = on | off (default on, inside the look), live: /look sun smooth"},
 		// The sun shadow map d3d8.dll once drew itself (the helper lights the scene now: Sun & Moon Shadows in the panel).
 		{"native.sun_moon", "removed", 0},
+		{"native.rt_sun_cutouts", "always", 0}, {"native.rt_sun_characters", "always", 0}, {"native.rt_sun_layers", "always", 0},
+		{"native.rt_sun_layers_drawn", "always", 0}, {"native.rt_sun_all", "always", 0}, {"native.rt_sun_plantself", "always", 0},
+		{"native.rt_characters_pixel", "always", 0}, {"native.rt_ao_characters", "always", 0}, {"native.rt_bounce_lamps", "always", 0},
+		{"native.rt_bounce_speed", "always", 0}, {"native.rt_lamps_characters", "always", 0}, {"native.rt_lamps_place", "always", 0},
+		{"native.rt_lamps_add", "always", 0}, {"native.rt_lamps_single", "always", 0}, {"native.rt_lamps_models", "always", 0},
+		{"native.rt_traced_sky", "always", 0}, {"native.rt_traced_dome", "always", 0},
+		{"native.rt_sun_turned", "always", 0}, {"native.rt_sun_turned_gate", "always", 0},
+		{"native.rt_sun_path", "always", 0}, {"native.rt_sun_lowest", "always", 0}, {"native.rt_sun_hold", "removed", 0},
+		{"native.rt_lamp_keep", "gone", 1}, {"native.eyes", "removed", 0}, {"native.eyes_strength", "removed", 0}, {"native.eyes_speed", "removed", 0},
 	};
 	static void name_settings_that_changed_class()
 	{
@@ -191,7 +202,9 @@ namespace xi12
 				log(same ? "native: setting %s = %d is the built-in value; an inspection-build switch (line unnecessary)"
 					: "native: setting %s = %d IGNORED: an inspection-build switch; this build keeps %d", k.key, v, k.value);
 #endif
-			} else if (!strcmp(k.what, "moved"))
+			} else if (!strcmp(k.what, "always"))
+				log("native: setting %s = %s IGNORED: the lighting always has it (line unnecessary)", k.key, it->second.c_str());
+			else if (!strcmp(k.what, "moved"))
 				log("native: setting %s = %s IGNORED: moved; use %s", k.key, it->second.c_str(), k.instead);
 			else if (!strcmp(k.what, "gone"))
 				log(same ? "native: setting %s = %d: switch retired, its fix is always on (line unnecessary)"
@@ -261,7 +274,6 @@ namespace xi12
 		return def;
 #endif
 	}
-	float cfg_float(const char *key, float def) { const std::string v = cfg(key, ""); return v.empty() ? def : static_cast<float>(atof(v.c_str())); }
 	Backend backend() { load_config(); return g_backend; }
 
 	const char *backend_name()
