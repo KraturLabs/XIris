@@ -9,7 +9,8 @@ namespace xi12::native {
 namespace {
 using Microsoft::WRL::ComPtr;
 constexpr UINT kConstants = 28;   // the passes' root constants (cbuffer C)
-// One full-screen triangle; constants: source size, target size, mode (0 bilinear, 1 sharp), names present, and a
+// One full-screen triangle; constants: source size, target size, mode (0 bilinear, 1 sharp, 2 sharp from ps_across's
+// rows), names present, and a
 // colour the result is multiplied by (VR's eyes: the game's screen tint, fades; 1 everywhere else).
 constexpr char shader[] = R"(
 cbuffer C : register(b0) { float2 src_size; float2 dst_size; float sharp; float names; float sharpen; float layers; float3 tint;
@@ -37,6 +38,7 @@ Texture2D<float> world_depth : register(t4);   // Cel Shading: the world's depth
 Texture2D<float> ink_picture : register(t7);   // the window pass: the lines (0 none, 1 black); the steady pass: this frame's
 Texture2D<float> ink_before : register(t8);    // the steady pass: the steadied lines of the last real frame
 Texture2D<float4> body_layer : register(t9);   // the window pass: an Invisible body, premultiplied (frosted)
+Texture2D<float4> rows : register(t10);        // the window pass, sharp 2: the world's rows weighed across (ps_across)
 SamplerState lin : register(s0);
 )" XI12_HLSL_WHOLE_PICTURE R"(// Catmull-Rom (B = 0, C = 0.5): sharp, interpolating, the usual "sharp" resize kernel.
 float cr(float x) { x = abs(x); return x < 1 ? (1.5 * x - 2.5) * x * x + 1 : x < 2 ? ((-0.5 * x + 2.5) * x - 4) * x + 2 : 0; }
@@ -59,6 +61,14 @@ float4 resized(float2 pos) {
     const float2 p = uv * src_size - 0.5, base = floor(p);
     const int2 reach = int2(ceil(2 * ratio));
     float4 sum = 0; float weight = 0;
+    if (sharp == 2) {   // the rows already weighed across (ps_across): down only. The kernel is the product of the two.
+        [loop] for (int y = 1 - reach.y; y <= reach.y; ++y) {
+            const float t = base.y + y, w = cr((t - p.y) / ratio.y);
+            sum += w * rows.Load(int3(int(pos.x), clamp(t, 0, src_size.y - 1), 0));
+            weight += w;
+        }
+        return max(sum / weight, 0);
+    }
     [loop] for (int y = 1 - reach.y; y <= reach.y; ++y)
     [loop] for (int x = 1 - reach.x; x <= reach.x; ++x) {
         const float2 t = base + float2(x, y), d = (t - p) / ratio;
@@ -67,6 +77,19 @@ float4 resized(float2 pos) {
         weight += w;
     }
     return max(sum / weight, 0);   // (the caller clamps: an HDR world keeps what is above white)
+}
+// The sharp shrink's first half (window(), a world picture larger than the window): each row of the world weighed across
+// at the window's width, into a float picture the world's height (above white and the kernel's dips below black kept).
+float4 ps_across(float4 pos : SV_Position) : SV_Target {
+    const float ratio = max(src_size.x / dst_size.x, 1), p = pos.x / dst_size.x * src_size.x - 0.5, base = floor(p);
+    const int reach = int(ceil(2 * ratio));
+    float4 sum = 0; float weight = 0;
+    [loop] for (int x = 1 - reach; x <= reach; ++x) {
+        const float t = base + x, w = cr((t - p) / ratio);
+        sum += w * src_at(int2(clamp(t, 0, src_size.x - 1), int(pos.y)));
+        weight += w;
+    }
+    return sum / weight;
 }
 // Contrast-adaptive sharpening (after AMD's FidelityFX CAS, MIT): the pixel pushed away from its four neighbours by a
 // share that shrinks where the neighbourhood is already near black or white, so edges sharpen without clipping halos.
@@ -445,7 +468,7 @@ void cs_fill(uint3 id : SV_DispatchThreadID) {
 
 bool LookPasses::init(Renderer &r) {
     r_ = &r;
-    D3D12_DESCRIPTOR_RANGE range{D3D12_DESCRIPTOR_RANGE_TYPE_SRV, 10, 0, 0, 0};
+    D3D12_DESCRIPTOR_RANGE range{D3D12_DESCRIPTOR_RANGE_TYPE_SRV, 11, 0, 0, 0};
     D3D12_DESCRIPTOR_RANGE sampler{D3D12_DESCRIPTOR_RANGE_TYPE_SAMPLER, 1, 0, 0, 0};
     D3D12_ROOT_PARAMETER params[4]{};
     params[0].ParameterType = D3D12_ROOT_PARAMETER_TYPE_32BIT_CONSTANTS;
@@ -461,7 +484,8 @@ bool LookPasses::init(Renderer &r) {
     params[3].Descriptor = {1, 0};
     params[3].ShaderVisibility = D3D12_SHADER_VISIBILITY_PIXEL;
     D3D12_ROOT_SIGNATURE_DESC desc{4, params, 0, nullptr, D3D12_ROOT_SIGNATURE_FLAG_NONE};
-    ComPtr<ID3DBlob> blob, error, vs, ps_window, ps_window_hdr, ps_depth, ps_mask, ps_interface, ps_ink, ps_steady, cs_clear, cs_move, cs_fill;
+    ComPtr<ID3DBlob> blob, error, vs, ps_window, ps_window_hdr, ps_across, ps_depth, ps_mask, ps_interface, ps_ink, ps_steady, cs_clear,
+        cs_move, cs_fill;
     if (FAILED(D3D12SerializeRootSignature(&desc, D3D_ROOT_SIGNATURE_VERSION_1, &blob, &error)) ||
         FAILED(r.dev->CreateRootSignature(0, blob->GetBufferPointer(), blob->GetBufferSize(), IID_PPV_ARGS(&root_)))) {
         log("native: look passes root signature failed");
@@ -498,6 +522,12 @@ bool LookPasses::init(Renderer &r) {
         p.BlendState.RenderTarget[1].RenderTargetWriteMask = 0;
         p.NumRenderTargets = 1;
         p.RTVFormats[1] = DXGI_FORMAT_UNKNOWN;
+    }
+    if (compile("ps_across", "ps_5_0", ps_across)) {   // the sharp shrink's rows (failing: the shrink in one pass, as before)
+        p.PS = {ps_across->GetBufferPointer(), ps_across->GetBufferSize()};
+        p.RTVFormats[0] = DXGI_FORMAT_R16G16B16A16_FLOAT;
+        if (FAILED(r.dev->CreateGraphicsPipelineState(&p, IID_PPV_ARGS(&across_pso_)))) log("native: the window copy's row pass failed; the shrink in one pass");
+        p.RTVFormats[0] = DXGI_FORMAT_B8G8R8A8_UNORM;
     }
     p.PS = {ps_interface->GetBufferPointer(), ps_interface->GetBufferSize()};
     if (FAILED(r.dev->CreateGraphicsPipelineState(&p, IID_PPV_ARGS(&interface_pso_)))) log("native: frame generation's interface pass failed; no made frames");
@@ -548,7 +578,7 @@ void LookPasses::bind(UINT width, UINT height, D3D12_CPU_DESCRIPTOR_HANDLE first
                       const D3D12_CPU_DESCRIPTOR_HANDLE *more, const MovedNames *moved, const D3D12_CPU_DESCRIPTOR_HANDLE *depth,
                       const D3D12_CPU_DESCRIPTOR_HANDLE *kind, const D3D12_CPU_DESCRIPTOR_HANDLE *motion,
                       const D3D12_CPU_DESCRIPTOR_HANDLE *ink, const D3D12_CPU_DESCRIPTOR_HANDLE *before,
-                      const D3D12_CPU_DESCRIPTOR_HANDLE *body) {
+                      const D3D12_CPU_DESCRIPTOR_HANDLE *body, const D3D12_CPU_DESCRIPTOR_HANDLE *across) {
     // (b1 always set: the moved names, or zeros nothing reads)
     const UploadAlloc names = r_->upload(moved ? sizeof(MovedNames) : 256, 256);
     if (names.cpu) {
@@ -559,11 +589,12 @@ void LookPasses::bind(UINT width, UINT height, D3D12_CPU_DESCRIPTOR_HANDLE first
     l->SetGraphicsRootSignature(root_.Get());
     l->SetGraphicsRoot32BitConstants(0, kConstants, constants, 0);
     l->SetGraphicsRootConstantBufferView(3, names.gpu);
-    const D3D12_CPU_DESCRIPTOR_HANDLE table[10]{first, second, more ? more[0] : r_->null_srv_2d, more ? more[1] : r_->null_srv_2d,
+    const D3D12_CPU_DESCRIPTOR_HANDLE table[11]{first, second, more ? more[0] : r_->null_srv_2d, more ? more[1] : r_->null_srv_2d,
                                                depth ? *depth : r_->null_srv_2d, kind ? *kind : r_->null_srv_2d,
                                                motion ? *motion : r_->null_srv_2d, ink ? *ink : r_->null_srv_2d,
-                                               before ? *before : r_->null_srv_2d, body ? *body : r_->null_srv_2d};
-    l->SetGraphicsRootDescriptorTable(1, r_->gpu_srv_table(table, 10));
+                                               before ? *before : r_->null_srv_2d, body ? *body : r_->null_srv_2d,
+                                               across ? *across : r_->null_srv_2d};
+    l->SetGraphicsRootDescriptorTable(1, r_->gpu_srv_table(table, 11));
     D3D12_SAMPLER_DESC sd{};
     sd.Filter = D3D12_FILTER_MIN_MAG_MIP_LINEAR;
     sd.AddressU = sd.AddressV = sd.AddressW = D3D12_TEXTURE_ADDRESS_MODE_CLAMP;
@@ -603,7 +634,7 @@ bool LookPasses::lay_interface(D3D12_CPU_DESCRIPTOR_HANDLE target, UINT width, U
 void LookPasses::window(D3D12_CPU_DESCRIPTOR_HANDLE target, UINT width, UINT height, D3D12_CPU_DESCRIPTOR_HANDLE world,
                         UINT world_width, UINT world_height, const D3D12_CPU_DESCRIPTOR_HANDLE *names, bool sharp, const float *tint,
                         float sharpen, const D3D12_CPU_DESCRIPTOR_HANDLE *layers, const MovedNames *moved, const Outline *outline,
-                        const D3D12_CPU_DESCRIPTOR_HANDLE *body, Picture *hdr, float pq) {
+                        const D3D12_CPU_DESCRIPTOR_HANDLE *body, Picture *hdr, float pq, bool two_pass) {
     const bool move = names && moved && moved->count;
     float c[kConstants]{float(world_width), float(world_height), float(width), float(height), sharp ? 1.f : 0.f, names ? 1.f : 0.f,
                       sharpen, layers ? 1.f : 0.f, tint ? tint[0] : 1.f, tint ? tint[1] : 1.f, tint ? tint[2] : 1.f,
@@ -622,12 +653,31 @@ void LookPasses::window(D3D12_CPU_DESCRIPTOR_HANDLE target, UINT width, UINT hei
     D3D12_CPU_DESCRIPTOR_HANDLE ink{};
     if (outline && outline->strength > 0.f && !lines(*outline, width, height, c, ink)) c[12] = 0;   // (no lines this frame)
     c[26] = pq;
+    // The sharp shrink of a world picture larger than the window, where the caller allows it: the rows weighed across
+    // first, into a picture the window's width and the world's height, then down here (sharp 2). At 2x, 8 + 16 source
+    // reads a pixel instead of 64; the same picture up to the half floats' rounding. The picture is let go once the copy
+    // no longer needs it (about 180 MB at 5120 x 2160 and 2x).
+    D3D12_CPU_DESCRIPTOR_HANDLE across{};
+    if (two_pass) {
+        if (sharp && across_pso_ && (world_width > width || world_height > height) &&
+            make(across_, width, world_height, DXGI_FORMAT_R16G16B16A16_FLOAT, false)) {
+            r_->transition(across_.res.Get(), across_.state, D3D12_RESOURCE_STATE_RENDER_TARGET);
+            const D3D12_CPU_DESCRIPTOR_HANDLE rows = r_->rtv_cpu.at(across_.view);
+            r_->list->OMSetRenderTargets(1, &rows, FALSE, nullptr);
+            bind(width, world_height, world, r_->null_srv_2d, c);
+            r_->list->SetPipelineState(across_pso_.Get());
+            r_->list->DrawInstanced(3, 1, 0, 0);
+            across = read(across_);
+            c[4] = 2.f;
+        } else drop(across_);
+    }
     if (hdr && !(window_hdr_pso_ && make(*hdr, width, height, DXGI_FORMAT_R16G16B16A16_FLOAT, false))) hdr = nullptr;
     if (hdr) r_->transition(hdr->res.Get(), hdr->state, D3D12_RESOURCE_STATE_RENDER_TARGET);
     const D3D12_CPU_DESCRIPTOR_HANDLE targets[2]{target, hdr ? r_->rtv_cpu.at(hdr->view) : target};
     r_->list->OMSetRenderTargets(hdr ? 2 : 1, targets, FALSE, nullptr);
     bind(width, height, world, names ? *names : r_->null_srv_2d, c, layers, move ? moved : nullptr, outline ? &outline->depth : nullptr,
-         outline && outline->has_kind ? &outline->kind : nullptr, nullptr, ink.ptr ? &ink : nullptr, nullptr, body);
+         outline && outline->has_kind ? &outline->kind : nullptr, nullptr, ink.ptr ? &ink : nullptr, nullptr, body,
+         across.ptr ? &across : nullptr);
     r_->list->SetPipelineState(hdr ? window_hdr_pso_.Get() : window_pso_.Get());
     r_->list->DrawInstanced(3, 1, 0, 0);
 }
