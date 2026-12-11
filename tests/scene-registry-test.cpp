@@ -160,6 +160,22 @@ int main(int argc,char **argv) {
         CHECK(xi12::game::is_jump_to(uintptr_t(view),hook) && !xi12::game::remove(refused) && refused.installed);   // (still ours)
         UnmapViewOfFile(view);CloseHandle(mapping);VirtualFree(code,0,MEM_RELEASE);
     }
+    {   // Two bytes of code switched between the game's and ours (front/game.cpp), as the character shadows and full detail do
+        using Switch=xi12::game::CodeSwitch;
+        auto *code=static_cast<uint8_t *>(VirtualAlloc(nullptr,4096,MEM_RESERVE|MEM_COMMIT,PAGE_READWRITE));
+        CHECK(code!=nullptr);
+        code[0]=0x0f;code[9]=0x84;
+        Switch s{nullptr,{uintptr_t(code),uintptr_t(code+9)},{0x0f,0x84},{0x90,0xe9}};   // (the module: none, as FFXiMain.dll here)
+        CHECK(!strcmp(s.state("ours","game"),"game") && s.set(false)==Switch::Same);
+        CHECK(s.set(true)==Switch::Switched && code[0]==0x90 && code[9]==0xe9 && !strcmp(s.state("ours","game"),"ours"));
+        CHECK(s.set(true)==Switch::Same);
+        code[9]=0x11;   // another tool's byte: left alone either way
+        CHECK(!strcmp(s.state("ours","game"),"changed") && s.set(false)==Switch::Changed && s.set(true)==Switch::Changed && code[9]==0x11);
+        code[9]=0xe9;
+        CHECK(s.restore()==Switch::Switched && code[0]==0x0f && code[9]==0x84);
+        CHECK(!strcmp(s.state("ours","game"),"unavailable") && s.set(true)==Switch::Same && code[0]==0x0f);   // forgotten
+        VirtualFree(code,0,MEM_RELEASE);
+    }
     {   // The zone's water: an object's level from its flags word, the map from above, its boxes.
         CHECK(scene_view_water_level(0)==0.f && scene_view_water_level(0xFC00003Fu)==0.f);   // (the bits beside the level)
         CHECK(scene_view_water_level((uint32_t(1997)&0xFFFFFu)<<6)==1997.f/256 && scene_view_water_level((uint32_t(-512)&0xFFFFFu)<<6)==-2.f);

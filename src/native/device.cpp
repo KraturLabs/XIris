@@ -5839,36 +5839,21 @@ namespace xi12::native
 				log("native: the game's character shadows cannot be switched (%s)", reason);
 				return;
 			}
-			std::memcpy(legacy_shadow_original_.data(), reinterpret_cast<const void *>(branch), legacy_shadow_original_.size());
-			legacy_shadow_module_ = module;
-			legacy_shadow_branch_ = branch;
+			const auto *code = reinterpret_cast<const uint8_t *>(branch);
+			legacy_shadow_ = {module, {branch, branch + 1}, {code[0], code[1]}, {0x90, 0xe9}};   // (a nop, and the branch's jump always taken)
 			log("native: the game's character shadow branch found (FFXiMain+0x%X)", unsigned(branch - base));
 		}
 
 		void set_legacy_shadows(bool on)
 		{
 			legacy_shadows_asked_ = on;   // asked once; legacy_shadows_state() reads what the bytes now say
-			if (!legacy_shadow_branch_ || GetModuleHandleW(L"FFXiMain.dll") != legacy_shadow_module_)
-				return;
-			const auto *now = reinterpret_cast<const uint8_t *>(legacy_shadow_branch_);
-			const bool patched = std::memcmp(now, legacy_shadow_off_, sizeof legacy_shadow_off_) == 0;
-			const bool original = std::memcmp(now, legacy_shadow_original_.data(), sizeof legacy_shadow_off_) == 0;
-			if (on && patched)
+			switch (legacy_shadow_.set(!on))   // (ours is off)
 			{
-				if (game::write_code(legacy_shadow_branch_, legacy_shadow_original_.data(), sizeof legacy_shadow_off_))
-					log("native: the game's character shadows on");
-				else
-					log("native: the game's character shadows could not be switched on (branch write failed)");
+			case game::CodeSwitch::Switched: log("native: the game's character shadows %s", on ? "on" : "off"); break;
+			case game::CodeSwitch::Failed: log("native: the game's character shadows could not be switched %s (branch write failed)", on ? "on" : "off"); break;
+			case game::CodeSwitch::Changed: log("native: the game's character shadow branch changed since start; left alone"); break;
+			default: break;
 			}
-			else if (!on && original)
-			{
-				if (game::write_code(legacy_shadow_branch_, legacy_shadow_off_, sizeof legacy_shadow_off_))
-					log("native: the game's character shadows off");
-				else
-					log("native: the game's character shadows could not be switched off (branch write failed)");
-			}
-			else if (!patched && !original)
-				log("native: the game's character shadow branch changed since start; left alone");
 		}
 
 		// Full detail in the game's own drawing: its scenery routine loads the far, middle or near mesh slot by squared
@@ -5888,11 +5873,7 @@ namespace xi12::native
 			}
 			const auto *code = reinterpret_cast<const uint8_t *>(select);
 			note_scenery_detail(select);   // later discoveries (the inspection view) read these originals
-			detail_original_[0] = code[28];
-			detail_original_[1] = code[52];
-			detail_near_ = code[57];
-			detail_module_ = module;
-			detail_select_ = select;
+			detail_ = {module, {select + 28, select + 52}, {code[28], code[52]}, {code[57], code[57]}};   // (the far and middle loads read the near slot)
 			log("native: the game's scenery detail choice found (FFXiMain+0x%X)", unsigned(select - uintptr_t(module)));
 		}
 
@@ -5901,57 +5882,25 @@ namespace xi12::native
 			detail_asked_ = on;
 			if (scenery_)
 				scenery_->registry.full_detail = on;
-			if (!detail_select_ || GetModuleHandleW(L"FFXiMain.dll") != detail_module_)
-				return;
-			const auto *code = reinterpret_cast<const uint8_t *>(detail_select_);
-			const bool original = code[28] == detail_original_[0] && code[52] == detail_original_[1];
-			const bool near_only = code[28] == detail_near_ && code[52] == detail_near_;
-			if (on == near_only)
-				return;
-			if (!original && !near_only)
+			switch (detail_.set(on))
 			{
-				log("native: the game's scenery detail choice changed since start; left alone");
-				return;
+			case game::CodeSwitch::Switched: log("native: full detail %s in the game's own drawing", on ? "on" : "off"); break;
+			case game::CodeSwitch::Failed: log("native: full detail could not be switched %s in the game's own drawing (code write failed)", on ? "on" : "off"); break;
+			case game::CodeSwitch::Changed: log("native: the game's scenery detail choice changed since start; left alone"); break;
+			default: break;
 			}
-			const uint8_t far_byte = on ? detail_near_ : detail_original_[0], middle_byte = on ? detail_near_ : detail_original_[1];
-			if (game::write_code(detail_select_ + 28, &far_byte, 1) && game::write_code(detail_select_ + 52, &middle_byte, 1))
-				log("native: full detail %s in the game's own drawing", on ? "on" : "off");
-			else
-				log("native: full detail could not be switched %s in the game's own drawing (code write failed)", on ? "on" : "off");
 		}
 
 		void restore_scenery_detail()
 		{
-			if (detail_select_ && GetModuleHandleW(L"FFXiMain.dll") == detail_module_)
-			{
-				const auto *code = reinterpret_cast<const uint8_t *>(detail_select_);
-				if (code[28] == detail_near_ && code[52] == detail_near_)
-				{
-					if (game::write_code(detail_select_ + 28, &detail_original_[0], 1) && game::write_code(detail_select_ + 52, &detail_original_[1], 1))
-						log("native: the game's scenery detail choice restored");
-					else
-						log("native: the game's scenery detail choice restore failed");
-				}
-			}
-			detail_select_ = 0;
+			if (const auto r = detail_.restore(); r != game::CodeSwitch::Same)
+				log(r == game::CodeSwitch::Switched ? "native: the game's scenery detail choice restored" : "native: the game's scenery detail choice restore failed");
 		}
 
 		void restore_legacy_shadows()
 		{
-			if (!legacy_shadow_branch_ || GetModuleHandleW(L"FFXiMain.dll") != legacy_shadow_module_)
-				return;
-			auto patched = legacy_shadow_original_;
-			std::memcpy(patched.data(), legacy_shadow_off_, sizeof legacy_shadow_off_);
-			if (std::memcmp(reinterpret_cast<const void *>(legacy_shadow_branch_), patched.data(), patched.size()) == 0)
-			{
-				if (!game::write_code(legacy_shadow_branch_, legacy_shadow_original_.data(), sizeof legacy_shadow_off_))
-				{
-					log("native: legacy character shadow branch restore failed");
-					return;
-				}
-				log("native: legacy character shadow branch restored");
-			}
-			legacy_shadow_branch_ = 0;
+			if (const auto r = legacy_shadow_.restore(); r != game::CodeSwitch::Same)
+				log(r == game::CodeSwitch::Switched ? "native: legacy character shadow branch restored" : "native: legacy character shadow branch restore failed");
 		}
 
 		void reset_state()
@@ -6483,37 +6432,16 @@ namespace xi12::native
 		uint64_t stereo_eye_start_ = 0;
 		uint64_t stereo_label_scope_ = 0, vr_ui_unsupported_blends_ = 0;
 		std::unordered_set<uint32_t> vr_ui_blends_logged_;   // (the blends turned away from the panel, logged once each)
-		static constexpr uint8_t legacy_shadow_off_[2]{0x90, 0xe9};
-		std::array<uint8_t, 6> legacy_shadow_original_{};
-		uintptr_t legacy_shadow_branch_ = 0;
-		HMODULE legacy_shadow_module_ = nullptr;
+		game::CodeSwitch legacy_shadow_;   // the game's character-shadow branch (discover_legacy_shadows)
 		bool legacy_shadows_asked_ = true;   // the game's own state until set_legacy_shadows runs
-		uintptr_t detail_select_ = 0;            // the game's scenery detail choice (discover_scenery_detail)
-		HMODULE detail_module_ = nullptr;
-		uint8_t detail_original_[2]{}, detail_near_ = 0;
+		game::CodeSwitch detail_;            // the game's scenery detail choice (discover_scenery_detail)
 		bool detail_asked_ = false;
 		// What the game's detail choice says now: "on" (near slot only, ours), "off" (the game's), "changed" (neither:
 		// another tool) or "unavailable" (not found).
-		const char *scenery_detail_state() const
-		{
-			if (!detail_select_ || GetModuleHandleW(L"FFXiMain.dll") != detail_module_)
-				return "unavailable";
-			const auto *code = reinterpret_cast<const uint8_t *>(detail_select_);
-			if (code[28] == detail_near_ && code[52] == detail_near_)
-				return "on";
-			return code[28] == detail_original_[0] && code[52] == detail_original_[1] ? "off" : "changed";
-		}
+		const char *scenery_detail_state() const { return detail_.state("on", "off"); }
 		// What the game's character-shadow branch says now: "on" (the game's own code), "off" (ours), "changed" (neither,
 		// another tool patched it) or "unavailable" (not found).
-		const char *legacy_shadows_state() const
-		{
-			if (!legacy_shadow_branch_ || GetModuleHandleW(L"FFXiMain.dll") != legacy_shadow_module_)
-				return "unavailable";
-			const auto *now = reinterpret_cast<const uint8_t *>(legacy_shadow_branch_);
-			if (std::memcmp(now, legacy_shadow_off_, sizeof legacy_shadow_off_) == 0)
-				return "off";
-			return std::memcmp(now, legacy_shadow_original_.data(), sizeof legacy_shadow_off_) == 0 ? "on" : "changed";
-		}
+		const char *legacy_shadows_state() const { return legacy_shadow_.state("off", "on"); }
 		bool has4444_ = false;
 		BOOL cursor_ = FALSE;
 		D3DGAMMARAMP gamma_ = {};

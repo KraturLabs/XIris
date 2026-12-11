@@ -131,4 +131,36 @@ namespace xi12::game
 		d.installed = false;   // the trampoline is leaked on purpose: another thread could still be inside it
 		return true;
 	}
+
+	bool CodeSwitch::found() const
+	{
+		return at[0] && GetModuleHandleW(L"FFXiMain.dll") == module;
+	}
+
+	bool CodeSwitch::holds(const uint8_t *bytes) const
+	{
+		return *reinterpret_cast<const uint8_t *>(at[0]) == bytes[0] && *reinterpret_cast<const uint8_t *>(at[1]) == bytes[1];
+	}
+
+	CodeSwitch::Result CodeSwitch::set(bool to_ours)
+	{
+		const uint8_t *want = to_ours ? ours : game;
+		if (!found() || holds(want))
+			return Same;
+		if (!holds(to_ours ? game : ours))
+			return Changed;
+		return write_code(at[0], &want[0], 1) && write_code(at[1], &want[1], 1) ? Switched : Failed;
+	}
+
+	CodeSwitch::Result CodeSwitch::restore()
+	{
+		const Result r = found() && holds(ours) ? set(false) : Same;
+		at[0] = 0;
+		return r;
+	}
+
+	const char *CodeSwitch::state(const char *word_ours, const char *word_game) const
+	{
+		return !found() ? "unavailable" : holds(ours) ? word_ours : holds(game) ? word_game : "changed";
+	}
 }

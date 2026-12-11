@@ -22,4 +22,20 @@ namespace xi12::game
 
 	// Writes len bytes at addr, only the bytes that differ (one byte at a time is atomic for the game thread).
 	bool write_code(uintptr_t addr, const void *bytes, size_t len);
+
+	// Two bytes of the game's code (`at`, one byte each) switched between the game's own and ours. Left alone where they
+	// hold neither (another tool changed them), or once FFXiMain.dll is no longer the module they were found in.
+	struct CodeSwitch
+	{
+		enum Result { Same, Switched, Failed, Changed };
+		HMODULE module = nullptr;
+		uintptr_t at[2] = {};   // none: not found
+		uint8_t game[2] = {}, ours[2] = {};
+		bool found() const;
+		bool holds(const uint8_t *bytes) const;   // (two)
+		Result set(bool to_ours);
+		Result restore();   // the game's own back where ours are, then forgotten
+		// What they hold now: one of the two words given, "changed" or "unavailable".
+		const char *state(const char *word_ours, const char *word_game) const;
+	};
 }
