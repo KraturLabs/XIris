@@ -62,9 +62,8 @@ public:
     void continuous_recent(uint32_t &calls, uint32_t &passed) const { calls = recent_.smoothed + recent_.passed; passed = recent_.passed; }
 
     // The game's own word on the zone's light (a cave's fixed light or the sun and moon, and a weather blend between
-    // them), read now; not `known` where the game's marker was not found (zone_kind_unavailable says why) or between zones.
+    // them), read now; not `known` where the game's marker was not found (the log says why) or between zones.
     ZoneLightKind zone_kind() const { return sets_.zone && active_ == this ? zone_light_kind(*reinterpret_cast<const uint32_t *>(sets_.zone), sets_.number) : ZoneLightKind{}; }
-    const char *zone_kind_unavailable() const { return sets_reason_; }
 
     const ZoneLight *light() const { return fresh_ ? &light_ : nullptr; }
     const PlayerPresence &players() const { return player_; }

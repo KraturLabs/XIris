@@ -90,10 +90,8 @@ public:
     bool light(unsigned pool,uint32_t reference,D3DLIGHT8 &out,uint32_t *source_key=nullptr,DirectX::XMFLOAT2 *fade=nullptr) const;
     // The game's op 0x2e rule: gain x1 nearer than `near`, linear to 0 at `far`, 0 beyond (and at distance 0).
     static float camera_fade(float distance,float near_distance,float far_distance);
-    bool shadow_light(uint32_t requested,uint32_t &key,uint64_t &generation,D3DLIGHT8 &out) const;
     void disable(uint32_t key,bool disabled);
     void dump(FILE *file) const;
-    const std::unordered_map<uintptr_t,LampSource> &sources() const { return sources_; }
     static bool make_light(const LampSource &source,float rgb_scale,D3DLIGHT8 &out);
     // Bodies: the game copies up to four floor lights into an actor's light slots 1..4 (its actor-light copier,
     // after a floor probe). This observer records each copied light's lamp key, in slot order. Identity only; it

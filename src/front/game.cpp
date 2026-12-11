@@ -24,12 +24,6 @@ namespace xi12::game
 		return false;
 	}
 
-	bool ffximain_text(uintptr_t &start, size_t &size)
-	{
-		const HMODULE mod = GetModuleHandleA("FFXiMain.dll");
-		return mod && text_section(mod, start, size);
-	}
-
 	static std::vector<int> parse(const char *s)
 	{
 		std::vector<int> out;
