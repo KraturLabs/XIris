@@ -221,6 +221,10 @@ namespace xi12::native
 		bool resize(UINT w, UINT h);
 		// HDR output (screen_hdr.hpp): the swap chain in HDR10 (true) or 8-bit SDR as before. set_hdr switches it once our
 		// queue is idle (frame generation's presenter stopped first by the caller); false: not switched (SDR kept, logged).
+		// The headset's own pacing (native.vr_ahead, set by the device before each Present while the headset is on): the
+		// whole allocator ring, and the CPU at most one frame ahead of the card, counted in frames. False: 4 allocators and
+		// the throttle by submissions, as flat play (in the headset that kept the CPU less than a frame ahead).
+		bool headset_ahead = false;
 		bool hdr = false;
 		float hdr_white = 203.f;   // paper white in nits: where the game's white goes on the screen
 		float hdr_peak = 1000.f;   // the brightest the world's light goes, in nits (the screen's)
@@ -289,7 +293,11 @@ namespace xi12::native
 		HANDLE event_ = nullptr;
 		uint64_t fence_value = 0;
 		unsigned handoffs_ = 0, handoffs_last_ = 0;   // hand-off submissions this frame and the last (the throttle)
-		static constexpr int kAllocators = 4;
+		uint64_t frame_fence_ = 0;   // the fence value the last frame ended at (headset_ahead's throttle)
+		// The allocator ring: each list waits for the one that used its slot. Flat play uses 4 slots (2 lists a frame);
+		// the headset with headset_ahead all 16 (6 to 7 lists a frame: with 4, each frame's 4th list waited for the last
+		// frame's end). Each slot keeps its own fence, so the size may change between lists.
+		static constexpr int kAllocators = 16, kFlatAllocators = 4;
 		ID3D12CommandAllocator *alloc_[kAllocators] = {};
 		ID3D12CommandAllocator *eye_alloc_[kAllocators] = {};
 		ID3D12GraphicsCommandList *eye_list_ = nullptr;

@@ -522,7 +522,7 @@ namespace xi12::native
 	{
 		if (open_)
 			return;
-		alloc_index_ = (alloc_index_ + 1) % kAllocators;
+		alloc_index_ = (alloc_index_ + 1) % (headset_ahead ? kAllocators : kFlatAllocators);
 		wait(alloc_fence_[alloc_index_]);
 		alloc_[alloc_index_]->Reset();
 		list->Reset(alloc_[alloc_index_], nullptr);
@@ -1135,7 +1135,10 @@ namespace xi12::native
 		const uint64_t extra = handoffs_ + handoffs_last_;
 		handoffs_last_ = handoffs_;
 		handoffs_ = 0;
-		wait(LookLink::throttle(fence_value, extra), false, g_hitch.throttle);
+		// The headset (headset_ahead): the frame before this one done, so one frame ahead at most, however many lists.
+		const uint64_t last_frame = frame_fence_;
+		frame_fence_ = fence_value;
+		wait(headset_ahead ? last_frame : LookLink::throttle(fence_value, extra), false, g_hitch.throttle);
 	}
 
 	bool Renderer::resize(UINT w, UINT h)
