@@ -33,7 +33,9 @@ local function poll()
     if waiting then
         local f = io.open(RESULT, 'r')
         if not f then
-            if t - waiting.since > 3 then say('this game is not running XIris.'); waiting = nil end
+            -- 3 s and 20 looks without an answer: one long frame (a zone's load) is no silence of the renderer's
+            waiting.looks = waiting.looks + 1
+            if t - waiting.since > 3 and waiting.looks > 20 then say('this game is not running XIris.'); waiting = nil end
             return
         end
         local answer = f:read('*l')
@@ -48,7 +50,7 @@ local function poll()
     if not f then return end
     f:write(line)
     f:close()
-    waiting = { line = line, since = t }
+    waiting = { line = line, since = t, looks = 0 }
 end
 -- The character logged in, looked for twice a second.
 local function follow_character()

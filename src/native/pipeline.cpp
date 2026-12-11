@@ -752,9 +752,7 @@ cbuffer VSCommon : register(b3) {
 			s << " return cur.a;\n}\n";
 		}
 		if (lamp_surface)
-			s << "uint oct16(float3 n) {\n n /= abs(n.x) + abs(n.y) + abs(n.z);\n"
-				 " const float2 e = n.z >= 0 ? n.xy : (1 - abs(n.yx)) * float2(n.x >= 0 ? 1 : -1, n.y >= 0 ? 1 : -1);\n"
-				 " const int2 q = int2(round(clamp(e, -1, 1) * 32767));\n return (uint(q.x) & 0xFFFF) | (uint(q.y) << 16);\n}\n";
+			s << XI12_HLSL_OCT16;
 		s << "struct SunOut { float4 colour : SV_Target0; float4 term : SV_Target1; float depth : SV_Target2;"
 		  << (lamp_surface ? " uint2 lamps : SV_Target3;" : "") << " };\n"
 			 "SunOut ps_main(VSOut i) {\n";
@@ -947,8 +945,7 @@ cbuffer VSCommon : register(b3) {
 
 	ID3D12PipelineState *Pipeline::get(const DrawKey &k, const VertexDecl &decl, ShaderObj *vs, ShaderObj *ps)
 	{
-		const uint64_t h = fnv1a(&k, sizeof(k));
-		auto it = psos_.find(h);
+		auto it = psos_.find(k);
 		if (it != psos_.end())
 			return it->second;
 
@@ -958,7 +955,7 @@ cbuffer VSCommon : register(b3) {
 			k.stereo ? "ps_6_1" : "ps_5_0", k.stereo ? L"ps_6_1" : nullptr);
 		if (!vsb || !psb)
 		{
-			psos_[h] = nullptr;
+			psos_[k] = nullptr;
 			return nullptr;
 		}
 		std::vector<D3D12_INPUT_ELEMENT_DESC> il;
@@ -1075,7 +1072,7 @@ cbuffer VSCommon : register(b3) {
 			if (logged++ < 20)
 				log("native: PSO failed 0x%08X (rtv %d dsv %d, %zu inputs, vs %s, ps %s, stereo %u)", hr, k.rtv, k.dsv, il.size(), vs ? "translated" : "ff", ps ? "translated" : "ff", k.stereo);
 		}
-		psos_[h] = pso;
+		psos_[k] = pso;
 		return pso;
 	}
 }

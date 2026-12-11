@@ -17,7 +17,7 @@ character, as a click in the panel is, and reaches only the game it is typed in:
 
 | Command | Setting |
 | --- | --- |
-| `/xiris off`, `/xiris on` (or `/xiris graphics off`, `on`) | XIris Graphics. Off shows the game's own picture: everything XIris adds waits, except V-Sync, HDR, Max FPS and Maximum LOD |
+| `/xiris off`, `/xiris on` (or `/xiris graphics off`, `on`) | XIris Graphics. Off shows the game's own picture: everything XIris adds waits, except V-Sync, HDR, Max FPS, Background FPS, Cutscene Speed and Maximum LOD |
 | `/xiris preset off`, `low`, `medium`, `high`, `ultra` | Quality Preset. `off` sets Lighting to Off (the game's own lighting); the preset picked before stays under it |
 | `/xiris pt off`, `/xiris pt on` | Lighting: `on` picks Path Tracing, `off` goes back to Ray Tracing. Where path tracing cannot run, the panel's top says what it needs |
 | `/xiris cel off`, `/xiris cel on` | Cel Shading |
@@ -37,7 +37,7 @@ Windower's `addons\xiris\data`) come over by themselves the first time the new a
 **Lighting**, at the top of the panel, picks the lighting XIris draws: **Off (Game's Lighting)**, **Shadow Maps** (sun and
 moon shadows, on any graphics card), **Ray Tracing** (traced shadows, global illumination, lamps, and AO) or **Path
 Tracing** (every light traced at every pixel, the most demanding). XIris starts at Off: the game's own lighting, with
-XIris's sharper picture and frame rates. Each setting keeps one value in every mode, so switching changes no value; a
+XIris's sharper picture and frame rates. Each setting keeps one value in every mode, so switching changes no value (but Path Tracing turns Upscaling Off into Quality); a
 setting the chosen mode cannot use is hidden while it runs. On a graphics card without ray tracing, Ray Tracing and Path
 Tracing are greyed and Shadow Maps run in their place; the choice is kept for a card that can.
 
@@ -103,7 +103,7 @@ instead with FSR, on Radeon RX 9000 cards and newer under Windows 11; elsewhere 
 not yet been tested on such a card.
 If it is switched on but cannot run, the row under it names what is missing.
 
-If ray-traced lighting and upscaling stop, the panel says so. They start again by themselves within a minute, or at once with
+If ray-traced lighting and upscaling stop, the panel says so. They start again by themselves within a minute (three times at most), or at once with
 the button.
 
 ## The settings file

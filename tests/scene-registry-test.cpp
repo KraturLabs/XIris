@@ -19,6 +19,7 @@
 #include "vr_cursor_discovery.hpp"
 #include "lamps.hpp"
 #include "memory_reader.hpp"
+#include "game.hpp"
 #include "material_maps.hpp"
 #include "xi.hpp"
 #include <cstdio>
@@ -44,6 +45,10 @@ HitchScope::~HitchScope() {}
 using namespace xi12::native;
 #define CHECK(x) do { if (!(x)) { printf("FAIL line %u: %s\n",__LINE__,#x); exit(1); } ++checks; } while(0)
 unsigned checks=0;
+// The detour test's function (x+1) and its hook, which calls the moved bytes and adds 100.
+using Plus=int(__cdecl *)(int);
+Plus plus_original=nullptr;
+int __cdecl plus_hook(int x) { return plus_original(x)+100; }
 // Every `new` of this program is counted: what runs for each character each frame must take nothing from the heap.
 unsigned allocations=0;
 void *operator new(size_t size) { ++allocations; if (void *p=malloc(size?size:1)) return p; throw std::bad_alloc(); }
@@ -116,6 +121,60 @@ int main(int argc,char **argv) {
         }
         VirtualFree(block,0,MEM_RELEASE);
         { MemoryReader reader;reader.asked=&asked;asked=0;CHECK(!reader(at(3)+8,48) && asked==1); }   // memory the game has freed
+    }
+    {   // The game's detours (front/game.cpp): the first bytes move into a trampoline that runs them and jumps back,
+        // the hook is called in their place, removal puts them back. One that cannot be written leaves nothing behind.
+        auto *code=static_cast<uint8_t *>(VirtualAlloc(nullptr,4096,MEM_RESERVE|MEM_COMMIT,PAGE_EXECUTE_READWRITE));
+        CHECK(code!=nullptr);
+        const uint8_t plus_one[]{0x90,0x90,0x90,0x90,0x90,0x90,0x8B,0x44,0x24,0x04,0x83,0xC0,0x01,0xC3};   // (nops) return x+1
+        memcpy(code,plus_one,sizeof plus_one);
+        const auto plus=reinterpret_cast<Plus>(code);
+        void *hook=reinterpret_cast<void *>(&plus_hook);
+        xi12::game::Detour d;
+        CHECK(xi12::game::install(d,uintptr_t(code),hook) && d.installed && xi12::game::is_jump_to(uintptr_t(code),hook));
+        plus_original=reinterpret_cast<Plus>(d.trampoline);
+        CHECK(plus(1)==102);
+        CHECK(xi12::game::remove(d) && !d.installed && !memcmp(code,plus_one,sizeof plus_one) && plus(1)==2);
+        CHECK(xi12::game::install(d,uintptr_t(code),hook) && plus(1)==102);
+        const uint8_t other[5]{0xE9,0,0,0,0};   // another tool's jump on top of ours: ours stays, as a pass-through
+        uint8_t ours[5];memcpy(ours,code,5);memcpy(code,other,5);
+        CHECK(!xi12::game::remove(d) && d.installed);
+        memcpy(code,ours,5);
+        CHECK(xi12::game::remove(d) && plus(1)==2);
+        CHECK(xi12::game::install(d,uintptr_t(code),hook,6) && code[5]==0x90 && plus(1)==102);   // six bytes moved: a jump, a nop
+        CHECK(xi12::game::remove(d) && !memcmp(code,plus_one,sizeof plus_one) && plus(1)==2);
+        CHECK(!xi12::game::install(d,0,hook) && !xi12::game::install(d,uintptr_t(code),hook,4) && !d.installed);   // (none found; too few)
+        // Code that cannot be made writable (a read-only view: VirtualProtect refuses it)
+        const HANDLE mapping=CreateFileMappingW(INVALID_HANDLE_VALUE,nullptr,PAGE_READWRITE,0,4096,nullptr);
+        CHECK(mapping!=nullptr);
+        if(auto *writer=static_cast<uint8_t *>(MapViewOfFile(mapping,FILE_MAP_WRITE,0,0,0))) { memcpy(writer,plus_one,sizeof plus_one);UnmapViewOfFile(writer); }
+        auto *view=static_cast<const uint8_t *>(MapViewOfFile(mapping,FILE_MAP_READ,0,0,0));
+        CHECK(view!=nullptr && !memcmp(view,plus_one,sizeof plus_one));
+        xi12::game::Detour refused;
+        CHECK(!xi12::game::install(refused,uintptr_t(view),hook) && !refused.installed && !refused.target && !refused.trampoline);
+        CHECK(!memcmp(view,plus_one,sizeof plus_one));
+        if(auto *writer=static_cast<uint8_t *>(MapViewOfFile(mapping,FILE_MAP_WRITE,0,0,0))) {   // ours there, but no longer writable
+            const auto rel=int32_t(uintptr_t(hook)-(uintptr_t(view)+5));writer[0]=0xE9;memcpy(writer+1,&rel,4);UnmapViewOfFile(writer);
+        }
+        refused.target=uintptr_t(view);refused.hook=hook;refused.installed=true;
+        CHECK(xi12::game::is_jump_to(uintptr_t(view),hook) && !xi12::game::remove(refused) && refused.installed);   // (still ours)
+        UnmapViewOfFile(view);CloseHandle(mapping);VirtualFree(code,0,MEM_RELEASE);
+    }
+    {   // Two bytes of code switched between the game's and ours (front/game.cpp), as the character shadows and full detail do
+        using Switch=xi12::game::CodeSwitch;
+        auto *code=static_cast<uint8_t *>(VirtualAlloc(nullptr,4096,MEM_RESERVE|MEM_COMMIT,PAGE_READWRITE));
+        CHECK(code!=nullptr);
+        code[0]=0x0f;code[9]=0x84;
+        Switch s{nullptr,{uintptr_t(code),uintptr_t(code+9)},{0x0f,0x84},{0x90,0xe9}};   // (the module: none, as FFXiMain.dll here)
+        CHECK(!strcmp(s.state("ours","game"),"game") && s.set(false)==Switch::Same);
+        CHECK(s.set(true)==Switch::Switched && code[0]==0x90 && code[9]==0xe9 && !strcmp(s.state("ours","game"),"ours"));
+        CHECK(s.set(true)==Switch::Same);
+        code[9]=0x11;   // another tool's byte: left alone either way
+        CHECK(!strcmp(s.state("ours","game"),"changed") && s.set(false)==Switch::Changed && s.set(true)==Switch::Changed && code[9]==0x11);
+        code[9]=0xe9;
+        CHECK(s.restore()==Switch::Switched && code[0]==0x0f && code[9]==0x84);
+        CHECK(!strcmp(s.state("ours","game"),"unavailable") && s.set(true)==Switch::Same && code[0]==0x0f);   // forgotten
+        VirtualFree(code,0,MEM_RELEASE);
     }
     {   // The zone's water: an object's level from its flags word, the map from above, its boxes.
         CHECK(scene_view_water_level(0)==0.f && scene_view_water_level(0xFC00003Fu)==0.f);   // (the bits beside the level)
@@ -220,7 +279,7 @@ int main(int argc,char **argv) {
         CHECK(lamp_glass_surfaces({hood,glass,far_glass},{{0,0,0},{5,0,0}})==6);   // each lamp its own glass
         CHECK(lamp_glass_surfaces({},{{0,0,0}})==0);
     }
-    // A dark copy's glass (lamps_models): found around a lamp of ours as around the game's flame; found again when they change.
+    // A dark copy's glass (lit with lamps as our own lights): found around a lamp of ours as around the game's flame; found again when they change.
     {
         const auto lamps=std::make_unique<LampRegistry>(); const auto registry=std::make_unique<SceneRegistry>();   // (too big for the stack)
         SceneRegistry &r=*registry; r.lamps=lamps.get(); r.lamp_glass_on=true;

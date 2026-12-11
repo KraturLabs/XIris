@@ -7,7 +7,6 @@ LookPasses look_passes_;
 bool look_hooks_tried_=false, look_copy_ready_=false, look_names_ready_=false;
 const char *look_off_reason_=nullptr;           // why the choices are not in use (VR, a missing contract)
 const char *look_unavailable_=nullptr;          // why the cut could not be installed
-std::string look_report_;                       // the status last published (only republished when it changes)
 std::string look_state_;                        // what took effect, as key=value lines (the options window's)
 uint64_t look_live_since_=0;                    // the frame a live control last changed (logged once it settles)
 LONGLONG sun_run_last_=0;                       // the sped-up day: its last frame (QueryPerformanceCounter; 0: not running) ...
@@ -412,9 +411,8 @@ void look_frame_end() {
         }
         // A switch is logged at once; a live control being dragged (the sun's strength, a lamp's reach) once it
         // settles (look_live_since_ below), so a drag does not write a line a frame.
-        if (!look_same_picture(look_,before) || look_.sun!=before.sun || (look_.sun && (look_.sun_cutouts!=before.sun_cutouts ||
-            look_.sun_characters!=before.sun_characters || look_.sun_turned!=before.sun_turned || look_.sun_own!=before.sun_own ||
-            look_.sun_rock!=before.sun_rock || look_.sun_bounce!=before.sun_bounce || look_.sun_soft!=before.sun_soft || look_.lamps_own!=before.lamps_own)) || look_.sun_smooth!=before.sun_smooth || look_.eyes!=before.eyes || look_.vsync!=before.vsync || look_.hdr!=before.hdr ||
+        if (!look_same_picture(look_,before) || look_.sun!=before.sun || (look_.sun && (look_.sun_own!=before.sun_own ||
+            look_.sun_rock!=before.sun_rock || look_.sun_bounce!=before.sun_bounce || look_.sun_soft!=before.sun_soft || look_.lamps_own!=before.lamps_own)) || look_.sun_smooth!=before.sun_smooth || look_.vsync!=before.vsync || look_.hdr!=before.hdr ||
             look_.game_shadows!=before.game_shadows || look_.detail!=before.detail || look_.dlss!=before.dlss || look_.vr_dlss!=before.vr_dlss || look_.view!=before.view)
             { log("native: look: %s",look_describe(look_).c_str()); look_live_since_=0; }
         else if (!(look_==before)) look_live_since_=r_.frame;
@@ -472,16 +470,15 @@ void look_frame_end() {
     {
         long sun=look::PartOff; unsigned code=0,casters=0,assets=0;
         r_.look_link.sun_status(sun,code,casters,assets);
-        const bool ours=want.look && want.sun && want.sun_characters && sun==look::PartReady;
+        const bool ours=want.look && want.sun && sun==look::PartReady;
         const bool game=look_.game_shadows && !ours;
         if (game!=legacy_shadows_asked_) set_legacy_shadows(game);
     }
-    if (!look_same_picture(want,look_used_) || want.sun!=look_used_.sun || want.sun_cutouts!=look_used_.sun_cutouts ||
-        want.sun_characters!=look_used_.sun_characters || want.sun_turned!=look_used_.sun_turned || want.sun_own!=look_used_.sun_own ||
-        want.sun_rock!=look_used_.sun_rock || want.detail!=look_used_.detail || want.sun_bounce!=look_used_.sun_bounce || want.eyes!=look_used_.eyes || want.sun_soft!=look_used_.sun_soft) {
+    if (!look_same_picture(want,look_used_) || want.sun!=look_used_.sun || want.sun_own!=look_used_.sun_own ||
+        want.sun_rock!=look_used_.sun_rock || want.detail!=look_used_.detail || want.sun_bounce!=look_used_.sun_bounce || want.sun_soft!=look_used_.sun_soft) {
         screen_visibility_log("at a look change");   // the phase before it, for on/off comparisons
-        log("native: look: in use from frame %llu: look %u world %u resize %u names %u motion %u jitter %u mipbias %u helper %u dlss %u sun %u detail %u cutouts %u characters %u turned %u own %u rock %u bounce %u eyes %u soft %u: %s%s%s",static_cast<unsigned long long>(r_.frame),
-            want.look,want.world,want.resize,want.names_after,want.motion,want.jitter,want.mip_bias,want.helper,want.dlss,want.sun,want.detail,want.sun_cutouts,want.sun_characters,want.sun_turned,want.sun_own,want.sun_rock,want.sun_bounce,want.eyes,want.sun_soft,want.look ? look_describe(want).c_str() : "the game's picture",
+        log("native: look: in use from frame %llu: look %u world %u resize %u names %u motion %u jitter %u mipbias %u helper %u dlss %u sun %u detail %u own %u rock %u bounce %u soft %u: %s%s%s",static_cast<unsigned long long>(r_.frame),
+            want.look,want.world,want.resize,want.names_after,want.motion,want.jitter,want.mip_bias,want.helper,want.dlss,want.sun,want.detail,want.sun_own,want.sun_rock,want.sun_bounce,want.sun_soft,want.look ? look_describe(want).c_str() : "the game's picture",
             look_off_reason_ ? "; not available: " : "",look_off_reason_ ? look_off_reason_ : "");
     }
     // the smooth sun and moon, handed to the zone environment once per change of what the frame wants; its hook
@@ -568,29 +565,6 @@ void look_frame_end() {
     if (vr) { shift.jitter=JitterOff; shift.mip_bias=0; }   // (the flat window is not DLSS's picture in VR)
     look_shift_frame(shift,dlss_output);
     if (vr) eyes_shift_frame(want);   // the eyes' own (look_eyes.inl)
-    // What is on screen, for /look status and the add-on's label (published only when it changes).
-    char report[768];
-    if (!want.look)
-        snprintf(report,sizeof report,"On screen: the game's picture%s%s%s.",look_off_reason_?" (":"",look_off_reason_?look_off_reason_:"",look_off_reason_?")":"");
-    else if (!world_picture_ || !world_depth_)
-        snprintf(report,sizeof report,"On screen: XIris, waiting for the first frames of the world.");
-    else snprintf(report,sizeof report,"On screen: XIris, world picture %ux%u (the game's setting %ux%u) in a %ux%u window, %s copy, names %s.%s%s%s",
-        world_picture_->real_width(),world_picture_->real_height(),world_picture_->width,world_picture_->height,
-        backbuffer_->width(),backbuffer_->height(),want.resize?"our sharp":"the game's",want.names_after?"after the copy":"in the world picture",
-        look_fallback_?" Size back at the game's: ":"",look_fallback_?look_fallback_:"",
-        look_.names_after && !want.names_after?(names_failed_?" Names stay in the world picture (names layer unavailable).":" Names stay in the world picture (name pass not available).") : "");
-    if (want.look && world_picture_ && world_depth_) {
-        const size_t used=strlen(report);
-        snprintf(report+used,sizeof report-used," Motion: %s.",want.motion ? motion_state_ : "off");
-        if (shift.jitter) {   // what is applied (the shift DLSS brings waits until DLSS runs)
-            const size_t at=strlen(report);
-            if (shift.jitter==JitterBig) snprintf(report+at,sizeof report-at," Camera shift: the big test shift.");
-            else snprintf(report+at,sizeof report-at," Camera shift: on, %u steps.",jitter_phases_);
-        } else if (want.jitter) { const size_t at=strlen(report); snprintf(report+at,sizeof report-at," Camera shift: off until the upscaler runs."); }
-        if (shift.mip_bias) { const size_t at=strlen(report); snprintf(report+at,sizeof report-at," Texture sharpness: mip bias %.2f.",mip_bias_now_); }
-        if (want.helper) { const size_t at=strlen(report); snprintf(report+at,sizeof report-at,"%s",helper_report().c_str()); }
-    }
-    if (look_report_!=report) { look_report_=report; look_settings_report(look_report_); }
     if (r_.frame%8==0) {   // what took effect, for the options window (a few times a second is plenty)
         shown_rate();
         const std::string state=look_values_state(want);
