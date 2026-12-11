@@ -7,6 +7,7 @@ struct MotionCamera { uint64_t frame=UINT64_MAX; D3DMATRIX view{}, projection{};
 MotionCamera motion_now_, motion_before_;      // this frame's main camera and the one before (zone-light frame entry)
 bool motion_recording_=false;                  // our main view is drawing a body into the world picture
 bool motion_tried_=false, motion_broken_=false;
+bool motion_in_place_=false;                   // as last logged: drawn into the helper's shared pair, not pictures of our own
 const char *motion_fresh_=nullptr;             // the next motion picture starts fresh, and why (settings, size, Reset)
 char motion_jump_[160]{};                      // the camera's jump, when that is why
 const char *motion_state_="off";               // what the motion picture is doing, for the report
@@ -89,7 +90,19 @@ void motion_frame() {
     }
     const UINT w=world_picture_->real_width(), h=world_picture_->real_height();
     bool made=false;
-    if (!motion_.size(w,h,made)) { motion_state_="not made: its pictures could not be made"; motion_sink_.draws.clear(); return; }
+    // Motion and depth are drawn straight into the helper's shared pair once it has pictures open at this size (its last
+    // job, and frame generation's evaluate, are behind our queue by then: the hand-off's wait, framegen_between_wait);
+    // until then, and without the helper, into pictures of our own. Every pixel is drawn each frame, so a change of
+    // pictures carries nothing over.
+    const bool shared=r_.look_link.opened(helper_tex_.generation) && helper_size_[0]==w && helper_size_[1]==h;
+    if (!motion_.size(w,h,made,shared ? helper_tex_.motion.Get() : nullptr,shared ? helper_tex_.depth.Get() : nullptr)) {
+        motion_state_="not made: its pictures could not be made"; motion_sink_.draws.clear(); return;
+    }
+    if (motion_.in_place()!=motion_in_place_) {
+        motion_in_place_=!motion_in_place_;
+        log("native: motion: drawn into %s from frame %llu",motion_in_place_ ? "the helper's shared pictures" : "pictures of our own",
+            static_cast<unsigned long long>(r_.frame));
+    }
     // Start fresh: no usable last frame, or a cut. A cut is a jump: a step far beyond the camera's step the frame before
     // (a continuous fast turn, pan or zoom is not one: the previous camera is kept, so its vectors are right).
     double now[16],before[16],from_now[16],from_before[16],relative[16];
