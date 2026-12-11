@@ -50,8 +50,8 @@
 // asks for them; look_maps.hpp): t0 describes the helper's sun maps, drawn this job from the same casters, and each test
 // below that would send a ray toward the light asks the maps at the ray's start instead (map_shadow): blocked where the
 // nearer half of the texels around it hold a caster between it and the light. Everything else is as above, but for
-// what the maps cannot tell: a plant's own cards shade it whole (no self_pass), and a face turned from the light looks
-// past its own rock by a fixed step rather than ray by ray. Lamps, contact shading and bounce light keep their rays.
+// what the maps cannot tell: a face turned from the light looks past its own rock by a fixed step rather than ray by
+// ray. Lamps, contact shading and bounce light keep their rays.
 #ifdef SHADOW_MAPS
 ByteAddressBuffer maps : register(t0);   // LookMaps::Info: the cascades, the first one's view among images[], their rows
 #define RayDesc MapRay
@@ -102,7 +102,6 @@ cbuffer job : register(b0) {
     float4 gate;             // x: the turned faces' rule, its gate in units (0 off; 0.25 to 20); y: soft edges (with our
                              // own light, in the picture): the nearest blocker for look_soft.hlsl's filter; its value
                              // 2 tan(half the light's size), 0 off
-    float self_pass;         // how much of a plant's shadow on its own cards is left out: 0 none (as it was), 1 all
     float edge;              // lens-edge lighting (VR; edge_block()): its angle's tangent squared; 0 off
     float streaks;           // screen streaks from the sun (`shafts`; flat play): 0 none, else gathered
     float halos;             // halos round lamps and torches (`shafts`): their strength, 0 none
@@ -184,38 +183,6 @@ bool card_at(int2 px, float w, out float3 at, out float3 plane) {
     at = point_at(px, exact);
     plane = normalize(mul(float4(unoct(s.y), 0), inverse_view).xyz);
     return true;
-}
-// The plant (tree, bush, fence: one placement of a cut-out shape) a cut-out's own pixel belongs to, as its place among
-// the structure's instances; `no_plant`: none found. It is the cut-out card the view ray crosses nearest the pixel's
-// exact point `at`, see-through there or not: a short ray along the view ray, from just before the point to just behind
-// it. (The picture and the structure hold the same pose of a swaying plant: PICTURE_RAYS.)
-// With `self_pass` a plant's own cards do not shade it (blocked() and nearest()'s `own`): thin sprays one behind the
-// other under a low light put half a bush in its own sharp shade, and a moving camera then sees lit and black sprays
-// change places at every pixel (Sauromugue's shrubs). The plant
-// still casts on everything else, and everything else still shades it.
-static const uint no_plant = 0xFFFFFFFF;
-uint plant_at(float3 at, float w) {
-#ifdef SHADOW_MAPS
-    return no_plant;
-#else
-    const float3 along = normalize(at - inverse_view[3].xyz);
-    const float reach = 0.03 + 2e-5 * w;
-    RayDesc ray;
-    ray.Origin = at - along * reach;
-    ray.Direction = along;
-    ray.TMin = 0;
-    ray.TMax = 2 * reach;
-    RayQuery<RAY_FLAG_CULL_OPAQUE | RAY_FLAG_SKIP_PROCEDURAL_PRIMITIVES> q;
-    q.TraceRayInline(scene, RAY_FLAG_NONE, PICTURE_RAYS, ray);
-    uint found = no_plant;
-    float off = reach;
-    while (q.Proceed())   // (nothing is committed: every card in the stretch is looked at)
-        if (q.CandidateType() == CANDIDATE_NON_OPAQUE_TRIANGLE && abs(q.CandidateTriangleRayT() - reach) <= off) {
-            off = abs(q.CandidateTriangleRayT() - reach);
-            found = q.CandidateInstanceIndex();
-        }
-    return found;
-#endif
 }
 // A per-pixel number in [0, 1): a fading cut-out casts where its fade is above it. A new pattern for each shift of the
 // world draws: while DLSS shifts them, every frame, so DLSS averages the dither into a soft fade instead of keeping a
@@ -345,9 +312,9 @@ float map_shadow(float3 p, float footprint, out float distance, bool leaf = fals
     }
     return 0;
 }
-// The ray tests below, asked of the maps from the ray's start (TMin along it, past bodies within `body_gap`); `own`,
-// the candidates and the bodies' rays are the rays' alone.
-float blocked(RayDesc ray, float footprint, uint2 px, inout uint candidates, inout uint body_rays, float body_gap = 0, uint own = no_plant,
+// The ray tests below, asked of the maps from the ray's start (TMin along it, past bodies within `body_gap`); the
+// candidates and the bodies' rays are the rays' alone.
+float blocked(RayDesc ray, float footprint, uint2 px, inout uint candidates, inout uint body_rays, float body_gap = 0,
               uint skip_body = 0xFFFFFFFF) {
     float distance;
     return map_shadow(ray.Origin + ray.Direction * max(ray.TMin, body_gap), footprint, distance);
@@ -360,7 +327,7 @@ float beyond(RayDesc ray, float footprint, uint2 px, inout uint candidates, inou
     return map_shadow(ray.Origin + ray.Direction * (ray.TMin + 0.5), footprint, distance, false, map_spread());
 }
 float nearest(RayDesc ray, float footprint, uint2 px, inout uint candidates, inout uint body_rays, out float distance, float body_gap = 0,
-             uint own = no_plant, bool cutouts = true, uint skip_body = 0xFFFFFFFF) {
+             bool cutouts = true, uint skip_body = 0xFFFFFFFF) {
     return map_shadow(ray.Origin + ray.Direction * max(ray.TMin, body_gap), footprint, distance, false, map_spread());
 }
 #else
@@ -368,14 +335,13 @@ float nearest(RayDesc ray, float footprint, uint2 px, inout uint candidates, ino
 // (`footprint`: the receiving pixel's width across the light, which picks the caster's texture level), then, where the
 // scenery let the light through, the bodies.
 // `body_gap`: bodies nearer than this are passed (a lamp's or our own sun's ray from a character's own pixel: its own limb).
-// `own`: the plant whose cards are passed (a cut-out's own pixel with self_pass: plant_at()). `skip_body`: the body that
-// lets the ray through (a lamp's own: look_lamps.hlsli's lamp_own_body; every body then a candidate, by body_blocks).
+// `skip_body`: the body that lets the ray through (a lamp's own: look_lamps.hlsli's lamp_own_body; every body then a candidate, by body_blocks).
 // Body `g` blocks: not the one passed, and solid or kept by its fade against `fade`.
 bool body_blocks(uint g, float fade, uint skip_body) {
     const uint f = fades.Load(g * 4);
     return g != skip_body && (f >= 255 || f > fade);
 }
-bool blocked(RayDesc ray, float footprint, uint2 px, inout uint candidates, inout uint body_rays, float body_gap = 0, uint own = no_plant,
+bool blocked(RayDesc ray, float footprint, uint2 px, inout uint candidates, inout uint body_rays, float body_gap = 0,
              uint skip_body = 0xFFFFFFFF) {
     const float fade = dither(px, jitter.xy) * 255;
     bool hit = false;
@@ -386,7 +352,7 @@ bool blocked(RayDesc ray, float footprint, uint2 px, inout uint candidates, inou
         while (q.Proceed())
             if (q.CandidateType() == CANDIDATE_NON_OPAQUE_TRIANGLE) {
                 ++candidates;
-                if (q.CandidateInstanceIndex() != own && q.CandidateInstanceContributionToHitGroupIndex() > fade &&
+                if (q.CandidateInstanceContributionToHitGroupIndex() > fade &&
                     casts(q.CandidateInstanceID(), q.CandidateGeometryIndex(), q.CandidatePrimitiveIndex(),
                           q.CandidateTriangleBarycentrics(), footprint * length(q.CandidateObjectRayDirection())))
                     q.CommitNonOpaqueTriangleHit();
@@ -455,10 +421,10 @@ bool beyond(RayDesc ray, float footprint, uint2 px, inout uint candidates, inout
 }
 // The same ray to its NEAREST blocker (soft edges): the scenery's closest hit by the same cut-out and fade rules, then a
 // body nearer than that. `distance`: how far it is.
-// `body_gap`, `own`: as blocked()'s. `cutouts`: false, solid scenery only (contact shading: a blade or leaf is a card read
+// `body_gap`: as blocked()'s. `cutouts`: false, solid scenery only (contact shading: a blade or leaf is a card read
 // at a texture level that changes with distance and sways, so its hits came and went as the camera moved: flicker).
 bool nearest(RayDesc ray, float footprint, uint2 px, inout uint candidates, inout uint body_rays, out float distance, float body_gap = 0,
-             uint own = no_plant, bool cutouts = true, uint skip_body = 0xFFFFFFFF) {
+             bool cutouts = true, uint skip_body = 0xFFFFFFFF) {
     const float fade = dither(px, jitter.xy) * 255;
     bool hit = false;
     distance = 0;
@@ -468,7 +434,7 @@ bool nearest(RayDesc ray, float footprint, uint2 px, inout uint candidates, inou
         while (q.Proceed())
             if (q.CandidateType() == CANDIDATE_NON_OPAQUE_TRIANGLE) {
                 ++candidates;
-                if (q.CandidateInstanceIndex() != own && q.CandidateInstanceContributionToHitGroupIndex() > fade &&
+                if (q.CandidateInstanceContributionToHitGroupIndex() > fade &&
                     casts(q.CandidateInstanceID(), q.CandidateGeometryIndex(), q.CandidatePrimitiveIndex(),
                           q.CandidateTriangleBarycentrics(), footprint * length(q.CandidateObjectRayDirection())))
                     q.CommitNonOpaqueTriangleHit();
@@ -537,15 +503,12 @@ float2 sun_pixel(uint2 xy) {
             ray.TMax = kLongest;
             float footprint;
             bool away = false;   // our scenery's face turned from the light, with a share all the same (beyond())
-            uint own = no_plant;   // a cut-out's own plant, where its cards do not shade it (self_pass, by a dither between)
             float gap = 0;         // a character's own pixel: its ray passes bodies within 0.25 units (its own limb's facets)
             if (marked) {   // a cut-out's own pixel: off its card, on the light's side; a character's: from its point, along the light
                 const float w = view_w(d);
                 float3 at, plane;
                 if (card_at(px, w, at, plane)) {
                     ray.Origin = at + (dot(plane, light.xyz) < 0 ? -plane : plane) * (0.02 + 1e-5 * w);
-                    if (self_pass > dither(id.xy + uint2(17, 59), jitter.xy))
-                        own = plant_at(at, w);
                 } else {
                     ray.Origin = world_point(px) + light.xyz * (0.02 + 4 * w * w * depth_map.w / abs(depth_map.x));
                     gap = 0.25;
@@ -575,10 +538,10 @@ float2 sun_pixel(uint2 xy) {
                 if (soft) shaded = float2(hit, distance);
             } else if (soft) {
                 float distance;
-                hit = nearest(ray, footprint, id.xy, candidates, body_rays, distance, gap, own);
+                hit = nearest(ray, footprint, id.xy, candidates, body_rays, distance, gap);
                 shaded = float2(hit, distance);
             } else
-                hit = blocked(ray, footprint, id.xy, candidates, body_rays, gap, own);
+                hit = blocked(ray, footprint, id.xy, candidates, body_rays, gap);
         }
         if (casters.z == 2)        // sun only: our scenery's own light where it reaches, black where there is none
             c.rgb = ours ? saturate(term * (1 - hit * jitter.z)) : c.rgb;
@@ -832,8 +795,6 @@ bool lamp_light(uint2 px, bool softly, bool trace, out float3 light, out float s
     float3 sum = 0;
     float taken = 0, wide = 0;   // the blocked lamps' light (red + green + blue), and the same times each one's penumbra width
     uint candidates = 0, body_rays = 0;
-    // A cut-out's own plant, whose cards do not shade it (as the sun pass's).
-    const uint own = trace && carded && self_pass > dither(px + uint2(17, 59), jitter.xy) ? plant_at(p, w) : no_plant;
     // The lamps that can reach this point: the wide ones and those listed for its world column (look_lamps.hlsli).
     const LampWalk walk = lamp_walk(p);
     for (uint k = 0; k < walk.count; ++k) {
@@ -868,12 +829,12 @@ bool lamp_light(uint2 px, bool softly, bool trace, out float3 light, out float s
             ray.TMax = gap - stop - lift;
             if (softly) {
                 float t;
-                if (nearest(ray, footprint, px, candidates, body_rays, t, marked ? 0.25 : 0, own, true, lamp_own_body(i))) {
+                if (nearest(ray, footprint, px, candidates, body_rays, t, marked ? 0.25 : 0, true, lamp_own_body(i))) {
                     const float amount = (gives.r + gives.g + gives.b) * (1 - ball), from = t + lift;
                     taken += amount;
                     wide += amount * lamp_colour[i].w * from / max(gap - from, 0.05);
                 }
-            } else if (blocked(ray, footprint, px, candidates, body_rays, marked ? 0.25 : 0, own, lamp_own_body(i)))
+            } else if (blocked(ray, footprint, px, candidates, body_rays, marked ? 0.25 : 0, lamp_own_body(i)))
                 gives *= ball;   // (a spell's ball keeps its share; any other light: none)
         }
         sum += gives;
@@ -1026,7 +987,7 @@ float2 ao_pixel(uint2 xy) {
             ray.TMax = gate.z;
             uint candidates = 0, body_rays = 0;
             float t;
-            const bool hit = nearest(ray, 2 * w * size.w / projection.y, xy, candidates, body_rays, t, gap, no_plant, false);
+            const bool hit = nearest(ray, 2 * w * size.w / projection.y, xy, candidates, body_rays, t, gap, false);
             const float far = saturate(t / gate.z);
             found = float2(hit ? 1 - far * far : 0, w);
         }

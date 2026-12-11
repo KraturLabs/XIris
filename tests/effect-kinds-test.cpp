@@ -25,7 +25,7 @@ int main() {
     CHECK(group(0, { effect_tag("ednn"), effect_tag("cris") }) == EffectCrafting);
     CHECK(group(5, { effect_tag("loop"), effect_tag("cris") }) == EffectCrafting);
     CHECK(group(4, { effect_tag("loop"), effect_tag("cris") }) == EffectSpells);
-    // A glow on gear; a casting circle; a cure's sparkles and numbers; a pet's or trust's arrival.
+    // A glow on gear; a casting circle, also a trust's; a pet's or trust's arrival.
     CHECK(group(0, { effect_tag("lop0"), effect_tag("aura"), effect_tag("60hm") }, true) == EffectGlows);
     CHECK(group(0, { effect_tag("ner2"), effect_tag("neri"), effect_tag("effe"), effect_tag("syst") }) == EffectSpells);
     CHECK(group(0, { effect_tag("nefa"), effect_tag("fath"), effect_tag("effe"), effect_tag("syst") }, false, true) == EffectSpells);
