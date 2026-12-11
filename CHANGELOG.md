@@ -22,6 +22,8 @@ With Path Tracing, Reflection Strength above 0 % and Reflections by Surface on.
 - Metal grates, iron fences and ornaments shine as metal (Alzadaal's gold, Promyvion's fences).
 - No ragged, sky-coloured band along the edges of wooden bridges and decks (Windurst Waters).
 - Reflections cost some graphics card time. Reflection Strength at 0 % switches them off.
+- **Still being worked on:** how strongly and how sharply each material reflects. These values are still being tuned
+  and will change again.
 
 ### Path tracing
 
@@ -31,8 +33,8 @@ With Path Tracing, Reflection Strength above 0 % and Reflections by Surface on.
   own relief now comes through.
 - **Caves are as bright as under Ray Tracing.** Path tracing counted part of a cave's light twice and was 20 to 35 %
   brighter there. Caves are darker under Path Tracing now; Cave Brightness at about 125 % brings back the old look.
-- **Color Bleeding works.** Under path tracing the slider did almost nothing. Its start value (75 %) now takes a
-  little colour out of bounced light.
+- Color Bleeding now reaches path tracing's own bounced light, which it did not before. The change is slight: under
+  path tracing the slider still does little. **Still being worked on.**
 - With Terrain Shadow Smoothing raised, rock faces turned just past the sun are lit softly, as under Ray Tracing. They
   stayed dark.
 - Narrow cracks between far rock blocks no longer go near black and flash as the camera turns (Bibiki Bay's cliffs).
@@ -57,8 +59,9 @@ With Path Tracing, Reflection Strength above 0 % and Reflections by Surface on.
 ### Invisible
 
 - **An Invisible character is drawn over the finished lighting** (#98). The ground behind the body is lit and shaded
-  like everything around it, what shows through the body is slightly frosted, and its outline no longer shakes. The
-  game still decides when and how strongly the body shows.
+  like everything around it. What shows through the body is blurred a little, so a hard shadow edge behind it goes
+  soft instead of cutting a sharp line across the body. Its outline no longer shakes. The game still decides when and
+  how strongly the body shows.
 
 ### Big spell fights
 
@@ -89,9 +92,9 @@ On the Experimental tab, off at first.
 
 ### Settings panel
 
-- **Share and Import.** Share puts your look on the clipboard as one line to post. Import shows what a pasted code
-  would change before you press Apply. Frame rate, upscaling, DLSS, frame generation, VR settings and HDR's switch and
-  brightness never travel in a code.
+- **Share your settings, or import someone else's to copy their look.** Share puts your look on the clipboard as one
+  line to post. Import shows what a pasted code would change before you press Apply. Frame rate, upscaling, DLSS,
+  frame generation, VR settings and HDR's switch and brightness never travel in a code, so yours stay as they are.
 - **Copy From takes the look only.** The character you copy to keeps its own frame rate, upscaling, DLSS, frame
   generation, VR and HDR settings.
 - **A reset mark (↺) on a row with settings under it puts those settings back.** On a switch such as Global
@@ -127,13 +130,16 @@ On the Experimental tab, off at first.
 
 ### Multiboxing
 
+**If you run several games at once, please read this.** Every game that runs DLSS, FSR or XIris's lighting starts
+its own `xiris-helper.exe`, and each one takes video memory of its own: several gigabytes with path tracing. Several
+games doing that together can use up the graphics card's memory (#154). **On every character except the one you
+play, switch XIris Graphics off and set Max FPS low (30).** Settings are saved for each character, so this is done
+once.
+
 - **Only the first game started from a folder starts the lighting early** (see Starting and loading). Games started
   after it start `xiris-helper.exe` when their own character's settings ask for it.
 - Copy From and the old shared `settings.txt` no longer hand one character's DLSS, frame generation and frame limits
   to the others (see Settings panel).
-- **If you run several games at once:** each game that uses XIris's lighting, DLSS or FSR starts its own
-  `xiris-helper.exe`, and each of those takes video memory of its own. Keep the lighting and the upscaling for the
-  game you play, and set Lighting and Upscaling to Off on the others (#154).
 
 ### A tidier game folder
 
@@ -155,9 +161,10 @@ XIris now keeps its own files in the `xiris` folder. Beside `d3d8.dll` it only w
 
 ### Linux
 
-- Under Wine and Proton, `xiris-helper.exe` stopped at its start, or ran with no shadows and with black floors under
-  path tracing. It now shares its data with the game in a way Wine supports (#8). Not tested on Linux here.
-- `docs/LINUX.md` is a short checklist for players who already run FFXI on Linux.
+- **XIris runs on Linux through Proton.** Under Wine and Proton, `xiris-helper.exe` stopped at its start, or ran with
+  no shadows and with black floors under path tracing. It now shares its data with the game in a way Wine supports
+  (#8). Tested on Ubuntu with an NVIDIA card and on Fedora with an AMD card, both with Ashita and GE-Proton 11.
+- **A guide:** `docs/LINUX.md` is a short checklist for players who already run FFXI on Linux.
 
 ### Headset
 
