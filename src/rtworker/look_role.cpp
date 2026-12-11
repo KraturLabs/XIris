@@ -432,6 +432,19 @@ bool between_camera(const Slot &s, Framegen::Camera &c) {
 }
 #endif
 
+// A buffer of ours, `size` bytes, in `state`: on the card (with unordered access), or in an upload or a readback heap.
+HRESULT make_buffer(ID3D12Device *dev, UINT64 size, D3D12_HEAP_TYPE type, D3D12_RESOURCE_STATES state, ComPtr<ID3D12Resource> &out) {
+    D3D12_RESOURCE_DESC d{};
+    d.Dimension = D3D12_RESOURCE_DIMENSION_BUFFER;
+    d.Width = size;
+    d.Height = d.DepthOrArraySize = d.MipLevels = 1;
+    d.SampleDesc.Count = 1;
+    d.Layout = D3D12_TEXTURE_LAYOUT_ROW_MAJOR;
+    d.Flags = type == D3D12_HEAP_TYPE_DEFAULT ? D3D12_RESOURCE_FLAG_ALLOW_UNORDERED_ACCESS : D3D12_RESOURCE_FLAG_NONE;
+    const D3D12_HEAP_PROPERTIES where{type};
+    return dev->CreateCommittedResource(&where, D3D12_HEAP_FLAG_NONE, &d, state, nullptr, IID_PPV_ARGS(&out));
+}
+
 struct Opened {   // one generation's textures, as this process sees them
     Generation desc{};
     ComPtr<ID3D12Resource> colour, motion, depth, result;
@@ -1508,25 +1521,14 @@ HRESULT Helper::start() {
     step(hr, "the eye's measure");
     if (SUCCEEDED(hr)) {   // the eye's measure: its program, its cells per job slot and their copy for the CPU
         ComPtr<ID3DBlob> measure;
-        const auto cells = [&](bool readback, ComPtr<ID3D12Resource> &out) {
-            D3D12_RESOURCE_DESC d{};
-            d.Dimension = D3D12_RESOURCE_DIMENSION_BUFFER;
-            d.Width = kRing * kEyeCells * sizeof(float);
-            d.Height = d.DepthOrArraySize = d.MipLevels = 1;
-            d.SampleDesc.Count = 1;
-            d.Layout = D3D12_TEXTURE_LAYOUT_ROW_MAJOR;
-            d.Flags = readback ? D3D12_RESOURCE_FLAG_NONE : D3D12_RESOURCE_FLAG_ALLOW_UNORDERED_ACCESS;
-            const D3D12_HEAP_PROPERTIES heap{readback ? D3D12_HEAP_TYPE_READBACK : D3D12_HEAP_TYPE_DEFAULT};
-            return dev_->CreateCommittedResource(&heap, D3D12_HEAP_FLAG_NONE, &d,
-                                                 readback ? D3D12_RESOURCE_STATE_COPY_DEST : D3D12_RESOURCE_STATE_UNORDERED_ACCESS, nullptr,
-                                                 IID_PPV_ARGS(&out));
-        };
+        const UINT64 cells = kRing * kEyeCells * sizeof(float);
         D3D12_COMPUTE_PIPELINE_STATE_DESC pd{};
         pd.pRootSignature = root_.Get();
         if (SUCCEEDED(D3DCompile(kShader, sizeof kShader - 1, "look_copy", nullptr, nullptr, "measure", "cs_5_0", D3DCOMPILE_OPTIMIZATION_LEVEL3, 0,
                                  &measure, nullptr)) &&
             (pd.CS = {measure->GetBufferPointer(), measure->GetBufferSize()}, SUCCEEDED(dev_->CreateComputePipelineState(&pd, IID_PPV_ARGS(&eye_pso_)))) &&
-            SUCCEEDED(cells(false, eye_seen_)) && SUCCEEDED(cells(true, eye_seen_back_)) &&
+            SUCCEEDED(make_buffer(dev_.Get(), cells, D3D12_HEAP_TYPE_DEFAULT, D3D12_RESOURCE_STATE_UNORDERED_ACCESS, eye_seen_)) &&
+            SUCCEEDED(make_buffer(dev_.Get(), cells, D3D12_HEAP_TYPE_READBACK, D3D12_RESOURCE_STATE_COPY_DEST, eye_seen_back_)) &&
             SUCCEEDED(eye_seen_back_->Map(0, nullptr, reinterpret_cast<void **>(const_cast<float **>(&eye_seen_values_))))) {
         } else {
             eye_pso_.Reset();
@@ -1577,15 +1579,7 @@ HRESULT Helper::start() {
         hr = dev_->CreateQueryHeap(&qd, IID_PPV_ARGS(&queries_));
     }
     if (SUCCEEDED(hr)) {
-        D3D12_RESOURCE_DESC bd{};
-        bd.Dimension = D3D12_RESOURCE_DIMENSION_BUFFER;
-        bd.Width = time_stride_ * kRing * sizeof(uint64_t);
-        bd.Height = bd.DepthOrArraySize = bd.MipLevels = 1;
-        bd.SampleDesc.Count = 1;
-        bd.Layout = D3D12_TEXTURE_LAYOUT_ROW_MAJOR;
-        const D3D12_HEAP_PROPERTIES heap{D3D12_HEAP_TYPE_READBACK};
-        hr = dev_->CreateCommittedResource(&heap, D3D12_HEAP_FLAG_NONE, &bd, D3D12_RESOURCE_STATE_COPY_DEST, nullptr,
-                                           IID_PPV_ARGS(&readback_));
+        hr = make_buffer(dev_.Get(), time_stride_ * kRing * sizeof(uint64_t), D3D12_HEAP_TYPE_READBACK, D3D12_RESOURCE_STATE_COPY_DEST, readback_);
         if (SUCCEEDED(hr))
             hr = readback_->Map(0, nullptr, reinterpret_cast<void **>(const_cast<uint64_t **>(&ticks_)));
     }
@@ -1756,17 +1750,8 @@ void Helper::open_sun() {
             lamps = E_NOTIMPL;
         if (SUCCEEDED(lamps))
             lamps = dev_->CreateComputePipelineState(&pd, IID_PPV_ARGS(&lamp_pso_));
-        if (SUCCEEDED(lamps)) {
-            D3D12_RESOURCE_DESC d{};
-            d.Dimension = D3D12_RESOURCE_DIMENSION_BUFFER;
-            d.Width = kRing * kLampBlock;
-            d.Height = d.DepthOrArraySize = d.MipLevels = 1;
-            d.SampleDesc.Count = 1;
-            d.Layout = D3D12_TEXTURE_LAYOUT_ROW_MAJOR;
-            const D3D12_HEAP_PROPERTIES where{D3D12_HEAP_TYPE_UPLOAD};
-            lamps = dev_->CreateCommittedResource(&where, D3D12_HEAP_FLAG_NONE, &d, D3D12_RESOURCE_STATE_GENERIC_READ, nullptr,
-                                                  IID_PPV_ARGS(&lamp_constants_));
-        }
+        if (SUCCEEDED(lamps))
+            lamps = make_buffer(dev_.Get(), kRing * kLampBlock, D3D12_HEAP_TYPE_UPLOAD, D3D12_RESOURCE_STATE_GENERIC_READ, lamp_constants_);
         if (SUCCEEDED(lamps))
             lamps = lamp_constants_->Map(0, nullptr, reinterpret_cast<void **>(&lamp_constant_values_));
         InterlockedExchange(&c_->lamp_state, SUCCEEDED(lamps) ? PartReady : PartOff);
@@ -1820,15 +1805,8 @@ void Helper::open_sun() {
             soft = dev_->CreateComputePipelineState(&pd, IID_PPV_ARGS(&soft_pso_[i]));
         }
         if (SUCCEEDED(soft)) {
-            D3D12_RESOURCE_DESC d{};
-            d.Dimension = D3D12_RESOURCE_DIMENSION_BUFFER;
-            d.Width = kRing * kComposeSlots * kComposeBlock;
-            d.Height = d.DepthOrArraySize = d.MipLevels = 1;
-            d.SampleDesc.Count = 1;
-            d.Layout = D3D12_TEXTURE_LAYOUT_ROW_MAJOR;
-            const D3D12_HEAP_PROPERTIES where{D3D12_HEAP_TYPE_UPLOAD};
-            soft = dev_->CreateCommittedResource(&where, D3D12_HEAP_FLAG_NONE, &d, D3D12_RESOURCE_STATE_GENERIC_READ, nullptr,
-                                                 IID_PPV_ARGS(&compose_constants_));
+            soft = make_buffer(dev_.Get(), kRing * kComposeSlots * kComposeBlock, D3D12_HEAP_TYPE_UPLOAD, D3D12_RESOURCE_STATE_GENERIC_READ,
+                               compose_constants_);
             if (SUCCEEDED(soft))
                 soft = compose_constants_->Map(0, nullptr, reinterpret_cast<void **>(&compose_constant_values_));
         }
@@ -1841,23 +1819,10 @@ void Helper::open_sun() {
         }
     }
     // The counts: each ring slot's own, and a mapped copy the CPU reads once the slot's job is done.
-    const auto counts = [&](bool readback, ComPtr<ID3D12Resource> &out) {
-        D3D12_RESOURCE_DESC d{};
-        d.Dimension = D3D12_RESOURCE_DIMENSION_BUFFER;
-        d.Width = kRing * 2 * kSunCounts;
-        d.Height = d.DepthOrArraySize = d.MipLevels = 1;
-        d.SampleDesc.Count = 1;
-        d.Layout = D3D12_TEXTURE_LAYOUT_ROW_MAJOR;
-        d.Flags = readback ? D3D12_RESOURCE_FLAG_NONE : D3D12_RESOURCE_FLAG_ALLOW_UNORDERED_ACCESS;
-        const D3D12_HEAP_PROPERTIES heap{readback ? D3D12_HEAP_TYPE_READBACK : D3D12_HEAP_TYPE_DEFAULT};
-        return dev_->CreateCommittedResource(&heap, D3D12_HEAP_FLAG_NONE, &d,
-                                             readback ? D3D12_RESOURCE_STATE_COPY_DEST : D3D12_RESOURCE_STATE_COMMON, nullptr,
-                                             IID_PPV_ARGS(&out));
-    };
     if (SUCCEEDED(hr))
-        hr = counts(false, sun_counts_);
+        hr = make_buffer(dev_.Get(), kRing * 2 * kSunCounts, D3D12_HEAP_TYPE_DEFAULT, D3D12_RESOURCE_STATE_COMMON, sun_counts_);
     if (SUCCEEDED(hr))
-        hr = counts(true, sun_counts_back_);
+        hr = make_buffer(dev_.Get(), kRing * 2 * kSunCounts, D3D12_HEAP_TYPE_READBACK, D3D12_RESOURCE_STATE_COPY_DEST, sun_counts_back_);
     if (SUCCEEDED(hr))
         hr = sun_counts_back_->Map(0, nullptr, reinterpret_cast<void **>(const_cast<uint32_t **>(&sun_counted_)));
     // the bodies' builds, on the job lists (without them the sun works on, bodies casting nothing). Without rays the
@@ -2296,17 +2261,8 @@ void Helper::open_bounce() {
         return dev_->CreateCommittedResource(&heap, D3D12_HEAP_FLAG_NONE, &d, D3D12_RESOURCE_STATE_NON_PIXEL_SHADER_RESOURCE, nullptr,
                                              IID_PPV_ARGS(&out));
     };
-    const auto buffer = [&](UINT64 size, D3D12_HEAP_TYPE type, D3D12_RESOURCE_STATES state, ComPtr<ID3D12Resource> &out) {
-        D3D12_RESOURCE_DESC d{};
-        d.Dimension = D3D12_RESOURCE_DIMENSION_BUFFER;
-        d.Width = size;
-        d.Height = d.DepthOrArraySize = d.MipLevels = 1;
-        d.SampleDesc.Count = 1;
-        d.Layout = D3D12_TEXTURE_LAYOUT_ROW_MAJOR;
-        d.Flags = type == D3D12_HEAP_TYPE_DEFAULT ? D3D12_RESOURCE_FLAG_ALLOW_UNORDERED_ACCESS : D3D12_RESOURCE_FLAG_NONE;
-        const D3D12_HEAP_PROPERTIES where{type};
-        return dev_->CreateCommittedResource(&where, D3D12_HEAP_FLAG_NONE, &d, state, nullptr, IID_PPV_ARGS(&out));
-    };
+    ID3D12Device *const dev = dev_.Get();
+    const UINT64 meters = UINT64(kBounceMeters) * kBounceRays * 8;
     if (SUCCEEDED(hr)) {
         step = "its memory";
         hr = copy_of(bounce_light_.Get(), bounce_light_was_);
@@ -2314,15 +2270,15 @@ void Helper::open_bounce() {
     if (SUCCEEDED(hr))
         hr = copy_of(bounce_reach_.Get(), bounce_reach_was_);
     if (SUCCEEDED(hr))   // (never read before a meter's first measuring writes it)
-        hr = buffer(UINT64(kBounceMeters) * kBounceRays * 8, D3D12_HEAP_TYPE_DEFAULT, D3D12_RESOURCE_STATE_UNORDERED_ACCESS, bounce_spots_);
+        hr = make_buffer(dev, meters, D3D12_HEAP_TYPE_DEFAULT, D3D12_RESOURCE_STATE_UNORDERED_ACCESS, bounce_spots_);
     if (SUCCEEDED(hr))   // (written with the spots)
-        hr = buffer(UINT64(kBounceMeters) * kBounceRays * 8, D3D12_HEAP_TYPE_DEFAULT, D3D12_RESOURCE_STATE_UNORDERED_ACCESS, bounce_spot_fills_);
+        hr = make_buffer(dev, meters, D3D12_HEAP_TYPE_DEFAULT, D3D12_RESOURCE_STATE_UNORDERED_ACCESS, bounce_spot_fills_);
     if (SUCCEEDED(hr))
-        hr = buffer(kRing * kBounceBlock, D3D12_HEAP_TYPE_UPLOAD, D3D12_RESOURCE_STATE_GENERIC_READ, bounce_constants_);
+        hr = make_buffer(dev, kRing * kBounceBlock, D3D12_HEAP_TYPE_UPLOAD, D3D12_RESOURCE_STATE_GENERIC_READ, bounce_constants_);
     if (SUCCEEDED(hr))
         hr = bounce_constants_->Map(0, nullptr, reinterpret_cast<void **>(&bounce_constant_values_));
     if (SUCCEEDED(hr))
-        hr = buffer(kRing * kLampBlock, D3D12_HEAP_TYPE_UPLOAD, D3D12_RESOURCE_STATE_GENERIC_READ, bounce_lamp_constants_);
+        hr = make_buffer(dev, kRing * kLampBlock, D3D12_HEAP_TYPE_UPLOAD, D3D12_RESOURCE_STATE_GENERIC_READ, bounce_lamp_constants_);
     if (SUCCEEDED(hr))
         hr = bounce_lamp_constants_->Map(0, nullptr, reinterpret_cast<void **>(&bounce_lamp_constant_values_));
     if (SUCCEEDED(hr)) {
@@ -2991,19 +2947,9 @@ bool Helper::bounce_view(ID3D12GraphicsCommandList2 *list, Opened &g, const Slot
 // or starts it over: on another camera (the view matrix; the draws' own shift is not in it), another generation or zone,
 // or after a hand-off that did not show it. Its constants into the job's block at `at`. False: no memory for the sum.
 bool Helper::truth_start(Opened &g, const Slot &slot, uint32_t width, uint32_t height, BounceJob &j, UINT64 at) {
-    if (!g.truth_sum) {
-        D3D12_RESOURCE_DESC d{};
-        d.Dimension = D3D12_RESOURCE_DIMENSION_BUFFER;
-        d.Width = UINT64(width) * height * 16;
-        d.Height = d.DepthOrArraySize = d.MipLevels = 1;
-        d.SampleDesc.Count = 1;
-        d.Layout = D3D12_TEXTURE_LAYOUT_ROW_MAJOR;
-        d.Flags = D3D12_RESOURCE_FLAG_ALLOW_UNORDERED_ACCESS;
-        const D3D12_HEAP_PROPERTIES heap{D3D12_HEAP_TYPE_DEFAULT};
-        if (FAILED(dev_->CreateCommittedResource(&heap, D3D12_HEAP_FLAG_NONE, &d, D3D12_RESOURCE_STATE_UNORDERED_ACCESS, nullptr,
-                                                 IID_PPV_ARGS(&g.truth_sum))))
-            return false;
-    }
+    if (!g.truth_sum &&
+        FAILED(make_buffer(dev_.Get(), UINT64(width) * height * 16, D3D12_HEAP_TYPE_DEFAULT, D3D12_RESOURCE_STATE_UNORDERED_ACCESS, g.truth_sum)))
+        return false;
     bool same = truth_frames_ && truth_generation_ == g.desc.number && truth_epoch_ == scene_.epoch() && truth_n_ + 1 == slot.n;
     for (unsigned i = 0; same && i < 16; ++i)
         same = std::fabs(slot.view[i] - truth_camera_[i]) <= 1e-4f * (1.f + std::fabs(truth_camera_[i]));
