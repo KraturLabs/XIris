@@ -1601,7 +1601,8 @@ int main() {
         std::string order_of;   // the keys as the table has them
         for (const LookSetting &k : kLookSettings) {
             const std::string name = k.key ? k.key : k.command ? k.command : "?";
-            if (k.key) CHECK(keys.insert(k.key).second), order_of += std::string(k.key) + ",";
+            if (k.key) order_of += std::string(k.key) + ",";
+            CHECK(!k.key || keys.insert(k.key).second);
             if (k.command) CHECK(commands.insert(k.command).second);
             if (k.ini) CHECK(inis.insert(k.ini).second);
             if (k.u || k.f) CHECK(members.insert(at_of(k)).second);

@@ -315,13 +315,18 @@ int main() {
         // So are the ones kept at their starting values (foliage shadows, covered areas, the lamp fixes, GI's speed, path
         // tracing's sky) and the game's daylight layers (by the lighting). The Experimental tab, which held only those, now
         // holds the trials: Flame-First Lamps, there and not on the Light tab, greyed without Ray-Traced Lamps.
-        for (const char *k : { "sun_characters", "bodies_pixel", "lamps_marked", "sun_layers", "bounce_lamps", "ao_bodies", "scenery_paint",
+        for (const char *k : { "sun_characters", "bodies_pixel", "lamps_marked", "sun_layers", "bounce_lamps", "ao_bodies",
                                "sun_cutouts", "plant_self", "sun_all", "bounce_speed", "lamps_place", "lamps_add", "lamps_single",
                                "lamps_models", "traced_sky", "traced_dome", "sun_layers_drawn" }) {
             CHECK(!remembered(k) && command(k, "1").empty());
             for (const char *page : { "light", "shadows", "brightness", "surfaces", "quality", "checks", "effects" })
                 CHECK(!has(page, v, k) && !has(page, pt, k));
         }
+        // Show Baked Shading is still a typed check ("sun paint off"): the panel knows its command from the settings' table,
+        // and has no row for it and saves nothing (Baked Shading at 0 % is the panel's way to it).
+        CHECK(!remembered("scenery_paint") && command("scenery_paint", "0") == "sun paint off");
+        for (const char *page : { "light", "shadows", "brightness", "surfaces", "quality", "checks", "effects" })
+            CHECK(!has(page, v, "scenery_paint") && !has(page, pt, "scenery_paint"));
         CHECK(has("experimental", v, "lamps_flames") && !has("light", v, "lamps_flames") && tab_of("experimental") == int(tabs().size()) - 2);
         {
             Values no_lamps = v;
