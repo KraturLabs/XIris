@@ -625,6 +625,7 @@ class Helper {
     bool ngx_up();
     void ngx_idle_down();
     void open_sr(const Generation &g, unsigned view = 0);
+    template <class Feature, class Create, class Failed> bool make_alone(Feature &f, Create &&create, Failed &&failed);
     void sr_frame(bool evaluated, unsigned result);
     FILE *log();
     bool wait_own(uint64_t value);
@@ -927,6 +928,32 @@ void Helper::ngx_idle_down() {
 #endif
 }
 
+// A feature made on a list of its own (`create` records it), run and finished before anything else: false when it could
+// not be made (released, `failed` told why) or the game has gone.
+template <class Feature, class Create, class Failed> bool Helper::make_alone(Feature &f, Create &&create, Failed &&failed) {
+    const unsigned r = ring_++ % kRing;
+    if (!wait_own(ring_value_[r]))
+        return false;
+    collect(r);
+    alloc_[r]->Reset();
+    list_[r]->Reset(alloc_[r].Get(), nullptr);
+    const bool made = create(list_[r].Get());
+    const HRESULT closed = list_[r]->Close();
+    if (!made || FAILED(closed)) {   // nothing of the creation runs: a failed or unclosable list is never executed
+        const unsigned result = made ? unsigned(closed) : f.result();
+        f.release();
+        failed(result);
+        return false;
+    }
+    ID3D12CommandList *lists[] = {list_[r].Get()};
+    queue_->ExecuteCommandLists(1, lists);
+    ring_value_[r] = ++fence_value_;
+    queue_->Signal(fence_.Get(), fence_value_);
+    timed_[r] = false;
+    wait_own(fence_value_);
+    return true;
+}
+
 // The upscaler for a generation that asks for one (DLSS's or FSR's, Generation::upscaler): the feature made (or made
 // again for another size, mode or upscaler) on its own list, finished before any evaluate. A failure leaves the copy
 // until the next generation that asks for it.
@@ -974,26 +1001,10 @@ void Helper::open_sr(const Generation &g, unsigned view) {
             old->release();
         }
     in_use = up;
-    const unsigned r = ring_++ % kRing;
-    if (!wait_own(ring_value_[r]))
+    if (!make_alone(*up, [&](ID3D12GraphicsCommandList *list) {
+            return up->create(list, g.render_width, g.render_height, g.result_width, g.result_height, g.dlss, (g.before & GenerationHdr) != 0);
+        }, failed))
         return;
-    collect(r);
-    alloc_[r]->Reset();
-    list_[r]->Reset(alloc_[r].Get(), nullptr);
-    const bool made = up->create(list_[r].Get(), g.render_width, g.render_height, g.result_width, g.result_height, g.dlss,
-                                 (g.before & GenerationHdr) != 0);
-    const HRESULT closed = list_[r]->Close();
-    if (!made || FAILED(closed)) {   // nothing of the creation runs: a failed or unclosable list is never executed
-        const unsigned result = made ? unsigned(closed) : up->result();
-        up->release();
-        return failed(result);
-    }
-    ID3D12CommandList *lists[] = {list_[r].Get()};
-    queue_->ExecuteCommandLists(1, lists);
-    ring_value_[r] = ++fence_value_;
-    queue_->Signal(fence_.Get(), fence_value_);
-    timed_[r] = false;
-    wait_own(fence_value_);
     InterlockedExchange(&c_->sr_result, LONG(up->result()));
     InterlockedExchange(&c_->sr_state, PartReady);
     if (log()) {
@@ -1204,27 +1215,15 @@ void Helper::open_rr(const Generation &g, unsigned preset, unsigned view) {
             return;
         rr.release();
     }
-    const unsigned r = ring_++ % kRing;
-    if (!wait_own(ring_value_[r]))
-        return;
-    collect(r);
-    alloc_[r]->Reset();
-    list_[r]->Reset(alloc_[r].Get(), nullptr);
-    const bool made = rr.create(list_[r].Get(), g.render_width, g.render_height, g.result_width, g.result_height, g.dlss, preset);
-    const HRESULT closed = list_[r]->Close();
-    if (!made || FAILED(closed)) {   // nothing of the creation runs: a failed or unclosable list is never executed
-        const unsigned result = made ? unsigned(closed) : rr.result();
+    const auto not_made = [&](unsigned result) {   // (release leaves its why)
         if (log())
             fprintf(log_, "rr: not made: %s\n", rr.why()), fflush(log_);
-        rr.release();
-        return failed(result);
-    }
-    ID3D12CommandList *lists[] = {list_[r].Get()};
-    queue_->ExecuteCommandLists(1, lists);
-    ring_value_[r] = ++fence_value_;
-    queue_->Signal(fence_.Get(), fence_value_);
-    timed_[r] = false;
-    wait_own(fence_value_);
+        failed(result);
+    };
+    if (!make_alone(rr, [&](ID3D12GraphicsCommandList *list) {
+            return rr.create(list, g.render_width, g.render_height, g.result_width, g.result_height, g.dlss, preset);
+        }, not_made))
+        return;
     rr_missed_[view & 1] = true;
     InterlockedExchange(&c_->traced_result, LONG(rr.result()));
     InterlockedExchange(&c_->traced_state, PartReady);
@@ -1282,25 +1281,10 @@ void Helper::open_fg(const Generation &g) {
             old->release();
         }
     fg_in_ = maker;
-    const unsigned r = ring_++ % kRing;
-    if (!wait_own(ring_value_[r]))
+    if (!make_alone(*maker, [&](ID3D12GraphicsCommandList *list) {
+            return maker->create(list, g.result_width, g.result_height, between_format(g), g.render_width, g.render_height);
+        }, failed))
         return;
-    collect(r);
-    alloc_[r]->Reset();
-    list_[r]->Reset(alloc_[r].Get(), nullptr);
-    const bool made = maker->create(list_[r].Get(), g.result_width, g.result_height, between_format(g), g.render_width, g.render_height);
-    const HRESULT closed = list_[r]->Close();
-    if (!made || FAILED(closed)) {   // nothing of the creation runs: a failed or unclosable list is never executed
-        const unsigned result = made ? unsigned(closed) : maker->result();
-        maker->release();
-        return failed(result);
-    }
-    ID3D12CommandList *lists[] = {list_[r].Get()};
-    queue_->ExecuteCommandLists(1, lists);
-    ring_value_[r] = ++fence_value_;
-    queue_->Signal(fence_.Get(), fence_value_);
-    timed_[r] = false;
-    wait_own(fence_value_);
     fg_missed_ = true;
     InterlockedExchange(&c_->between_result, LONG(maker->result()));
     InterlockedExchange(&c_->between_state, PartReady);
