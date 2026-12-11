@@ -303,10 +303,12 @@ float3 spot_light(float3 at, float3 facing, float3 colour, float t, uint2 fill) 
     // power over the distance squared, and never more than 1 of its brightest colour, as the game's lit corners are capped),
     // fading out toward the end of its reach where the game cuts it off, and only where nothing stands between. The
     // ray stops 1 unit short of the light's point, which often sits inside its own lamp's model (lamp_stop: a crystal's
-    // light, as wide as the crystal, at its edge).
+    // light, as wide as the crystal, at its edge). Together at most 1.5 of their brightest colour, as the picture's lamp
+    // pass and path tracing take them (a spot under several lamps sent on more light than the picture showed on it).
     // (Those that can reach the spot: the wide ones and its world column's, look_lamps.hlsli.)
     const LampWalk walk = lamp_walk(at);
     const float lamp_dial = asfloat(lamp_more.y);
+    float3 lamps = 0;
     for (uint k = 0; lamp_dial > 0 && k < walk.count; ++k) {
         const uint i = lamp_of(walk, k);
         const float3 to = lamp_at[i].xyz - at;
@@ -320,8 +322,9 @@ float3 spot_light(float3 at, float3 facing, float3 colour, float t, uint2 fill) 
         if (d > stop + 0.05 && shaded(at + facing * (0.02 + 0.002 * t), way, d - stop)) continue;
         const float edge = d / reach, window = saturate(1 - edge * edge * edge * edge);
         float3 gives = lamp_colour[i].rgb * (toward_lamp * window * window / max(d2, 1e-2));
-        light += lamp_dial * gives / max(1, max(gives.r, max(gives.g, gives.b)));   // (its own colour kept)
+        lamps += gives / max(1, max(gives.r, max(gives.g, gives.b)));   // (its own colour kept)
     }
+    light += lamp_dial * lamps / max(1, max(lamps.r, max(lamps.g, lamps.b)) / 1.5);
     return max(colour * light + given, 0);
 }
 uint2 pack(Spot s) {
