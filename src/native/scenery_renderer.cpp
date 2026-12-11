@@ -957,9 +957,9 @@ bool SceneryRenderer::render(const SceneRegistry &scene,const SceneryTarget &tar
         target.jitter[0],target.jitter[1],target.mip_bias);   // what this call's draws take
 #endif
     if(report) log("native: scenery owned color epoch=%llu selected_surfaces=%zu target=%ux%u",scene.epoch,opaque.size(),target.width,target.height);
-    // Material maps on our own light's pieces (the bump pieces' in place of the game's own): read and put on the GPU here,
-    // before the pass sets its state (a large upload may submit the list), as far as the frame's budget goes; a piece
-    // whose maps wait draws without them this frame.
+    // Material maps on our own light's pieces (the bump pieces' in place of the game's own): the maps the reader thread
+    // has read are put on the GPU here, before the pass sets its state (a large upload may submit the list), as far as
+    // the frame's budget goes, and new ones asked of it; a piece whose maps wait draws without them until they are there.
     const bool maps=sun_own_ && (material_strength_>0 || material_check_) && materials_.ready();
     if(sun_own_ && material_labels_ && (!material_grids_.res || material_grids_.any_dirty))
         prepare_material_grids(material_grids_,device_);

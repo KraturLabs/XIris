@@ -6,7 +6,6 @@
 #include <cstdio>
 #include <cstring>
 #include <cwchar>
-#include <fstream>
 
 namespace xi12::native {
 namespace {
@@ -29,22 +28,8 @@ static constexpr uint8_t roughness[] = {0, 107, 215, 34, 224, 230, 179, 235, 235
 constexpr UINT kGridColumn = 512;
 constexpr UINT kGridColumns = UINT((std::size(grids) + kGridColumn - 1) / kGridColumn);
 static_assert(kGridColumns * 32 <= D3D12_REQ_TEXTURE2D_U_OR_V_DIMENSION);
-constexpr uint64_t kBudget = 24ull << 20;   // map bytes read and sent in one frame (a zone's first frames spread over a few)
+constexpr uint64_t kBudget = 24ull << 20;   // map bytes sent to the GPU in one frame (a zone's first frames spread over a few)
 constexpr uint64_t kUnused = 3600;          // frames: a map no draw needed for that long is let go
-bool read_file(const std::wstring &path, std::vector<uint8_t> &out) {
-    std::ifstream f(path, std::ios::binary | std::ios::ate);
-    if (!f)
-        return false;
-    const auto size = f.tellg();
-    if (size <= 0 || size > (64ll << 20))
-        return false;
-    try {
-        out.resize(size_t(size));
-    } catch (const std::bad_alloc &) {   // (the 32-bit game's address space)
-        return false;
-    }
-    return bool(f.seekg(0).read(reinterpret_cast<char *>(out.data()), size));
-}
 std::string narrow(const std::wstring &w) {
     std::string s;
     for (wchar_t c : w)
@@ -73,7 +58,7 @@ static const MaterialIndex &material_labels() {
         MaterialIndex index;
         std::vector<uint8_t> bytes;
         // (the download's xiris folder; in a build, and an install whose xiris folder is from 1.0.14 or before: beside d3d8.dll)
-        if (read_file(dll_dir() + L"\\xiris\\material-labels.bin", bytes) || read_file(dll_dir() + L"\\material-labels.bin", bytes))
+        if (material_read_file(dll_dir() + L"\\xiris\\material-labels.bin", bytes) || material_read_file(dll_dir() + L"\\material-labels.bin", bytes))
             index.read(bytes, "XMLB");
         log("native: %zu surface material labels", index.content.size());
         return index;
@@ -153,12 +138,12 @@ void MaterialMaps::open(Renderer &r, const std::wstring &dir) {
     dir_ = dir;
     tried_ = true;
     std::vector<uint8_t> file;
-    if (!read_file(dir + L"\\index.bin", file) || !index_.read(file)) {
+    if (!material_read_file(dir + L"\\index.bin", file) || !index_.read(file)) {
         log("native: material maps: no pack in %s (index.bin missing or unreadable)", narrow(dir.substr(dir.find_last_of(L"\\/") + 1)).c_str());
         return;
     }
     log("native: material maps: %zu textures indexed in %s", index_.content.size(), narrow(dir.substr(dir.find_last_of(L"\\/") + 1)).c_str());
-    if (read_file(dir + L"\\xiris-names.bin", file) && names_.read(file, "XMNM"))
+    if (material_read_file(dir + L"\\xiris-names.bin", file) && names_.read(file, "XMNM"))
         log("native: material maps: %zu texture names (for HD packs' textures)", names_.content.size());
     else
         log("native: material maps: no names file (xiris-names.bin): textures an HD pack replaced find no maps");
@@ -178,6 +163,25 @@ std::string MaterialMaps::state() const {
 void MaterialMaps::begin(Renderer &r) {
     spent_ = 0;
     frame_ = r.frame;
+    MaterialReader::Read got;
+    while (spent_ < kBudget && reader_.take(got)) {
+        asked_.erase(got.key);
+        MaterialFile mat;
+        Map m;
+        if (!got.ok || !mat.read(got.file)) {
+            bad_.insert(got.key);   // (the pack's file is missing or broken: textures that need it draw without)
+            if (!failed_++)
+                log("native: material maps: %s missing or unreadable (textures that need it draw without)", narrow(material_path(dir_, got.key)).c_str());
+        } else if (!maps_.count(got.key)) {
+            if (!upload(r, mat, m)) {
+                bad_.insert(got.key);
+                continue;
+            }
+            m.used = frame_;
+            maps_.emplace(got.key, m);
+            spent_ += got.file.size();
+        }
+    }
     if (frame_ < swept_ + 600)
         return;
     swept_ = frame_;
@@ -224,14 +228,11 @@ bool MaterialMaps::prepare(Renderer &r, Image &image, D3D12_CPU_DESCRIPTOR_HANDL
     }
     auto found = maps_.find(image.material_map);
     if (found == maps_.end()) {
-        if (!may_read || spent_ >= kBudget)
-            return false;
-        Map m;
-        if (!load(r, image.material_map, m)) {
-            image.material_state = 1;   // (the pack's file is broken: drawn without, logged once)
-            return false;
-        }
-        found = maps_.emplace(image.material_map, m).first;
+        if (bad_.count(image.material_map))
+            image.material_state = 1;   // (the pack's file is broken, or the GPU had no room: drawn without)
+        else if (may_read && asked_.insert(image.material_map).second)
+            reader_.ask(image.material_map, material_path(dir_, image.material_map));
+        return false;
     }
     found->second.used = frame_;
     views[0] = r.srv_cpu.at(found->second.srv[0]);
@@ -239,15 +240,7 @@ bool MaterialMaps::prepare(Renderer &r, Image &image, D3D12_CPU_DESCRIPTOR_HANDL
     return true;
 }
 
-bool MaterialMaps::load(Renderer &r, uint64_t key, Map &out) {
-    std::vector<uint8_t> file;
-    MaterialFile mat;
-    if (!read_file(material_path(dir_, key), file) || !mat.read(file)) {
-        if (!failed_++)
-            log("native: material maps: %s missing or unreadable (textures that need it draw without)", narrow(material_path(dir_, key)).c_str());
-        return false;
-    }
-    spent_ += file.size();
+bool MaterialMaps::upload(Renderer &r, const MaterialFile &mat, Map &out) {
     D3D12_HEAP_PROPERTIES heap{};
     heap.Type = D3D12_HEAP_TYPE_DEFAULT;
     D3D12_RESOURCE_DESC desc{};
@@ -318,6 +311,9 @@ void MaterialMaps::drop(Renderer &r, Map &m) {
 }
 
 void MaterialMaps::close(Renderer &r) {
+    reader_.stop();
+    asked_.clear();
+    bad_.clear();
     for (auto &[key, m] : maps_)
         drop(r, m);
     maps_.clear();
