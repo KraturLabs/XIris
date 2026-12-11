@@ -836,6 +836,17 @@ namespace xi12::native
 	{
 		if (!color_)
 			return;
+		// A test tool's request: its flag looked for at the first call and then only after a file was made or removed in
+		// this folder (a file call every frame cost about 50 us), in the same frame as before. Without the watch: every frame.
+		static HANDLE watch = nullptr;
+		if (!watch)
+			watch = FindFirstChangeNotificationW(dll_dir().c_str(), FALSE, FILE_NOTIFY_CHANGE_FILE_NAME);
+		else if (watch != INVALID_HANDLE_VALUE)
+		{
+			if (WaitForSingleObject(watch, 0) != WAIT_OBJECT_0)
+				return;
+			FindNextChangeNotification(watch);   // (watching again first, so a flag made from here on is seen)
+		}
 		const auto base = dll_dir();
 		const auto flag = base + L"\\vr-capture.flag";
 		if (!DeleteFileW(flag.c_str()))
