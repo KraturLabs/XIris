@@ -615,3 +615,5 @@ Brightness=亮度
 Most of these settings need Enhanced Sun & Moon Lighting (Light tab).=这里的大多数设置需要“增强太阳与月亮光照”（光线选项卡）。
 On=开启
 Reset to %s=重置为 %s
+Reset the settings under %s=将 %s 下的设置恢复默认
+Reset %s and the settings under it=将 %s 及其下的设置恢复默认

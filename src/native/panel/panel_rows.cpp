@@ -886,6 +886,9 @@ const std::unordered_map<std::string, std::vector<Section>> &layouts() {
     };
     return list;
 }
+// Switches the rest of their section needs, though it is drawn beside them, not under them: for the reset mark those rows
+// are under them. (Effect Lighting's are in its own window.)
+bool holds_section(const std::string &key) { return key == "sun_own" || key == "sun_bounce" || key == "lamps_own" || key == "cel"; }
 bool lit_tab(const std::string &tab) {   // the lighting tab's own
     return tab == "light" || tab == "shadows" || tab == "brightness" || tab == "surfaces" || tab == "quality" || tab == "effect_lights";
 }
@@ -957,6 +960,13 @@ bool changed(const Values &v, const std::string &key) {
     if (key == "panel_lang") return num(v, key) != 0;
     if (local(key)) return num(v, key) != number_or(local_start(key), 0);
     return find(v, "default_" + key) != nullptr;
+}
+
+std::vector<std::pair<std::string, std::string>> section_defaults(const Row &r, const Values &v) {
+    std::vector<std::pair<std::string, std::string>> out;
+    for (const std::string &k : r.resets)
+        if (const std::string *d = find(v, "default_" + k); d && k != "dlss5_preset") out.emplace_back(k, *d);
+    return out;
 }
 
 std::vector<Row> rows(const std::string &tab, const Values &v) {
@@ -1061,6 +1071,24 @@ std::vector<Row> rows(const std::string &tab, const Values &v) {
         if (c.vr && !r.vr_note.empty()) r.note = r.vr_note;
         r.reset = !r.off && !r.check && r.key != "preset" && (remembered(r.key) || r.key == "panel_lang") && changed(v, r.key);
         out.push_back(std::move(r));
+    }
+    // A row with settings under it (every depth, greyed ones too: the rows after it drawn further in, up to the next
+    // heading): its reset puts those back. The row itself stays unless it is a slider: a switch or a list is one click
+    // from its default, a slider is not. Its mark shows while any of them is away from its default.
+    for (size_t i = 0; i < out.size(); ++i) {
+        Row &r = out[i];
+        if (r.key.empty() || r.check) continue;
+        for (size_t j = i + 1; j < out.size() && out[j].kind != Kind::Heading; ++j) {
+            const Row &u = out[j];
+            if (u.key.empty()) continue;   // (a line or a button: drawn at its maker's depth)
+            if (u.indent <= r.indent && !holds_section(r.key)) break;
+            if (!u.check && remembered(u.key)) r.resets.push_back(u.key);
+        }
+        if (r.key == "effect_light")
+            for (const Section &s : layouts().at("effect_lights")) r.resets.insert(r.resets.end(), s.keys.begin(), s.keys.end());
+        if (r.resets.empty()) continue;
+        if (r.kind == Kind::Slider) r.resets.push_back(r.key);
+        r.reset = !r.off && std::any_of(r.resets.begin(), r.resets.end(), [&](const std::string &k) { return changed(v, k); });
     }
     // Switches that follow each other at the same depth go two to a line.
     for (size_t i = 1; i < out.size(); ++i) {

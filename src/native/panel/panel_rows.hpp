@@ -42,6 +42,7 @@ struct Row {
     std::string note;          // the line under it, worked out by rows()
     bool pair = false;         // a switch drawn beside the one before it
     bool reset = false;        // changed from its default: the reset mark beside it (rows())
+    std::vector<std::string> resets;   // a row with settings under it: what its reset puts back (rows()); else only itself
     std::function<void(const Set &, const Send &)> act;   // Button
 };
 
@@ -60,6 +61,9 @@ int lighting(const Values &v);
 std::vector<std::pair<std::string, std::string>> lighting_keys(int mode);
 std::string lighting_name(int mode);
 bool changed(const Values &v, const std::string &key);   // a remembered setting away from its default (default_<key>)
+// The reset of a row with settings under it (its `resets`): each one changed, with its default (default_<key>), in the
+// panel's order. DLSS 5 Preset is not among them: it would move the dials under DLSS 5 again, and follows them back.
+std::vector<std::pair<std::string, std::string>> section_defaults(const Row &r, const Values &v);
 
 // The renderer command that sets a setting to a value (as the renderer reports it: "1", "0.500"); empty for a key without one.
 std::string command(const std::string &key, const std::string &value);

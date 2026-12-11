@@ -615,3 +615,5 @@ Brightness=明るさ
 Most of these settings need Enhanced Sun & Moon Lighting (Light tab).=これらの設定の多くには「強化太陽・月ライティング」が必要です（ライトタブ）。
 On=オン
 Reset to %s=%s に戻す
+Reset the settings under %s=%s の下の設定を初期値に戻す
+Reset %s and the settings under it=%s とその下の設定を初期値に戻す
