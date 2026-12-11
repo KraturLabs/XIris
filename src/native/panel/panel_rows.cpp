@@ -220,7 +220,8 @@ std::vector<Row> top(const C &c) {
         state(c.chosen > c.mode ? "This graphics card can't ray trace: Shadow Maps run instead. Your choice stays for a card that can."
             : c.chosen < c.mode ? "Shadow method: Ray Tracing (shadow maps unavailable)." : ""),
         state(unavailable && c.chosen ? f(tr("Sun shadows are unavailable. %s"), c.str("state_rt_why", "").c_str()) : ""),
-        state(c.pt && pt && *pt != "on" && *pt != "off" && *pt != "starting" ? f(tr("Not running: %s."), pt->c_str()) : ""),
+        state(c.pt && pt && *pt == "failed" ? "Path Tracing could not start: Ray Tracing runs instead. xiris-helper.log says why."
+            : c.pt && pt && *pt != "on" && *pt != "off" && *pt != "starting" ? f(tr("Not running: %s."), pt->c_str()) : ""),
         choice("preset", "Quality Preset", { { 1, "Low" }, { 2, "Medium" }, { 3, "High" }, { 4, "Ultra" } },
             "What the chosen lighting costs, in one step. It sets the expensive switches (soft shadows, GI, every lamp, AO, "
             "volumetric light, path tracing bounces and lamp sampling); brightness and colour dials stay as you set them. "

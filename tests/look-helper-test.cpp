@@ -3575,7 +3575,10 @@ struct LookOn {
 void whole_look_test(Gpu &gpu) {
     LookLink link;
     gpu.link = &link;
+    if (g_nvidia_dir.empty())   // (as a PC without Ray Reconstruction's DLL: path tracing that cannot start, at the end)
+        SetEnvironmentVariableW(L"XI12_NO_RR", L"1");
     check(link.start(gpu.dev.Get(), gpu.fence.Get(), g_exe, g_debug, g_nvidia_dir) && wait_ready(link, 15000), "whole look: helper Ready");
+    SetEnvironmentVariableW(L"XI12_NO_RR", nullptr);
     long state = 0;
     unsigned result = 0, casters = 0, assets = 0;
     for (const double t0 = now_ms(); now_ms() - t0 < 5000 && !state; Sleep(5)) {
@@ -4018,6 +4021,18 @@ void whole_look_test(Gpu &gpu) {
         check(fine && bright[1] > bright[0] + bright[0] / 20,
               (std::string(name) + ": path tracing ran in every frame (the effect laid over its light)").c_str());
     };
+    // Path tracing that cannot start: without --nvidia the helper runs as without Ray Reconstruction's DLL (XI12_NO_RR=1;
+    // NVIDIA's driver can hold a copy of its own). It says so, and the renderer reads it (it went unread: the panel said
+    // path tracing was on).
+    if (g_nvidia_dir.empty()) {
+        LookLink::Textures d;
+        check(generation(look::SrDlaa, d, 1 | 2) && d.before, "path tracing without Ray Reconstruction: pictures acknowledged");
+        long traced_state = look::PartOff;
+        unsigned traced_code = 0;
+        link.traced_status(traced_state, traced_code);
+        printf("path tracing without Ray Reconstruction: state %ld, code 0x%08X\n", traced_state, traced_code);
+        check(traced_state == look::PartFailed, "path tracing without Ray Reconstruction: the renderer reads that it could not start");
+    }
     if (!g_nvidia_dir.empty())
         traced("traced", 1 | 2);
     if (fsr_beside_helper())

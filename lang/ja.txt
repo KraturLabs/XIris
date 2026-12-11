@@ -383,6 +383,7 @@ A soft glow in the air around each lamp, stronger in ground mist.=各ランプ�
 
 # ---- Tab: Path Tracing ----
 Not running: %s.=停止中：%s。
+Path Tracing could not start: Ray Tracing runs instead. xiris-helper.log says why.=パストレーシングを開始できませんでした。代わりにレイトレーシングで描画します。詳細は xiris-helper.log。
 Same as Upscaling Tab=超解像タブと同じ
 The upscaling mode while path tracing runs; a mode here also lets it run with the Upscaling tab Off. Removing the grain costs far more at full size: Quality is about twice as fast as %s.=パストレーシング動作時の超解像モードです（超解像タブがオフでも稼働可能）。フル解像度デノイズは重く、クオリティは %s の約 2 倍高速です。
 In VR: the VR tab's upscaling mode=VR では VR タブの超解像モードを使用します

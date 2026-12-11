@@ -3881,8 +3881,12 @@ HRESULT Helper::open_generation(const Generation &g, Opened &out, unsigned view)
             InterlockedExchange(&c_->traced_state, PartOff);
             if (log())
                 fprintf(log_, "rr: Ray Reconstruction let go (path tracing is off on these pictures, or FSR upscales them)\n"), fflush(log_);
-        } else if ((g.before & 2) && generation_upscaler(g) != UpscalerFsr && log())
-            fprintf(log_, "rr: not made: these pictures have no room for path tracing's own\n"), fflush(log_);
+        } else if ((g.before & 2) && generation_upscaler(g) != UpscalerFsr) {   // (today's light: the renderer is told)
+            InterlockedExchange(&c_->traced_result, LONG(E_OUTOFMEMORY));
+            InterlockedExchange(&c_->traced_state, PartFailed);
+            if (log())
+                fprintf(log_, "rr: not made: these pictures have no room for path tracing's own\n"), fflush(log_);
+        }
     }
 #endif
 #ifdef XI12_SUN
