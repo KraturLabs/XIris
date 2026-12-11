@@ -1136,7 +1136,11 @@ bool truth_pixel(uint2 px, inout uint rng, uint bounces, bool cached, out float3
     // only on surfaces nearer than 160 units, fading out over the last third (look_role.cpp's gate[3], look_soft.hlsl):
     // without it, narrow cracks between far rock blocks (Bibiki Bay's cliffs, 400 units off) went near black and flashed.
     const float ao_strength = traced_dials.x * saturate(3 * (1 - view_w(d) / 160));
-    if (ao_strength > 0 && traced_dials.y > 0 && !steady && !closed) {
+    const bool ao_ray = ao_strength > 0 && traced_dials.y > 0 && !steady && !closed;
+    // (A pixel that picked its mirror runs no bounces: the answer would only scale the least light's lift, `lifted`.
+    // With nothing to lift, no ray; its way is drawn all the same, so the mirror's random numbers stay as they were.)
+    if (ao_ray && mirror_only && all(least.rgb <= held)) truth_cosine(face, rng);
+    else if (ao_ray) {
         const float3 way = truth_cosine(face, rng);
         const float3 from = p + (marked ? way : face) * lift;
         const Spot s = nearest(from, way, traced_dials.y, PICTURE_RAYS);
