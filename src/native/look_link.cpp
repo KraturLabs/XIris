@@ -11,6 +11,13 @@ namespace xi12::native {
 namespace {
 // First-use driver compilation can take as long as opening a new set of pictures. The game can still draw while either is pending.
 constexpr ULONGLONG kSetupTimeoutMs = 60000;
+// The helper's clocks (its start, new pictures, the stall): milliseconds the PC was awake. GetTickCount64 counts a sleep,
+// so a hand-off owed as the PC went to sleep ended the helper at once on waking, and the lighting was off for a minute.
+ULONGLONG awake_ms() {
+    ULONGLONG t;   // (100 ns steps, without sleep or hibernation)
+    QueryUnbiasedInterruptTime(&t);
+    return t / 10000;
+}
 
 // (`slices`: an array of that many; `clear`: a render target's own clear value, its fast clear.)
 HRESULT make_shared(ID3D12Device *dev, DXGI_FORMAT format, UINT width, UINT height, D3D12_RESOURCE_FLAGS flags,
@@ -212,7 +219,7 @@ bool LookLink::start(ID3D12Device *dev, ID3D12Fence *own, const std::wstring &ex
     control_->helper_pid = pid_;
     state_ = Starting;
     why_ = "starting";
-    started_ = GetTickCount64();
+    started_ = awake_ms();
     log("native: look helper starting pid=%lu", pid_);
     return true;
 }
@@ -266,7 +273,7 @@ void LookLink::poll() {
                  ": xiris-helper.exe and d3d8.dll are from different XIris versions; copy both from one download" :
                  code == look::exit_dll_missing ? ": one of its graphics DLLs could not be loaded; xiris-helper.log names it" :
                  ": the last \"start:\" line in xiris-helper.log names the step it stopped in");
-        } else if (GetTickCount64() - started_ >= kSetupTimeoutMs) {
+        } else if (awake_ms() - started_ >= kSetupTimeoutMs) {
             fail("no Ready from the helper within 60 seconds");
         }
     } else if (state_ == Ready || record_) {
@@ -353,7 +360,7 @@ void LookLink::check(uint64_t own_done) {
     // owed; a helper stuck there (in NVIDIA's DLL, say) is ended after a minute without progress (each new generation
     // restarts the clock, so a window being dragged never counts), and a new try can start another.
     if (const uint64_t published = look::read64(control_->published); published != look::read64(control_->acknowledged)) {
-        const ULONGLONG now = GetTickCount64();
+        const ULONGLONG now = awake_ms();
         if (opening_ != published) {
             opening_ = published;
             opening_since_ = now;
@@ -364,7 +371,7 @@ void LookLink::check(uint64_t own_done) {
     }
     // The stall clock counts only work the helper owes: inputs given, no answer yet. It resets whenever done moves.
     if (inputs_->GetCompletedValue() > done) {
-        const ULONGLONG now = GetTickCount64();
+        const ULONGLONG now = awake_ms();
         if (!stall_since_ || done != stall_done_) {
             stall_since_ = now;
             stall_done_ = done;
