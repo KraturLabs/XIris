@@ -1000,7 +1000,7 @@ float3 truth_glint(float3 n, float3 v, float rough) {
 // `face`: its true face (world).
 // A character's material's roughness by its kind (material_maps.cpp's table: a character's picture carries its kind
 // alone); 13 to 15 none.
-static const uint kCharacterRough[16] = {0, 107, 166, 34, 224, 230, 179, 235, 235, 204, 48, 82, 18, 0, 0, 0};
+static const uint kCharacterRough[16] = {0, 107, 215, 34, 224, 230, 179, 235, 235, 204, 48, 82, 18, 0, 0, 0};
 float truth_shine(float3 face, uint kind) {
     if (!(true_job.w & 128)) return 1;
     return kind ? lerp(0.25, 1, smoothstep(0.5, 0.87, -face.y)) : 0;   // (+y is down)
