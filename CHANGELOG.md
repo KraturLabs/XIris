@@ -163,7 +163,8 @@ XIris now keeps its own files in the `xiris` folder. Beside `d3d8.dll` it only w
 
 - **XIris runs on Linux through Proton.** Under Wine and Proton, `xiris-helper.exe` stopped at its start, or ran with
   no shadows and with black floors under path tracing. It now shares its data with the game in a way Wine supports
-  (#8). Tested on Ubuntu with an NVIDIA card and on Fedora with an AMD card, both with Ashita and GE-Proton 11.
+  (#8). Tested on Ubuntu with an NVIDIA card and on Fedora with an AMD card, both with Ashita and GE-Proton 11; a
+  player confirmed Windower 4 on Pop!_OS with an NVIDIA card.
 - **A guide:** `docs/LINUX.md` is a short checklist for players who already run FFXI on Linux.
 
 ### Headset

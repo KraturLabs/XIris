@@ -4,7 +4,8 @@ XIris runs on Linux through Proton, from XIris 1.0.15. This page assumes FFXI al
 Proton or Wine, with Ashita or Windower.
 
 **Tested so far:** Ubuntu with an NVIDIA RTX 5080 Laptop GPU, and Fedora with an AMD Radeon RX 9060 XT, both with Ashita
-and GE-Proton 11. Windower should work the same way but has not been confirmed on Linux yet.
+and GE-Proton 11. A player has confirmed Windower 4 on Pop!_OS with an NVIDIA card, also with GE-Proton 11
+([#8](https://github.com/KraturLabs/XIris/issues/8)).
 
 ## Checklist
 
