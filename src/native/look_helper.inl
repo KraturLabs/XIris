@@ -344,8 +344,7 @@ bool bounce_lamps_said_=false,own_lamps_said_=false;
 // lighting only the lamps in this list (asked through frame_lamp_lookup_, whatever their number).
 static constexpr float kLampsRange=300.f;
 look::Lamp frame_lamps_[look::max_lamps]{};
-DirectX::XMFLOAT3 frame_lamp_points_[look::max_lamps]{};   // (where the GAME has each one: its own lighting leaves them out by this)
-LampPoints frame_lamp_lookup_;                             // (the same points, for the draws' question: own_lamp, sun_lamp_points)
+LampPoints frame_lamp_lookup_;   // (where the GAME has each one: its own lighting leaves them out by this; own_lamp, sun_lamp_points)
 // Since the last 600-frame line: the most lamps within range in a frame, and the frames that had more than were lit.
 uint32_t lamps_in_range_most_=0,lamps_lit_then_=0,lamps_over_frames_=0;
 // Each of them: 0 the game's light where the game has it, 1 the game's light lit from the lamp you see (lamps_place),
@@ -1694,7 +1693,6 @@ void look_lamps_frame(bool own) {
         }
         for (size_t i=0;i<count;++i) {
             frame_lamps_[i]=nearest[i].lamp;
-            frame_lamp_points_[i]=nearest[i].point;
             frame_lamp_kinds_[i]=nearest[i].kind;
             frame_lamp_lookup_.add(nearest[i].point);
         }
