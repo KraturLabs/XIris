@@ -4,6 +4,8 @@
 #include <algorithm>
 #include <cstring>
 #include <cwchar>
+#include <fstream>
+#include <system_error>
 
 namespace xi12::native {
 namespace {
@@ -107,5 +109,80 @@ std::wstring material_path(const std::wstring &dir, uint64_t key) {
     wchar_t k[17];
     swprintf(k, 17, L"%016llx", static_cast<unsigned long long>(key));
     return dir + L"\\maps\\" + std::wstring(k, 2) + L"\\" + k + L".vmat";
+}
+
+bool material_read_file(const std::wstring &path, std::vector<uint8_t> &out) {
+    std::ifstream f(path, std::ios::binary | std::ios::ate);
+    if (!f)
+        return false;
+    const auto size = f.tellg();
+    if (size <= 0 || size > (64ll << 20))
+        return false;
+    try {
+        out.resize(size_t(size));
+    } catch (const std::bad_alloc &) {   // (the 32-bit game's address space)
+        return false;
+    }
+    return bool(f.seekg(0).read(reinterpret_cast<char *>(out.data()), size));
+}
+
+MaterialReader::Read MaterialReader::read(const Ask &a) {
+    Read r;
+    r.key = a.key;
+    MaterialFile mat;
+    r.ok = material_read_file(a.path, r.file) && mat.read(r.file);
+    return r;
+}
+
+void MaterialReader::ask(uint64_t key, std::wstring path) {
+    std::lock_guard lock(mutex_);
+    if (!thread_.joinable()) {
+        stop_ = false;
+        try {
+            thread_ = std::thread([this] { run(); });
+        } catch (const std::system_error &) {   // (no thread to be had: read here, in the frame, as before)
+            read_.push_back(read({key, std::move(path)}));
+            return;
+        }
+    }
+    asked_.push_back({key, std::move(path)});
+    wake_.notify_one();
+}
+
+bool MaterialReader::take(Read &out) {
+    std::lock_guard lock(mutex_);
+    if (read_.empty())
+        return false;
+    out = std::move(read_.front());
+    read_.pop_front();
+    return true;
+}
+
+void MaterialReader::run() {
+    std::unique_lock lock(mutex_);
+    for (;;) {
+        wake_.wait(lock, [this] { return stop_ || !asked_.empty(); });
+        if (stop_)
+            return;
+        const Ask a = std::move(asked_.front());
+        asked_.pop_front();
+        lock.unlock();
+        Read r = read(a);
+        lock.lock();
+        read_.push_back(std::move(r));
+    }
+}
+
+void MaterialReader::stop() {
+    {
+        std::lock_guard lock(mutex_);
+        stop_ = true;
+    }
+    wake_.notify_all();
+    if (thread_.joinable())
+        thread_.join();
+    std::lock_guard lock(mutex_);
+    asked_.clear();
+    read_.clear();
 }
 } // namespace xi12::native
