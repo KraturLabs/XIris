@@ -510,6 +510,17 @@ void turn(ID3D12GraphicsCommandList *list, ID3D12Resource *r, D3D12_RESOURCE_STA
     list->ResourceBarrier(1, &t);
 }
 
+// A slot's camera in a job's constants, its view's inverse already in: Stage 2's rebuild (look_motion.cpp), unshifted.
+template <class Job> void slot_camera(const Slot &slot, Job &j) {
+    const float *p = slot.projection;
+    j.projection[0] = p[0], j.projection[1] = p[5], j.projection[2] = p[8], j.projection[3] = p[9];
+    j.depth_map[0] = p[14], j.depth_map[1] = p[11] * p[10], j.depth_map[2] = p[11];
+    j.jitter[0] = slot.sun_jitter[0], j.jitter[1] = slot.sun_jitter[1];   // the draws' own shift
+}
+
+// One step of the world depth (a 24-bit depth's when the slot has none).
+float depth_step(const Slot &slot) { return slot.depth_step > 0 ? slot.depth_step : 1.f / 16777216.f; }
+
 struct Opened {   // one generation's textures, as this process sees them
     Generation desc{};
     ComPtr<ID3D12Resource> colour, motion, depth, result;
@@ -1928,11 +1939,9 @@ bool Helper::sun_pass(ID3D12GraphicsCommandList2 *list, Opened &g, const Slot &s
     }
     if (!can || (maps ? !job_maps_ : !tlas && !bodies))
         return false;
-    j.projection[0] = p[0], j.projection[1] = p[5], j.projection[2] = p[8], j.projection[3] = p[9];
-    j.depth_map[0] = p[14], j.depth_map[1] = p[11] * p[10], j.depth_map[2] = p[11];
-    j.depth_map[3] = slot.depth_step > 0 ? slot.depth_step : 1.f / 16777216.f;
+    slot_camera(slot, j);
+    j.depth_map[3] = depth_step(slot);
     j.size[0] = float(width), j.size[1] = float(height), j.size[2] = 1.f / float(width), j.size[3] = 1.f / float(height);
-    j.jitter[0] = slot.sun_jitter[0], j.jitter[1] = slot.sun_jitter[1];   // the draws' own shift
     j.jitter[2] = slot.sun_strength < 0.f ? 0.f : slot.sun_strength > 1.f ? 1.f : slot.sun_strength;   // the strength
     j.jitter[3] = mip_bias;
     j.light[0] = lx / len, j.light[1] = ly / len, j.light[2] = lz / len;
@@ -2684,11 +2693,9 @@ bool Helper::bounce_pass(ID3D12GraphicsCommandList2 *list, const Slot &slot, uns
     // The camera, for the check views (as the sun pass's).
     const float *p = slot.projection;
     if (invert4(slot.view, j.inverse_view) && p[14] != 0) {
-        j.projection[0] = p[0], j.projection[1] = p[5], j.projection[2] = p[8], j.projection[3] = p[9];
-        j.depth_map[0] = p[14], j.depth_map[1] = p[11] * p[10], j.depth_map[2] = p[11];
+        slot_camera(slot, j);
         j.size[0] = float(slot.render_width), j.size[1] = float(slot.render_height);
         j.size[2] = 1.f / float(slot.render_width ? slot.render_width : 1), j.size[3] = 1.f / float(slot.render_height ? slot.render_height : 1);
-        j.jitter[0] = slot.sun_jitter[0], j.jitter[1] = slot.sun_jitter[1];
         j.view[0] = slot.bounce_view;
     }
     // This job's z layers: on arriving, a sixteenth of every grid's (every meter new) until all are lit; then one turn's.
@@ -2866,11 +2873,8 @@ bool Helper::bounce_view(ID3D12GraphicsCommandList2 *list, Opened &g, const Slot
     UINT64 at = r * kBounceBlock;
     if (g.view) {   // VR: the right eye's camera (its slot copy's), in a second copy of the job's block
         const float *p = slot.projection;
-        if (invert4(slot.view, j.inverse_view) && p[14] != 0) {
-            j.projection[0] = p[0], j.projection[1] = p[5], j.projection[2] = p[8], j.projection[3] = p[9];
-            j.depth_map[0] = p[14], j.depth_map[1] = p[11] * p[10], j.depth_map[2] = p[11];
-            j.jitter[0] = slot.sun_jitter[0], j.jitter[1] = slot.sun_jitter[1];
-        }
+        if (invert4(slot.view, j.inverse_view) && p[14] != 0)
+            slot_camera(slot, j);
         at += kBounceSecond;   // (room for both, each 256-aligned)
         std::memcpy(bounce_constant_values_ + at, &j, sizeof j);
     }
@@ -2928,7 +2932,7 @@ bool Helper::truth_start(Opened &g, const Slot &slot, uint32_t width, uint32_t h
         truth_frames_ = 0;
     std::memcpy(truth_camera_, slot.view, sizeof truth_camera_);
     truth_generation_ = g.desc.number, truth_epoch_ = scene_.epoch(), truth_n_ = slot.n;
-    j.depth_map[3] = slot.depth_step > 0 ? slot.depth_step : 1.f / 16777216.f;
+    j.depth_map[3] = depth_step(slot);
     j.view[1] = truth_frames_ ? 1u : 0u;   // add to the sum (else start it)
     j.view[2] = truth_frames_;             // this frame's random numbers
     j.view[3] = job_bodies_ ? 1u : 0u;     // characters cast
@@ -2977,11 +2981,9 @@ bool Helper::traced_pass(ID3D12GraphicsCommandList2 *list, Opened &g, const Slot
         const float *p = slot.projection;
         if (!invert4(slot.view, j.inverse_view) || p[14] == 0)
             return false;
-        j.projection[0] = p[0], j.projection[1] = p[5], j.projection[2] = p[8], j.projection[3] = p[9];
-        j.depth_map[0] = p[14], j.depth_map[1] = p[11] * p[10], j.depth_map[2] = p[11];
-        j.jitter[0] = slot.sun_jitter[0], j.jitter[1] = slot.sun_jitter[1];
+        slot_camera(slot, j);
     }
-    j.depth_map[3] = slot.depth_step > 0 ? slot.depth_step : 1.f / 16777216.f;
+    j.depth_map[3] = depth_step(slot);
     j.view[0] = 4;                         // (no check view)
     j.view[1] = 0;
     j.view[2] = uint32_t(slot.n);          // this frame's random numbers
@@ -3064,11 +3066,9 @@ bool Helper::traced_air(ID3D12GraphicsCommandList2 *list, Opened &g, const Slot 
     const float len = sqrtf(lx * lx + ly * ly + lz * lz);
     if (!invert4(slot.view, j.inverse_view) || !(len > 1e-6f) || p[14] == 0 || !slot.motion_valid || (!tlas && !bodies))
         return false;
-    j.projection[0] = p[0], j.projection[1] = p[5], j.projection[2] = p[8], j.projection[3] = p[9];
-    j.depth_map[0] = p[14], j.depth_map[1] = p[11] * p[10], j.depth_map[2] = p[11];
-    j.depth_map[3] = slot.depth_step > 0 ? slot.depth_step : 1.f / 16777216.f;
+    slot_camera(slot, j);
+    j.depth_map[3] = depth_step(slot);
     j.size[0] = float(width), j.size[1] = float(height), j.size[2] = 1.f / float(width), j.size[3] = 1.f / float(height);
-    j.jitter[0] = slot.sun_jitter[0], j.jitter[1] = slot.sun_jitter[1];
     j.jitter[3] = mip_bias;
     j.light[0] = lx / len, j.light[1] = ly / len, j.light[2] = lz / len;   // (light[3] 0: no dials, the walk alone)
     j.casters[0] = tlas != 0, j.casters[1] = bodies != 0;
