@@ -46,8 +46,7 @@ cbuffer Object : register(b0) {
  float4 water_size; // ... x, y the map's squares each way; z 1: the game's own picture of the water's surface (a sea drawn
                     // as scenery), left to the game's light; w 1: path tracing reads the relief (relief_marked)
  float4 water_sheets; // ... the sea the game draws past it (WaterSheets): x, y its first square's corner, z, w its squares each way (0: none)
- float4 layer;      // a ground layer's second draw (x 1): its surface alone, where it covers the pixel, by chance in proportion
-                    // to its alpha; y: the frame's seed
+ float4 layer;      // the frame's seed (x) for a ground layer's second draw
 };
 Texture2D base_map : register(t0); Texture2D normal_map : register(t1);
 Texture2D mat_normal : register(t2); Texture2D mat_rm : register(t3);   // the material maps (empty views without)
@@ -504,15 +503,16 @@ OwnOut ps_sun_own(OwnVertex o) {
  const float code=sqrt(saturate(deep/64));
  const uint depth_q=sea && deep>=0 ? (uint(clamp(code*255+.5,2,253))&~1u)|1u : code*255>=.5 ? uint(clamp(code*255+.5,2,253))&~1u : 0;   // (elsewhere even)
  r.paint=float4(saturate(own_colour),water.w>.5 ? (deep<-1.5 ? 1./255 : deep<0 ? 1 : depth_q/255.) : r.color.a);
- // A ground layer's surface draw (layer.x): its finish where it covers the pixel, the ground's under it elsewhere, by
- // chance in proportion to its alpha and anew each frame; path tracing's grain remover averages them, so the shine fades
- // as the paint does.
- [branch] if(layer.x>.5) {
-  uint h=(uint(o.v.p.x)*1973u)^(uint(o.v.p.y)*9277u)^(uint(layer.y)*26699u);
-  h=(h^61u)^(h>>16); h*=9u; h^=h>>4; h*=0x27d4eb2du; h^=h>>15;
-  if(r.color.a<=(h&0xFFFFu)/65536.) discard;
- }
  return r;
+}
+// Only the ground layer's second draw can discard. Keep the solid shader free to test depth early.
+// Returning just the surface lets the compiler drop lighting and water work that cannot affect it.
+uint2 ps_layer(OwnVertex o) : SV_Target3 {
+ const OwnOut r=ps_sun_own(o);
+ uint h=(uint(o.v.p.x)*1973u)^(uint(o.v.p.y)*9277u)^(uint(layer.x)*26699u);
+ h=(h^61u)^(h>>16); h*=9u; h^=h>>4; h*=0x27d4eb2du; h^=h>>15;
+ if(r.color.a<=(h&0xFFFFu)/65536.) discard;
+ return r.surface;
 }
 // A cut-out (a tree, a fence) under our own light: ps_sun, and beside it its own card as our scenery writes its surface
 // (the exact clip w; the card's plane, turned to the side the camera sees): its depth is marked, so the helper traces it
@@ -596,10 +596,11 @@ bool SceneryRenderer::pipeline() {
         !compile(program,"vs_main","vs_5_0",vs_) || !compile(program,"ps_main","ps_5_0",ps_) || !compile(program,"ps_sun","ps_5_0",sun_ps_)) {
         log("native: scenery color shader failed: %s",error?static_cast<const char *>(error->GetBufferPointer()):"a shader (the line before)"); return false;
     }
-    // Our own sun light's pair, from the same text with its block in. Without it our own light is unavailable and the sun
+    // Our own sun light's shaders, from the same text with its block in. Without it our own light is unavailable and the sun
     // keeps today's path; the rest is unaffected.
     const std::string own="#define XI12_OWN 1\n"+program;
-    if(!compile(own,"vs_own","vs_5_0",own_vs_) || !compile(own,"ps_sun_own","ps_5_0",own_ps_)) {
+    if(!compile(own,"vs_own","vs_5_0",own_vs_) || !compile(own,"ps_sun_own","ps_5_0",own_ps_) ||
+       !compile(own,"ps_layer","ps_5_0",layer_ps_)) {
         log("native: scenery: our own sun light's shaders failed, so it is unavailable");
         own_vs_.Reset(); own_ps_.Reset();
     }
@@ -652,7 +653,10 @@ ID3D12PipelineState *SceneryRenderer::state(DXGI_FORMAT color,DXGI_FORMAT depth,
         }
         if(own) {   // the surface beside our depth: written with it by our own light's draws and by a cut-out (its own card), never blended
             p.NumRenderTargets=4; p.RTVFormats[3]=DXGI_FORMAT_R32G32_UINT;
-            if(ours) { p.VS={own_vs_->GetBufferPointer(),own_vs_->GetBufferSize()}; p.PS={own_ps_->GetBufferPointer(),own_ps_->GetBufferSize()}; }
+            if(ours) {
+                const auto &ps=layer ? layer_ps_ : own_ps_;
+                p.VS={own_vs_->GetBufferPointer(),own_vs_->GetBufferSize()}; p.PS={ps->GetBufferPointer(),ps->GetBufferSize()};
+            }
             const bool cut=!ours && !surface.blend && cut_ps_;
             if(cut) p.PS={cut_ps_->GetBufferPointer(),cut_ps_->GetBufferSize()};
             p.BlendState.RenderTarget[3].RenderTargetWriteMask=(ours || cut) && !surface.blend ? D3D12_COLOR_WRITE_ENABLE_ALL : 0;
@@ -917,7 +921,7 @@ void SceneryRenderer::shutdown() {
     material_grids_.destroy(device_);
     for(auto &[a,c]:assets_) r_->buffer_free(c.memory);
     assets_.clear(); for(auto &[key,p]:pipelines_) r_->release_later(p.Detach()); pipelines_.clear();
-    r_->release_later(root_.Detach()); vs_.Reset(); ps_.Reset(); own_vs_.Reset(); own_ps_.Reset(); pipeline_attempted_ = false; uploaded_epoch_ = UINT64_MAX;
+    r_->release_later(root_.Detach()); vs_.Reset(); ps_.Reset(); own_vs_.Reset(); own_ps_.Reset(); layer_ps_.Reset(); pipeline_attempted_ = false; uploaded_epoch_ = UINT64_MAX;
 }
 bool SceneryRenderer::render(const SceneRegistry &scene,Image &color,Image &depth,const XMFLOAT4X4 &vp,const XMFLOAT3 &eye,const ZoneLight *light,const XMFLOAT4X4 &view,const LookShift &shift) {
     if(!r_ || !color.res || !depth.res) return false;
@@ -1264,10 +1268,7 @@ bool SceneryRenderer::render(const SceneRegistry &scene,const SceneryTarget &tar
         // not the solid piece's under it. (A layer without one, and the sky's and the effects' layers, are left as before.)
         if(labels && !cut && s.blend && !rigid && sun_ && sun_own_ && (s.label.kind || s.label.roughness || tile || mapped)) {
             if(auto *surface_pso=state(target.color,target.depth,s,o.reverse_cull,bias,rigid,true,true)) {
-                c.layer={1,float(r_->frame%65536),0,0};
-                // All it writes is the true face, the finish and (by its alpha) which pixels: none of them takes the
-                // meters' light or the water, so this draw skips those reads.
-                c.bounce.x=0; c.water.z=0; c.water_size.w=0;
+                c.layer.x=float(r_->frame%65536);
                 const auto again=r_->upload(sizeof c,256);
                 if(again.cpu) {
                     memcpy(again.cpu,&c,sizeof c);

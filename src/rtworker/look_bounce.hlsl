@@ -638,9 +638,12 @@ float3 truth_lamp(uint i, float3 p, float3 n, float3 face, float lift, bool alon
     const float3 gives = truth_lamp_gives(i, p, n, face, along);
     return any(gives > 0) && !truth_lamp_blocked(i, p, face, lift, along, body_gap, rng) ? gives : 0;
 }
-// Two picks from one walk over the lamps: each pick its own draw at each lamp, so each takes a lamp by the same odds as a
-// walk of its own; then each one's ray. truth_lamps_picked's answer for two picks.
-float3 truth_lamps_two(LampWalk walk, float3 p, float3 n, float3 face, float lift, bool along, float body_gap, inout uint rng) {
+// The lamps' light on `p` from `picks` of them chosen at random, each by how much it would give with nothing in the
+// way (so a ray goes where the light is): the chosen lamp's ray answers for all of them, and the mean over many
+// frames is every lamp's light with its own shadow, as a ray to each gives it. Together at most 1.5 of their brightest
+// colour (the lamp pass's rule, taken on the light they would give unshadowed).
+float3 truth_lamps_picked(LampWalk walk, uint picks, float3 p, float3 n, float3 face, float lift, bool along, float body_gap, inout uint rng) {
+    // One pick at a bounce, one or two at the pixel. Draw independently for each in the same lamp walk.
     float3 all = 0, gives_a = 0, gives_b = 0;
     float weight = 0, weight_a = 0, weight_b = 0;
     uint a = 0, b = 0;
@@ -652,45 +655,17 @@ float3 truth_lamps_two(LampWalk walk, float3 p, float3 n, float3 face, float lif
         all += gives;
         weight += w;
         if (truth_random(rng) * weight < w) { a = i; gives_a = gives; weight_a = w; }
-        if (truth_random(rng) * weight < w) { b = i; gives_b = gives; weight_b = w; }
+        if (picks == 2) {
+            if (truth_random(rng) * weight < w) { b = i; gives_b = gives; weight_b = w; }
+        }
     }
     float3 sum = 0;
-    for (uint pick = 0; pick < 2; ++pick) {
+    for (uint pick = 0; pick < picks; ++pick) {
         const float chosen_weight = pick ? weight_b : weight_a;
         if (chosen_weight > 0 && !truth_lamp_blocked(pick ? b : a, p, face, lift, along, body_gap, rng))
             sum += (pick ? gives_b : gives_a) * (weight / chosen_weight);
     }
-    return sum / (2 * max(1, max(all.r, max(all.g, all.b)) / 1.5));
-}
-// The lamps' light on `p` from `picks` of them chosen at random, each by how much it would give with nothing in the
-// way (so a ray goes where the light is): the chosen lamp's ray answers for all of them, and the mean over many
-// frames is every lamp's light with its own shadow, as a ray to each gives it. Together at most 1.5 of their brightest
-// colour (the lamp pass's rule, taken on the light they would give unshadowed).
-float3 truth_lamps_picked(LampWalk walk, uint picks, float3 p, float3 n, float3 face, float lift, bool along, float body_gap, inout uint rng) {
-    if (picks == 2) return truth_lamps_two(walk, p, n, face, lift, along, body_gap, rng);
-    float3 all = 0, sum = 0;
-    for (uint pick = 0; pick < picks; ++pick) {
-        float weight = 0, chosen_weight = 0;
-        float3 chosen_gives = 0;
-        uint chosen = 0;
-        all = 0;
-        for (uint k = 0; k < walk.count; ++k) {
-            const uint i = lamp_of(walk, k);
-            const float3 gives = truth_lamp_gives(i, p, n, face, along);
-            const float w = gives.r + gives.g + gives.b;
-            if (!(w > 0)) continue;
-            all += gives;
-            weight += w;
-            if (truth_random(rng) * weight < w) {
-                chosen = i;
-                chosen_gives = gives;
-                chosen_weight = w;
-            }
-        }
-        if (chosen_weight > 0 && !truth_lamp_blocked(chosen, p, face, lift, along, body_gap, rng))
-            sum += chosen_gives * (weight / chosen_weight);
-    }
-    return sum / (max(picks, 1) * max(1, max(all.r, max(all.g, all.b)) / 1.5));
+    return sum / (picks * max(1, max(all.r, max(all.g, all.b)) / 1.5));
 }
 // The direct light on point `p`: the sun or moon from a random point of it (not on the picture's own pixel, `every`:
 // truth_pixel takes the renderer's own share of it there), and the lamps and torches: on the picture's
@@ -1285,28 +1260,27 @@ bool truth_pixel(uint2 px, inout uint rng, uint bounces, bool cached, out float3
     // straight down, which the game's camera, looking down from behind, would hardly ever show), never more: at four
     // fifths the sky's reflection covered the game's own colour (Valkurm's turquoise sea went pale grey-blue, its fish
     // faded), and moving water must not turn to glass.
+    const float3 up = float3(0, -1, 0);
     if (wet) {
-        const float3 up = float3(0, -1, 0);
         rough = 0.08;
-        float3 r = reflect(-toward, up);
-        r = normalize(lerp(r, truth_cosine(r, rng), rough * rough));
-        if (dot(r, up) <= 0) r = reflect(r, up);
-        seen = truth_seen(water_at + up * 0.03, r, rng, far, 2 * size.w / projection.y, length(eye - water_at), closed);
         mirror = water_set.y * shallow * lerp(0.1, 0.5, pow(1 - saturate(dot(up, toward)), 5));
-    }
-    if (shiny) {
+    } else if (shiny) {
         rough = shine_rough;
         mirror = shine_share;
     }
-    if (shiny && !bounces_only) {   // (a pixel that picked its bounces sends no mirror ray)
-        float3 r = reflect(-toward, mn);
+    // Water and surface shine are exclusive. Trace once with the reflecting surface's own normal and footprint.
+    if (wet || (shiny && !bounces_only)) {
+        const float3 face = wet ? up : mface;
+        float3 r = reflect(-toward, wet ? up : mn);
         r = normalize(lerp(r, truth_cosine(r, rng), rough * rough));
-        if (dot(r, mface) <= 0) r = reflect(r, mface);
-        // (the spot a mirror ray covers: a pixel's, or half its roughness's spread where that is wider; a pixel the game's
-        // light replaces sends it only for how far it goes, which the grain remover reads)
-        seen = truth_seen(p + mface * lift, r, rng, far, max(2 * size.w / projection.y, 0.5 * rough * rough), length(eye - p),
-                          closed) * tint / mirror_odds;
-        if (sun_free && !closed) seen += truth_glint(mn, toward, rough) * tint / mirror_odds;
+        if (dot(r, face) <= 0) r = reflect(r, face);
+        const float pixel = 2 * size.w / projection.y;
+        seen = truth_seen(wet ? water_at + up * 0.03 : p + mface * lift, r, rng, far,
+                          wet ? pixel : max(pixel, 0.5 * rough * rough), length(eye - (wet ? water_at : p)), closed);
+        if (!wet) {
+            seen = seen * tint / mirror_odds;
+            if (sun_free && !closed) seen += truth_glint(mn, toward, rough) * tint / mirror_odds;
+        }
     }
     // The fog colour of the pixel's own piece (each area has its own): its place among the frame's first three, in the
     // lowest bit of each half of the lamp surface's normal; 0, and every pixel with no fog share: the frame's.
