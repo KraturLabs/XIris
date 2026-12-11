@@ -1223,7 +1223,9 @@ bool truth_pixel(uint2 px, inout uint rng, uint bounces, bool cached, out float3
     // mirror took a grazing look's share and the low sky, a ragged lavender band along the deck (Windurst Waters).
     // Rounded rock leans less; a character's or a cut-out's true face is its smooth normal.
     const float3 mn = normalize(lerp(n, face, 1 - smoothstep(0.906, 0.966, dot(n, face))));   // (25 and 15 degrees)
-    const float shine_share = shiny ? shine * lerp(0.25, 1, pow(1 - saturate(dot(mn, toward)), 5)) : 0;
+    // A grazing look's rise toward a full mirror, capped by the roughness (as Lagarde's Fresnel with roughness): a rough
+    // board's tiny faces turn every way, so it stays near its straight-down share; a polished one keeps the whole rise.
+    const float shine_share = shiny ? shine * lerp(0.25, max(1 - shine_rough, 0.25), pow(1 - saturate(dot(mn, toward)), 5)) : 0;
     const bool pick = shiny && !closed;
     const float mirror_odds = pick ? clamp(shine_share / (shine_share + 0.4 * (1 - shine_share)), 0.1, 0.9) : 1;
     const bool mirror_only = pick && truth_random(rng) < mirror_odds, bounces_only = pick && !mirror_only;
