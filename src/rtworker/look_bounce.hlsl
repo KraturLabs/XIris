@@ -212,9 +212,15 @@ Spot nearest(float3 from, float3 way, float reach, uint mask = METER_RAYS, uint 
     }
     return s;
 }
+// The width a shadow ray reads a cut-out's texture at (cut_out): path tracing's own pixel's rays toward the sun, moon and
+// lamps take the pixel's, as the picture's (look_sun.hlsl's casts; truth_pixel sets it while they are cast); a bounce's
+// point, with no pixel, a quarter of a unit. The meters keep a quarter of a unit and half the fade on purpose: no pixel,
+// and a meter keeps what its rays met for many frames, where a random fade would freeze one draw of it.
+static float shadow_footprint = 0.25;
 // Something stands between `from` and the light (`reach` units along `way`; the sun and moon: as far as rays go).
 // `own`: the plant (an instance of the structure) whose cards are passed: a leaf's own pixel, as the sun pass has it.
-bool shaded(float3 from, float3 way, float reach = 4000, uint mask = METER_RAYS, uint own = 0xFFFFFFFF) {
+// `fade`: a fading cut-out casts where its fade is above it (path tracing: a random number a ray, as the picture's dither).
+bool shaded(float3 from, float3 way, float reach = 4000, uint mask = METER_RAYS, uint own = 0xFFFFFFFF, float fade = 127.5) {
     RayDesc ray;
     ray.Origin = from;
     ray.Direction = way;
@@ -223,17 +229,17 @@ bool shaded(float3 from, float3 way, float reach = 4000, uint mask = METER_RAYS,
     RayQuery<RAY_FLAG_ACCEPT_FIRST_HIT_AND_END_SEARCH | RAY_FLAG_SKIP_PROCEDURAL_PRIMITIVES> q;
     q.TraceRayInline(scene, RAY_FLAG_NONE, mask, ray);
     while (q.Proceed())
-        if (q.CandidateType() == CANDIDATE_NON_OPAQUE_TRIANGLE && q.CandidateInstanceContributionToHitGroupIndex() >= 128 &&
+        if (q.CandidateType() == CANDIDATE_NON_OPAQUE_TRIANGLE && q.CandidateInstanceContributionToHitGroupIndex() > fade &&
             q.CandidateInstanceIndex() != own &&
             cut_out(q.CandidateInstanceID(), q.CandidateGeometryIndex(), q.CandidatePrimitiveIndex(), q.CandidateTriangleBarycentrics(),
-                    0.25 * length(q.CandidateObjectRayDirection())))
+                    shadow_footprint * length(q.CandidateObjectRayDirection())))
             q.CommitNonOpaqueTriangleHit();
     return q.CommittedStatus() == COMMITTED_TRIANGLE_HIT;
 }
 // The same for a face turned from the light that still carries a share (rounded rock's softened cut), as the sun pass's
 // beyond(): `from` is on the face's far side, inside its own rock, and the backs of solid faces met are passed (up to
 // four: the rock's own way out), so only what stands in the open between the rock and the light blocks it.
-bool shaded_beyond(float3 from, float3 way, float reach, uint mask, uint own) {
+bool shaded_beyond(float3 from, float3 way, float reach, uint mask, uint own, float fade = 127.5) {
     RayDesc ray;
     ray.Origin = from;
     ray.Direction = way;
@@ -243,10 +249,10 @@ bool shaded_beyond(float3 from, float3 way, float reach, uint mask, uint own) {
         RayQuery<RAY_FLAG_SKIP_PROCEDURAL_PRIMITIVES> q;
         q.TraceRayInline(scene, RAY_FLAG_NONE, mask, ray);
         while (q.Proceed())
-            if (q.CandidateType() == CANDIDATE_NON_OPAQUE_TRIANGLE && q.CandidateInstanceContributionToHitGroupIndex() >= 128 &&
+            if (q.CandidateType() == CANDIDATE_NON_OPAQUE_TRIANGLE && q.CandidateInstanceContributionToHitGroupIndex() > fade &&
                 q.CandidateInstanceIndex() != own &&
                 cut_out(q.CandidateInstanceID(), q.CandidateGeometryIndex(), q.CandidatePrimitiveIndex(), q.CandidateTriangleBarycentrics(),
-                        0.25 * length(q.CandidateObjectRayDirection())))
+                        shadow_footprint * length(q.CandidateObjectRayDirection())))
                 q.CommitNonOpaqueTriangleHit();
         if (q.CommittedStatus() != COMMITTED_TRIANGLE_HIT)
             return false;
@@ -608,18 +614,19 @@ float3 surface_unoct(uint q) {
 }
 // Something stands between `from` and `reach` units along `way`: the scenery as the picture shows it (cut-outs by
 // their rule), and with characters casting, the bodies past `body_gap` (a character's own limb near its own pixel), a
-// fading one by its fade against a random number. `beyond`: from a turned face's far side (shaded_beyond). `skip_body`:
-// the body that lets it through (a lamp's own: look_lamps.hlsli's lamp_own_body).
+// fading one by its fade against a random number (a fading cut-out too, as the picture's dither takes both). `beyond`:
+// from a turned face's far side (shaded_beyond). `skip_body`: the body that lets it through (a lamp's own:
+// look_lamps.hlsli's lamp_own_body).
 bool truth_blocked(float3 from, float3 way, float reach, float body_gap, inout uint rng, uint own = 0xFFFFFFFF, bool beyond = false,
                    uint skip_body = 0xFFFFFFFF) {
-    if (beyond ? shaded_beyond(from, way, reach, PICTURE_RAYS, own) : shaded(from, way, reach, PICTURE_RAYS, own)) return true;
+    const float fade = truth_random(rng) * 255;
+    if (beyond ? shaded_beyond(from, way, reach, PICTURE_RAYS, own, fade) : shaded(from, way, reach, PICTURE_RAYS, own, fade)) return true;
     if (!show.w || reach <= body_gap) return false;
     RayDesc ray;
     ray.Origin = from;
     ray.Direction = way;
     ray.TMin = body_gap;
     ray.TMax = reach;
-    const float fade = truth_random(rng) * 255;
     RayQuery<RAY_FLAG_ACCEPT_FIRST_HIT_AND_END_SEARCH | RAY_FLAG_SKIP_PROCEDURAL_PRIMITIVES> b;
     b.TraceRayInline(truth_bodies, skip_body != 0xFFFFFFFF ? RAY_FLAG_FORCE_NON_OPAQUE : RAY_FLAG_NONE, 0xFF, ray);
     while (b.Proceed())
@@ -1150,6 +1157,8 @@ bool truth_pixel(uint2 px, inout uint rng, uint bounces, bool cached, out float3
     truth_glass = !marked && ((l.y >> 1) & 1) != 0;   // a lamp's glass (our scenery's mark), for this point's own lamps only
     truth_card = card;
     truth_character = character;
+    const float pixel = 2 * view_w(d) * size.w / projection.y;   // the pixel's width here (its lamps' rays: as the lamp pass's)
+    shadow_footprint = pixel;
     const float3 direct = truth_direct(p, n, face, lift, marked, marked ? 0.25 : 0, true, rng, plant, by_lamps);
     truth_glass = truth_character = false;
     // The sun or moon on the pixel itself: the share the renderer wrote for it (today's own: the game's rounded light
@@ -1161,10 +1170,13 @@ bool truth_pixel(uint2 px, inout uint rng, uint bounces, bool cached, out float3
     if (sun.w > 0.5 && any(term > 0)) {
         const float3 l = truth_cone(sun.xyz, asfloat(true_job.y), rng);
         const bool turned = !marked && dot(face, l) <= 0;
+        // (the pixel's width across the light, as the sun pass's: on our scenery stretched by how it slants to the eye)
+        if (!marked) shadow_footprint = pixel * saturate(abs(dot(face, l))) / max(dot(face, normalize(inverse_view[3].xyz - p)), 0.05);
         if (!truth_blocked(p + (turned ? -face : truth_off(face, l, marked)) * lift, l, 4000, marked ? 0.25 : 0, rng, plant, turned))
             sunlit = term;
     }
     truth_card = 0;
+    shadow_footprint = 0.25;
     // The meters' light here, and closed-in places (today's rule: the scenery shader's `closed`, the same meters and edge,
     // true_job.w's upper half in 100 000ths): where no open sky is seen the game's own light stands as the renderer drew
     // it (its picture less the sun's share), with the lamps' traced light on it; nothing else is traced there. Between,
