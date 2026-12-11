@@ -28,8 +28,9 @@ std::string headset_values() {
     if (!xi12_vr_settings(&o, sizeof o)) return {};
     char s[512];
     snprintf(s, sizeof s, "headset_ready=1\nheadset_ui_dist=%g\nheadset_ui_size=%g\nheadset_ui_down=%g\nheadset_labelscale=%g\n"
-             "headset_cursorscale=%g\nheadset_level=%g\nheadset_follow=%g\nheadset_scale=%g\nheadset_menu_width=%g\nheadset_menu_height=%g\n",
-             o.ui_dist, o.ui_size, o.ui_down, o.labelscale, o.cursorscale, o.level, o.follow, o.scale, o.menu_width, o.menu_height);
+             "headset_cursorscale=%g\nheadset_level=%g\nheadset_follow=%g\nheadset_zoom=%g\nheadset_scale=%g\nheadset_menu_width=%g\n"
+             "headset_menu_height=%g\n",
+             o.ui_dist, o.ui_size, o.ui_down, o.labelscale, o.cursorscale, o.level, o.follow, o.zoom, o.scale, o.menu_width, o.menu_height);
     return s;
 }
 // The start values where they differ from the current ones, as default_<key>=<value> lines: the panels put one setting
