@@ -65,8 +65,7 @@ const std::wstring &material_pack_dir() {
     return dir;
 }
 
-MaterialLabel material_label(uint64_t identity, const char (&model)[17]) {
-    if (!identity) return {};
+static const MaterialIndex &material_labels() {
     static const MaterialIndex labels = [] {
         MaterialIndex index;
         std::vector<uint8_t> bytes;
@@ -75,11 +74,29 @@ MaterialLabel material_label(uint64_t identity, const char (&model)[17]) {
         log("native: %zu surface material labels", index.content.size());
         return index;
     }();
+    return labels;
+}
+
+MaterialLabel material_label(uint64_t identity, const char (&model)[17]) {
+    if (!identity) return {};
     // Unknown, stone, wood, metal, sand, soil, snow, fabric, paper, vegetation.
     // Ice, ceramic and water imagery follow vegetation.
     uint64_t kind;
-    if (!labels.find_surface(identity, model, kind) || kind >= sizeof roughness) return {};
+    if (!material_labels().find_surface(identity, model, kind) || kind >= sizeof roughness) return {};
     return {uint8_t(kind), roughness[kind]};
+}
+
+uint32_t material_character(Image &image) {
+    if (image.material_picture >= 0) return uint32_t(image.material_picture);
+    if (image.any_dirty || image.shadow.empty() || image.faces != 1) return 0;
+    const auto &top = image.shadow.front();
+    uint64_t key, kind = 0;
+    image.material_picture = 0;
+    if (material_key(uint32_t(image.format), top.data(), top.size(), image.width, image.height, key)) {
+        if (!material_labels().find(key, kind) || kind >= sizeof roughness) kind = 0;
+        image.material_picture = material_grid_tile(image) * 16 + int(kind);
+    }
+    return uint32_t(image.material_picture);
 }
 
 int material_grid_tile(Image &image) {

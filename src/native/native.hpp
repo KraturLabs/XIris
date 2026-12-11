@@ -415,6 +415,7 @@ namespace xi12::native
 		uint64_t material_map = 0;
 		uint8_t material_state = 0;
 		int material_grid = -1;   // one-based tile; -1 until this top mip has been identified
+		int material_picture = -1;   // a character's picture: material_character's answer; -1 until identified
 
 		bool create(Device *d, UINT w, UINT h, UINT levels, UINT faces, DWORD usage, D3DFORMAT fmt, D3DPOOL pool,
 			bool lockable_rt, const D3D12_CLEAR_VALUE *clear_value = nullptr);

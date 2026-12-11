@@ -759,6 +759,11 @@ bool SceneryRenderer::map_upload(MapTexture &t,uint64_t generation,int width,int
     t.srv=srv;
     return true;
 }
+Image *SceneryRenderer::material_grids() {
+    if(!material_labels_) return nullptr;
+    if(!material_grids_.res || material_grids_.any_dirty) prepare_material_grids(material_grids_,device_);
+    return material_grids_.srv!=UINT_MAX && !material_grids_.any_dirty ? &material_grids_ : nullptr;
+}
 void SceneryRenderer::map_release(MapTexture &t) {
     if(t.srv!=UINT_MAX) r_->srv_cpu.release(t.srv);
     if(t.res) r_->release_later(t.res.Detach());

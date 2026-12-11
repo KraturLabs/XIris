@@ -50,6 +50,10 @@ const std::wstring &material_pack_dir();
 struct Image;
 class Device;
 int material_grid_tile(Image &image);
+// A character's picture (gear, a face, an NPC, a monster: a body draw's texture): its material by its content, from
+// the same label tables (their entries keyed by a picture's content key, besides scenery's by model and identity) and
+// the finish grids, once per picture. 0: none known; else the grid's one-based tile (0: none) times 16, plus the kind.
+uint32_t material_character(Image &image);
 void prepare_material_grids(Image &atlas, Device *device);
 class Renderer;
 // The open pack and the maps on the GPU (each once, however many textures share it), for our scenery's colour pass.

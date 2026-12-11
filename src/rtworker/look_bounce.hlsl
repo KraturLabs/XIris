@@ -995,6 +995,9 @@ float3 truth_glint(float3 n, float3 v, float rough) {
 // roughness then says how much and how sharp (truth_pixel's gloss: plants, fabric and paper none). Scenery with no
 // material known is matte. A floor takes the dial whole (level within about 30 degrees), a wall a quarter of it.
 // `face`: its true face (world).
+// A character's material's roughness by its kind (material_maps.cpp's table: a character's picture carries its kind
+// alone); 13 to 15 none.
+static const uint kCharacterRough[16] = {0, 107, 139, 34, 198, 198, 198, 255, 255, 255, 48, 82, 18, 0, 0, 0};
 float truth_shine(float3 face, uint kind) {
     if (!(true_job.w & 128)) return 1;
     return kind ? lerp(0.25, 1, smoothstep(0.5, 0.87, -face.y)) : 0;   // (+y is down)
@@ -1120,8 +1123,12 @@ bool truth_pixel(uint2 px, inout uint rng, uint bounces, bool cached, out float3
         // A character's shiny gear (plate, helmets: pipeline.cpp writes the strength the game adds its reflection picture
         // by in the lowest bits of its normal) is metal: our light cancels the game's picture, so it mirrors instead.
         if (character) {
-            gear = ((l.y & 15) | ((l.y >> 12) & 0xF0)) / 255.0;
-            finish = gear > 0 ? 2 : 0;
+            gear = (l.y & 15) * (4 / 255.0);
+            // Its picture's material (pipeline.cpp; 0: none known), where the game marks no shine: its kind's roughness
+            // (material_maps.cpp's table), metal as metal.
+            const uint kind = (l.y >> 16) & 15;
+            finish = gear > 0 || kind == 3 ? 2 : kind ? 1 : 0;
+            if (!(gear > 0) && kind) map_rough = kCharacterRough[kind] / 255.0;
         }
     } else {        // our scenery's: its exact point and true face
         const uint2 s = view_surface[uint3(px, 0)];
@@ -1203,7 +1210,8 @@ bool truth_pixel(uint2 px, inout uint rng, uint bounces, bool cached, out float3
     }
     // (a character's gear: four times the game's strength, its usual 32 of 255 half the dial; cut-outs never)
     const float shine = traced_dials.z > 0 && !traced_job.y
-                        ? saturate(traced_dials.z) * (marked ? saturate(4 * gear) : truth_shine(face, finish) * gloss) : 0;
+                        ? saturate(traced_dials.z) * (marked ? (gear > 0 ? saturate(4 * gear) : character && finish && (true_job.w & 128) ? gloss : 0)
+                                                             : truth_shine(face, finish) * gloss) : 0;
     const bool shiny = shine > 0.004 && !wet;   // (under half a step of 8 bits at a grazing look: no ray; water has its own)
     // A metal's mirror takes its own colour (brass, copper, gold); every other surface's mirror shows what it sees.
     const float3 tint = shiny && finish == 2 ? saturate(own) : 1;
