@@ -402,8 +402,9 @@ struct LookOptions {
     // (NVIDIA's own amount stops at 1, so past 1 the helper lays its change on again: past its own picture);
     // `dlss5_tone`, `dlss5_detail`: how far it may change brightness and colour, and fine shading and surface detail;
     // `dlss5_skin`: its detail on skin alone, where its own mask finds skin (`dlss5_automask`; without it this does
-    // nothing, in NVIDIA's file itself). Each 0 to look_dlss5_top: NVIDIA's own renderer stops at 1 and its file refuses
-    // no number; at 8 the picture is discoloured but whole, at 16 it is noise. Tone and detail start at 1, the model's
+    // nothing, in NVIDIA's file itself). Each 0 to its top (look_dlss5_top and the three after it): NVIDIA's own renderer
+    // stops at 1 and its file refuses no number; at 8 the picture is discoloured but whole, at 16 it is noise; tone,
+    // detail and skin stop sooner (3, 1.5, 4), where it starts to break up in play. Tone and detail start at 1, the model's
     // whole change, where the community's DLSS 5 tools start them (NVIDIA's own renderer, RTX Remix, starts them at 0.3
     // and 0.7: on this game's picture that is a change hard to see). Skin starts at 0, not Remix's 0.5: on this game's
     // small painted faces its skin detail darkens the eyes and roughens the skin up close, and leaving faces be is what
@@ -712,8 +713,10 @@ LookOptions look_start();
 // DLSS 5's limits as the helper takes them: the most a spot's brightness may be multiplied (or divided) by, from the
 // setting's 0 (not at all: 1) to 1 (no limit).
 inline float look_dlss5_limit(float setting) { return setting >= 1.f ? 1e6f : 1.f + 3.f * setting * setting; }
-// The top of DLSS 5's own four dials (LookOptions::dlss5_amount and the three after it).
-constexpr float look_dlss5_top = 8.f;
+// The tops of DLSS 5's own four dials (LookOptions::dlss5_amount and the three after it): Amount 8; Light and Color 3,
+// Detail 1.5, Faces and Skin 4, past which the picture breaks up in play. A value above its top (a look saved while they
+// reached 8) comes in at the top, wherever it arrives (look_apply_command, look_read_ini).
+constexpr float look_dlss5_top = 8.f, look_dlss5_tone_top = 3.f, look_dlss5_detail_top = 1.5f, look_dlss5_skin_top = 4.f;
 // DLSS 5's presets. Three with our own mixing on: 1 faithful (our own light and colours kept: tone 0, our broad light
 // kept whole), 2 balanced (NVIDIA's own starts, half of our broad light kept), 3 strong (tone and detail 0.7, its own
 // light). Two with it off, its picture as NVIDIA made it: 4 NVIDIA's own (tone and detail where NVIDIA's own renderer
