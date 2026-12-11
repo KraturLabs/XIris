@@ -799,6 +799,7 @@ class Helper {
     bool bounce_pass(ID3D12GraphicsCommandList2 *list, const Slot &slot, unsigned r);
     bool bounce_view(ID3D12GraphicsCommandList2 *list, Opened &g, const Slot &slot, uint32_t width, uint32_t height, unsigned r);
     bool truth_start(Opened &g, const Slot &slot, uint32_t width, uint32_t height, BounceJob &j, UINT64 at);
+    void bounce_bind(ID3D12GraphicsCommandList2 *list, const Slot &slot, D3D12_GPU_VIRTUAL_ADDRESS tlas, UINT64 at, unsigned r, const Opened *g);
     void sun_view_log();
     void sun_turned_log();
 #endif
@@ -2795,22 +2796,10 @@ bool Helper::bounce_pass(ID3D12GraphicsCommandList2 *list, const Slot &slot, uns
                      : transition(res[i], D3D12_RESOURCE_STATE_NON_PIXEL_SHADER_RESOURCE, D3D12_RESOURCE_STATE_COPY_DEST);
     list->ResourceBarrier(2, b);
     mark(list, r, TimeMetersBegin);
-    ID3D12DescriptorHeap *heaps[] = {scene_.heap()};
-    list->SetDescriptorHeaps(1, heaps);
-    list->SetComputeRootSignature(bounce_root_.Get());
-    const D3D12_GPU_DESCRIPTOR_HANDLE start = scene_.heap()->GetGPUDescriptorHandleForHeapStart();
-    list->SetComputeRootConstantBufferView(0, bounce_constants_->GetGPUVirtualAddress() + r * kBounceBlock);
-    list->SetComputeRootConstantBufferView(8, bounce_lamp_constants_->GetGPUVirtualAddress() + r * kLampBlock);
-    list->SetComputeRootDescriptorTable(2, {start.ptr + UINT64(bounce_views_.first) * srv_size_});
+    bounce_bind(list, slot, tlas, r * kBounceBlock, r, nullptr);
     if (tlas) {
         list->SetPipelineState(bounce_pso_.Get());
-        list->SetComputeRootShaderResourceView(1, tlas);
         list->SetComputeRootUnorderedAccessView(3, bounce_spots_->GetGPUVirtualAddress());
-        list->SetComputeRootShaderResourceView(4, scene_.parts());
-        list->SetComputeRootDescriptorTable(5, start);
-        list->SetComputeRootDescriptorTable(6, start);
-        list->SetComputeRootUnorderedAccessView(9, bounce_spot_fills_->GetGPUVirtualAddress());
-        list->SetComputeRootShaderResourceView(10, scene_.fills(slot.scene_frame));
         list->Dispatch(bounce_count[0][0] * bounce_count[0][1], kBounceLayers / step, bounce_grids);
         std::memcpy(bounce_first_[first_layer % kBounceTurns], slot.bounce_first, sizeof bounce_first_[0]);
         if (arriving) {
@@ -2863,6 +2852,28 @@ bool Helper::bounce_pass(ID3D12GraphicsCommandList2 *list, const Slot &slot, uns
     return tlas != 0;
 }
 
+// Bounce light's root and what every program on it reads: the job's constants at `at`, its lamps, the meters' views; with
+// the scenery's structure, its parts, tables and fills too; with a generation `g`, the sun pass's views.
+void Helper::bounce_bind(ID3D12GraphicsCommandList2 *list, const Slot &slot, D3D12_GPU_VIRTUAL_ADDRESS tlas, UINT64 at, unsigned r, const Opened *g) {
+    ID3D12DescriptorHeap *heaps[] = {scene_.heap()};
+    list->SetDescriptorHeaps(1, heaps);
+    list->SetComputeRootSignature(bounce_root_.Get());
+    const D3D12_GPU_DESCRIPTOR_HANDLE start = scene_.heap()->GetGPUDescriptorHandleForHeapStart();
+    list->SetComputeRootConstantBufferView(0, bounce_constants_->GetGPUVirtualAddress() + at);
+    list->SetComputeRootConstantBufferView(8, bounce_lamp_constants_->GetGPUVirtualAddress() + r * kLampBlock);
+    list->SetComputeRootDescriptorTable(2, {start.ptr + UINT64(bounce_views_.first) * srv_size_});
+    if (!tlas)
+        return;
+    list->SetComputeRootShaderResourceView(1, tlas);
+    list->SetComputeRootShaderResourceView(4, scene_.parts());
+    list->SetComputeRootDescriptorTable(5, start);
+    list->SetComputeRootDescriptorTable(6, start);
+    list->SetComputeRootUnorderedAccessView(9, bounce_spot_fills_->GetGPUVirtualAddress());
+    list->SetComputeRootShaderResourceView(10, scene_.fills(slot.scene_frame));
+    if (g)
+        list->SetComputeRootDescriptorTable(7, {start.ptr + UINT64(g->sun_views.first) * srv_size_});
+}
+
 // Bounce light's check views, over the sun pass's picture (after both passes of the job): the meters as dots, or the
 // world as a meter's ray sees it.
 bool Helper::bounce_view(ID3D12GraphicsCommandList2 *list, Opened &g, const Slot &slot, uint32_t width, uint32_t height, unsigned r) {
@@ -2886,12 +2897,8 @@ bool Helper::bounce_view(ID3D12GraphicsCommandList2 *list, Opened &g, const Slot
         return false;
     D3D12_RESOURCE_BARRIER b = transition(g.sun_lit.Get(), D3D12_RESOURCE_STATE_NON_PIXEL_SHADER_RESOURCE, D3D12_RESOURCE_STATE_UNORDERED_ACCESS);
     list->ResourceBarrier(1, &b);
-    ID3D12DescriptorHeap *heaps[] = {scene_.heap()};
-    list->SetDescriptorHeaps(1, heaps);
-    list->SetComputeRootSignature(bounce_root_.Get());
+    bounce_bind(list, slot, tlas, at, r, &g);
     list->SetPipelineState(truth ? truth_pso_.Get() : bounce_view_pso_.Get());
-    const D3D12_GPU_DESCRIPTOR_HANDLE start = scene_.heap()->GetGPUDescriptorHandleForHeapStart();
-    list->SetComputeRootConstantBufferView(0, bounce_constants_->GetGPUVirtualAddress() + at);
     if (truth) {   // (a slot without bodies takes the scenery's structure: never traced, view.w says so)
         list->SetComputeRootUnorderedAccessView(11, g.truth_sum->GetGPUVirtualAddress());
         list->SetComputeRootShaderResourceView(12, job_bodies_ ? job_bodies_ : tlas);
@@ -2901,15 +2908,6 @@ bool Helper::bounce_view(ID3D12GraphicsCommandList2 *list, Opened &g, const Slot
         added.UAV.pResource = g.truth_sum.Get();
         list->ResourceBarrier(1, &added);
     }
-    list->SetComputeRootConstantBufferView(8, bounce_lamp_constants_->GetGPUVirtualAddress() + r * kLampBlock);
-    list->SetComputeRootShaderResourceView(1, tlas);
-    list->SetComputeRootDescriptorTable(2, {start.ptr + UINT64(bounce_views_.first) * srv_size_});
-    list->SetComputeRootShaderResourceView(4, scene_.parts());
-    list->SetComputeRootDescriptorTable(5, start);
-    list->SetComputeRootDescriptorTable(6, start);
-    list->SetComputeRootDescriptorTable(7, {start.ptr + UINT64(g.sun_views.first) * srv_size_});
-    list->SetComputeRootUnorderedAccessView(9, bounce_spot_fills_->GetGPUVirtualAddress());
-    list->SetComputeRootShaderResourceView(10, scene_.fills(slot.scene_frame));
     list->Dispatch((width + 7) / 8, (height + 7) / 8, 1);
     std::swap(b.Transition.StateBefore, b.Transition.StateAfter);
     list->ResourceBarrier(1, &b);
@@ -3019,23 +3017,10 @@ bool Helper::traced_pass(ID3D12GraphicsCommandList2 *list, Opened &g, const Slot
     list->ResourceBarrier(6, b);
     const unsigned eye = TimeEye + (g.view & 1) * kEyePoints;   // this eye's timestamps
     mark(list, r, eye + EyeSunBegin);
-    ID3D12DescriptorHeap *heaps[] = {scene_.heap()};
-    list->SetDescriptorHeaps(1, heaps);
-    list->SetComputeRootSignature(bounce_root_.Get());
+    bounce_bind(list, slot, tlas, at, r, &g);
     list->SetPipelineState(traced_pso_.Get());
-    const D3D12_GPU_DESCRIPTOR_HANDLE start = scene_.heap()->GetGPUDescriptorHandleForHeapStart();
-    list->SetComputeRootConstantBufferView(0, bounce_constants_->GetGPUVirtualAddress() + at);
     list->SetComputeRootShaderResourceView(12, job_bodies_ ? job_bodies_ : tlas);   // (no bodies: never traced, view.w says so)
     list->SetComputeRootShaderResourceView(13, job_bodies_ && bodies_.ready() ? bodies_.fades(r) : tlas);
-    list->SetComputeRootConstantBufferView(8, bounce_lamp_constants_->GetGPUVirtualAddress() + r * kLampBlock);
-    list->SetComputeRootShaderResourceView(1, tlas);
-    list->SetComputeRootDescriptorTable(2, {start.ptr + UINT64(bounce_views_.first) * srv_size_});
-    list->SetComputeRootShaderResourceView(4, scene_.parts());
-    list->SetComputeRootDescriptorTable(5, start);
-    list->SetComputeRootDescriptorTable(6, start);
-    list->SetComputeRootDescriptorTable(7, {start.ptr + UINT64(g.sun_views.first) * srv_size_});
-    list->SetComputeRootUnorderedAccessView(9, bounce_spot_fills_->GetGPUVirtualAddress());
-    list->SetComputeRootShaderResourceView(10, scene_.fills(slot.scene_frame));
     list->Dispatch((width + 7) / 8, (height + 7) / 8, 1);
     for (unsigned i = 0; i < 6; ++i)
         std::swap(b[i].Transition.StateBefore, b[i].Transition.StateAfter);
