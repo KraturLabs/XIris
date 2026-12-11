@@ -19,9 +19,10 @@ void text_at(uintptr_t from, char *out, size_t n) noexcept {
         out[n] = 0;
     } __except (EXCEPTION_EXECUTE_HANDLER) { out[0] = 0; }
 }
-bool finite(const DirectX::XMFLOAT3 &v) { return std::isfinite(v.x) && std::isfinite(v.y) && std::isfinite(v.z); }
-// Finiteness on the bits: these helpers run per piece and per view every frame, where the CRT's isfinite is a call.
+// Finiteness on the bits: these helpers run per piece and per view every frame, and over every vertex as a zone
+// arrives, where the CRT's isfinite is a call.
 inline bool finite_bits(float v) { uint32_t u; std::memcpy(&u, &v, 4); return (u & 0x7f800000u) != 0x7f800000u; }
+bool finite(const DirectX::XMFLOAT3 &v) { return finite_bits(v.x) && finite_bits(v.y) && finite_bits(v.z); }
 bool retained(const BufferStore &b) { return !b.dynamic && b.size && b.shadow.size() == b.size; }
 }
 LeftModels &left_models() {
@@ -517,7 +518,7 @@ std::shared_ptr<SceneryAsset> read_scenery_asset(uintptr_t a, const WorldCasterL
                 const auto *attr = split ? attributes->buf.shadow.data() + size_t(v) * 24 : pos + 12;
                 memcpy(&vertex.normal, attr, 12); memcpy(&vertex.color, attr + 12, 4); memcpy(&vertex.uv, attr + 16, 8);
                 if (bump) memcpy(&vertex.tangent, pos + 36, 12);
-                if (!finite(vertex.position) || !finite(vertex.normal) || !std::isfinite(vertex.uv.x) || !std::isfinite(vertex.uv.y) || (bump && !finite(vertex.tangent))) return fail("nonfinite scenery vertex");
+                if (!finite(vertex.position) || !finite(vertex.normal) || !finite_bits(vertex.uv.x) || !finite_bits(vertex.uv.y) || (bump && !finite(vertex.tangent))) return fail("nonfinite scenery vertex");
                 bounds(vertex.position);
             }
             // Level, and the water's surface: in a model named as water, with no picture `water`, with one `sea`; in any

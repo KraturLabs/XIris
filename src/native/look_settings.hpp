@@ -57,9 +57,9 @@ struct LookOptions {
     // the sun's and moon's shadows, ray-traced in the helper on our scenery before DLSS
     uint32_t sun = 0;
     float sun_strength = 1.f;   // how much of the sun's share a shadow takes off: 1 all of it, 0.5 half (a lighter shadow)
-    // Not settings: with the sun on, trees, bushes, grass, fences and grilles always cast and characters (players, NPCs,
-    // monsters) always take the shadows, so both equal `sun` (look_effective). Kept only for the headset's look_eyes.inl.
-    uint32_t sun_cutouts = 1, sun_characters = 1;
+    // Not a setting: with the sun on, trees, bushes, grass, fences and grilles always cast, so it equals `sun`
+    // (look_effective). Kept only for the headset's look_eyes.inl.
+    uint32_t sun_cutouts = 1;
     // Our own sun and moon light, while the sun is on: our scenery that is
     // not a cut-out is lit by the sun or moon from its true face (none from behind it), and the helper's ray from its
     // exact point decides where the light reaches; ambient, the zone's other light, lamps and fog stay the game's. The
@@ -583,7 +583,7 @@ inline bool look_same_picture(const LookOptions &a, const LookOptions &b) {
         && a.jitter == b.jitter && a.mip_bias == b.mip_bias && a.helper == b.helper && a.dlss == b.dlss && a.upscaler == b.upscaler;
 }
 inline bool LookOptions::operator==(const LookOptions &o) const {
-    // (Not the revision, a statistics request, a new try of the helper, or sun_cutouts and sun_characters: not settings.)
+    // (Not the revision, a statistics request, a new try of the helper, or sun_cutouts: not a setting.)
     if (!look_same_picture(*this, o) || jitter_frames != o.jitter_frames || dlss_last != o.dlss_last) return false;
     for (const LookSetting &s : kLookSettings)
         if (s.u ? this->*s.u != o.*s.u : s.f && this->*s.f != o.*s.f) return false;
@@ -678,7 +678,7 @@ inline LookOptions look_effective(const LookOptions &o) {
     if (!o.look) e.world = e.resize = e.names_after = e.motion = e.jitter = e.mip_bias = e.aniso = e.helper = e.view = e.dlss = e.sun = e.sun_smooth = e.framegen = e.dlss5 = 0;
     if (!o.look) { e.glows = 1; e.glows_still = 0; e.lamp_halos = 1; e.sharpen = 0.f; e.cel = 0; e.mist = 0.f; e.gear_shine = 0; }   // the game's own glow cards, as it turns them
     if (!e.sun) {   // only with the sun: switching them meanwhile changes nothing on screen
-        e.sun_cutouts = e.sun_characters = e.sun_own = 0;
+        e.sun_cutouts = e.sun_own = 0;
         if (e.view == ViewSun) e.view = ViewPicture;   // the sun view shows what the sun pass did: nothing without it
     }
     // Our own light's views show its share: nothing without it; its rock mode nothing either. (The turned faces' rule is

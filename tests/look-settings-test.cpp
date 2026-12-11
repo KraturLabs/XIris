@@ -479,11 +479,11 @@ int main() {
         CHECK(look_describe(look_effective(st)).find("strength 0.60") != std::string::npos);
         for (auto bad : {"sun strength 1.5", "sun strength -0.1", "sun strength x"}) { LookOptions before = st; CHECK(!look_apply_command(st, bad) && st == before); }
         // Trees and fences casting and characters in the shadows: no settings, the sun always has them (look_always_on).
-        // The headset's eyes still read the two fields: on with the sun, off without it or under the master. Their old
+        // The headset's eyes still read sun_cutouts: on with the sun, off without it or under the master. Their old
         // commands: the check of old settings below.
-        CHECK(look_effective(s).sun_cutouts == 1 && look_effective(s).sun_characters == 1);
-        { LookOptions dark = s; dark.sun = 0; CHECK(look_effective(dark).sun_cutouts == 0 && look_effective(dark).sun_characters == 0); }
-        { LookOptions master = s; master.look = 0; CHECK(look_effective(master).sun_cutouts == 0 && look_effective(master).sun_characters == 0); }
+        CHECK(look_effective(s).sun_cutouts == 1);
+        { LookOptions dark = s; dark.sun = 0; CHECK(look_effective(dark).sun_cutouts == 0); }
+        { LookOptions master = s; master.look = 0; CHECK(look_effective(master).sun_cutouts == 0); }
         for (auto bad : {"sun bodies on", "sun cutout on", "sun character on"}) { LookOptions before = s, c = s; CHECK(!look_apply_command(c, bad) && c == before); }
         // the smooth sun and moon (on by default), live: not a new picture for the motion or DLSS (a switch must
         // not reset their history), off under the master (Ctrl+Alt+F1 gives the game's steps), and independent of the
@@ -553,7 +553,7 @@ int main() {
         LookOptions ow = s;
         CHECK(look_apply_command(ow, "sun own on") && ow.sun_own == 1 && look_same_picture(ow, s) && !(ow == s));
         CHECK(look_effective(ow).sun_own == 1 &&
-              look_effective(ow).sun_cutouts == 1 && look_effective(ow).sun_characters == 1);
+              look_effective(ow).sun_cutouts == 1);
         CHECK(look_describe(ow).find(", our own sun and moon light (the game's rounded light, gone where "
                                      "a face turns from it)") != npos && look_describe(ow).find("faces turned") == npos);
         CHECK(look_apply_command(ow, "sun rock flat") && ow.sun_rock == RockFlat && look_same_picture(ow, s) &&
@@ -1573,7 +1573,7 @@ int main() {
         o.sun_own = 0, o.sun = 1, o.sun_maps = 0;
         LookOptions a = o;
         look_always_on(a);
-        CHECK(a.sun_own == 1 && look_effective(a).sun_cutouts == 1 && look_effective(a).sun_characters == 1);
+        CHECK(a.sun_own == 1 && look_effective(a).sun_cutouts == 1);
         a.sun_own = 0;
         CHECK(a == o);
         LookOptions m = o;
@@ -1584,7 +1584,7 @@ int main() {
         LookOptions game = o;
         game.sun = 0;
         look_always_on(game);
-        CHECK(game.sun_own == 0 && look_effective(game).sun_characters == 0 && look_effective(game).sun_cutouts == 0);   // (Lighting Off: nothing of ours)
+        CHECK(game.sun_own == 0 && look_effective(game).sun_cutouts == 0);   // (Lighting Off: nothing of ours)
     }
     {   // The settings' table (look_settings.hpp): every setting has every part it needs. Its typed command takes its words
         // with a value in its range (a switch's two words) and sets it, and refuses one outside; its xiris.ini key sets it, and
@@ -1664,8 +1664,7 @@ int main() {
         // operator== sees every 4-byte member (each a setting, or one the commands keep beside them) but these, not settings.
         static_assert(sizeof(LookOptions) % 4 == 0, "LookOptions: 4-byte members only");
         const std::set<size_t> not_settings = {offsetof(LookOptions, revision), offsetof(LookOptions, stats_frames),
-            offsetof(LookOptions, stats_serial), offsetof(LookOptions, helper_serial), offsetof(LookOptions, sun_cutouts),
-            offsetof(LookOptions, sun_characters)};
+            offsetof(LookOptions, stats_serial), offsetof(LookOptions, helper_serial), offsetof(LookOptions, sun_cutouts)};
         for (size_t at = 0; at < sizeof(LookOptions); at += 4) {
             LookOptions other = start;
             uint32_t bits;
@@ -1737,6 +1736,12 @@ int main() {
             CHECK(f && std::fputs(other, f) >= 0 && !std::fclose(f));
             CHECK(read_helper_start_note(file) == HelperStartNote{});   // not understood: neither
         }
+        // Several games from one folder: the first is alone, a later one is not (here a second ask stands for a second
+        // game: the same named mutex), whatever the path's case; another folder's game is alone.
+        std::wstring upper = file;
+        CharUpperBuffW(upper.data(), DWORD(upper.size()));
+        CHECK(alone_on_note(file) && !alone_on_note(file) && !alone_on_note(upper));
+        CHECK(alone_on_note(file + L".other-folder"));
         CHECK(DeleteFileW(file.c_str()));
         // Its place is xiris\settings beside d3d8.dll: written where neither folder is there yet, both are made.
         const std::wstring base = std::wstring(folder) + L"xiris-helper-start-test-" + std::to_wstring(GetCurrentProcessId());

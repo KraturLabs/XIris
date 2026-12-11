@@ -47,13 +47,14 @@ public:
     D3D12_CPU_DESCRIPTOR_HANDLE read(Picture &p);   // ready to read (PIXEL_SHADER_RESOURCE); none made: {}
     // hdr: the world's light also into this HDR world picture (floats: above white kept; made at the window's size).
     // pq: `world` is in HDR10's form with this white over 10000 nits (NVIDIA's made frames, look::between_pq); 0: as is.
+    // two_pass: a sharp shrink in two passes (its in-between picture kept for one caller only: the flat window copy).
     void window(D3D12_CPU_DESCRIPTOR_HANDLE target, UINT width, UINT height, D3D12_CPU_DESCRIPTOR_HANDLE world,
                 UINT world_width, UINT world_height, const D3D12_CPU_DESCRIPTOR_HANDLE *names, bool sharp,
                 const float *tint = nullptr, float sharpen = 0.f,   // sharpen: after DLSS, 0 to 1 (1:1 only)
                 const D3D12_CPU_DESCRIPTOR_HANDLE *layers = nullptr, const MovedNames *moved = nullptr,
                 const Outline *outline = nullptr,
                 const D3D12_CPU_DESCRIPTOR_HANDLE *body = nullptr,   // an Invisible body's layer: laid over, what is under it frosted
-                Picture *hdr = nullptr, float pq = 0.f);
+                Picture *hdr = nullptr, float pq = 0.f, bool two_pass = false);
     // DLSS's effects mask into `target` (R8): where `after` differs from `before` (both the world picture's size), times `gain`;
     // none where `depth` (the world's, of the size given; null: not asked) holds nothing: the sky.
     bool mask(D3D12_CPU_DESCRIPTOR_HANDLE target, UINT width, UINT height, D3D12_CPU_DESCRIPTOR_HANDLE after,
@@ -75,13 +76,15 @@ private:
               const D3D12_CPU_DESCRIPTOR_HANDLE *motion = nullptr,  // t6: the motion picture (else nothing bound there)
               const D3D12_CPU_DESCRIPTOR_HANDLE *ink = nullptr,     // t7: Cel Shading's lines
               const D3D12_CPU_DESCRIPTOR_HANDLE *before = nullptr,  // t8: their history
-              const D3D12_CPU_DESCRIPTOR_HANDLE *body = nullptr);   // t9: an Invisible body's layer (the window pass)
+              const D3D12_CPU_DESCRIPTOR_HANDLE *body = nullptr,    // t9: an Invisible body's layer (the window pass)
+              const D3D12_CPU_DESCRIPTOR_HANDLE *across = nullptr); // t10: the sharp shrink's rows (the window pass)
     bool lines(const Outline &o, UINT w, UINT h, const float *constants, D3D12_CPU_DESCRIPTOR_HANDLE &out);
     Renderer *r_ = nullptr;
     Microsoft::WRL::ComPtr<ID3D12RootSignature> root_, move_root_;
-    Microsoft::WRL::ComPtr<ID3D12PipelineState> window_pso_, window_hdr_pso_, depth_pso_, mask_pso_, interface_pso_, ink_pso_, steady_pso_,
-        clear_pso_, move_pso_, fill_pso_;
+    Microsoft::WRL::ComPtr<ID3D12PipelineState> window_pso_, window_hdr_pso_, across_pso_, depth_pso_, mask_pso_, interface_pso_, ink_pso_,
+        steady_pso_, clear_pso_, move_pso_, fill_pso_;
     Picture ink_, steady_[2], shapes_, moved_depth_, moved_kind_;   // Cel Shading's
+    Picture across_;                           // the sharp shrink's rows (window, two_pass)
     unsigned steady_now_ = 0;                  // the history: steady_[steady_now_]
     uint64_t steady_frame_ = UINT64_MAX;       // the frame it was written
 };

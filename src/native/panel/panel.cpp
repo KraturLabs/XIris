@@ -1,9 +1,9 @@
 // The settings panel (panel.hpp): what the add-ons' panels did, in the renderer. Each character's settings are kept in
 // xiris\settings\characters\<name>.txt beside d3d8.dll and sent again when that character logs in (one with no file of
-// their own starts from settings.txt beside it); everything else is the renderer's own start values. Copy From takes
-// another character's. Reset to Defaults puts every setting back to the start values (the renderer's "defaults"), a
-// right-click one setting, or the settings under a row (default_<key> in the values). The headset's own settings are the
-// renderer's (vr-settings.ini).
+// their own starts from the look in settings.txt beside it); everything else is the renderer's own start values. Copy
+// From takes another character's look (look_from: not their DLSS, frame rate or other settings of this PC's own). Reset
+// to Defaults puts every setting back to the start values (the renderer's "defaults"), a right-click one setting, or
+// the settings under a row (default_<key> in the values). The headset's own settings are the renderer's (vr-settings.ini).
 #include "panel.hpp"
 #include "panel_i18n.hpp"
 #include "panel_rows.hpp"
@@ -207,7 +207,9 @@ void load_saved(const std::string &name) {
     // (a file saved before under the device's own name, where Windows allows one: moved to the name used now, kept if one is there)
     if (device_name(name)) MoveFileExW((folder + L"characters\\" + wide(name) + L".txt").c_str(), character_file(name).c_str(), 0);
     if (read_into(character_file(name), saved)) return;
-    read_into(folder + L"settings.txt", saved);
+    Saved old;   // (the look of whichever game wrote that file last, not its DLSS, frame rate or other own settings)
+    read_into(folder + L"settings.txt", old);
+    saved = look_from(std::move(old), {});
     if (!saved.empty()) write_saved();
 }
 
@@ -315,18 +317,18 @@ void use_settings(Saved s) {
     send("defaults");
     applied = false, next_try = 0, values_at = 0;
 }
+// Copy From, and a settings code from someone else: their look, with this character's own settings (frame rate,
+// upscaling, DLSS, frame generation, VR, the screen's HDR) kept.
 void copy_settings(const std::string &name) {
     Saved s;
-    if (read_into(character_file(name), s)) use_settings(std::move(s));
+    if (read_into(character_file(name), s)) use_settings(look_from(std::move(s), saved));
 }
-// A settings code from someone else: their look, with this PC's own settings (frame rate, upscaling, VR, the screen's HDR) kept.
 bool import_code(const std::string &code) {
     const std::string lines = from_code(code);
     if (lines.empty()) return false;
     Saved s;
     read_text(lines, s);
-    for (const auto &[k, v] : saved) if (!shared(k)) s[k] = v;
-    use_settings(std::move(s));
+    use_settings(look_from(std::move(s), saved));
     return true;
 }
 // The settings an older panel (an add-on's) kept in `from`: each file that is not here yet comes over, once.
@@ -831,7 +833,8 @@ void copy_row(ULONGLONG now) {
     if (ImGui::Button((std::string(tr("Copy")) + "##xiris_copy").c_str())) ImGui::OpenPopup("##xiris_copy");
     {
         char tip[512];
-        snprintf(tip, sizeof tip, tr("Replaces %s's settings with the chosen character's, at once and at every login. The VR tab's headset placement settings are kept."), character.c_str());
+        snprintf(tip, sizeof tip, tr("Replaces %s's look with the chosen character's, at once and at every login. %s's frame rate, upscaling, DLSS, frame generation and VR settings are kept, and so are HDR's switch and its two brightness values."),
+                 character.c_str(), character.c_str());
         help(tip);
         footer_end();
     }
