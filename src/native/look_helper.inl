@@ -18,6 +18,9 @@ long helper_between_logged_=look::PartOff;
 // frame's real picture and the made one finished for the screen, two pairs (one being shown while the next is drawn).
 FramePresenter presenter_;
 Microsoft::WRL::ComPtr<IDirect3DTexture8> framegen_real_[FramePresenter::kSlots], framegen_made_[FramePresenter::kSlots][look::max_between];
+// With an HDR world: each set's made frames' own (window pass) and its real frame's (a copy), the made ones then the real one.
+LookPasses::Picture framegen_world_[FramePresenter::kSlots][FramePresenter::kMade+1];
+void framegen_worlds_drop() { for (auto &set:framegen_world_) for (auto &p:set) look_passes_.drop(p); }
 bool framegen_failed_=false;        // the presenter could not start: not tried again until the setting changes
 unsigned framegen_made_frame_=0;    // the made frames the last frame showed (the limit holds the game at 1 / (this + 1) then)
 int window_place_=0;                // the game's window at the last Present: 0 in front, 1 behind another, 2 minimised (changes logged: issue 56)
@@ -234,6 +237,7 @@ unsigned helper_auto_tries_=0;                  // new tries made unasked since 
 ULONGLONG helper_dead_since_=0;                 // when the helper was first seen stopped (GetTickCount64; 0: it is not)
 ULONGLONG helper_ready_since_=0;                // ... and since when it has been at work (0: it is not)
 bool helper_handed_=false;                      // this frame's window pass reads the helper's result
+bool helper_hdr_=false;                         // the helper's pictures are an HDR world's (GenerationHdr: the result float)
 const char *helper_gate_="off";                 // the gate's last answer (one log line when it changes)
 uint64_t helper_frames_=0, helper_handoffs_=0;  // frames that wanted the helper, and those handed off
 uint64_t helper_last_frame_=UINT64_MAX;         // the frame of the last hand-off (a gap means the history starts fresh)
@@ -1992,7 +1996,7 @@ void look_bodies_frame(look::Slot &slot) {
 
 // The world picture as a copy source the helper takes: one plain 8-bit BGRA level.
 static bool helper_source(const D3D12_RESOURCE_DESC &d) {
-    return (d.Format==DXGI_FORMAT_B8G8R8A8_UNORM || d.Format==DXGI_FORMAT_B8G8R8X8_UNORM) && d.MipLevels==1 &&
+    return (d.Format==DXGI_FORMAT_B8G8R8A8_UNORM || d.Format==DXGI_FORMAT_B8G8R8X8_UNORM || d.Format==DXGI_FORMAT_R16G16B16A16_FLOAT) && d.MipLevels==1 &&
         d.DepthOrArraySize==1 && d.SampleDesc.Count==1;
 }
 void helper_drop() {
@@ -2018,7 +2022,7 @@ void helper_drop() {
     for (UINT &srv:eye_colour_srv_) { if (srv!=UINT_MAX) r_.srv_cpu.release(srv); srv=UINT_MAX; }
     if (helper_result_srv_!=UINT_MAX) r_.srv_cpu.release(helper_result_srv_);
     helper_result_srv_=UINT_MAX; helper_tex_.generation=0; helper_result_state_=D3D12_RESOURCE_STATE_COMMON;
-    helper_size_[0]=helper_size_[1]=helper_result_[0]=helper_result_[1]=0; helper_format_=DXGI_FORMAT_UNKNOWN; helper_sr_mode_=0;
+    helper_size_[0]=helper_size_[1]=helper_result_[0]=helper_result_[1]=0; helper_format_=DXGI_FORMAT_UNKNOWN; helper_sr_mode_=0; helper_hdr_=false;
 }
 
 // At Present, once the next frame's look and world size are settled: a new try, the lazy start, the link's checks, and
@@ -2144,8 +2148,11 @@ void helper_frame_end(const LookOptions &want) {
     unsigned made=framegen_on(want) ? (std::min)(want.framegen,look::max_between) : 1u;
     if (const unsigned most=link.between_most(); most && made>most) made=most;
     if (want.framegen_by==UpscalerFsr) made=1;   // (AMD's makes one frame between two)
+    // An HDR world: on an HDR screen, the light above white kept to the screen (frame generation's made frames too).
+    const bool hdr_world=r_.hdr && want.view!=ViewBetween;
     const uint32_t key=traced_key | (want.view==ViewBetween || framegen_on(want) ? look::GenerationBetween |
         (made-1)<<look::GenerationBetweenShift | (want.framegen_by==UpscalerFsr ? look::GenerationBetweenFsr : 0u) : 0u) |
+        (hdr_world ? look::GenerationHdr : 0u) |
         (dlss5_on(want) ? look::GenerationNr | (want.dlss5_size&3u)<<look::GenerationNrSizeShift : 0u);   // (DLSS 5 is made with the pictures too, at its size)
     if (helper_tex_.generation && helper_size_[0]==w && helper_size_[1]==h && helper_result_[0]==rw && helper_result_[1]==rh &&
         helper_sr_mode_==mode && helper_format_==d.Format && !helper_sr_retry_ && helper_sr_published_==helper_sr_armed_ &&
@@ -2153,19 +2160,20 @@ void helper_frame_end(const LookOptions &want) {
     helper_drop();   // the old textures go once our GPU is past every frame that used them
     look::Generation g{};
     g.colour_format=d.Format; g.render_width=w; g.render_height=h; g.result_width=rw; g.result_height=rh;
-    g.result_format=DXGI_FORMAT_R8G8B8A8_UNORM;
+    g.result_format=hdr_world ? DXGI_FORMAT_R16G16B16A16_FLOAT : DXGI_FORMAT_R8G8B8A8_UNORM;
     g.dlss=mode;
     g.sun=1;
     g.before=key | (want.upscaler==UpscalerFsr ? look::GenerationFsr : 0u);
     if (!link.publish(g,helper_tex_)) return;
-    helper_traced_key_=key; helper_upscaler_=want.upscaler; helper_framegen_by_=want.framegen_by;
+    helper_traced_key_=key; helper_upscaler_=want.upscaler; helper_framegen_by_=want.framegen_by; helper_hdr_=hdr_world;
     helper_size_[0]=w; helper_size_[1]=h; helper_result_[0]=rw; helper_result_[1]=rh; helper_format_=d.Format; helper_sr_mode_=mode;
     helper_sr_published_=helper_sr_armed_; helper_sr_retry_=false;
     D3D12_SHADER_RESOURCE_VIEW_DESC s{};
-    s.Format=DXGI_FORMAT_R8G8B8A8_UNORM; s.ViewDimension=D3D12_SRV_DIMENSION_TEXTURE2D;
+    s.Format=DXGI_FORMAT(g.result_format); s.ViewDimension=D3D12_SRV_DIMENSION_TEXTURE2D;
     s.Shader4ComponentMapping=D3D12_DEFAULT_SHADER_4_COMPONENT_MAPPING; s.Texture2D.MipLevels=1;
     helper_result_srv_=r_.srv_cpu.alloc();
     r_.dev->CreateShaderResourceView(helper_tex_.result.Get(),&s,r_.srv_cpu.at(helper_result_srv_));
+    s.Format=DXGI_FORMAT(look::between_format(g));   // (NVIDIA's with an HDR world: HDR10's form)
     if (helper_tex_.between) {
         helper_between_srv_=r_.srv_cpu.alloc();
         r_.dev->CreateShaderResourceView(helper_tex_.between.Get(),&s,r_.srv_cpu.at(helper_between_srv_));
@@ -2175,8 +2183,8 @@ void helper_frame_end(const LookOptions &want) {
             helper_between_more_srv_[i]=r_.srv_cpu.alloc();
             r_.dev->CreateShaderResourceView(helper_tex_.between_more[i].Get(),&s,r_.srv_cpu.at(helper_between_more_srv_[i]));
         }
-    log("native: look helper: shared pictures %ux%u, result %ux%u, %s mode %u%s (generation %llu)",w,h,rw,rh,upscaler_name(want.upscaler),mode,
-        helper_tex_.between ? ", frame generation's check" : "",static_cast<unsigned long long>(helper_tex_.generation));
+    log("native: look helper: shared pictures %ux%u, result %ux%u%s, %s mode %u%s (generation %llu)",w,h,rw,rh,hdr_world ? " (an HDR world: floats)" : "",
+        upscaler_name(want.upscaler),mode,helper_tex_.between ? ", frame generation's check" : "",static_cast<unsigned long long>(helper_tex_.generation));
 }
 
 // The frame's light for the helper, the same for every view (the flat view, or both eyes): set once `slot.sun`,
@@ -2253,6 +2261,7 @@ void helper_slot_light(look::Slot &slot) {
         slot.sky_rings=sky_ring_count_;
     }
     slot.halos=look_used_.halos; slot.between=0; slot.nr=0;   // halos round lamps and torches (frame generation: the flat hand-off's own)
+    slot.hdr_sun=look_used_.hdr_sun; slot.hdr_sky=look_used_.hdr_sky;   // an HDR world's dials (the helper reads them only in one)
     // Water's mirror for path tracing: the nearest sixteen pieces of the water's surface in reach of the main view.
     slot.water=0.f; slot.water_count=0;
     if (look_used_.traced && look_used_.traced_water>0.f && scenery_) {
@@ -2616,6 +2625,7 @@ void framegen_control() {
                 static_cast<unsigned long long>(framegen_layer_frames_),static_cast<unsigned long long>(framegen_layer_draws_),
                 static_cast<unsigned long long>(framegen_mask_frames_),static_cast<unsigned long long>(framegen_names_moved_));
             presenter_.stop();
+            framegen_worlds_drop();
             framegen_made_frame_=false;
             for (auto &l:framegen_layer_) framegen_layer_free(l);
             for (auto &l:framegen_menu_layer_) framegen_layer_free(l);
@@ -2708,6 +2718,7 @@ void framegen_present(Image *bb, VrProducer *producer) {
         framegen_failed_=true;
         framegen_made_frame_=0;
         framegen_between_wait(true);
+        if (r_.hdr && hdr_world_frame_==r_.frame) r_.hdr_world=look_passes_.read(hdr_world_);   // (this frame's HDR world)
         r_.present(bb->res,bb->state,producer);
         return;
     }
@@ -2721,6 +2732,10 @@ void framegen_present(Image *bb, VrProducer *producer) {
     bool with_made=helper_between_made_ && count && !look_used_.view && copied && copied->width==w && copied->height==h;
     for (unsigned i=0;i<count;++i) with_made=with_made && between_srv[i]!=UINT_MAX && helper_tex_.made(i);
     ID3D12Resource *made_res[look::max_between]{};
+    // An HDR world this frame (the window pass wrote it): each made frame's own beside it, as the real frame's.
+    const bool hdr=r_.hdr && hdr_world_frame_==r_.frame && hdr_world_.res && hdr_world_.width==w && hdr_world_.height==h;
+    LookPasses::Picture *worlds=framegen_world_[k];
+    FramePresenter::Worlds shown_worlds{};
     if (with_made) {
         Image *layer=names_drawn_ && names_layer_ ? &static_cast<Texture8 *>(names_layer_.Get())->img : nullptr;
         const bool layers=framegen_layers_live_ && framegen_layer_[0].width==w && framegen_layer_[0].height==h;
@@ -2758,7 +2773,11 @@ void framegen_present(Image *bb, VrProducer *producer) {
             const D3D12_CPU_DESCRIPTOR_HANDLE *body=body_layer_view(body_view);   // (an Invisible body stays where it was)
             look_passes_.window(made.rtv_handle(this,0),w,h,r_.srv_cpu.at(between_srv[i]),helper_result_[0],helper_result_[1],
                 layer ? &names : nullptr,look_used_.resize!=0,nullptr,look_used_.sharpen,layers ? over : nullptr,moving ? &moved : nullptr,
-                outlined ? &outline : nullptr,body);
+                outlined ? &outline : nullptr,body,hdr ? &worlds[i] : nullptr,look::between_pq(helper_traced_key_) ? look::between_pq_white/10000.f : 0.f);
+            if (hdr && worlds[i].res) {
+                r_.transition(worlds[i].res.Get(),worlds[i].state,D3D12_RESOURCE_STATE_PIXEL_SHADER_RESOURCE);
+                shown_worlds.made[i]=worlds[i].res.Get();
+            }
             r_.transition(between,*between_state[i],D3D12_RESOURCE_STATE_COMMON);
             if (!layers) {   // the difference mask: the real frame's pixels wherever they differ from the window image under them
                 r_.transition(bb->res,bb->state,D3D12_RESOURCE_STATE_PIXEL_SHADER_RESOURCE);
@@ -2783,13 +2802,23 @@ void framegen_present(Image *bb, VrProducer *producer) {
     const unsigned shown=with_made ? count : 0;
     framegen_made_frame_=shown;
     ID3D12Resource *real_res=real.res;
+    // The real frame's world kept with its set (the next frame's window pass writes hdr_world_ before this one is shown).
+    LookPasses::Picture &kept=worlds[FramePresenter::kMade];
+    if (hdr && look_passes_.make(kept,w,h,DXGI_FORMAT_R16G16B16A16_FLOAT,false)) {
+        r_.transition(hdr_world_.res.Get(),hdr_world_.state,D3D12_RESOURCE_STATE_COPY_SOURCE);
+        r_.transition(kept.res.Get(),kept.state,D3D12_RESOURCE_STATE_COPY_DEST);
+        r_.list->CopyResource(kept.res.Get(),hdr_world_.res.Get());
+        r_.transition(kept.res.Get(),kept.state,D3D12_RESOURCE_STATE_PIXEL_SHADER_RESOURCE);
+        shown_worlds.real=kept.res.Get();
+    }
+    if (hdr) memcpy(shown_worlds.tint,r_.hdr_tint,sizeof shown_worlds.tint);
     // A check (framegen-made.flag beside the renderer, read twice a second at 60): only made frames on screen, the last also
     // shown in its real frame's place, so a picture of the screen is always a made frame as it is finished for the screen.
     static const std::wstring made_flag=dll_dir()+L"\\framegen-made.flag";
     if ((r_.frame%30)==0) framegen_made_only_=GetFileAttributesW(made_flag.c_str())!=INVALID_FILE_ATTRIBUTES;
-    if (framegen_made_only_ && shown) real_res=made_res[shown-1];
+    if (framegen_made_only_ && shown) { real_res=made_res[shown-1]; shown_worlds.real=shown_worlds.made[shown-1]; }
     const double interval=game_time_.interval();
-    r_.present_shown([&](uint64_t ready) { presenter_.show(made_res,shown,real_res,ready,interval,skip); });
+    r_.present_shown([&](uint64_t ready) { presenter_.show(made_res,shown,real_res,ready,interval,skip,shown_worlds); });
     if (r_.frame-framegen_logged_>=3600) {   // once a minute at 60 (the counts since it started)
         framegen_logged_=r_.frame;
         log("native: frame generation: %llu frames shown since it started, %llu of them made; %llu made frames skipped (the screen behind), %llu withheld (NVIDIA's word);"
@@ -3172,6 +3201,7 @@ std::string look_values_state(const LookOptions &want) const {
     const char *stage_why=!environment_installed_ ? "the zone environment is not running" : environment_.staged_unavailable();
     return std::string(s)+fg+nr_text+shown+"state_helper_why="+helper_why+"\n"+"state_regen="+regen_state+"\n"+"state_materials="+(scenery_ ? scenery_->color.material_state() : std::string("off"))+"\n"+
         "state_timing="+(timing_why ? "off" : "on")+"\nstate_timing_why="+(timing_why ? timing_why : "")+"\n"+
+        "state_hdr="+hdr_state()+"\n"+
         "state_smooth="+std::to_string(GameTime::routines_on())+" of "+std::to_string(GameTime::routines_present())+"\n"+
         // (what XIris takes this zone's light to be, by whose word, and how far a weather blend between the kinds is)
         "state_zone_kind="+(cave_kind_.known && cave_kind_.zone==cave_open_zone_ ? "open_fixed" :

@@ -93,7 +93,7 @@ cbuffer job : register(b0) {
     float4 size;             // width, height, 1/width, 1/height
     float4 jitter;           // the shift the world draws took (render pixels, x right, y down), the strength (0 to 1), the
                              // texture levels' bias
-    float4 light;            // toward the light (world, unit), the longest ray
+    float4 light;            // toward the light (world, unit); w: an HDR world's dials (sun_dial, sky_dial)
     uint4 casters;           // the scenery's structure is at t0 (x), the bodies' at t5 (y); a slot without its own holds the other's;
                              // z: the view, 0 the picture, 1 the sun check view, and with our own light 2 sun only, 3 no sun;
                              // w: our own sun and moon light
@@ -115,6 +115,17 @@ static const float3 kViewColour[12] = {
     float3(0, 0, 0), float3(0, 1, 1), float3(0, 0.1, 0.6), float3(0, 1, 0), float3(1, 0, 0), float3(0, 1, 0), float3(1, 0, 0),
     float3(1, 1, 0), float3(1, 0.5, 0), float3(1, 0, 1), float3(0.5, 0, 0.8), float3(0.45, 0.4, 0.6)};
 float view_w(float d) { return depth_map.x / (d - depth_map.y); }
+static const float kLongest = 4000;   // the longest ray toward the sun or moon, in units
+// An HDR world's dials (light.w's bits: hundredths, the sun's in the low half, the open sky's in the high; 0: 1, as the
+// game draws it): the sun's or moon's share on a lit surface, and the open sky.
+float sun_dial() { const uint v = asuint(light.w) & 0xFFFF; return v ? v / 100.0 : 1; }
+float sky_dial() { const uint v = asuint(light.w) >> 16; return v ? v / 100.0 : 1; }
+// The colour `c` with its sun share `term` at the sun dial, less `shadow` of it (an HDR world keeps what passes white;
+// with the dial at 1, c less the shadow's share, as before).
+float3 sunlit(float3 c, float3 term, float shadow) {
+    const float k = sun_dial();
+    return max(c + term * (k - 1 - k * shadow), 0);
+}
 // A cut-out's stored card distance (scenery_renderer.cpp's ps_sun_cut) is the surface shown when it is the depth's own
 // within a fiftieth. A character writes none: what is stored under it is the scenery behind, farther off. Within a
 // thousandth, whole trees and patches of grass came out up to a hundredth off in some frames while walking, were taken
@@ -522,7 +533,7 @@ float2 sun_pixel(uint2 xy) {
             RayDesc ray;
             ray.Direction = light.xyz;
             ray.TMin = 0;
-            ray.TMax = light.w;
+            ray.TMax = kLongest;
             float footprint;
             bool away = false;   // our scenery's face turned from the light, with a share all the same (beyond())
             uint own = no_plant;   // a cut-out's own plant, where its cards do not shade it (self_pass, by a dither between)
@@ -572,8 +583,8 @@ float2 sun_pixel(uint2 xy) {
             c.rgb = ours ? saturate(term * (1 - hit * jitter.z)) : c.rgb;
         else if (casters.z == 3)   // no sun: everything but the sun's or moon's share
             c.rgb = ours ? saturate(c.rgb - term) : c.rgb;
-        else if (hit)
-            c.rgb = saturate(c.rgb - term * (hit * jitter.z));
+        else if (ours && termed)   // the picture: the share at the sun's dial, less what the ray found blocked
+            c.rgb = sunlit(c.rgb, term, hit * jitter.z);
         // Skipped (0), marked lit or shadowed (1, 2), lit or shadowed (3, 4), our scenery with no share (11).
         view_class = !ours || (!termed && marked) ? 0 : !termed ? 11 : marked ? (hit ? 2 : 1) : (hit ? 4 : 3);
     }
@@ -589,7 +600,7 @@ float2 sun_pixel(uint2 xy) {
         RayDesc ray;
         ray.Direction = light.xyz;
         ray.TMin = 0;
-        ray.TMax = light.w;
+        ray.TMax = kLongest;
         bool traced = true;
         float weight = 1, footprint = pixel;   // a cut-out's own pixel: from its point, the whole term, the pixel's width
         if (asuint(sd) >> 31)
@@ -622,11 +633,10 @@ float2 sun_pixel(uint2 xy) {
         if (traced) {
             rays = 1;
             hit = blocked(ray, footprint, id.xy, candidates, body_rays);
-            if (hit)
-                c.rgb = saturate(c.rgb - term * (hit * jitter.z * weight));
             view_class = (asuint(sd) >> 31) ? (hit ? 2 : 1) : partial ? (hit ? 6 : 5) : (hit ? 4 : 3);
             view_weight = weight;
         }
+        c.rgb = sunlit(c.rgb, term, hit * jitter.z * weight);   // (a face not traced keeps its share, at the dial)
         if (turned && casters.z) {
             // The check view's test ray from a face turned away from the light (traced above only with the turned faces'
             // rule): from just off its point toward the light, as a marked pixel's, to the nearest blocker (closest
@@ -704,6 +714,7 @@ float2 sun_pixel(uint2 xy) {
             InterlockedOr(tiles[id.xy >> 4], bits);
         return shaded;
     }
+    if (d >= 1) c.rgb *= sky_dial();   // the open sky (nothing drawn there) at its dial
     lit[id.xy] = c;
     return float2(-1, 0);
 }
@@ -919,7 +930,7 @@ float2 lamp_pixel(uint2 xy, bool trace) {
     }
     if (some) {
         const float4 c = lit[xy];
-        lit[xy] = float4(saturate(c.rgb + light), c.a);
+        lit[xy] = float4(max(c.rgb + light, 0), c.a);   // (an 8-bit picture's store clamps at white; an HDR world's keeps it)
     }
     return float2(0, 0);
 }
@@ -1081,7 +1092,7 @@ void shafts(uint3 id : SV_DispatchThreadID) {
     RayDesc ray;
     ray.Direction = light.xyz;
     ray.TMin = 0;
-    ray.TMax = light.w;
+    ray.TMax = kLongest;
     uint candidates = 0, body_rays = 0;
     float reached = 0, mist = 0, mist_lit = 0;
     const uint stops = edge_block(uint2(px)) ? kShaftStops / 2 : kShaftStops;   // lens-edge lighting: half beyond its angle
