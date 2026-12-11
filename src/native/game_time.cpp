@@ -209,7 +209,9 @@ void GameTime::wait(double per_second) {
     QueryPerformanceCounter(&now);
     LONGLONG next = deadline_ ? deadline_ + interval : now.QuadPart;
     if (now.QuadPart > next) next = now.QuadPart;   // a late frame: the cadence starts again from now (no short frame to catch up)
-    const LONGLONG spin = frequency_.QuadPart / 2000;           // the last half millisecond spun
+    // Half a millisecond: the timer wakes 1 ms early and the last 1 to 1.5 ms are spun. (The presenter's until() wakes
+    // 0.5 ms early; kept apart: either margin is a frame pace, and no test here measures a change to it.)
+    const LONGLONG spin = frequency_.QuadPart / 2000;
     while (now.QuadPart < next) {
         const LONGLONG left = next - now.QuadPart;
         if (left > spin * 3) {
