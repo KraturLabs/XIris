@@ -5,6 +5,7 @@
 #include "helper_start_note.hpp"
 #include <windows.h>
 #include <cmath>
+#include <cstddef>
 #include <cstdio>
 #include <cstdlib>
 #include <cstring>
@@ -1584,6 +1585,97 @@ int main() {
         game.sun = 0;
         look_always_on(game);
         CHECK(game.sun_own == 0 && look_effective(game).sun_characters == 0 && look_effective(game).sun_cutouts == 0);   // (Lighting Off: nothing of ours)
+    }
+    {   // The settings' table (look_settings.hpp): every setting has every part it needs. Its typed command takes its words
+        // with a value in its range (a switch's two words) and sets it, and refuses one outside; its xiris.ini key sets it, and
+        // a text not understood is told and changes nothing; the values give each key once, in the table's order; what the
+        // panels save has its line and a command the renderer takes; and operator== sees every setting.
+        std::set<std::string> keys, commands, inis;
+        std::set<size_t> members;
+        const LookOptions start = look_start();
+        const auto at_of = [&](const LookSetting &k) {
+            const char *m = k.u ? reinterpret_cast<const char *>(&(start.*k.u)) : reinterpret_cast<const char *>(&(start.*k.f));
+            return size_t(m - reinterpret_cast<const char *>(&start));
+        };
+        const auto text_of = [](double v) { char s[32]; snprintf(s, sizeof s, "%g", v); return std::string(s); };
+        std::string order_of;   // the keys as the table has them
+        for (const LookSetting &k : kLookSettings) {
+            const std::string name = k.key ? k.key : k.command ? k.command : "?";
+            if (k.key) order_of += std::string(k.key) + ",";
+            CHECK(!k.key || keys.insert(k.key).second);
+            if (k.command) CHECK(commands.insert(k.command).second);
+            if (k.ini) CHECK(inis.insert(k.ini).second);
+            if (k.u || k.f) CHECK(members.insert(at_of(k)).second);
+            CHECK(!(k.u && k.f) && (k.key || k.u || k.f));
+            CHECK(!k.off == !k.on && (!k.off || k.u) && (!k.whole_ini || k.off) && (!k.command || k.off || k.lo < k.hi));
+            std::vector<std::string> good, bad;   // values typed, and their own refused
+            if (k.off) good = {k.on, k.off, "toggle"}, bad = {"maybe"};
+            else if (k.lo < k.hi) {
+                good = {text_of(k.lo), text_of(k.hi)};
+                if (k.f) good.push_back(text_of((k.lo + k.hi) / 2));
+                bad = {"maybe", text_of(k.lo - 1)};
+                if (!k.own_command) bad.push_back(text_of(k.hi + 1));   // (DLSS 5's own dials take one above their top as the top)
+            }
+            if (k.command) {
+                LookOptions o = start;
+                for (const std::string &v : good) {
+                    const bool taken = look_apply_command(o, (std::string(k.command) + " " + v).c_str());
+                    const bool set = !k.off ? (k.u ? o.*k.u == uint32_t(std::atof(v.c_str()) + 0.5) : o.*k.f == std::strtof(v.c_str(), nullptr))
+                                            : v == "toggle" || o.*k.u == (v == k.on ? 1u : 0u);
+                    if (!taken || !set) std::printf("setting %s: \"%s %s\" %s\n", name.c_str(), k.command, v.c_str(), taken ? "does not set it" : "refused");
+                    CHECK(taken && set);
+                }
+                for (const std::string &v : bad) {
+                    const LookOptions before = o;
+                    CHECK(!look_apply_command(o, (std::string(k.command) + " " + v).c_str()) && o == before);
+                }
+            }
+            if (k.ini) {
+                for (const std::string &v : good) {
+                    LookOptions o = start;
+                    std::string said;
+                    if (v == "toggle") continue;   // (typed only)
+                    const std::string text = !k.whole_ini ? v : v == k.on ? "1" : "0";
+                    look_read_ini(o, [&](const char *key) { return key == std::string(k.ini) ? text : std::string(); },
+                                  [&](const std::string &line) { said += line; });
+                    CHECK(said.empty() && (k.off ? o.*k.u == (v == k.on ? 1u : 0u) : o.*k.f == std::strtof(v.c_str(), nullptr)));
+                }
+                LookOptions o = start;
+                std::string said;
+                look_read_ini(o, [&](const char *key) { return key == std::string(k.ini) ? std::string("maybe") : std::string(); },
+                              [&](const std::string &line) { said += line; });
+                CHECK(said.find(k.ini) == 0 && o == start);
+            }
+        }
+        std::string shown;   // the values' keys, in order
+        const std::string values = look_values(start);
+        for (size_t a = 0; a < values.size();) {
+            const size_t eq = values.find('=', a), end = values.find('\n', a);
+            CHECK(eq < end && end != std::string::npos);
+            shown += values.substr(a, eq - a) + ",";
+            a = end + 1;
+        }
+        CHECK(shown == order_of + "check_on,check_off,");
+        for (const std::string &key : xi12::panel::order()) {   // (the panel's own two are not the renderer's)
+            const bool ok = xi12::panel::local(key) || (keys.count(key) && !xi12::panel::command(key, "1").empty());
+            if (!ok) std::printf("saved setting %s has no line in the settings' table or no command\n", key.c_str());
+            CHECK(ok);
+        }
+        // operator== sees every 4-byte member (each a setting, or one the commands keep beside them) but these, not settings.
+        static_assert(sizeof(LookOptions) % 4 == 0, "LookOptions: 4-byte members only");
+        const std::set<size_t> not_settings = {offsetof(LookOptions, revision), offsetof(LookOptions, stats_frames),
+            offsetof(LookOptions, stats_serial), offsetof(LookOptions, helper_serial), offsetof(LookOptions, sun_cutouts),
+            offsetof(LookOptions, sun_characters)};
+        for (size_t at = 0; at < sizeof(LookOptions); at += 4) {
+            LookOptions other = start;
+            uint32_t bits;
+            std::memcpy(&bits, reinterpret_cast<char *>(&other) + at, 4);
+            bits ^= 1u << 22;
+            std::memcpy(reinterpret_cast<char *>(&other) + at, &bits, 4);
+            const bool seen = !(other == start);
+            if (seen == bool(not_settings.count(at))) std::printf("LookOptions' member at byte %zu: operator== %s it\n", at, seen ? "sees" : "misses");
+            CHECK(seen != bool(not_settings.count(at)));
+        }
     }
     {   // The old settings the lighting always has (look_always_on): their typed commands, which the add-ons of releases
         // 1.0.0 to 1.0.8 still send, taken and changing nothing; their xiris.ini keys read as nothing, beside the others.

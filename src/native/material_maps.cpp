@@ -4,6 +4,7 @@
 #include "xi.hpp"
 #include <algorithm>
 #include <cstdio>
+#include <cstring>
 #include <cwchar>
 #include <fstream>
 
@@ -18,10 +19,16 @@ constexpr Grid grids[] = {
 };
 // Each kind's roughness on the pack's scale, which path tracing's shine reads for how sharp and how strong it is
 // (look_bounce.hlsl: 0.42, the pack's typical texel, takes the dial whole): stone, the commonest kind, at 0.42; metal,
-// ice and ceramic sharper; wood about three quarters of the dial; sand, soil and snow about two fifths; vegetation,
-// fabric and paper none. Scenery with no kind is matte (the shine's rule by surface).
-static constexpr uint8_t roughness[] = {0, 107, 139, 34, 198, 198, 198, 255, 255, 255, 48, 82, 18};
-static_assert(std::size(grids) * 32 <= D3D12_REQ_TEXTURE2D_U_OR_V_DIMENSION);
+// ice and ceramic sharper; wood (bare planks) about a quarter of the dial, near what real wood mirrors (at three fifths
+// the sky it showed outshone a dark deck's own colour in shade: lavender decks, Windurst Waters); snow about half;
+// leaves and grass a waxy third; sand and soil, dry and crumbly, a fifth; fabric and paper a faint sheen. Scenery with
+// no kind is matte (the shine's rule by surface). (look_bounce.hlsl's kCharacterRough is the same table.)
+static constexpr uint8_t roughness[] = {0, 107, 215, 34, 224, 230, 179, 235, 235, 204, 48, 82, 18};
+// The grids lie in columns of 512 (32 cells a side each; scenery_renderer.cpp's ps_sun_own finds grid t at column
+// t / 512, row t % 512): Direct3D 12's 16384 a side holds 512 columns of them.
+constexpr UINT kGridColumn = 512;
+constexpr UINT kGridColumns = UINT((std::size(grids) + kGridColumn - 1) / kGridColumn);
+static_assert(kGridColumns * 32 <= D3D12_REQ_TEXTURE2D_U_OR_V_DIMENSION);
 constexpr uint64_t kBudget = 24ull << 20;   // map bytes read and sent in one frame (a zone's first frames spread over a few)
 constexpr uint64_t kUnused = 3600;          // frames: a map no draw needed for that long is let go
 bool read_file(const std::wstring &path, std::vector<uint8_t> &out) {
@@ -61,8 +68,7 @@ const std::wstring &material_pack_dir() {
     return dir;
 }
 
-MaterialLabel material_label(uint64_t identity, const char (&model)[17]) {
-    if (!identity) return {};
+static const MaterialIndex &material_labels() {
     static const MaterialIndex labels = [] {
         MaterialIndex index;
         std::vector<uint8_t> bytes;
@@ -72,11 +78,29 @@ MaterialLabel material_label(uint64_t identity, const char (&model)[17]) {
         log("native: %zu surface material labels", index.content.size());
         return index;
     }();
+    return labels;
+}
+
+MaterialLabel material_label(uint64_t identity, const char (&model)[17]) {
+    if (!identity) return {};
     // Unknown, stone, wood, metal, sand, soil, snow, fabric, paper, vegetation.
     // Ice, ceramic and water imagery follow vegetation.
     uint64_t kind;
-    if (!labels.find_surface(identity, model, kind) || kind >= sizeof roughness) return {};
+    if (!material_labels().find_surface(identity, model, kind) || kind >= sizeof roughness) return {};
     return {uint8_t(kind), roughness[kind]};
+}
+
+uint32_t material_character(Image &image) {
+    if (image.material_picture >= 0) return uint32_t(image.material_picture);
+    if (image.any_dirty || image.shadow.empty() || image.faces != 1) return 0;
+    const auto &top = image.shadow.front();
+    uint64_t key, kind = 0;
+    image.material_picture = 0;
+    if (material_key(uint32_t(image.format), top.data(), top.size(), image.width, image.height, key)) {
+        if (!material_labels().find(key, kind) || kind >= sizeof roughness) kind = 0;
+        image.material_picture = material_grid_tile(image) * 16 + int(kind);
+    }
+    return uint32_t(image.material_picture);
 }
 
 int material_grid_tile(Image &image) {
@@ -94,16 +118,28 @@ int material_grid_tile(Image &image) {
     return image.material_grid;
 }
 
+bool material_grid_has_metal(int tile) {
+    static const auto metal = [] {   // (once for all grids)
+        std::vector<bool> v;
+        for (const Grid &grid : grids) v.push_back(std::memchr(grid.cells, '0' + 3, 1024) != nullptr);
+        return v;
+    }();
+    return tile > 0 && size_t(tile) <= metal.size() && metal[size_t(tile) - 1];
+}
+
 void prepare_material_grids(Image &atlas, Device *device) {
     if (!atlas.res) {
-        if (!atlas.create(device, 32, UINT(std::size(grids)) * 32, 1, 1, 0, D3DFMT_A8L8, D3DPOOL_MANAGED, false))
+        const UINT rows = UINT(std::min<size_t>(std::size(grids), kGridColumn));
+        if (!atlas.create(device, kGridColumns * 32, rows * 32, 1, 1, 0, D3DFMT_A8L8, D3DPOOL_MANAGED, false))
             return;
-        auto *pixel = atlas.shadow.front().data();
-        for (const Grid &grid : grids)
+        auto *pixels = atlas.shadow.front().data();
+        for (size_t t = 0; t < std::size(grids); ++t)
             for (size_t i = 0; i < 1024; ++i) {
-                const unsigned kind = grid.cells[i] - '0';
-                *pixel++ = roughness[kind];
-                *pixel++ = uint8_t(kind);
+                const unsigned kind = grids[t].cells[i] - '0';
+                const size_t x = t / kGridColumn * 32 + i % 32, y = t % kGridColumn * 32 + i / 32;
+                uint8_t *pixel = pixels + (y * kGridColumns * 32 + x) * 2;
+                pixel[0] = roughness[kind];
+                pixel[1] = uint8_t(kind);
             }
     }
     atlas.upload_dirty(device);

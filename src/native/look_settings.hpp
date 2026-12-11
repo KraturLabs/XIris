@@ -87,7 +87,8 @@ struct LookOptions {
     // With our own light: the sun's and moon's path turned this many degrees toward the south (the world's -z) about the
     // east-west axis, as a sun's path is away from the equator. The game runs them exactly east, overhead, west, so walls
     // facing north or south stand edge-on to the light all day; tilted, south walls are lit and north ones in shade, and
-    // shadows lean. -45 to 45; 0: the game's path.
+    // shadows lean. -45 to 45, typed or in xiris.ini (below 0 toward the north, the same tilt mirrored; the panel's slider
+    // offers 0 to 45); 0: the game's path.
     float sun_tilt = 0.f;
     // Darker nights, with our own light, outdoors (a zone lit by the sun and moon): from 17:00 to 20:00 the ambient light and
     // the moon's fade toward 1 - 0.75 x night and 1 - 0.35 x night, held to 04:00 and back by 07:00 (look_night_share);
@@ -371,6 +372,208 @@ struct LookOptions {
     // What is on screen (a check view included); a statistics request or a new try of the helper is not a change.
     bool operator==(const LookOptions &o) const;
 };
+// The tops of DLSS 5's own four dials (LookOptions::dlss5_amount and the three after it): Amount 8; Light and Color 3,
+// Detail 1.5, Faces and Skin 4, past which the picture breaks up in play. A value above its top (a look saved while they
+// reached 8) comes in at the top, wherever it arrives (look_apply_command, look_read_ini).
+constexpr float look_dlss5_top = 8.f, look_dlss5_tone_top = 3.f, look_dlss5_detail_top = 1.5f, look_dlss5_skin_top = 4.f;
+// The settings, a line each, in the order the values give them (look_values): each one's key in the values, the panels'
+// saved files and settings codes, its typed command's words before the value ("sun soft on"), its xiris.ini key, and what
+// it takes: a switch its two words (the command's and the ini's: off and on unless it says; `whole`, the ini's is a whole
+// number, 0 off and anything else on), a number its range (typed and in the ini) and its digits in the values. The values,
+// operator==, look_read_ini, look_apply_command and the panels' commands walk it. A setting with code of its own says so:
+// `own`, its typed command is look_apply_command's own (a choice of words, a top of its own, a side effect), the panels
+// still send it as the line says; no command or ini key, its own code reads it there (or it has none); a key alone,
+// worked out for the values. Not here: the order the panels send them in and the rows they show (panel_rows.cpp), the
+// start values (look_start), the presets, and the words in the log (look_describe).
+struct LookSetting {
+    const char *key, *command, *ini;   // (key nullptr: not in the values)
+    uint32_t LookOptions::*u = nullptr;   // a switch or a whole number
+    float LookOptions::*f = nullptr;      // or a number
+    const char *off = nullptr, *on = nullptr;
+    float lo = 0, hi = 0;
+    int digits = 3;
+    bool whole_ini = false, own_command = false;
+    constexpr LookSetting whole() const { LookSetting s = *this; s.whole_ini = true; return s; }
+    constexpr LookSetting own() const { LookSetting s = *this; s.own_command = true; return s; }
+};
+constexpr LookSetting look_switch(const char *key, const char *command, const char *ini, uint32_t LookOptions::*u,
+                                  const char *off = "off", const char *on = "on") {
+    LookSetting s{key, command, ini};
+    s.u = u, s.off = off, s.on = on;
+    return s;
+}
+constexpr LookSetting look_number(const char *key, const char *command, const char *ini, float LookOptions::*f, float lo, float hi,
+                                  int digits = 3) {
+    LookSetting s{key, command, ini};
+    s.f = f, s.lo = lo, s.hi = hi, s.digits = digits;
+    return s;
+}
+// A whole number typed as a number in its range (look_apply_command rounds it: its own code).
+constexpr LookSetting look_count(const char *key, const char *command, uint32_t LookOptions::*u, float lo, float hi) {
+    LookSetting s{key, command, nullptr};
+    s.u = u, s.lo = lo, s.hi = hi;
+    return s.own();
+}
+// A choice of words, its own code in the command, the ini and the panels' commands.
+constexpr LookSetting look_choice(const char *key, uint32_t LookOptions::*u) {
+    LookSetting s{key, nullptr, nullptr};
+    s.u = u;
+    return s;
+}
+constexpr LookSetting look_worked_out(const char *key) { return LookSetting{key, nullptr, nullptr}; }
+inline constexpr LookSetting kLookSettings[] = {
+    look_switch("look", "look", "native.look", &LookOptions::look),
+    look_switch(nullptr, "motion", "native.motion", &LookOptions::motion),
+    look_switch(nullptr, "jitter", "native.jitter", &LookOptions::jitter).own(),   // (and "jitter big N")
+    look_switch(nullptr, "mipbias", "native.mip_bias", &LookOptions::mip_bias),
+    look_choice("world", &LookOptions::world),   // game, screen or 25 to 200; "next" (native.world_size)
+    look_switch("resize", "resize", "native.scene_resize", &LookOptions::resize, "game", "sharp"),
+    look_switch("names", nullptr, "native.names_after", &LookOptions::names_after),   // typed: "names before|after"
+    look_choice("dlss", &LookOptions::dlss),
+    look_switch("sun", "sun", "native.rt_sun", &LookOptions::sun),
+    look_number("sun_strength", "sun strength", "native.rt_sun_strength", &LookOptions::sun_strength, 0, 1),
+    look_switch("sun_smooth", "sun smooth", "native.rt_sun_smooth", &LookOptions::sun_smooth),
+    look_switch("sun_own", "sun own", "native.rt_sun_own", &LookOptions::sun_own),
+    look_switch("sun_rock", "sun rock", "native.rt_sun_rock", &LookOptions::sun_rock, "round", "flat"),
+    look_switch("sun_soft", "sun soft", "native.rt_sun_soft", &LookOptions::sun_soft),
+    look_number("sun_size", "sun size", "native.rt_sun_size", &LookOptions::sun_size, 0.1f, 2),
+    look_switch("sun_bounce", "sun bounce", "native.rt_bounce", &LookOptions::sun_bounce),
+    look_number("bounce_strength", "bounce strength", "native.rt_bounce_strength", &LookOptions::bounce_strength, 0, 3),
+    look_number("bounce_sky", "bounce sky", "native.rt_bounce_sky", &LookOptions::bounce_sky, 0, 3),
+    look_number("bounce_back", "bounce back", "native.rt_bounce_back", &LookOptions::bounce_back, 0, 1),
+    look_number("bounce_colour", "bounce colour", "native.rt_bounce_colour", &LookOptions::bounce_colour, 0, 1),
+    look_number("bounce_floor", "bounce floor", "native.rt_bounce_floor", &LookOptions::bounce_floor, 0, 1),
+    look_number("sun_darkness", "sun darkness", "native.rt_sun_darkness", &LookOptions::sun_darkness, -1, 1).own(),   // (a slider's 0 is 0)
+    look_number("sun_characters_shade", "sun characters shade", "native.rt_sun_characters_shade", &LookOptions::sun_characters_shade, 0, 1).own(),   // (the same)
+    look_switch("sun_tuning", "sun tuning", nullptr, &LookOptions::sun_tuning),
+    look_choice("view", &LookOptions::view),
+    look_switch("game_light", "sun gamelight", nullptr, &LookOptions::game_light),
+    look_switch("scenery_paint", "sun paint", nullptr, &LookOptions::scenery_paint),
+    look_switch("characters_ambient", "sun charambient", nullptr, &LookOptions::characters_ambient),
+    look_switch("vsync", "vsync", "native.vsync", &LookOptions::vsync).whole(),
+    look_switch("gameshadows", "gameshadows", "native.legacy_shadows", &LookOptions::game_shadows).whole(),
+    look_switch("detail", "detail", "native.full_detail", &LookOptions::detail).whole(),
+    look_switch("aniso", "aniso", "native.aniso", &LookOptions::aniso),
+    look_number("sharpen", "sharpen", "native.sharpen", &LookOptions::sharpen, 0, 1),
+    look_switch("sun_horizon", "sun horizon", "native.rt_sun_horizon", &LookOptions::sun_horizon),
+    look_number("sun_horizon_height", "sun fadeheight", "native.rt_sun_horizon_height", &LookOptions::sun_horizon_height, 2, 30),
+    look_number("sun_tilt", "sun tilt", "native.rt_sun_tilt", &LookOptions::sun_tilt, -45, 45),   // (the slider: 0 to 45)
+    look_number("night", "night", "native.night", &LookOptions::night, 0, 1),
+    look_number("mist", "mist", "native.mist", &LookOptions::mist, 0, 1),
+    look_number("bounce_lamp_strength", "bounce lampstrength", "native.rt_bounce_lamp_strength", &LookOptions::bounce_lamp_strength, 0, 3),
+    look_switch("lamps_own", "lamps", "native.rt_lamps", &LookOptions::lamps_own),
+    look_number("lamp_strength", "lamps strength", "native.rt_lamps_strength", &LookOptions::lamp_strength, 0, 3),
+    look_number("lamp_reach", "lamps reach", "native.rt_lamps_reach", &LookOptions::lamp_reach, 1, 4),
+    look_switch("bounce_caves", "bounce caves", "native.rt_bounce_caves", &LookOptions::bounce_caves),
+    look_number("lamp_size", "lamps size", "native.rt_lamps_size", &LookOptions::lamp_size, 0, 1),
+    look_switch("ao", "ao", "native.rt_ao", &LookOptions::ao),
+    look_number("ao_strength", "ao strength", "native.rt_ao_strength", &LookOptions::ao_strength, 0, 1),
+    look_number("ao_radius", "ao radius", "native.rt_ao_radius", &LookOptions::ao_radius, 0.25f, 4),
+    look_switch("ao_view", "ao view", nullptr, &LookOptions::ao_view).own(),   // (one view at a time)
+    look_switch("dlss_effects", "dlss effects", "native.dlss_effects", &LookOptions::dlss_effects),
+    look_switch("shafts", "shafts", "native.rt_shafts", &LookOptions::shafts),
+    look_number("shaft_strength", "shafts strength", "native.rt_shafts_strength", &LookOptions::shaft_strength, 0, 2),
+    look_switch("glows", "glows", "native.glows", &LookOptions::glows),
+    look_switch("glows_still", "glows still", "native.glows_still", &LookOptions::glows_still),
+    look_switch("lamp_halos", "glows lamps", "native.lamp_halos", &LookOptions::lamp_halos),
+    look_number("rock_soft", "sun rocksoft", "native.rt_sun_rocksoft", &LookOptions::rock_soft, 0, 1).own(),   // (a slider's 0 is 0)
+    look_switch("lamps_balls", "lamps balls", "native.rt_lamps_balls", &LookOptions::lamps_balls),
+    look_switch("lamps_all", "lamps all", "native.rt_lamps_all", &LookOptions::lamps_all),
+    look_switch("lamps_plants", "lamps plants", "native.rt_lamps_plants", &LookOptions::lamps_plants),
+    look_switch("lamps_crystals", "lamps crystals", "native.rt_lamps_crystals", &LookOptions::lamps_crystals),
+    look_switch("lamps_windows", "lamps windows", "native.rt_lamps_windows", &LookOptions::lamps_windows),
+    look_switch("lamps_body", "lamps body", "native.rt_lamps_body", &LookOptions::lamps_body),
+    look_switch("lamps_enclosed", "lamps enclosed", "native.rt_lamps_enclosed", &LookOptions::lamps_enclosed),
+    look_switch("bounce_ours", "bounce ours", "native.rt_bounce_ours", &LookOptions::bounce_ours),
+    look_number("cave_light", "cave light", "native.rt_cave_light", &LookOptions::cave_light, 0, 2),
+    look_choice("vr_dlss", &LookOptions::vr_dlss),   // "dlss vr <mode>" (native.vr_dlss)
+    look_number("vr_edge", "vr edge", "native.vr_edge", &LookOptions::vr_edge, 0, 60),
+    look_number("min_light", "bounce minimum", "native.rt_min_light", &LookOptions::min_light, 0, 3),
+    look_number("glow_light", "bounce glowing", "native.rt_glow_light", &LookOptions::glow_light, 0, 1),
+    look_switch("traced", "traced", "native.rt_traced", &LookOptions::traced),
+    look_count("traced_bounces", "traced bounces", &LookOptions::traced_bounces, 1, 3),
+    look_number("traced_bodies", "traced characters", "native.rt_traced_bodies", &LookOptions::traced_characters, 0.5f, 3),   // (and its older ini key)
+    look_choice("traced_view", &LookOptions::traced_view),
+    look_count("traced_lamps", "traced lamps", &LookOptions::traced_lamps, 0, 2),
+    look_choice("traced_preset", &LookOptions::traced_preset),
+    look_number("spell_light", "lamps spells", "native.rt_spell_light", &LookOptions::spell_light, 0, 3),
+    look_number("spell_reach", "lamps spellreach", "native.rt_spell_reach", &LookOptions::spell_reach, 3, 15),
+    look_number("weapon_light", "lamps weapons", "native.rt_weapon_light", &LookOptions::weapon_light, 0, 3),
+    look_number("spell_most", "lamps spellmost", "native.rt_spell_most", &LookOptions::spell_most, 64, 512),
+    look_number("traced_shine", "traced shine", "native.rt_traced_shine", &LookOptions::traced_shine, 0, 1),
+    look_number("traced_rough", "traced rough", "native.rt_traced_rough", &LookOptions::traced_rough, 0.05f, 1),
+    look_number("paint_shade", "sun paintshade", "native.rt_paint_shade", &LookOptions::paint_shade, 0, 1),
+    look_number("air_fog", "shafts fog", "native.air_fog", &LookOptions::air_fog, 0, 1),
+    look_switch("gear_shine", "sun gearshine", "native.gear_shine", &LookOptions::gear_shine),
+    look_switch("traced_surfaces", "traced surfaces", "native.rt_traced_surfaces", &LookOptions::traced_surfaces),
+    look_number("streaks", "shafts streaks", "native.rt_streaks", &LookOptions::streaks, 0, 1),
+    look_switch("traced_screen", "traced screen", "native.rt_traced_screen", &LookOptions::traced_screen),
+    look_number("halos", "lamps halos", "native.rt_halos", &LookOptions::halos, 0, 1),
+    look_number("traced_water", "traced water", "native.rt_traced_water", &LookOptions::traced_water, 0, 1),
+    look_number("lamps_far", "lamps far", "native.rt_lamps_far", &LookOptions::lamps_far, 1, 5),
+    look_switch("cel", "cel", "native.cel", &LookOptions::cel),
+    look_number("cel_outline", "cel outline", "native.cel_outline", &LookOptions::cel_outline, 0, 1),
+    look_number("cel_width", "cel width", "native.cel_width", &LookOptions::cel_width, 0.5f, 4),
+    look_number("cel_detail", "cel detail", "native.cel_detail", &LookOptions::cel_detail, 0, 1),
+    look_number("cel_fade", "cel fade", "native.cel_fade", &LookOptions::cel_fade, 0, 200),
+    look_number("cel_shade", "cel shade", "native.cel_shade", &LookOptions::cel_shade, 0, 1),
+    look_number("cel_tones", "cel tones", "native.cel_tones", &LookOptions::cel_tones, 2, 8),
+    look_switch("effect_light", "lamps effects", "native.rt_effect_light", &LookOptions::effect_light),
+    look_switch("effect_mine", "lamps frommine", "native.rt_effect_mine", &LookOptions::effect_mine),
+    look_switch("effect_players", "lamps fromplayers", "native.rt_effect_players", &LookOptions::effect_players),
+    look_switch("effect_others", "lamps fromothers", "native.rt_effect_others", &LookOptions::effect_others),
+    look_number("ability_light", "lamps abilities", "native.rt_ability_light", &LookOptions::ability_light, 0, 3),
+    look_number("skill_light", "lamps skills", "native.rt_skill_light", &LookOptions::skill_light, 0, 3),
+    look_number("monster_light", "lamps monsters", "native.rt_monster_light", &LookOptions::monster_light, 0, 3),
+    look_number("pet_light", "lamps pets", "native.rt_pet_light", &LookOptions::pet_light, 0, 3),
+    look_number("item_light", "lamps items", "native.rt_item_light", &LookOptions::item_light, 0, 3),
+    look_number("craft_light", "lamps crafting", "native.rt_craft_light", &LookOptions::craft_light, 0, 3),
+    look_number("material_maps", "traced maps", "native.material_maps", &LookOptions::material_maps, 0, 3),
+    look_switch("material_check", "traced mapscheck", nullptr, &LookOptions::material_check),
+    look_choice("fps_limit", &LookOptions::fps_limit),   // off, screen or 20 to 1000 (and native.max_fps)
+    look_choice("fps_background", &LookOptions::fps_background),   // "fps background off|5 to 1000"
+    look_choice("cutscene_speed", &LookOptions::cutscene_speed),   // "cutscene off|2 to 6"
+    look_choice("framegen", &LookOptions::framegen),   // off, 2x, 3x, 4x (a new try of the helper)
+    look_switch("vr_spacewarp", "spacewarp", "native.vr_spacewarp", &LookOptions::vr_spacewarp).whole(),
+    look_switch("hdr", "hdr", "native.hdr", &LookOptions::hdr).whole(),
+    look_number("hdr_white", "hdr white", "native.hdr_white", &LookOptions::hdr_white, 0, 480, 0).own(),   // typed: 0 or 80 and up
+    look_number("hdr_peak", "hdr peak", "native.hdr_peak", &LookOptions::hdr_peak, 0, 10000, 0).own(),   // typed: 0 or 200 and up
+    look_number("hdr_sun", "hdr sun", "native.hdr_sun", &LookOptions::hdr_sun, 1, 3, 2),
+    look_number("hdr_sky", "hdr sky", "native.hdr_sky", &LookOptions::hdr_sky, 1, 3, 2),
+    look_worked_out("preset"), look_worked_out("preset_keys"),   // (look_preset_of, look_preset_keys)
+    look_choice("upscaler", &LookOptions::upscaler),   // auto, dlss or fsr (a new try of the helper)
+    look_choice("framegen_by", &LookOptions::framegen_by),   // "framegen by auto|dlss|fsr" (the same)
+    look_switch("traced_regen", "traced regen", "native.rt_traced_regen", &LookOptions::traced_regen),
+    look_switch("sun_stage", "sun stage", nullptr, &LookOptions::sun_stage),
+    look_number("sun_hour", "sun hour", nullptr, &LookOptions::sun_hour, 0, 24).own(),   // (also as 18:30)
+    look_switch("sun_run", "sun run", nullptr, &LookOptions::sun_run),
+    look_number("sun_day_minutes", "sun daylength", nullptr, &LookOptions::sun_day_minutes, 0.25f, 10),
+    look_switch("sun_maps", "sun maps", "native.rt_sun_maps", &LookOptions::sun_maps).own(),   // (a new try of the helper)
+    look_switch("lamps_flames", "lamps flames", "native.rt_lamps_flames", &LookOptions::lamps_flames),
+    look_switch("water", "water", "native.rt_water", &LookOptions::water),
+    look_switch("dlss5", "dlss5", "native.dlss5", &LookOptions::dlss5).own(),   // (a new try of the helper)
+    // DLSS 5's own four dials: above its top a value comes in as the top, typed or in the ini (kDlss5Dials).
+    look_number("dlss5_amount", "dlss5 amount", nullptr, &LookOptions::dlss5_amount, 0, look_dlss5_top).own(),
+    look_number("dlss5_tone", "dlss5 tone", nullptr, &LookOptions::dlss5_tone, 0, look_dlss5_tone_top).own(),
+    look_number("dlss5_detail", "dlss5 detail", nullptr, &LookOptions::dlss5_detail, 0, look_dlss5_detail_top).own(),
+    look_number("dlss5_skin", "dlss5 skin", nullptr, &LookOptions::dlss5_skin, 0, look_dlss5_skin_top).own(),
+    look_choice("dlss5_look", &LookOptions::dlss5_look),   // default, natural or cinematic
+    look_worked_out("dlss5_preset"),   // (look_dlss5_preset_of; "dlss5 preset <name>" sets it)
+    look_choice("dlss5_size", &LookOptions::dlss5_size),   // full, high, balanced or performance
+    look_number("dlss5_keep", "dlss5 keep", "native.dlss5_keep", &LookOptions::dlss5_keep, 0, 1),
+    look_number("dlss5_colors", "dlss5 colors", "native.dlss5_colors", &LookOptions::dlss5_colors, 0, 1),
+    look_switch("dlss5_lights", "dlss5 lights", "native.dlss5_lights", &LookOptions::dlss5_lights),
+    look_number("dlss5_brighten", "dlss5 brighten", "native.dlss5_brighten", &LookOptions::dlss5_brighten, 0, 1),
+    look_number("dlss5_darken", "dlss5 darken", "native.dlss5_darken", &LookOptions::dlss5_darken, 0, 1),
+    look_number("dlss5_characters", "dlss5 characters", "native.dlss5_characters", &LookOptions::dlss5_characters, 0, 1),
+    look_number("dlss5_effects", "dlss5 effects", "native.dlss5_effects", &LookOptions::dlss5_effects, 0, 1),
+    look_number("dlss5_sky", "dlss5 sky", "native.dlss5_sky", &LookOptions::dlss5_sky, 0, 1),
+    look_switch("dlss5_compare", "dlss5 compare", nullptr, &LookOptions::dlss5_compare),
+    look_switch("dlss5_mix", "dlss5 mix", "native.dlss5_mix", &LookOptions::dlss5_mix),
+    look_switch("dlss5_automask", "dlss5 automask", "native.dlss5_automask", &LookOptions::dlss5_automask),
+    look_choice("dlss5_model", &LookOptions::dlss5_model),   // default, a, b, c or d
+    look_count("dlss5_passes", "dlss5 passes", &LookOptions::dlss5_passes, 1, 4),
+};
 // The same picture drawn: everything but the check view (a view change neither restarts motion nor splits a phase) and
 // the sun (its toggle splits a phase in the log but keeps the motion and DLSS's history, so on and off compare cleanly),
 // its strength, its cut-outs, characters, turned faces and our own light (the same way), the smooth sun and moon (the
@@ -380,32 +583,11 @@ inline bool look_same_picture(const LookOptions &a, const LookOptions &b) {
         && a.jitter == b.jitter && a.mip_bias == b.mip_bias && a.helper == b.helper && a.dlss == b.dlss && a.upscaler == b.upscaler;
 }
 inline bool LookOptions::operator==(const LookOptions &o) const {
-    // (vr_dlss: the headset's DLSS, a picture change only in VR, where the frame's DLSS carries it: look_frame.inl.)
-    return look_same_picture(*this, o) && vr_dlss == o.vr_dlss && vr_edge == o.vr_edge && vr_spacewarp == o.vr_spacewarp && view == o.view && jitter_frames == o.jitter_frames
-        && dlss_last == o.dlss_last && sun == o.sun && sun_strength == o.sun_strength
-        && sun_smooth == o.sun_smooth
-        && sun_stage == o.sun_stage && sun_hour == o.sun_hour && sun_run == o.sun_run && sun_day_minutes == o.sun_day_minutes
-        && ao == o.ao && ao_strength == o.ao_strength && ao_radius == o.ao_radius && ao_view == o.ao_view
-        && shafts == o.shafts && shaft_strength == o.shaft_strength && glows == o.glows && glows_still == o.glows_still && lamp_halos == o.lamp_halos
-        && water == o.water && sun_own == o.sun_own && sun_rock == o.sun_rock && rock_soft == o.rock_soft && lamps_balls == o.lamps_balls && lamps_all == o.lamps_all && lamps_flames == o.lamps_flames && lamps_plants == o.lamps_plants && lamps_crystals == o.lamps_crystals && lamps_windows == o.lamps_windows && lamps_body == o.lamps_body && lamps_far == o.lamps_far && lamps_enclosed == o.lamps_enclosed
-        && sun_soft == o.sun_soft && sun_size == o.sun_size && sun_maps == o.sun_maps && sun_horizon == o.sun_horizon && sun_horizon_height == o.sun_horizon_height && sun_bounce == o.sun_bounce && bounce_strength == o.bounce_strength
-        && bounce_sky == o.bounce_sky && bounce_back == o.bounce_back && bounce_colour == o.bounce_colour
-        && bounce_floor == o.bounce_floor && bounce_lamp_strength == o.bounce_lamp_strength && bounce_caves == o.bounce_caves && bounce_ours == o.bounce_ours && cave_light == o.cave_light && min_light == o.min_light && glow_light == o.glow_light && lamps_own == o.lamps_own && lamp_strength == o.lamp_strength && lamp_reach == o.lamp_reach && lamp_size == o.lamp_size && sun_darkness == o.sun_darkness && sun_characters_shade == o.sun_characters_shade && sun_tuning == o.sun_tuning
-        && game_light == o.game_light && scenery_paint == o.scenery_paint && characters_ambient == o.characters_ambient
-        && paint_shade == o.paint_shade && air_fog == o.air_fog && gear_shine == o.gear_shine && traced_regen == o.traced_regen && streaks == o.streaks && halos == o.halos
-        && vsync == o.vsync && hdr == o.hdr && hdr_white == o.hdr_white && hdr_peak == o.hdr_peak && hdr_sun == o.hdr_sun && hdr_sky == o.hdr_sky && fps_limit == o.fps_limit && fps_background == o.fps_background && cutscene_speed == o.cutscene_speed && framegen == o.framegen && framegen_by == o.framegen_by && dlss5 == o.dlss5 && dlss5_look == o.dlss5_look && dlss5_amount == o.dlss5_amount
-        && dlss5_tone == o.dlss5_tone && dlss5_detail == o.dlss5_detail && dlss5_skin == o.dlss5_skin && dlss5_lights == o.dlss5_lights
-        && dlss5_mix == o.dlss5_mix && dlss5_automask == o.dlss5_automask && dlss5_model == o.dlss5_model && dlss5_passes == o.dlss5_passes
-        && dlss5_size == o.dlss5_size && dlss5_compare == o.dlss5_compare && dlss5_keep == o.dlss5_keep && dlss5_colors == o.dlss5_colors
-        && dlss5_brighten == o.dlss5_brighten && dlss5_darken == o.dlss5_darken && dlss5_characters == o.dlss5_characters
-        && dlss5_effects == o.dlss5_effects && dlss5_sky == o.dlss5_sky && game_shadows == o.game_shadows && detail == o.detail && aniso == o.aniso && sun_tilt == o.sun_tilt && sharpen == o.sharpen && cel == o.cel && cel_outline == o.cel_outline && cel_width == o.cel_width && cel_detail == o.cel_detail && cel_fade == o.cel_fade && cel_shade == o.cel_shade && cel_tones == o.cel_tones && night == o.night && dlss_effects == o.dlss_effects && mist == o.mist
-        && traced == o.traced && traced_bounces == o.traced_bounces && traced_characters == o.traced_characters && traced_view == o.traced_view
-        && traced_lamps == o.traced_lamps && traced_preset == o.traced_preset && spell_light == o.spell_light && spell_reach == o.spell_reach && weapon_light == o.weapon_light && spell_most == o.spell_most
-        && ability_light == o.ability_light && skill_light == o.skill_light && monster_light == o.monster_light && pet_light == o.pet_light
-        && item_light == o.item_light && craft_light == o.craft_light && effect_light == o.effect_light && effect_mine == o.effect_mine
-        && effect_players == o.effect_players && effect_others == o.effect_others
-        && traced_shine == o.traced_shine && traced_rough == o.traced_rough && traced_surfaces == o.traced_surfaces && traced_screen == o.traced_screen && traced_water == o.traced_water
-        && material_maps == o.material_maps && material_check == o.material_check;
+    // (Not the revision, a statistics request, a new try of the helper, or sun_cutouts and sun_characters: not settings.)
+    if (!look_same_picture(*this, o) || jitter_frames != o.jitter_frames || dlss_last != o.dlss_last) return false;
+    for (const LookSetting &s : kLookSettings)
+        if (s.u ? this->*s.u != o.*s.u : s.f && this->*s.f != o.*s.f) return false;
+    return true;
 }
 // Darker nights' share of the night by the Vana'diel minute of the day (0 to 1440): none from 07:00 to 17:00, rising to all
 // of it by 20:00, held to 04:00 and falling to none by 07:00, eased at both ends.
@@ -632,10 +814,6 @@ LookOptions look_start();
 // DLSS 5's limits as the helper takes them: the most a spot's brightness may be multiplied (or divided) by, from the
 // setting's 0 (not at all: 1) to 1 (no limit).
 inline float look_dlss5_limit(float setting) { return setting >= 1.f ? 1e6f : 1.f + 3.f * setting * setting; }
-// The tops of DLSS 5's own four dials (LookOptions::dlss5_amount and the three after it): Amount 8; Light and Color 3,
-// Detail 1.5, Faces and Skin 4, past which the picture breaks up in play. A value above its top (a look saved while they
-// reached 8) comes in at the top, wherever it arrives (look_apply_command, look_read_ini).
-constexpr float look_dlss5_top = 8.f, look_dlss5_tone_top = 3.f, look_dlss5_detail_top = 1.5f, look_dlss5_skin_top = 4.f;
 // DLSS 5's presets. Three with our own mixing on: 1 faithful (our own light and colours kept: tone 0, our broad light
 // kept whole), 2 balanced (NVIDIA's own starts, half of our broad light kept), 3 strong (tone and detail 0.7, its own
 // light). Two with it off, its picture as NVIDIA made it: 4 NVIDIA's own (tone and detail where NVIDIA's own renderer

@@ -39,6 +39,8 @@ inline float body_near(const BodyNearInput &in,const std::array<float,3> &eye) {
     }
     return in.no_fade?1.f:float(result); // caller's override is after the entire native producer
 }
+// x87 compares: an unordered (NaN) near fade takes the scaled branch, an unordered product is kept (and draws
+// nothing), only a product above 1 is capped.
 inline uint8_t body_draw_alpha(float arrival,float near_camera) {
     double p=!(near_camera>=.8f)?double(near_camera)*1.25:1.;p*=arrival;
     if(p>1)p=1;
