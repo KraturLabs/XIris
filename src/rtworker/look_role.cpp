@@ -581,7 +581,9 @@ class Helper {
     Nr nr_;
     ComPtr<ID3D12RootSignature> nr_root_;
     ComPtr<ID3D12PipelineState> nr_pso_[3];   // kNrShader's down, spread and mix (null: could not be made: no DLSS 5)
-    bool nr_missed_ = true;   // the last job did not run it: its history starts afresh at the next evaluate
+    bool nr_tried_ = false;   // its programs: made for the first generation that asks for DLSS 5 (open_nr_programs)
+    void open_nr_programs();
+    bool nr_missed_ = true;  // the last job did not run it: its history starts afresh at the next evaluate
     unsigned nr_asked_ = 0;   // the passes its features were last made for (fewer may have been made: open_nr)
     bool nr_done_ = false;    // this job's list holds its evaluate (record's retry, should the list not close)
     void open_nr(const Generation &g);
@@ -692,6 +694,18 @@ class Helper {
     unsigned bounce_casters_ = 0, bounce_settle_ = 0;   // the scenery's size at the last job; jobs left measuring anew
     const char *bounce_why_ = "";              // the last pass's answer (one log line at each change)
     void open_bounce();
+    // Each part is opened once (one that failed is not tried again): at the start, as XI12_LIGHT_EARLY names it, else for
+    // the first generation that asks for it (open_parts). The check views and path tracing stand on bounce light's root.
+    bool sun_tried_ = false, bounce_tried_ = false, views_tried_ = false, traced_tried_ = false, pq_tried_ = false;
+    void open_parts(bool sun, bool bounce, bool traced, bool views);
+    void open_views();
+    void open_traced();
+    void open_pq();
+    // The shadow maps go once no hand-off has asked for them for kMapsKeepMs and our queue is past their last job (a
+    // later ask opens them again, in its job, as the first did).
+    static constexpr ULONGLONG kMapsKeepMs = 30000;   // (a cutscene or a menu between does not make them go)
+    ULONGLONG maps_asked_ = 0;
+    uint64_t maps_last_use_ = 0;
     bool bounce_pass(ID3D12GraphicsCommandList2 *list, const Slot &slot, unsigned r);
     bool bounce_view(ID3D12GraphicsCommandList2 *list, Opened &g, const Slot &slot, uint32_t width, uint32_t height, unsigned r);
     bool truth_start(Opened &g, const Slot &slot, uint32_t width, uint32_t height, BounceJob &j, UINT64 at);
@@ -1490,46 +1504,6 @@ HRESULT Helper::start() {
         pd.CS = {code->GetBufferPointer(), code->GetBufferSize()};
         hr = dev_->CreateComputePipelineState(&pd, IID_PPV_ARGS(&pso_));
     }
-#ifdef XI12_NGX
-    if (SUCCEEDED(hr)) {   // DLSS 5's own passes; without them no DLSS 5 here (a generation that asks is told so)
-        D3D12_DESCRIPTOR_RANGE ranges[2]{};
-        ranges[0].RangeType = D3D12_DESCRIPTOR_RANGE_TYPE_SRV;
-        ranges[0].NumDescriptors = kNrViews;
-        ranges[1].RangeType = D3D12_DESCRIPTOR_RANGE_TYPE_UAV;
-        ranges[1].NumDescriptors = kNrWrites;
-        ranges[1].OffsetInDescriptorsFromTableStart = kNrViews;
-        D3D12_ROOT_PARAMETER params[2]{};
-        params[0].ParameterType = D3D12_ROOT_PARAMETER_TYPE_32BIT_CONSTANTS;
-        params[0].Constants.Num32BitValues = sizeof(NrJob) / 4;
-        params[1].ParameterType = D3D12_ROOT_PARAMETER_TYPE_DESCRIPTOR_TABLE;
-        params[1].DescriptorTable.NumDescriptorRanges = 2;
-        params[1].DescriptorTable.pDescriptorRanges = ranges;
-        D3D12_STATIC_SAMPLER_DESC smooth{};
-        smooth.Filter = D3D12_FILTER_MIN_MAG_LINEAR_MIP_POINT;
-        smooth.AddressU = smooth.AddressV = smooth.AddressW = D3D12_TEXTURE_ADDRESS_MODE_CLAMP;
-        smooth.MaxLOD = D3D12_FLOAT32_MAX;
-        D3D12_ROOT_SIGNATURE_DESC rd{};
-        rd.NumParameters = 2, rd.pParameters = params, rd.NumStaticSamplers = 1, rd.pStaticSamplers = &smooth;
-        ComPtr<ID3DBlob> blob, program;
-        bool made = SUCCEEDED(D3D12SerializeRootSignature(&rd, D3D_ROOT_SIGNATURE_VERSION_1, &blob, nullptr)) &&
-                    SUCCEEDED(dev_->CreateRootSignature(0, blob->GetBufferPointer(), blob->GetBufferSize(), IID_PPV_ARGS(&nr_root_)));
-        static const char *const entries[3] = {"down", "spread", "mix"};
-        for (unsigned i = 0; i < 3 && made; ++i) {
-            D3D12_COMPUTE_PIPELINE_STATE_DESC pd{};
-            pd.pRootSignature = nr_root_.Get();
-            made = SUCCEEDED(D3DCompile(kNrShader, sizeof kNrShader - 1, "look_nr", nullptr, nullptr, entries[i], "cs_5_0",
-                                        D3DCOMPILE_OPTIMIZATION_LEVEL3, 0, &program, nullptr));
-            if (made)
-                pd.CS = {program->GetBufferPointer(), program->GetBufferSize()}, made = SUCCEEDED(dev_->CreateComputePipelineState(&pd, IID_PPV_ARGS(&nr_pso_[i])));
-        }
-        if (!made) {
-            for (auto &pso : nr_pso_)
-                pso.Reset();
-            if (log())
-                fprintf(log_, "nr: DLSS 5's own passes could not be made; no DLSS 5 here\n"), fflush(log_);
-        }
-    }
-#endif
     step(hr, "the eye's measure");
     if (SUCCEEDED(hr)) {   // the eye's measure: its program, its cells per job slot and their copy for the CPU
         ComPtr<ID3DBlob> measure;
@@ -1624,11 +1598,11 @@ HRESULT Helper::start() {
     if (FAILED(hr) && errors && log())
         fprintf(log_, "shader or root signature: %.*s\n", int(errors->GetBufferSize()), static_cast<const char *>(errors->GetBufferPointer()));
 #ifdef XI12_SUN
-    if (SUCCEEDED(hr)) {
-        start_line("the sun's pass");
-        open_sun();      // without it the helper works on, with the sun reported unavailable
-        start_line("bounce light");
-        open_bounce();   // the same
+    if (SUCCEEDED(hr)) {   // the parts the look in use (or the last game's) wants, now; the rest at their first use
+        wchar_t early[8]{};
+        const DWORD length = GetEnvironmentVariableW(L"XI12_LIGHT_EARLY", early, 8);
+        const unsigned parts = length && length < 8 ? unsigned(wcstoul(early, nullptr, 10)) : 0u;
+        open_parts((parts & EarlySun) != 0, (parts & EarlyBounce) != 0, (parts & EarlyTraced) != 0, false);
     }
 #else
     InterlockedExchange(&c_->sun_result, LONG(0xBAD00001));   // built without the sun pass (no dxc)
@@ -1638,6 +1612,52 @@ HRESULT Helper::start() {
 #endif
     return hr;
 }
+
+#ifdef XI12_NGX
+// DLSS 5's own passes, for the first generation that asks for DLSS 5 (open_generation); without them no DLSS 5 here (that
+// generation and every later one is told so).
+void Helper::open_nr_programs() {
+    nr_tried_ = true;
+    {
+        D3D12_DESCRIPTOR_RANGE ranges[2]{};
+        ranges[0].RangeType = D3D12_DESCRIPTOR_RANGE_TYPE_SRV;
+        ranges[0].NumDescriptors = kNrViews;
+        ranges[1].RangeType = D3D12_DESCRIPTOR_RANGE_TYPE_UAV;
+        ranges[1].NumDescriptors = kNrWrites;
+        ranges[1].OffsetInDescriptorsFromTableStart = kNrViews;
+        D3D12_ROOT_PARAMETER params[2]{};
+        params[0].ParameterType = D3D12_ROOT_PARAMETER_TYPE_32BIT_CONSTANTS;
+        params[0].Constants.Num32BitValues = sizeof(NrJob) / 4;
+        params[1].ParameterType = D3D12_ROOT_PARAMETER_TYPE_DESCRIPTOR_TABLE;
+        params[1].DescriptorTable.NumDescriptorRanges = 2;
+        params[1].DescriptorTable.pDescriptorRanges = ranges;
+        D3D12_STATIC_SAMPLER_DESC smooth{};
+        smooth.Filter = D3D12_FILTER_MIN_MAG_LINEAR_MIP_POINT;
+        smooth.AddressU = smooth.AddressV = smooth.AddressW = D3D12_TEXTURE_ADDRESS_MODE_CLAMP;
+        smooth.MaxLOD = D3D12_FLOAT32_MAX;
+        D3D12_ROOT_SIGNATURE_DESC rd{};
+        rd.NumParameters = 2, rd.pParameters = params, rd.NumStaticSamplers = 1, rd.pStaticSamplers = &smooth;
+        ComPtr<ID3DBlob> blob, program;
+        bool made = SUCCEEDED(D3D12SerializeRootSignature(&rd, D3D_ROOT_SIGNATURE_VERSION_1, &blob, nullptr)) &&
+                    SUCCEEDED(dev_->CreateRootSignature(0, blob->GetBufferPointer(), blob->GetBufferSize(), IID_PPV_ARGS(&nr_root_)));
+        static const char *const entries[3] = {"down", "spread", "mix"};
+        for (unsigned i = 0; i < 3 && made; ++i) {
+            D3D12_COMPUTE_PIPELINE_STATE_DESC pd{};
+            pd.pRootSignature = nr_root_.Get();
+            made = SUCCEEDED(D3DCompile(kNrShader, sizeof kNrShader - 1, "look_nr", nullptr, nullptr, entries[i], "cs_5_0",
+                                        D3DCOMPILE_OPTIMIZATION_LEVEL3, 0, &program, nullptr));
+            if (made)
+                pd.CS = {program->GetBufferPointer(), program->GetBufferSize()}, made = SUCCEEDED(dev_->CreateComputePipelineState(&pd, IID_PPV_ARGS(&nr_pso_[i])));
+        }
+        if (!made) {
+            for (auto &pso : nr_pso_)
+                pso.Reset();
+            if (log())
+                fprintf(log_, "nr: DLSS 5's own passes could not be made; no DLSS 5 here\n"), fflush(log_);
+        }
+    }
+}
+#endif
 
 #ifdef XI12_SUN
 // The scene ring and the sun pass's pipeline. A card or driver without ray tracing tier 1.1 here (or a failure) leaves
@@ -1817,67 +1837,6 @@ void Helper::open_sun() {
             compose_constants_.Reset();
             if (log())
                 fprintf(log_, "sun: soft edges unavailable (0x%08X); hard shadows\n", unsigned(soft)), fflush(log_);
-        }
-        // Path tracing's own grain remover: its constants (12 values) and one table (t0 to t8, u0 to u14). Its pictures
-        // are read back while written (a typed load of half floats), which every card with ray tracing does; a card that
-        // says otherwise has no path tracing with FSR.
-        D3D12_FEATURE_DATA_D3D12_OPTIONS options{};
-        HRESULT clean = dev_->CheckFeatureSupport(D3D12_FEATURE_D3D12_OPTIONS, &options, sizeof options);
-        if (SUCCEEDED(clean) && !options.TypedUAVLoadAdditionalFormats)
-            clean = E_NOTIMPL;
-        const D3D12_DESCRIPTOR_RANGE clean_table[2] = {{D3D12_DESCRIPTOR_RANGE_TYPE_SRV, 9, 0, 0, 0}, {D3D12_DESCRIPTOR_RANGE_TYPE_UAV, 15, 0, 0, 9}};
-        D3D12_ROOT_PARAMETER clean_params[2]{};
-        clean_params[0].ParameterType = D3D12_ROOT_PARAMETER_TYPE_32BIT_CONSTANTS;
-        clean_params[0].Constants.Num32BitValues = 12;
-        clean_params[1].ParameterType = D3D12_ROOT_PARAMETER_TYPE_DESCRIPTOR_TABLE;
-        clean_params[1].DescriptorTable = {2, clean_table};
-        D3D12_ROOT_SIGNATURE_DESC clean_rd{};
-        clean_rd.NumParameters = 2;
-        clean_rd.pParameters = clean_params;
-        ComPtr<ID3DBlob> clean_blob, clean_errors;
-        if (SUCCEEDED(clean))
-            clean = D3D12SerializeRootSignature(&clean_rd, D3D_ROOT_SIGNATURE_VERSION_1, &clean_blob, &clean_errors);
-        if (SUCCEEDED(clean))
-            clean = dev_->CreateRootSignature(0, clean_blob->GetBufferPointer(), clean_blob->GetBufferSize(), IID_PPV_ARGS(&clean_root_));
-        const D3D12_SHADER_BYTECODE clean_code[5] = {{kLookClean_gather, sizeof kLookClean_gather}, {kLookClean_spread, sizeof kLookClean_spread},
-                                                     {kLookClean_smooth, sizeof kLookClean_smooth}, {kLookClean_finish, sizeof kLookClean_finish},
-                                                     {kLookClean_prepare, sizeof kLookClean_prepare}};
-        for (unsigned i = 0; i < 5 && SUCCEEDED(clean); ++i) {
-            D3D12_COMPUTE_PIPELINE_STATE_DESC pd{};
-            pd.pRootSignature = clean_root_.Get();
-            pd.CS = clean_code[i];
-            clean = dev_->CreateComputePipelineState(&pd, IID_PPV_ARGS(&clean_pso_[i]));
-        }
-        if (FAILED(clean)) {
-            for (auto &p : clean_pso_)
-                p.Reset();
-            if (log())
-                fprintf(log_, "traced: our own grain remover unavailable (0x%08X); no path tracing with FSR\n", unsigned(clean)), fflush(log_);
-        }
-        // An HDR world's result in HDR10's form for NVIDIA's frame generation: one constant (b0) and one table (t0, u0).
-        const D3D12_DESCRIPTOR_RANGE pq_table[2] = {{D3D12_DESCRIPTOR_RANGE_TYPE_SRV, 1, 0, 0, 0}, {D3D12_DESCRIPTOR_RANGE_TYPE_UAV, 1, 0, 0, 1}};
-        D3D12_ROOT_PARAMETER pq_params[2]{};
-        pq_params[0].ParameterType = D3D12_ROOT_PARAMETER_TYPE_32BIT_CONSTANTS;
-        pq_params[0].Constants.Num32BitValues = 1;
-        pq_params[1].ParameterType = D3D12_ROOT_PARAMETER_TYPE_DESCRIPTOR_TABLE;
-        pq_params[1].DescriptorTable = {2, pq_table};
-        D3D12_ROOT_SIGNATURE_DESC pq_rd{};
-        pq_rd.NumParameters = 2;
-        pq_rd.pParameters = pq_params;
-        ComPtr<ID3DBlob> pq_blob, pq_errors;
-        HRESULT pq = D3D12SerializeRootSignature(&pq_rd, D3D_ROOT_SIGNATURE_VERSION_1, &pq_blob, &pq_errors);
-        if (SUCCEEDED(pq))
-            pq = dev_->CreateRootSignature(0, pq_blob->GetBufferPointer(), pq_blob->GetBufferSize(), IID_PPV_ARGS(&pq_root_));
-        if (SUCCEEDED(pq)) {
-            D3D12_COMPUTE_PIPELINE_STATE_DESC pd{};
-            pd.pRootSignature = pq_root_.Get();
-            pd.CS = {kLookPq, sizeof kLookPq};
-            pq = dev_->CreateComputePipelineState(&pd, IID_PPV_ARGS(&pq_pso_));
-        }
-        if (FAILED(pq)) {
-            pq_root_.Reset(), pq_pso_.Reset();
-            if (log())
-                fprintf(log_, "fg: the HDR10 copy unavailable (0x%08X); no NVIDIA frame generation with HDR\n", unsigned(pq)), fflush(log_);
         }
     }
     // The counts: each ring slot's own, and a mapped copy the CPU reads once the slot's job is done.
@@ -2437,18 +2396,7 @@ void Helper::open_bounce() {
         hr = pipeline(kLookBounce_meters, sizeof kLookBounce_meters, bounce_pso_);
     if (SUCCEEDED(hr))
         hr = pipeline(kLookBounce_wipe, sizeof kLookBounce_wipe, bounce_wipe_pso_);
-    if (SUCCEEDED(hr)) {
-        // The check views read the sun pass's picture where they write it: only where the card reads such a picture
-        // through an unordered-access view (without it, no check views; the rest works).
-        D3D12_FEATURE_DATA_FORMAT_SUPPORT f{DXGI_FORMAT_R8G8B8A8_UNORM};
-        if (SUCCEEDED(dev_->CheckFeatureSupport(D3D12_FEATURE_FORMAT_SUPPORT, &f, sizeof f)) && (f.Support2 & D3D12_FORMAT_SUPPORT2_UAV_TYPED_LOAD) &&
-            FAILED(pipeline(kLookBounce_view, sizeof kLookBounce_view, bounce_view_pso_)))
-            bounce_view_pso_.Reset();
-        if (bounce_view_pso_ && FAILED(pipeline(kLookBounce_truth, sizeof kLookBounce_truth, truth_pso_)))
-            truth_pso_.Reset();
-        if (FAILED(pipeline(kLookBounce_traced, sizeof kLookBounce_traced, traced_pso_)))   // (it writes pictures of its own)
-            traced_pso_.Reset();
-    }
+    // (the check views, the true picture and path tracing, on this root: open_views and open_traced, at their first use)
     if (SUCCEEDED(hr)) {
         step = "its views";
         bounce_views_ = scene_.take_views(4);
@@ -2480,8 +2428,7 @@ void Helper::open_bounce() {
     InterlockedExchange(&c_->bounce_state, SUCCEEDED(hr) ? PartReady : PartFailed);
     if (log()) {
         if (SUCCEEDED(hr))
-            fprintf(log_, "bounce: ready: %u light meters, %u rays each%s\n", kBounceMeters, kBounceRays,
-                    bounce_view_pso_ ? "" : " (no check views on this card)");
+            fprintf(log_, "bounce: ready: %u light meters, %u rays each\n", kBounceMeters, kBounceRays);
         else
             fprintf(log_, "bounce: unavailable: %s (0x%08X)\n", step, unsigned(hr));
         fflush(log_);
@@ -2496,6 +2443,132 @@ void Helper::open_bounce() {
         bounce_lamp_constant_values_ = nullptr;
         bounce_light_.Reset(), bounce_reach_.Reset(), bounce_light_was_.Reset(), bounce_reach_was_.Reset();
         bounce_spots_.Reset(), bounce_spot_fills_.Reset(), bounce_constants_.Reset(), bounce_lamp_constants_.Reset();
+    }
+}
+
+// The parts a generation (or the start) asks for, each opened once, in the order they stand on each other: the sun,
+// bounce light on its rays, then the check views and path tracing on bounce light's root. A part asked for before the one
+// it stands on is open waits for a later ask.
+void Helper::open_parts(bool sun, bool bounce, bool traced, bool views) {
+    if (sun && !sun_tried_) {
+        sun_tried_ = true;
+        start_line("the sun's pass");
+        open_sun();      // without it the helper works on, with the sun reported unavailable
+    }
+    if (bounce && !bounce_tried_ && sun_tried_) {
+        bounce_tried_ = true;
+        start_line("bounce light");
+        open_bounce();   // the same
+    }
+    if (views && !views_tried_ && bounce_pso_) {
+        start_line("bounce light's check views");
+        open_views();
+    }
+    if (traced && !traced_tried_ && bounce_pso_) {
+        start_line("path tracing");
+        open_traced();
+    }
+}
+
+// Bounce light's check views and the true picture (debugging views, on its root), for the first generation that asks for
+// them (Generation::before's bit 3). They read the sun pass's picture where they write it: only where the card reads such a
+// picture through an unordered-access view (without it, no check views; the rest works).
+void Helper::open_views() {
+    views_tried_ = true;
+    const auto pipeline = [&](const BYTE *code, size_t size, ComPtr<ID3D12PipelineState> &out) {
+        D3D12_COMPUTE_PIPELINE_STATE_DESC pd{};
+        pd.pRootSignature = bounce_root_.Get();
+        pd.CS = {code, size};
+        return dev_->CreateComputePipelineState(&pd, IID_PPV_ARGS(&out));
+    };
+    D3D12_FEATURE_DATA_FORMAT_SUPPORT f{DXGI_FORMAT_R8G8B8A8_UNORM};
+    if (SUCCEEDED(dev_->CheckFeatureSupport(D3D12_FEATURE_FORMAT_SUPPORT, &f, sizeof f)) && (f.Support2 & D3D12_FORMAT_SUPPORT2_UAV_TYPED_LOAD) &&
+        FAILED(pipeline(kLookBounce_view, sizeof kLookBounce_view, bounce_view_pso_)))
+        bounce_view_pso_.Reset();
+    if (bounce_view_pso_ && FAILED(pipeline(kLookBounce_truth, sizeof kLookBounce_truth, truth_pso_)))
+        truth_pso_.Reset();
+    if (log())
+        fprintf(log_, "bounce: check views %s%s\n", bounce_view_pso_ ? "made" : "unavailable on this card", bounce_view_pso_ && !truth_pso_ ? " (not the true picture)" : ""),
+            fflush(log_);
+}
+
+// Path tracing's program (on bounce light's root) and its own grain remover for FSR: made for the first generation that
+// asks for path tracing (Generation::before's bit 1), or at the start (XI12_LIGHT_EARLY).
+void Helper::open_traced() {
+    traced_tried_ = true;
+    D3D12_COMPUTE_PIPELINE_STATE_DESC traced{};
+    traced.pRootSignature = bounce_root_.Get();
+    traced.CS = {kLookBounce_traced, sizeof kLookBounce_traced};
+    if (!bounce_root_ || FAILED(dev_->CreateComputePipelineState(&traced, IID_PPV_ARGS(&traced_pso_))))   // (it writes pictures of its own)
+        traced_pso_.Reset();
+    // Path tracing's own grain remover: its constants (12 values) and one table (t0 to t8, u0 to u14). Its pictures
+    // are read back while written (a typed load of half floats), which every card with ray tracing does; a card that
+    // says otherwise has no path tracing with FSR.
+    D3D12_FEATURE_DATA_D3D12_OPTIONS options{};
+    HRESULT clean = dev_->CheckFeatureSupport(D3D12_FEATURE_D3D12_OPTIONS, &options, sizeof options);
+    if (SUCCEEDED(clean) && !options.TypedUAVLoadAdditionalFormats)
+        clean = E_NOTIMPL;
+    const D3D12_DESCRIPTOR_RANGE clean_table[2] = {{D3D12_DESCRIPTOR_RANGE_TYPE_SRV, 9, 0, 0, 0}, {D3D12_DESCRIPTOR_RANGE_TYPE_UAV, 15, 0, 0, 9}};
+    D3D12_ROOT_PARAMETER clean_params[2]{};
+    clean_params[0].ParameterType = D3D12_ROOT_PARAMETER_TYPE_32BIT_CONSTANTS;
+    clean_params[0].Constants.Num32BitValues = 12;
+    clean_params[1].ParameterType = D3D12_ROOT_PARAMETER_TYPE_DESCRIPTOR_TABLE;
+    clean_params[1].DescriptorTable = {2, clean_table};
+    D3D12_ROOT_SIGNATURE_DESC clean_rd{};
+    clean_rd.NumParameters = 2;
+    clean_rd.pParameters = clean_params;
+    ComPtr<ID3DBlob> clean_blob, clean_errors;
+    if (SUCCEEDED(clean))
+        clean = D3D12SerializeRootSignature(&clean_rd, D3D_ROOT_SIGNATURE_VERSION_1, &clean_blob, &clean_errors);
+    if (SUCCEEDED(clean))
+        clean = dev_->CreateRootSignature(0, clean_blob->GetBufferPointer(), clean_blob->GetBufferSize(), IID_PPV_ARGS(&clean_root_));
+    const D3D12_SHADER_BYTECODE clean_code[5] = {{kLookClean_gather, sizeof kLookClean_gather}, {kLookClean_spread, sizeof kLookClean_spread},
+                                                 {kLookClean_smooth, sizeof kLookClean_smooth}, {kLookClean_finish, sizeof kLookClean_finish},
+                                                 {kLookClean_prepare, sizeof kLookClean_prepare}};
+    for (unsigned i = 0; i < 5 && SUCCEEDED(clean); ++i) {
+        D3D12_COMPUTE_PIPELINE_STATE_DESC pd{};
+        pd.pRootSignature = clean_root_.Get();
+        pd.CS = clean_code[i];
+        clean = dev_->CreateComputePipelineState(&pd, IID_PPV_ARGS(&clean_pso_[i]));
+    }
+    if (FAILED(clean)) {
+        for (auto &p : clean_pso_)
+            p.Reset();
+        if (log())
+            fprintf(log_, "traced: our own grain remover unavailable (0x%08X); no path tracing with FSR\n", unsigned(clean)), fflush(log_);
+    }
+    if (log())
+        fprintf(log_, traced_pso_ ? "traced: its program made\n" : "traced: its program could not be made; no path tracing\n"), fflush(log_);
+}
+
+// NVIDIA's frame generation with an HDR world (between_pq): its HDR10 copy's program, made for the first generation that
+// asks for it.
+void Helper::open_pq() {
+    pq_tried_ = true;
+    // An HDR world's result in HDR10's form for NVIDIA's frame generation: one constant (b0) and one table (t0, u0).
+    const D3D12_DESCRIPTOR_RANGE pq_table[2] = {{D3D12_DESCRIPTOR_RANGE_TYPE_SRV, 1, 0, 0, 0}, {D3D12_DESCRIPTOR_RANGE_TYPE_UAV, 1, 0, 0, 1}};
+    D3D12_ROOT_PARAMETER pq_params[2]{};
+    pq_params[0].ParameterType = D3D12_ROOT_PARAMETER_TYPE_32BIT_CONSTANTS;
+    pq_params[0].Constants.Num32BitValues = 1;
+    pq_params[1].ParameterType = D3D12_ROOT_PARAMETER_TYPE_DESCRIPTOR_TABLE;
+    pq_params[1].DescriptorTable = {2, pq_table};
+    D3D12_ROOT_SIGNATURE_DESC pq_rd{};
+    pq_rd.NumParameters = 2;
+    pq_rd.pParameters = pq_params;
+    ComPtr<ID3DBlob> pq_blob, pq_errors;
+    HRESULT pq = D3D12SerializeRootSignature(&pq_rd, D3D_ROOT_SIGNATURE_VERSION_1, &pq_blob, &pq_errors);
+    if (SUCCEEDED(pq))
+        pq = dev_->CreateRootSignature(0, pq_blob->GetBufferPointer(), pq_blob->GetBufferSize(), IID_PPV_ARGS(&pq_root_));
+    if (SUCCEEDED(pq)) {
+        D3D12_COMPUTE_PIPELINE_STATE_DESC pd{};
+        pd.pRootSignature = pq_root_.Get();
+        pd.CS = {kLookPq, sizeof kLookPq};
+        pq = dev_->CreateComputePipelineState(&pd, IID_PPV_ARGS(&pq_pso_));
+    }
+    if (FAILED(pq)) {
+        pq_root_.Reset(), pq_pso_.Reset();
+        if (log())
+            fprintf(log_, "fg: the HDR10 copy unavailable (0x%08X); no NVIDIA frame generation with HDR\n", unsigned(pq)), fflush(log_);
     }
 }
 
@@ -3494,9 +3567,9 @@ HRESULT Helper::open_generation(const Generation &g, Opened &out, unsigned view)
             out.ao_shade.Reset(), out.ao_crossed.Reset();
             out.ao_heap.Reset();
         }
-        // Path tracing's pictures (all or none), where this generation has the picture before effects, and their
-        // views after the ray passes' tables (empty views without them: the true picture's program names the last).
-        if (out.sun_lit && out.sun_views.first != UINT32_MAX && out.before && traced_pso_ && out.sun_lamps &&
+        // Path tracing's pictures (all or none), where this generation asks for it and has the picture before effects, and
+        // their views after the ray passes' tables (empty views without them: the true picture's program names the last).
+        if ((g.before & 2) && out.sun_lit && out.sun_views.first != UINT32_MAX && out.before && traced_pso_ && out.sun_lamps &&
             !(picture(DXGI_FORMAT_R16G16B16A16_FLOAT, g.render_width, g.render_height, out.trace_colour) &&
               picture(DXGI_FORMAT_R8G8B8A8_UNORM, g.render_width, g.render_height, out.trace_albedo) &&
               picture(DXGI_FORMAT_R16G16B16A16_FLOAT, g.render_width, g.render_height, out.trace_normal) &&
@@ -3896,6 +3969,16 @@ bool Helper::generations() {
     // can name an older generation, and none can name this one before it is acknowledged. So the opening below is
     // never counted by the renderer's stall clock.
     serve_written();
+    // The parts these pictures ask for that are not open yet, now, before they are acknowledged (no hand-off waits on it).
+#ifdef XI12_SUN
+    open_parts(g.sun != 0, (g.before & GenerationBounce) != 0, (g.before & 2) != 0, (g.before & GenerationViews) != 0);
+    if (between_pq(g.before) && !pq_tried_)
+        open_pq();
+#endif
+#ifdef XI12_NGX
+    if ((g.before & GenerationNr) && !nr_tried_)
+        open_nr_programs();
+#endif
     Opened opened;
     HRESULT hr = open_generation(g, opened);
     // VR: the right eye's own set, opened the same way (its own DLSS feature); the pair is acknowledged together.
@@ -4039,6 +4122,7 @@ bool Helper::record(Opened &g, const Slot *slot, uint32_t width, uint32_t height
     // placements for them from its next frames while a slot asks.
     job_maps_ = 0;
     if (slot && map_sun_pso_ && g.sun_lit && slot->sun && (!sun_pso_ || slot->sun_maps)) {
+        maps_asked_ = GetTickCount64();
         const HRESULT hr = maps_.ready() ? S_OK : maps_.open(dev_.Get(), scene_);
         if (SUCCEEDED(hr))
             job_maps_ = maps_.draw(list, *slot, r, mapping_, log());
@@ -4138,6 +4222,10 @@ bool Helper::record(Opened &g, const Slot *slot, uint32_t width, uint32_t height
     g.last_use = fence_value_;
     if (g.right)
         g.right->last_use = fence_value_;
+#ifdef XI12_SUN
+    if (job_maps_)
+        maps_last_use_ = fence_value_;
+#endif
     timed_[r] = timed;
     if (slot) {
         viewed_before_[0] = viewed;
@@ -4684,6 +4772,13 @@ int Helper::run() {
             if (log())
                 fprintf(log_, "sun: %s\n", failure.c_str()), fflush(log_);
         bodies_.retire(fence_->GetCompletedValue());
+        // The shadow maps on a card with rays (on one without, they are the sun itself and stay): their video memory goes
+        // once no hand-off has asked for them for a while and our queue is past their last job.
+        if (sun_pso_ && maps_.ready() && GetTickCount64() - maps_asked_ >= kMapsKeepMs && fence_->GetCompletedValue() >= maps_last_use_) {
+            maps_.close();
+            if (log())
+                fprintf(log_, "sun: the shadow maps let go (not asked for in %llu s)\n", kMapsKeepMs / 1000), fflush(log_);
+        }
         InterlockedExchange(&c_->sun_casters, LONG(scene_.instances()));
         InterlockedExchange(&c_->sun_assets, LONG(scene_.assets()));
 #endif

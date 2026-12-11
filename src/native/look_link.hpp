@@ -69,6 +69,10 @@ class LookLink {
     // The next helper starts NVIDIA's own part (NGX, about 2 s) as soon as it is ready, not when the first pictures ask
     // for DLSS (XI12_NGX_EARLY=1): for a helper started with the game, ahead of the look that will use it.
     void nvidia_early(bool on) { nvidia_early_ = on; }
+    // The light's parts the next helper opens at its start (look::EarlySun, EarlyBounce, EarlyTraced; XI12_LIGHT_EARLY);
+    // the rest at their first use. With EarlyBounce bounce light's two pictures are made with the link; else by
+    // make_bounce, when it is first wanted.
+    void light_early(uint32_t parts) { light_early_ = parts; }
     void poll();   // once a frame: Ready, Failed, an exit, startup timeout, the rescue checks
     // Teardown, after the renderer's wait_idle (nothing is queued behind the helper then). `wait_ms`: how long its own
     // goodbye is waited for before its job ends it (0: a helper nothing was ever handed to, let go without a wait).
@@ -146,6 +150,13 @@ class LookLink {
     // helper's state for them (look::PartOff / PartReady / PartFailed and why).
     ID3D12Resource *bounce_light() const { return bounce_light_.Get(); }
     ID3D12Resource *bounce_reach() const { return bounce_reach_.Get(); }
+    // Bounce light's two pictures made now, if they are not (once a link: after a failure, not again). True: they are
+    // there, and a generation may then ask the helper to open bounce light (look::GenerationBounce).
+    bool make_bounce();
+    // ... let go (the helper could not open bounce light: it holds none of them then).
+    void drop_bounce();
+    // They were tried on this link and are not there (no memory, or let go after the helper's failure).
+    bool bounce_unmade() const { return bounce_tried_ && !bounce_light_; }
     void bounce_status(long &state, unsigned &result) const;
     // The low 32 bits of the hand-off after which every light meter of the helper's zone is lit (0: not yet).
     uint32_t bounce_ready() const;
@@ -204,5 +215,7 @@ class LookLink {
     bool times_ = false;
     std::wstring fsr_framegen_;
     bool nvidia_early_ = false;
+    uint32_t light_early_ = look::EarlyAll;   // (every part at the start, as before version 54, unless the renderer says)
+    bool bounce_tried_ = false;               // make_bounce tried on this link
 };
 }

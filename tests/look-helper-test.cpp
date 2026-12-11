@@ -10,7 +10,7 @@
 // compared byte for byte with an earlier build's (a change that must leave the picture alone). --whole-look: test 27
 // alone (with --golden, the quick check of the whole look).
 // Usage: look-helper-tests <xiris-helper.exe> [--debug | --gbv] [--nvidia <folder>] [--golden[-write] <folder>]
-//        [--whole-look]
+//        [--whole-look] [--light N (with --owner-child: the light's parts opened at its start, look::Early*)]
 #include "look_link.hpp"
 #include "../src/rtworker/look_open.hpp"
 #include "../src/rtworker/mirror.hpp"
@@ -202,6 +202,7 @@ struct Trips {
         g.render_height = h, g.result_height = rh;
         g.result_format = wide ? DXGI_FORMAT_R16G16B16A16_FLOAT : DXGI_FORMAT_R8G8B8A8_UNORM;
         g.dlss = dlss;
+        g.sun = sun;
         g.before = before | (upscaler == look::UpscalerFsr ? look::GenerationFsr : 0u) | (wide ? look::GenerationHdr : 0u);
         LookLink::Textures t;
         if (!link.publish(g, t))
@@ -406,7 +407,8 @@ struct Trips {
         return ok;
     }
     uint32_t upscaler = look::UpscalerDlss;   // the next generation's upscaler (DLSS or FSR)
-    size_t ngx_changed = 0;   // pixels DLSS changed, over the compared frames
+    uint32_t sun = 0;                         // ... with the sun pass's inputs (Generation::sun)
+    size_t ngx_changed = 0;  // pixels DLSS changed, over the compared frames
     double ngx_mean_max = 0;  // the largest mean change of a DLSS frame
     bool ngx_expected = true;
     uint32_t sr = 0, frame_sr[kRing]{};   // DLSS for the next frames
@@ -487,6 +489,7 @@ bool wait_ready(LookLink &link, double limit_ms) {
 std::wstring g_exe;
 unsigned g_debug = 0;
 std::wstring g_nvidia_dir;
+uint32_t g_light_early = look::EarlyAll;   // --light N: the parts of the light an --owner-child helper opens at its start
 // AMD's DLLs beside the helper under test (scripts\Build.ps1 copies them there from AMD's SDK): the FSR test runs.
 bool fsr_beside_helper() {
     const size_t slash = g_exe.find_last_of(L"\\/");
@@ -585,6 +588,7 @@ int owner_child() {
         return 10;
     LookLink link;
     gpu.link = &link;
+    link.light_early(g_light_early);
     if (!link.start(gpu.dev.Get(), gpu.fence.Get(), g_exe, 0) || !wait_ready(link, 15000))
         return 11;
     printf("helper %lu\n", link.pid());
@@ -4083,6 +4087,8 @@ int wmain(int argc, wchar_t **argv) {
         }
         if (!wcscmp(argv[i], L"--whole-look"))
             g_whole_look = true;
+        if (!wcscmp(argv[i], L"--light") && i + 1 < argc)
+            g_light_early = uint32_t(wcstoul(argv[++i], nullptr, 10));
         if (!wcscmp(argv[i], L"--owner-child"))
             return owner_child();
     }
@@ -4489,6 +4495,75 @@ int wmain(int argc, wchar_t **argv) {
         printf("unused: let go in %.0f ms\n", took);
         check(link.state() == LookLink::Off && took < 500, "unused: stopped without a wait");
         check(process && WaitForSingleObject(process, 5000) == WAIT_OBJECT_0, "unused: its process ended");
+        if (process)
+            CloseHandle(process);
+    }
+
+    // The light's parts at their first use (version 54): a helper told to open none at its start has neither the sun nor
+    // bounce light; pictures that ask for the sun open it before they are acknowledged; then bounce light (its pictures
+    // made by the link when first wanted), its check views and path tracing's program the same way; the hand-offs after
+    // are answered as ever.
+    {
+        const std::wstring log_path = g_exe.substr(0, g_exe.find_last_of(L"\\/") + 1) + L"xiris-helper.log";
+        long from = 0;
+        if (FILE *f = _wfsopen(log_path.c_str(), L"rb", _SH_DENYNO)) {
+            if (!std::fseek(f, 0, SEEK_END))
+                from = std::ftell(f);
+            std::fclose(f);
+        }
+        const auto said = [&](const char *line) {
+            std::string text;
+            if (FILE *f = _wfsopen(log_path.c_str(), L"rb", _SH_DENYNO)) {
+                if (!std::fseek(f, from, SEEK_SET)) {
+                    char part[4096];
+                    for (size_t n; (n = std::fread(part, 1, sizeof part, f)) > 0;)
+                        text.append(part, n);
+                }
+                std::fclose(f);
+            }
+            return text.find(line) != std::string::npos;
+        };
+        link.light_early(0);
+        check(link.start(gpu.dev.Get(), gpu.fence.Get(), g_exe, g_debug, g_nvidia_dir) && wait_ready(link, 15000), "first use: helper Ready");
+        link.light_early(look::EarlyAll);
+        long sun = -1, bounce = -1;
+        unsigned result = 0, casters = 0, assets = 0;
+        link.poll();
+        link.sun_status(sun, result, casters, assets);
+        link.bounce_status(bounce, result);
+        check(sun == look::PartOff && bounce == look::PartOff && !link.bounce_light() && !link.sun_features(),
+              "first use: neither the sun nor bounce light at the start");
+        Trips trips(gpu, link);
+        check(trips.generation(320, 180), "first use: pictures without the light acknowledged");
+        link.sun_status(sun, result, casters, assets);
+        check(sun == look::PartOff, "first use: the sun still not opened (not asked for)");
+        trips.sun = 1;
+        double t0 = now_ms();
+        check(trips.generation(320, 180), "first use: pictures with the sun's inputs acknowledged");
+        link.sun_status(sun, result, casters, assets);
+        printf("first use: the sun opened with its pictures in %.0f ms (state %ld, features %u)\n", now_ms() - t0, sun, link.sun_features());
+        check(sun == look::PartReady && link.sun_features(), "first use: the sun opened before its pictures were acknowledged");
+        if (link.sun_features() & look::SunRays) {
+            check(link.make_bounce() && link.bounce_light() && link.bounce_reach(), "first use: the link made bounce light's pictures");
+            t0 = now_ms();
+            check(trips.generation(320, 180, 0, 0, 0, look::GenerationBounce | look::GenerationViews | 2),
+                  "first use: pictures for bounce light, its views and path tracing acknowledged");
+            link.bounce_status(bounce, result);
+            printf("first use: bounce light, its check views and path tracing opened in %.0f ms (state %ld)\n", now_ms() - t0, bounce);
+            check(bounce == look::PartReady, "first use: bounce light opened for them");
+            check(said("traced: its program made") && said("bounce: check views"), "first use: path tracing's program and the check views made for them");
+        }
+        bool all = true;
+        for (uint32_t f = 1; f <= 6 && all; ++f)
+            all = trips.frame(f, look::ModeCopy);
+        check(trips.drain() && all, "first use: 6 frames after, each result the exact copy");
+        gpu.wait(gpu.value);
+        link.poll();
+        // (its process gone before the next test's helper starts: that one opens the same log, which this one holds)
+        const HANDLE process = OpenProcess(SYNCHRONIZE, FALSE, link.pid());
+        link.stop();
+        check(link.state() == LookLink::Off, "first use: stopped");
+        check(process && WaitForSingleObject(process, 5000) == WAIT_OBJECT_0, "first use: its process ended");
         if (process)
             CloseHandle(process);
     }

@@ -1775,6 +1775,15 @@ int main() {
         CHECK(write_helper_start_note(file, {true, true}) && read_helper_start_note(file) == (HelperStartNote{true, true}));
         CHECK(write_helper_start_note(file, {true, false}) && read_helper_start_note(file) == (HelperStartNote{true, false}));
         CHECK(write_helper_start_note(file, {false, true}) && read_helper_start_note(file) == HelperStartNote{});   // (NVIDIA's part is the helper's)
+        // The light's parts it used (the sun alone; none: DLSS alone), and an older XIris's note without them: all three.
+        CHECK(write_helper_start_note(file, {true, true, 1}) && read_helper_start_note(file) == (HelperStartNote{true, true, 1}));
+        CHECK(write_helper_start_note(file, {true, false, 0}) && read_helper_start_note(file) == (HelperStartNote{true, false, 0}));
+        CHECK(!(read_helper_start_note(file) == (HelperStartNote{true, false, 7})));
+        {
+            FILE *f = _wfopen(file.c_str(), L"wb");
+            CHECK(f && std::fputs("helper 1 nvidia 1\n", f) >= 0 && !std::fclose(f));
+            CHECK(read_helper_start_note(file) == (HelperStartNote{true, true, 7}));
+        }
         for (const char *other : {"", "helper", "helper 2 nvidia 1", "helper yes nvidia yes", "nvidia 1 helper 1", "\xff\xfe"}) {
             FILE *f = _wfopen(file.c_str(), L"wb");
             CHECK(f && std::fputs(other, f) >= 0 && !std::fclose(f));

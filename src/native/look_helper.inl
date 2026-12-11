@@ -5,6 +5,12 @@
 // refuses takes Stage 1's path. The link itself (start, gate, hand-off, the rescuing wait) is look_link.cpp.
 LookLink::Textures helper_tex_;                 // the current generation's shared textures
 uint32_t helper_traced_key_=0;                  // ... and what they were published with for path tracing (Generation::before's bits)
+uint32_t helper_sun_=0;                         // ... and with the sun pass's inputs (Generation::sun)
+// The light's parts this link's looks have wanted (look::EarlySun, EarlyBounce, EarlyTraced) and its check views: kept for
+// the link's life once wanted (the helper opens each once, at its first use), so switching one off and on needs no new pictures.
+uint64_t helper_light_link_=0;
+uint32_t helper_light_used_=0;
+bool helper_views_used_=false;
 D3D12_RESOURCE_STATES helper_result_state_=D3D12_RESOURCE_STATE_COMMON;
 UINT helper_result_srv_=UINT_MAX;
 // Frame generation's check (ViewBetween, flat): the generation carries `between` (Generation::before's bit 8), its view,
@@ -608,8 +614,8 @@ void look_bounce_frame(const SceneRegistry &scene,const ZoneLight &light,bool ow
     if (!celestial && !look_used_.bounce_caves) { bounce_state("not in this zone (its light is not the sun or moon)"); return; }
     long state; unsigned result;
     link.bounce_status(state,result);
-    if (state!=look::PartReady || !link.bounce_light() || !link.bounce_reach()) {
-        bounce_state(state==look::PartFailed || !link.bounce_light() ? "unavailable in the helper (xiris-helper.log says why)" : "waiting for the helper");
+    if (state!=look::PartReady || !link.bounce_light() || !link.bounce_reach()) {   // (made at its first use: helper_light_key)
+        bounce_state(state==look::PartFailed || link.bounce_unmade() ? "unavailable in the helper (xiris-helper.log says why)" : "waiting for the helper");
         return;
     }
     if (bounce_link_!=link.serial()) {   // a new helper: its pictures are new, and nothing is lit yet
@@ -1999,6 +2005,27 @@ static bool helper_source(const D3D12_RESOURCE_DESC &d) {
     return (d.Format==DXGI_FORMAT_B8G8R8A8_UNORM || d.Format==DXGI_FORMAT_B8G8R8X8_UNORM || d.Format==DXGI_FORMAT_R16G16B16A16_FLOAT) && d.MipLevels==1 &&
         d.DepthOrArraySize==1 && d.SampleDesc.Count==1;
 }
+// The light's parts a look wants (look::EarlySun, EarlyBounce, EarlyTraced: path tracing turns bounce light on itself).
+static uint32_t helper_light_parts(const LookOptions &want) {
+    if (!want.look || !want.sun) return 0;
+    return look::EarlySun | (want.sun_bounce ? uint32_t(look::EarlyBounce) : 0u) | (want.traced ? uint32_t(look::EarlyTraced) : 0u);
+}
+// This link's pictures' sun (Generation::sun) and the light's bits of Generation::before (bounce light's pictures, its check
+// views), from what its looks have wanted. Bounce light's two pictures are made here when it is first wanted, unless the
+// helper has opened the sun without rays (before it has, they are made too, so the sun and bounce light open together),
+// and let go if the helper could not open it.
+uint32_t helper_light_key(const LookOptions &want,uint32_t &sun) {
+    LookLink &link=r_.look_link;
+    if (helper_light_link_!=link.serial()) { helper_light_link_=link.serial(); helper_light_used_=0; helper_views_used_=false; }
+    helper_light_used_|=helper_light_parts(want);
+    helper_views_used_=helper_views_used_ || want.view==ViewBounceMeters || want.view==ViewBounceRays || want.view==ViewTruth;
+    long state=look::PartOff; unsigned result=0;
+    link.bounce_status(state,result);
+    if (state==look::PartFailed && link.bounce_light()) link.drop_bounce();
+    else if (const unsigned f=link.sun_features(); (helper_light_used_&look::EarlyBounce) && (!f || (f&look::SunRays))) link.make_bounce();
+    sun=helper_light_used_&look::EarlySun ? 1u : 0u;
+    return link.bounce_light() ? look::GenerationBounce | (helper_views_used_ ? look::GenerationViews : 0u) : 0u;
+}
 void helper_drop() {
     // Every picture of a set is let go once the graphics card is past this frame. (The right eye's picture before effects and
     // effects mask, and either set's paint, were freed at once, with this frame still drawing them: the graphics card hung
@@ -2067,6 +2094,7 @@ void helper_frame_end(const LookOptions &want) {
     if ((want.helper || ahead) && link.state()==LookLink::Off) {
         static const unsigned debug=cfg_int("d3d12_debug")?1u:0u;
         link.nvidia_early(ahead && helper_note_.nvidia);
+        link.light_early(ahead ? helper_note_.light : helper_light_parts(want));   // (the rest of the light at its first use)
         if (ahead) {
             helper_ahead_=helper_ahead_tried_=true;
             log("native: look helper: started with the game, ahead of the look (the last game here used it%s: xiris\\settings\\helper-start.txt)",
@@ -2092,7 +2120,9 @@ void helper_frame_end(const LookOptions &want) {
     // The note for the next game: what a look that is known to be the player's wants (one that wants the helper, or a
     // logged-in character's; before login and after a logout the start look says nothing), once it has stood a second.
     if (want.helper || panel::character_applied()) {
-        const HelperStartNote now{want.helper,want.helper && helper_nvidia_wanted(want)};
+        uint32_t light=helper_light_parts(want);
+        if (const unsigned f=link.sun_features(); f && !(f&look::SunRays)) light&=look::EarlySun;   // (a card without rays: the maps alone)
+        const HelperStartNote now{want.helper,want.helper && helper_nvidia_wanted(want),light};
         if (!helper_note_since_ || !(now==helper_note_next_)) { helper_note_next_=now; helper_note_since_=tick; }
         else if (tick-helper_note_since_>=1000 && !(now==helper_note_)) {
             if (!write_helper_start_note(helper_note_file(),now)) log("native: look helper: xiris\\settings\\helper-start.txt could not be written; the next game starts the helper when a look asks");
@@ -2150,24 +2180,26 @@ void helper_frame_end(const LookOptions &want) {
     if (want.framegen_by==UpscalerFsr) made=1;   // (AMD's makes one frame between two)
     // An HDR world: on an HDR screen, the light above white kept to the screen (frame generation's made frames too).
     const bool hdr_world=r_.hdr && want.view!=ViewBetween;
+    uint32_t sun=0;
     const uint32_t key=traced_key | (want.view==ViewBetween || framegen_on(want) ? look::GenerationBetween |
         (made-1)<<look::GenerationBetweenShift | (want.framegen_by==UpscalerFsr ? look::GenerationBetweenFsr : 0u) : 0u) |
         (hdr_world ? look::GenerationHdr : 0u) |
         (dlss5_on(want) ? look::GenerationNr | (want.dlss5_size&3u)<<look::GenerationNrSizeShift |
             (want.dlss5_model<<look::GenerationNrModelShift&look::GenerationNrModel) |
-            ((std::clamp(want.dlss5_passes,1u,4u)-1u)<<look::GenerationNrPassesShift) : 0u);   // (DLSS 5 is made with the pictures too, at its size, with its model and passes)
+            ((std::clamp(want.dlss5_passes,1u,4u)-1u)<<look::GenerationNrPassesShift) : 0u) |   // (DLSS 5 is made with the pictures too, at its size, with its model and passes)
+        helper_light_key(want,sun);   // (the light's parts: the first look on this link that wants one takes new pictures)
     if (helper_tex_.generation && helper_size_[0]==w && helper_size_[1]==h && helper_result_[0]==rw && helper_result_[1]==rh &&
         helper_sr_mode_==mode && helper_format_==d.Format && !helper_sr_retry_ && helper_sr_published_==helper_sr_armed_ &&
-        helper_traced_key_==key && helper_upscaler_==want.upscaler) return;
+        helper_traced_key_==key && helper_upscaler_==want.upscaler && helper_sun_==sun) return;
     helper_drop();   // the old textures go once our GPU is past every frame that used them
     look::Generation g{};
     g.colour_format=d.Format; g.render_width=w; g.render_height=h; g.result_width=rw; g.result_height=rh;
     g.result_format=hdr_world ? DXGI_FORMAT_R16G16B16A16_FLOAT : DXGI_FORMAT_R8G8B8A8_UNORM;
     g.dlss=mode;
-    g.sun=1;
+    g.sun=sun;
     g.before=key | (want.upscaler==UpscalerFsr ? look::GenerationFsr : 0u);
     if (!link.publish(g,helper_tex_)) return;
-    helper_traced_key_=key; helper_upscaler_=want.upscaler; helper_framegen_by_=want.framegen_by; helper_hdr_=hdr_world;
+    helper_traced_key_=key; helper_sun_=sun; helper_upscaler_=want.upscaler; helper_framegen_by_=want.framegen_by; helper_hdr_=hdr_world;
     helper_size_[0]=w; helper_size_[1]=h; helper_result_[0]=rw; helper_result_[1]=rh; helper_format_=d.Format; helper_sr_mode_=mode;
     helper_sr_published_=helper_sr_armed_; helper_sr_retry_=false;
     D3D12_SHADER_RESOURCE_VIEW_DESC s{};
@@ -3355,7 +3387,7 @@ bool look_sun_frame(const SceneRegistry &scene,const DirectX::XMFLOAT3 &eye,cons
     {
         long state; unsigned result,casters,assets;
         link.sun_status(state,result,casters,assets);
-        if (state!=look::PartReady) { sun_state(state==look::PartFailed ? "unavailable in the helper" : "the helper has no sun pass"); return false; }
+        if (state!=look::PartReady) { sun_state(state==look::PartFailed ? "unavailable in the helper" : "waiting for the helper to open the sun"); return false; }
     }
     if (sun_link_!=link.serial() || !sun_assets_) {   // a new helper: its ring is new, every asset goes again
         sun_assets_=std::make_unique<RtAssets>(*this,r_);
@@ -3416,14 +3448,16 @@ bool look_sun_frame(const SceneRegistry &scene,const DirectX::XMFLOAT3 &eye,cons
         sun_light_view_[1]=d.x*v._12+d.y*v._22+d.z*v._32;
         sun_light_view_[2]=d.x*v._13+d.y*v._23+d.z*v._33;
     }
-    // A helper's first pictures: it opens them after it says it is ready, and NVIDIA's own start with them takes
-    // seconds. Nothing of ours can come back before that, so the game's own light stays until then: our scenery drawn
-    // for our light with no light yet was a dull picture between the two. (The casters above are sent meanwhile; later
-    // pictures of the same helper, a new size or DLSS mode, open in a fraction of a second and are not waited for.)
-    if (sun_opened_link_!=link.serial()) {
-        if (!link.acknowledged(helper_tex_.generation)) { sun_state("waiting for the helper to open its first pictures"); return false; }
-        sun_opened_link_=link.serial();
+    // Pictures the helper has not opened yet: its first (it opens them after it says it is ready, and NVIDIA's own start
+    // with them takes seconds), or later ones (a new size or DLSS mode, or a part of the light opened for them at its first
+    // use: seconds the first time after an update). Nothing of ours can come back before that, so the game's own light
+    // stays until then: our scenery drawn for our light with no light yet was a dull picture between the two. (The casters
+    // above are sent meanwhile.)
+    if (!link.acknowledged(helper_tex_.generation)) {
+        sun_state(sun_opened_link_!=link.serial() ? "waiting for the helper to open its first pictures" : "waiting for the helper to open new pictures");
+        return false;
     }
+    sun_opened_link_=link.serial();
     into.init(r_,into.slices());   // (VR's eyes: two slices)
     // Our own light needs its shaders (they fail on their own, keeping today's sun) and its surface picture.
     const bool own=look_used_.sun_own && scenery_->color.own_ready();

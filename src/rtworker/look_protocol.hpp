@@ -13,7 +13,7 @@
 #include <windows.h>
 
 namespace xi12::look {
-constexpr uint32_t magic = 0x4B4F4F4C, version = 53;   // 32: the effects mask; 33: the true picture; 34: path tracing; 35: each area's fog; 36: the air, the painted colours' dial; 37: the sky's rings; 38: which surfaces mirror, lamp halos, still water; 39: path tracing and streaks in the eyes; 40: frame generation; 41: its answer on a fence of its own ("<mapping>-between"); 42: FSR; 43: FSR frame generation; 44: AMD's Ray Regeneration; 45: sun capabilities; 46: a cave's light; 48: no shared fences under Wine (cpu_fences, look_relay.hpp); 49: DLSS 5; 50: each lamp's own body (lamp_own); 51: the game's sky round the eye; 52: an HDR world (its sunlight and sky dials; NVIDIA's made frames in HDR10's form); 53: DLSS 5's model, its passes, its own skin mask's switch, its amount past 1 on every pixel   // 'LOOK'; the parked ray role's block has its own magic
+constexpr uint32_t magic = 0x4B4F4F4C, version = 54;   // 32:the effects mask; 33: the true picture; 34: path tracing; 35: each area's fog; 36: the air, the painted colours' dial; 37: the sky's rings; 38: which surfaces mirror, lamp halos, still water; 39: path tracing and streaks in the eyes; 40: frame generation; 41: its answer on a fence of its own ("<mapping>-between"); 42: FSR; 43: FSR frame generation; 44: AMD's Ray Regeneration; 45: sun capabilities; 46: a cave's light; 48: no shared fences under Wine (cpu_fences, look_relay.hpp); 49: DLSS 5; 50: each lamp's own body (lamp_own); 51: the game's sky round the eye; 52: an HDR world (its sunlight and sky dials; NVIDIA's made frames in HDR10's form); 53: DLSS 5's model, its passes, its own skin mask's switch, its amount past 1 on every pixel; 54: the light's parts made at their first use (Generation::sun, bits 1 to 3; XI12_LIGHT_EARLY)   // 'LOOK'; the parked ray role's block has its own magic
 enum : LONG { Starting = 0, Ready = 1, Failed = 2, Stopped = 3 };
 constexpr DWORD exit_other_version = 4;   // the helper's exit code when this block is another XIris version's
 constexpr DWORD exit_dll_missing = 6;     // ... when one of its graphics DLLs could not be loaded (main.cpp; xiris-helper.log names it)
@@ -41,7 +41,9 @@ struct alignas(8) Generation {
     uint32_t result_format;              // R8G8B8A8_UNORM, unordered access
     uint32_t dlss;                       // DLSS made for this generation before it is acknowledged: 0 none, 1 DLAA
     uint32_t sun;                        // the sun pass's inputs exist: the sun term (RGBA8), our scenery's depth (R32F) and its
-                                         // surface (R32G32 uint: exact clip w, true face normal; for our own sun light)
+                                         // surface (R32G32 uint: exact clip w, true face normal; for our own sun light).
+                                         // Version 54: the helper opens its sun part (the scene, the sun's pipelines) for
+                                         // the first such generation before it acknowledges it, if it has not yet
     // VR (version 28): 1 (or 0) one picture, the flat view's; 2 the headset's two eyes, each with its own set of the
     // textures above ("<mapping>-g<n>-r-colour" ... for the right eye; the left eye's are the plain names), all at the
     // same sizes. Version 29: the sun pass's four inputs are one texture each with a slice per
@@ -54,7 +56,11 @@ struct alignas(8) Generation {
     // Bit 1: traced light is wanted on these pictures, so the helper makes Ray Reconstruction for them before it
     // acknowledges the generation (made inside a hand-off it took over a second, and the renderer gave the helper up);
     // bits 4 and 5: its model (0 NVIDIA's default, 1 D, 2 E, 3 F). Switching either publishes a new generation, as a
-    // DLSS mode does.
+    // DLSS mode does. Version 54: path tracing's pictures and program only with bit 1 (the program made for the first
+    // such generation, before it is acknowledged).
+    // Bit 2 (version 54): the link's bounce light pictures exist ("<mapping>-bouncelight", "-bouncereach"), so the helper
+    // opens bounce light (its memory, its pipelines) before it acknowledges the first such generation. Bit 3: the check
+    // views of bounce light and the true picture are wanted (their pipelines made the same way).
     // Bit 8 (version 40, flat only): frame generation on these pictures: the generation has "<mapping>-g<n>-between" (the
     // result's size, between_format, unordered access) and the helper makes NVIDIA's frame generation for them before it
     // acknowledges the generation (Control::between_state says how that went).
@@ -62,6 +68,11 @@ struct alignas(8) Generation {
     // "between2" and "between3"), each a picture as "between" is.
     uint32_t before;
 };
+constexpr uint32_t GenerationBounce = 1u << 2, GenerationViews = 1u << 3;
+// What the helper opens at its start, before any generation asks (version 54; the environment's XI12_LIGHT_EARLY, a number
+// of these bits): the parts the look in use, or the last game's (helper_start_note.hpp), wants. A part not named there is
+// opened by the first generation that asks for it.
+enum : uint32_t { EarlySun = 1, EarlyBounce = 2, EarlyTraced = 4, EarlyAll = EarlySun | EarlyBounce | EarlyTraced };
 constexpr uint32_t GenerationBetween = 1u << 8;
 constexpr uint32_t GenerationBetweenShift = 9, GenerationBetweenMore = 3u << GenerationBetweenShift;
 // Bit 12 (version 42): `dlss`'s modes are made by AMD's FSR, not NVIDIA's DLSS (a change publishes new pictures, as a mode's

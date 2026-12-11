@@ -153,25 +153,9 @@ bool LookLink::start(ID3D12Device *dev, ID3D12Fence *own, const std::wstring &ex
             fg_skip_.Reset();
         }
     }
-    if (SUCCEEDED(hr)) {
-        // Bounce light's two pictures. Without them (no memory) the link works on and the helper reports bounce light
-        // unavailable.
-        look::object_name(name, name_, L"bouncelight");
-        HRESULT made = make_shared(dev, DXGI_FORMAT_R16G16B16A16_FLOAT, look::bounce_light_width, look::bounce_light_height,
-                                   D3D12_RESOURCE_FLAG_ALLOW_UNORDERED_ACCESS, name, bounce_light_, bounce_handles_[0]);
-        if (SUCCEEDED(made)) {
-            look::object_name(name, name_, L"bouncereach");
-            made = make_shared(dev, DXGI_FORMAT_R16G16_FLOAT, look::bounce_reach_width, look::bounce_reach_height,
-                               D3D12_RESOURCE_FLAG_ALLOW_UNORDERED_ACCESS, name, bounce_reach_, bounce_handles_[1]);
-        }
-        if (FAILED(made)) {
-            log("native: look helper: bounce light's pictures could not be made (0x%08X)", unsigned(made));
-            bounce_light_.Reset();
-            bounce_reach_.Reset();
-            for (HANDLE &h : bounce_handles_)
-                close(h);
-        }
-    }
+    bounce_tried_ = false;
+    if (SUCCEEDED(hr) && (light_early_ & look::EarlyBounce))
+        make_bounce();   // (bounce light at the helper's start; else when it is first wanted)
     if (SUCCEEDED(hr)) {
         step = "the job object";
         job_ = CreateJobObjectW(nullptr, nullptr);
@@ -195,12 +179,16 @@ bool LookLink::start(ID3D12Device *dev, ID3D12Fence *own, const std::wstring &ex
         SetEnvironmentVariableW(L"XI12_LOOK_TIMES", times_ ? L"1" : nullptr);
         SetEnvironmentVariableW(L"XI12_FSR_FG", fsr_framegen_.empty() ? nullptr : fsr_framegen_.c_str());
         SetEnvironmentVariableW(L"XI12_NGX_EARLY", nvidia_early_ ? L"1" : nullptr);
+        wchar_t parts[12];
+        swprintf_s(parts, L"%u", light_early_);
+        SetEnvironmentVariableW(L"XI12_LIGHT_EARLY", parts);
         const BOOL created = CreateProcessW(exe.c_str(), command.data(), nullptr, nullptr, FALSE, CREATE_NO_WINDOW | CREATE_SUSPENDED,
                                             nullptr, nullptr, &startup, &process);
         const DWORD error = GetLastError();
         SetEnvironmentVariableW(L"XI12_LOOK_TIMES", nullptr);
         SetEnvironmentVariableW(L"XI12_FSR_FG", nullptr);
         SetEnvironmentVariableW(L"XI12_NGX_EARLY", nullptr);
+        SetEnvironmentVariableW(L"XI12_LIGHT_EARLY", nullptr);
         if (!created) {
             hr = HRESULT_FROM_WIN32(error);
             missing_ = error == ERROR_FILE_NOT_FOUND || error == ERROR_PATH_NOT_FOUND;
@@ -227,6 +215,37 @@ bool LookLink::start(ID3D12Device *dev, ID3D12Fence *own, const std::wstring &ex
     started_ = GetTickCount64();
     log("native: look helper starting pid=%lu", pid_);
     return true;
+}
+
+bool LookLink::make_bounce() {
+    if (bounce_light_ && bounce_reach_)
+        return true;
+    if (bounce_tried_ || !dev_ || !control_)
+        return false;
+    // Without them (no memory) the link works on, and bounce light is reported unavailable.
+    bounce_tried_ = true;
+    wchar_t name[128];
+    look::object_name(name, name_, L"bouncelight");
+    HRESULT made = make_shared(dev_, DXGI_FORMAT_R16G16B16A16_FLOAT, look::bounce_light_width, look::bounce_light_height,
+                               D3D12_RESOURCE_FLAG_ALLOW_UNORDERED_ACCESS, name, bounce_light_, bounce_handles_[0]);
+    if (SUCCEEDED(made)) {
+        look::object_name(name, name_, L"bouncereach");
+        made = make_shared(dev_, DXGI_FORMAT_R16G16_FLOAT, look::bounce_reach_width, look::bounce_reach_height,
+                           D3D12_RESOURCE_FLAG_ALLOW_UNORDERED_ACCESS, name, bounce_reach_, bounce_handles_[1]);
+    }
+    if (FAILED(made)) {
+        log("native: look helper: bounce light's pictures could not be made (0x%08X)", unsigned(made));
+        drop_bounce();
+        return false;
+    }
+    return true;
+}
+
+void LookLink::drop_bounce() {
+    for (HANDLE &h : bounce_handles_)
+        close(h);
+    bounce_light_.Reset();
+    bounce_reach_.Reset();
 }
 
 void LookLink::poll() {
