@@ -2,6 +2,7 @@
 
 #include "d3d8to9.hpp"
 #include "log_trim.hpp"
+#include "file_layout.hpp"
 #include <cstdarg>
 #include <cstdio>
 #include <cstring>
@@ -44,11 +45,14 @@ namespace xi12
 			std::to_string(HIWORD(f->dwProductVersionLS));
 	}
 
-	// The Windower panel's way to its own game's command file (look-command-<id>.txt beside d3d8.dll, look_settings.cpp):
+	// The Windower panel's way to its own game's command file (look-command-<id>.txt in xiris\commands, look_settings.cpp):
 	// Windower's Lua has no call for the process id or for where the game loaded d3d8.dll from (beside pol.exe, a server's
-	// loader, anywhere), but its os.getenv reads the environment, copied when Windower's Lua loads, after this.
+	// loader, anywhere), but its os.getenv reads the environment, copied when Windower's Lua loads, after this. XIRIS_DIR
+	// is the command files' folder, which the panels since 1.0.8 follow wherever it is (up to 1.0.14: d3d8.dll's own).
+	// XIRIS_LOG_DIR is d3d8.dll's folder, where the helper writes its log beside ours (look_role.cpp).
 	static const BOOL g_game_id = SetEnvironmentVariableW(L"XIRIS_GAME", std::to_wstring(GetCurrentProcessId()).c_str());
-	static const BOOL g_game_dir = SetEnvironmentVariableW(L"XIRIS_DIR", (dll_dir() + L"\\").c_str());
+	static const BOOL g_game_dir = SetEnvironmentVariableW(L"XIRIS_DIR", layout::folder(dll_dir(), L"commands").c_str());
+	static const BOOL g_log_dir = SetEnvironmentVariableW(L"XIRIS_LOG_DIR", (dll_dir() + L"\\").c_str());
 
 	static FILE *g_log = nullptr;
 	static wchar_t g_log_name[16];   // xiris, or xiris-2 ... (a plain array: ready before any constructor runs)
@@ -56,7 +60,7 @@ namespace xi12
 
 	// (g_log_mutex held) The first of xiris.log, xiris-2.log ... xiris-9.log that no other game is writing, opened so none can
 	// write into it (several games from one folder: multiboxing). Its number is passed on to the helper through XIRIS_LOG
-	// (inherited when the helper starts), so xiris-2.log goes with xiris-helper-2.log.
+	// (inherited when the helper starts, as XIRIS_LOG_DIR is), so xiris-2.log goes with xiris-helper-2.log.
 	static FILE *open_log(const std::wstring &dir)
 	{
 		for (int n = 1; n <= 9; ++n)

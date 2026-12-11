@@ -4,6 +4,7 @@
 #include "native.hpp"
 #include "game.hpp"
 #include "xi.hpp"
+#include "file_layout.hpp"
 #include <algorithm>
 #include <array>
 #include <unordered_map>
@@ -426,11 +427,13 @@ void LampRegistry::new_scene() {
 // lamp-places.txt: a line for each flame of a zone's part, "zone-key shown sheet switched x y z" (the key and what it
 // shows in hexadecimal), and after them, where the game gives that lamp a light of its own, "reach power r g b always"
 // (always 1: a light with no schedule, lit by day as at night; lines from older versions have none: 0). A later line
-// for the same flame replaces an earlier one. Read once, at the first zone whose own file is read whole.
+// for the same flame replaces an earlier one. Read once, at the first zone whose own file is read whole. In xiris\cache
+// (file_layout.hpp, which also brings over the one an older version kept beside d3d8.dll).
+static std::wstring learned_file() { return layout::folder(dll_dir(),L"cache")+L"lamp-places.txt"; }
 void LampRegistry::read_learned() {
     if(learned_read_) return;
     learned_read_=true;
-    FILE *f=_wfopen((dll_dir()+L"\\lamp-places.txt").c_str(),L"r");
+    FILE *f=_wfopen(learned_file().c_str(),L"r");
     if(!f) return;
     char line[256];size_t flames=0,lines=0;
     while(fgets(line,sizeof line,f)) {
@@ -447,7 +450,7 @@ void LampRegistry::read_learned() {
     log("native: lamps you see: %zu flames of %zu zones' parts known from earlier sessions (lamp-places.txt)",flames,learned_.size());
     // The file only grows (a changed flame is appended): written anew, one line a flame, once it holds twice as many.
     if(lines<=2*flames+256) return;
-    const auto path=dll_dir()+L"\\lamp-places.txt", fresh=path+L".new";
+    const auto path=learned_file(), fresh=path+L".new";
     FILE *out=_wfopen(fresh.c_str(),L"w");
     if(!out) return;
     for(const auto &[key,known]:learned_) for(const Learned &l:known)
@@ -469,7 +472,7 @@ void LampRegistry::keep(const LampFlame &l) {
     Learned now;now.shown=l.shown;now.sheet=l.sheet;now.switched=l.switched;now.always=l.own_always;now.at=l.at;now.range=l.own_range;now.power=l.own_power;
     memcpy(now.colour,l.own_colour,sizeof now.colour);
     remember(zone_key_,now);
-    FILE *f=_wfopen((dll_dir()+L"\\lamp-places.txt").c_str(),L"a");
+    FILE *f=_wfopen(learned_file().c_str(),L"a");
     if(!f) return;
     fprintf(f,"%016llx %08x %u %u %.9g %.9g %.9g %.9g %.9g %.9g %.9g %.9g %u\n",static_cast<unsigned long long>(zone_key_),l.shown,unsigned(l.sheet),
         unsigned(l.switched),l.at.x,l.at.y,l.at.z,l.own_range,l.own_power,l.own_colour[0],l.own_colour[1],l.own_colour[2],unsigned(l.own_always));

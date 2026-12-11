@@ -20,7 +20,6 @@
 #include <DirectXMath.h>
 #include <d3d12.h>
 #include <memory>
-#include <unordered_map>
 #include <vector>
 #include <wrl/client.h>
 
@@ -62,7 +61,6 @@ class SunBodyPool {
     void drop_pool(Renderer &r);
     uint64_t describe(const SunBodySource &b);   // its topology (0: its parts cannot be read here), its parts into parts_
     uint32_t colour(const SunBodySource &b);     // its colour as rays see it (0xRRGGBB): its textures' averages by their triangles
-    std::unordered_map<const void *, uint32_t> colours_;   // a texture's average, by its image
     Microsoft::WRL::ComPtr<ID3D12Resource> pool_;
     Microsoft::WRL::ComPtr<ID3D12Resource> mirror_;   // under Wine, what the helper opens instead (mirror.hpp)
     std::vector<bool> rows_;                           // ... and its rows written this frame
