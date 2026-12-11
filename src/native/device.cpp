@@ -3937,20 +3937,12 @@ namespace xi12::native
             if (scene_registry) scene_registry->observe_draw(streams_[0].vb, xf_[10]);
 #endif
 			const UINT n = index_count(type, prims);
-			if (type == D3DPT_TRIANGLESTRIP && vs_ == (D3DFVF_XYZ | D3DFVF_DIFFUSE) && streams_[0].vb && streams_[0].stride >= 16)
-			{
-				const BufferStore &b = streams_[0].vb->buf;
-				const uint8_t *base = b.dynamic ? b.slice.cpu : (b.shadow.empty() ? nullptr : b.shadow.data());
-				if (base && SIZE_T(start + n) * streams_[0].stride <= b.size)
-					sky_dome_strip(base + SIZE_T(start) * streams_[0].stride, streams_[0].stride, n);
-			}
-			if (dump_ && streams_[0].vb && streams_[0].stride)
-			{
-				const BufferStore &b = streams_[0].vb->buf;
-				const uint8_t *base = b.dynamic ? b.slice.cpu : (b.shadow.empty() ? nullptr : b.shadow.data());
-				if (base && SIZE_T(start + 4) * streams_[0].stride <= b.size)
-					dump_vertices(base + SIZE_T(start) * streams_[0].stride, streams_[0].stride, (std::min)(n, 4u));
-			}
+			if (type == D3DPT_TRIANGLESTRIP && vs_ == (D3DFVF_XYZ | D3DFVF_DIFFUSE) && streams_[0].stride >= 16)
+				if (const uint8_t *v = stream_vertices(start, n))
+					sky_dome_strip(v, streams_[0].stride, n);
+			if (dump_)
+				if (const uint8_t *v = stream_vertices(start, 4))
+					dump_vertices(v, streams_[0].stride, (std::min)(n, 4u));
 			if (type == D3DPT_TRIANGLEFAN)
 			{
 				if (!fan_indices(prims, nullptr, D3DFMT_UNKNOWN))
@@ -4004,11 +3996,8 @@ namespace xi12::native
 			const auto count = index_count(type, prims);
 #ifdef XI12_SCENE_DEBUG
             if (dump_ && streams_[0].vb && streams_[0].stride) {
-                const auto &b=streams_[0].vb->buf;
-                const auto *data=b.dynamic?b.slice.cpu:b.shadow.data();
-                const size_t first=size_t(base_vertex_)+min_vertex;
                 fprintf(dump_," indexed start %u count %u base %u minimum %u vb %p stride %u\n",start,count,base_vertex_,min_vertex,streams_[0].vb,streams_[0].stride);
-                if (data && (first+4)*streams_[0].stride<=b.size) dump_vertices(data+first*streams_[0].stride,streams_[0].stride,4);
+                if (const uint8_t *v=stream_vertices(UINT(base_vertex_)+min_vertex,4)) dump_vertices(v,streams_[0].stride,4);
             }
 #endif
 			draw_indexed(count, start, base_vertex_);

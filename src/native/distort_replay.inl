@@ -41,12 +41,8 @@ static bool replay_on() { static const bool on=cfg_int("native.distortion_replay
 bool replay_held() const { return replay_copy_held_ || !replay_steps_.empty(); }
 // DrawPrimitive's corners from stream 0, where they fit in its buffer (cleared after the draw's prepare()).
 void replay_stash(UINT start,D3DPRIMITIVETYPE type,UINT prims) {
-    replay_vertices_=nullptr;
-    if (!replay_on() || !streams_[0].vb || !streams_[0].stride) return;
-    const BufferStore &b=streams_[0].vb->buf;
-    const uint8_t *base=b.dynamic ? b.slice.cpu : (b.shadow.empty() ? nullptr : b.shadow.data());
-    if (!base || (SIZE_T(start)+index_count(type,prims))*streams_[0].stride>b.size) return;
-    replay_vertices_=base+SIZE_T(start)*streams_[0].stride; replay_stride_=streams_[0].stride; replay_prims_=prims; replay_type_=type;
+    replay_vertices_=replay_on() ? stream_vertices(start,index_count(type,prims)) : nullptr;
+    if (replay_vertices_) { replay_stride_=streams_[0].stride; replay_prims_=prims; replay_type_=type; }
 }
 // The draw's corners, read once out of upload memory (a dynamic buffer's slice: write-combined, a plain read uncached).
 const uint8_t *replay_corners() {
