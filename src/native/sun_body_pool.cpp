@@ -203,7 +203,7 @@ void SunBodyPool::frame(Renderer &r, LookLink &link, OwnedActorRenderer &actors,
     QueryPerformanceCounter(&started);
     ++stats_.frames;
     slot.bodies_pool = 0;
-    slot.bodies = slot.bodies_left = 0;
+    slot.bodies = 0;
     cast_.clear();
     if (link.serial() != link_)
         make(r, link);
@@ -229,10 +229,8 @@ void SunBodyPool::frame(Renderer &r, LookLink &link, OwnedActorRenderer &actors,
         }
         slot.bodies_pool = serial_;
         copies_.clear();
-        const uint64_t capped = ledger_.stats().left[SunBodyLedger::LeftCap];
         Sink sink{*this, r, slot};
         ledger_.frame(r.frame + 1, ins_, sink);   // (frame numbers from 1: a new record holds 0)
-        slot.bodies_left = uint32_t(ledger_.stats().left[SunBodyLedger::LeftCap] - capped);
         // The positions copies, on the open list (after any submission the uploads made): the pool and each skin output
         // ready for them, and back.
         if (!copies_.empty()) {

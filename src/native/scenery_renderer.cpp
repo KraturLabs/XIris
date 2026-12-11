@@ -294,14 +294,7 @@ OwnVertex vs_own(Input i) {
   o.sun=saturate(float3(dot(i.t,own_local.xyz),dot(cross(i.n,i.t),own_local.xyz),dot(i.n,own_local.xyz))*.5+.5);
  return o;
 }
-// A unit vector in 16 + 16 bits, octahedral (x low, y high; look_sun.hlsl's unoct reads it).
-uint oct16(float3 n) {
- n/=abs(n.x)+abs(n.y)+abs(n.z);
- const float2 e=n.z>=0 ? n.xy : (1-abs(n.yx))*float2(n.x>=0 ? 1 : -1,n.y>=0 ? 1 : -1);
- const int2 q=int2(round(clamp(e,-1,1)*32767));
- return (uint(q.x)&0xFFFF)|(uint(q.y)<<16);
-}
-// Material maps (material_maps.hpp): `base` tilted by the map (`tilt`: its x and y, DirectX's way, green toward +v) on a
+)" XI12_HLSL_OCT16 R"(// Material maps (material_maps.hpp): `base` tilted by the map (`tilt`: its x and y, DirectX's way, green toward +v) on a
 // frame made from the screen slopes of the point (dp1, dp2) and of its uv (du1, du2): the game's meshes carry no tangents
 // (Vana Client's zone.wgsl surface()). The frame's sign from the slopes' own turn against `base`, so it holds whichever
 // way a face is wound or turned. No tilt: `base`.
@@ -1102,12 +1095,13 @@ bool SceneryRenderer::render(const SceneRegistry &scene,const SceneryTarget &tar
         const bool own_lamps=sun_lamps_ && !s.blend && (o.alpha_mode!=1 || sun_lamps_marked_);   // (an eye too, in VR's look)
         auto light_count=game_light_off_ ? 0u : eye?o.eye_local_light_count:o.local_light_count;
         std::array<D3DLIGHT8,4> kept;
+        auto fade=o.eye_local_fade;   // (each kept light's own fade moves down with it)
         if(own_lamps && light_count) {
             unsigned n=0;
             for(unsigned i=0;i<light_count;++i) {
                 const bool ours_now=lights[i].Type==D3DLIGHT_POINT && lamp_points_ &&
                     lamp_points_->contains(lights[i].Position.x,lights[i].Position.y,lights[i].Position.z);
-                if(!ours_now) kept[n++]=lights[i];
+                if(!ours_now) { fade[n]=fade[i]; kept[n++]=lights[i]; }
             }
             if(o.alpha_mode==1 && n<light_count) {   // a tree or a fence in our own lamp light (take_cut_lamps)
                 ++cut_lamp_draws_;
@@ -1123,9 +1117,9 @@ bool SceneryRenderer::render(const SceneRegistry &scene,const SceneryTarget &tar
         for(unsigned i=0;i<light_count;++i) {
             D3DLIGHT8 light=own_lamps ? kept[i] : lights[i]; auto &point=c.points[i];
             // A lamp whose program fades it by camera distance: in an eye, the game's rule from this eye's own position.
-            if(eye && o.eye_local_fade[i].y>0 && light.Type==D3DLIGHT_POINT) {
+            if(eye && fade[i].y>0 && light.Type==D3DLIGHT_POINT) {
                 const float d=XMVectorGetX(XMVector3Length(XMVectorSet(light.Position.x,light.Position.y,light.Position.z,0)-eye_position));
-                const float f=LampRegistry::camera_fade(d,o.eye_local_fade[i].x,o.eye_local_fade[i].y);
+                const float f=LampRegistry::camera_fade(d,fade[i].x,fade[i].y);
                 if(f<=0) { light.Diffuse={}; light.Theta=0; light.Attenuation2=1; }
                 else if(f<1) { light.Theta*=f; light.Attenuation2/=f; }
             }
@@ -1173,7 +1167,7 @@ bool SceneryRenderer::render(const SceneRegistry &scene,const SceneryTarget &tar
                 // keeps its brightness.
                 float *zone_light=c.shadow_flags.y<.5f ? nullptr : c.shadow_flags.z>.5f ? &c.diffuse.x : !s.bump && c.shadow_flags.w>.5f ? &c.diffuse2.x : nullptr;
                 // The zone's light as we shade with it (sun_shape): faded at the horizon, and toward our ray where the
-                // crawl's try-outs move it (the piece's own rounded light then follows the ray the helper traces).
+                // path's shape moves it (the piece's own rounded light then follows the ray the helper traces).
                 const XMVECTOR travels=sun_ray_set_ ? XMVectorSet(sun_ray_[0],sun_ray_[1],sun_ray_[2],0) : XMVectorSet(light->light.Direction.x,light->light.Direction.y,light->light.Direction.z,0);
                 if(zone_light) {
                     zone_light[0]*=sun_fade_; zone_light[1]*=sun_fade_; zone_light[2]*=sun_fade_;

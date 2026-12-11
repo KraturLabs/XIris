@@ -3,13 +3,13 @@
 #include "owned_actor_renderer.hpp"
 #include "client_discovery.hpp"
 #include "game.hpp"
+#include "guarded_read.hpp"
 #include "xi.hpp"
 #include <intrin.h>
 #include <unordered_map>
 
 namespace xi12::native {
 namespace {
-template<class T>T rd(uintptr_t p){T v;memcpy(&v,reinterpret_cast<const void *>(p),sizeof v);return v;}
 using Point=uint32_t(__thiscall *)(uintptr_t,uint32_t,float *);
 struct FadeClient {
     SceneRegistry *scene=nullptr;ClientText text{};

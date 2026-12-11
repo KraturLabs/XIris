@@ -2,7 +2,8 @@
 // xiris\settings\characters\<name>.txt beside d3d8.dll and sent again when that character logs in (one with no file of
 // their own starts from settings.txt beside it); everything else is the renderer's own start values. Copy From takes
 // another character's. Reset to Defaults puts every setting back to the start values (the renderer's "defaults"), a
-// right-click one setting (default_<key> in the values). The headset's own settings are the renderer's (vr-settings.ini).
+// right-click one setting, or the settings under a row (default_<key> in the values). The headset's own settings are the
+// renderer's (vr-settings.ini).
 #include "panel.hpp"
 #include "panel_i18n.hpp"
 #include "panel_rows.hpp"
@@ -123,7 +124,16 @@ bool read_values() {
     return value("ready") == "1";
 }
 
-std::wstring character_file(const std::string &name) { return folder + L"characters\\" + wide(name) + L".txt"; }
+// A name Windows keeps for a device, in any case: Windows 10 reads Con.txt as the console. Such a character's file is
+// Con_.txt (no character's name has a "_", so no other file is named so).
+bool device_name(std::string name) {
+    for (char &c : name) c = char(std::toupper(static_cast<unsigned char>(c)));
+    return name == "CON" || name == "PRN" || name == "AUX" || name == "NUL" ||
+           (name.size() == 4 && (!name.compare(0, 3, "COM") || !name.compare(0, 3, "LPT")) && std::isdigit(static_cast<unsigned char>(name[3])));
+}
+std::wstring character_file(const std::string &name) {
+    return folder + L"characters\\" + wide(name) + (device_name(name) ? L"_" : L"") + L".txt";
+}
 // A file from before the lighting choice (no format line): what its values meant then.
 void from_older(Saved &s) {
     // Sharpening started at 30 %, now 10 %: the old start moves with it, any other value stays.
@@ -194,6 +204,8 @@ void write_saved() {
 }
 void load_saved(const std::string &name) {
     saved.clear();
+    // (a file saved before under the device's own name, where Windows allows one: moved to the name used now, kept if one is there)
+    if (device_name(name)) MoveFileExW((folder + L"characters\\" + wide(name) + L".txt").c_str(), character_file(name).c_str(), 0);
     if (read_into(character_file(name), saved)) return;
     read_into(folder + L"settings.txt", saved);
     if (!saved.empty()) write_saved();
@@ -243,6 +255,15 @@ void to_default(const std::string &key) {
     if (!start.empty() && start != value(key)) set(key, start);
     if (key != "preset" && saved.erase(key)) write_saved();   // (the saved preset stays under Off, as when Off is picked)
 }
+// A row's reset (its mark, its right-click): a row with settings under it puts back what its `resets` names (rows()), the
+// file written once; any other row its own.
+void reset(const Row &r) {
+    if (r.resets.empty()) return to_default(r.key);
+    for (const auto &[k, v] : section_defaults(r, values)) set(k, v, false);
+    bool forgot = false;
+    for (const std::string &k : r.resets) forgot |= saved.erase(k) > 0;
+    if (forgot) write_saved();
+}
 void reset_all() {
     send("defaults");
     saved.clear();
@@ -280,7 +301,8 @@ const std::vector<std::string> &others(ULONGLONG now) {
     if (h == INVALID_HANDLE_VALUE) return others_list;
     do {
         std::wstring file = d.cFileName;
-        const std::string name = narrow(file.substr(0, file.size() - 4));
+        std::string name = narrow(file.substr(0, file.size() - 4));
+        if (!name.empty() && name.back() == '_' && device_name(name.substr(0, name.size() - 1))) name.pop_back();   // (character_file)
         if (valid_name(name) && name != character) others_list.push_back(name);
     } while (FindNextFileW(h, &d));
     FindClose(h);
@@ -595,7 +617,8 @@ std::string shown(const Row &r, const std::string &v) {
     default: return v;
     }
 }
-// The reset mark beside a setting changed from its default: a small circling arrow; a click puts the default back.
+// The reset mark beside a setting changed from its default, or beside a row with settings under it changed: a small
+// circling arrow; a click puts the default back (reset).
 void reset_mark(const Row &r) {
     if (!r.reset) return;
     ImGui::SameLine();
@@ -617,11 +640,13 @@ void reset_mark(const Row &r) {
                             ImVec2(tip.x - out.x * a * 0.7f, tip.y - out.y * a * 0.7f), colour);
     const std::string start = local(r.key) ? local_start(r.key) : r.key == "panel_lang" ? "0" : value("default_" + r.key);
     if (hover) {
+        const bool own = std::find(r.resets.begin(), r.resets.end(), r.key) != r.resets.end();   // (a slider's)
         char tip_text[256];
-        snprintf(tip_text, sizeof tip_text, tr("Reset to %s"), shown(r, start).c_str());
+        if (r.resets.empty()) snprintf(tip_text, sizeof tip_text, tr("Reset to %s"), shown(r, start).c_str());
+        else snprintf(tip_text, sizeof tip_text, own ? tr("Reset %s and the settings under it") : tr("Reset the settings under %s"), r.label.c_str());
         ImGui::SetTooltip("%s", tip_text);
     }
-    if (hit) to_default(r.key);
+    if (hit) reset(r);
 }
 const Set set_fn = [](const std::string &key, const std::string &v) { set(key, v); };
 const Send send_fn = [](const std::string &line) { send(line); };
@@ -672,7 +697,7 @@ void row(const Row &r) {
     case Kind::Toggle: {
         bool on = current != 0;
         if (ImGui::Checkbox(r.label.c_str(), &on)) set(r.key, on ? "1" : "0");
-        if (right_clicked(r)) to_default(r.key);
+        if (right_clicked(r)) reset(r);
         break;
     }
     case Kind::Slider: {
@@ -680,7 +705,7 @@ void row(const Row &r) {
         if (ImGui::SliderFloat(r.label.c_str(), &t, float(r.lo), float(r.hi), r.fmt.empty() ? nullptr : r.fmt.c_str(), ImGuiSliderFlags_AlwaysClamp))
             set(r.key, text(t / r.scale), false);
         if (ImGui::IsItemDeactivatedAfterEdit()) remember(r.key);
-        if (right_clicked(r)) to_default(r.key);
+        if (right_clicked(r)) reset(r);
         break;
     }
     case Kind::Choice: {
@@ -688,7 +713,7 @@ void row(const Row &r) {
         for (const Item &it : r.items) if (it.value == current) preview = it.label;
         ImGui::SetNextItemWidth(combo_width());
         const bool opened = ImGui::BeginCombo(r.label.c_str(), preview.c_str());
-        if (right_clicked(r)) to_default(r.key);
+        if (right_clicked(r)) reset(r);
         if (opened) {
             for (const Item &it : r.items)
                 if (ImGui::Selectable(it.label.c_str(), it.value == current, it.off ? ImGuiSelectableFlags_Disabled : 0)) pick(r.key, it.value);
@@ -701,7 +726,7 @@ void row(const Row &r) {
         for (int i = r.first; i < 5; ++i) {
             const std::string name = (i == 1 && !r.dlaa.empty() ? r.dlaa : std::string(tr(DLSS_NAMES[i]))) + "##" + r.key;   // (FSR's Native AA in DLAA's place)
             if (ImGui::RadioButton(name.c_str(), current == i)) pick(r.key, i);
-            if (right_clicked(r)) to_default(r.key);
+            if (right_clicked(r)) reset(r);
             if (i < 4) ImGui::SameLine();
         }
         break;
@@ -882,7 +907,7 @@ void panel_window(ULONGLONG now) {
             if (sub_drawn || !mode) select_sub = -1;
             ImGui::Separator();
             ImGui::TextDisabled("%s", save_failed ? tr("Changes could not be saved for the next start.")
-                                      : character.empty() ? tr("Changes apply at once. Log in to save them for your character.")
+                                      : character.empty() ? tr("Changes apply at once, until you log in: then your character's saved settings load.")
                                       : tr("Changes apply at once and are saved. Right-click a setting to reset it."));
             ImGui::SameLine();
             if (ImGui::Button(tr("Reset to Defaults"))) ImGui::OpenPopup("##xiris_reset");

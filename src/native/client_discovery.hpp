@@ -48,6 +48,9 @@ const char *discover_model_view(ClientText text, uintptr_t &site, uintptr_t &tes
 // the element's camera-space centre (+0x188), turned over in y and depth for flags 4 and 8. The cutoff (0.2 in the game),
 // or 0 where any of it is not matched.
 float discover_card_push(ClientText text, uintptr_t builder);
+// The camera's widest view, as a focal length (242 in the game): where Page Down stops lowering the focal length it reads
+// from the camera at `camera_slot` (+`focal_offset`), compared with and then written. 0 where not matched.
+float discover_widest_focal(ClientText text, uintptr_t camera_slot, uint32_t focal_offset);
 
 // The game's screen-rectangle visibility test (one function, six callers) and the contract a replacement reproduces.
 struct ScreenVisibilityHooks {
