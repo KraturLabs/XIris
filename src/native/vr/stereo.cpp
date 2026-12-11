@@ -318,6 +318,7 @@ namespace xi12::native
 	void StereoViews::reset(bool defer_resources)
 	{
 		reset_panel(defer_resources);
+		failed_width_ = 0;   // (a reset may have freed memory: the eye pictures are tried again)
 		if (!color_)
 			return;
 		r_->eye_own(nullptr, nullptr);
@@ -505,6 +506,12 @@ namespace xi12::native
 			}
 			reset(true);
 		}
+		// A size that failed is not tried (or logged) again each frame: only after the size, the headset program or a reset changes.
+		if (failed_width_ == width && failed_height_ == height && failed_generation_ == producer.view().generation)
+		{
+			mode = 0;
+			return false;
+		}
 		desc.DepthOrArraySize = 2;
 		desc.Flags = D3D12_RESOURCE_FLAG_ALLOW_RENDER_TARGET;
 		const D3D12_HEAP_PROPERTIES heap{D3D12_HEAP_TYPE_DEFAULT};
@@ -528,6 +535,9 @@ namespace xi12::native
 		if (FAILED(hr))
 		{
 			log("native: stereo targets failed 0x%08X; retaining reference display", hr);
+			failed_width_ = width;
+			failed_height_ = height;
+			failed_generation_ = producer.view().generation;
 			mode = 0;
 			return false;
 		}

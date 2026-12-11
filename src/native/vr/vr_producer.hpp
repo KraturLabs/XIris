@@ -73,6 +73,8 @@ namespace xi12::native
 		bool active_ = false, writing_ui_ = false;
 		DirectX::XMFLOAT3 world_up_{0, 1, 0};
 		UINT ui_width_ = 0, ui_height_ = 0;
+		UINT tried_ui_width_ = 0, tried_ui_height_ = 0;   // the sizes the last connect was for, failed or not
+		uint32_t tried_warp_width_ = 0, tried_warp_height_ = 0;
 		uint64_t ready_value_ = 0, connected_ = 0, published_ = 0, no_slot_ = 0, ui_published_ = 0;
 	};
 }
