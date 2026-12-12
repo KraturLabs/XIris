@@ -102,13 +102,23 @@ bool MaterialFile::read(const std::vector<uint8_t> &b) {
         return false;
     normal = b.data() + 20;
     rough_metal = normal + chain;
+    height_map = nullptr;
     return true;
 }
 
-std::wstring material_path(const std::wstring &dir, uint64_t key) {
+bool MaterialFile::read_height(const std::vector<uint8_t> &b) {
+    height_map = nullptr;
+    if (b.size() < 20 + chain / 2 || std::memcmp(b.data(), "VHGT", 4) || u32(b, 4) != 1 || u32(b, 8) != width ||
+        u32(b, 12) != height || u32(b, 16) != levels)
+        return false;
+    height_map = b.data() + 20;   // (BC4: 8 bytes a block, half the BC5 chain)
+    return true;
+}
+
+std::wstring material_path(const std::wstring &dir, uint64_t key, const wchar_t *kind) {
     wchar_t k[17];
     swprintf(k, 17, L"%016llx", static_cast<unsigned long long>(key));
-    return dir + L"\\maps\\" + std::wstring(k, 2) + L"\\" + k + L".vmat";
+    return dir + L"\\maps\\" + std::wstring(k, 2) + L"\\" + k + kind;
 }
 
 bool material_read_file(const std::wstring &path, std::vector<uint8_t> &out) {
@@ -131,6 +141,9 @@ MaterialReader::Read MaterialReader::read(const Ask &a) {
     r.key = a.key;
     MaterialFile mat;
     r.ok = material_read_file(a.path, r.file) && mat.read(r.file);
+    // (its height map beside it, if the pack has one: the same name, .vhgt)
+    if (r.ok && a.path.size() > 5 && !material_read_file(a.path.substr(0, a.path.size() - 5) + L".vhgt", r.heights))
+        r.heights.clear();
     return r;
 }
 

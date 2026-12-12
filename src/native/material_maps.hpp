@@ -41,14 +41,18 @@ MaterialLabel material_label(uint64_t identity, const char (&model)[17]);
 // maps/<first two hex digits>/<16 hex digits>.vmat: "VMAT", version 1, width, height, levels, then the normal map's BC5
 // levels (x, y; DirectX: green toward +v), then the roughness / metal map's. Both sides a multiple of 4, the last level
 // at least 4 texels a side.
+// Beside it, optional, <16 hex digits>.vhgt (Texture Foundry's normal_maps.write_xiris_pack): "VHGT", version 1, the same
+// width, height and levels, then the height map's BC4 levels (8 bytes a block; white high).
 struct MaterialFile {
     uint32_t width = 0, height = 0, levels = 0;
     const uint8_t *normal = nullptr, *rough_metal = nullptr;   // into the file's bytes
+    const uint8_t *height_map = nullptr;                       // into the .vhgt's bytes (read_height; none: no depth)
     size_t chain = 0;                                          // the bytes of each map's levels
-    bool read(const std::vector<uint8_t> &file);
+    bool read(const std::vector<uint8_t> &file);              // (and no height map until read_height)
+    bool read_height(const std::vector<uint8_t> &file);       // after read: false (and none) unless it fits this map
     static size_t level_bytes(uint32_t w, uint32_t h) { return size_t((w + 3) / 4) * ((h + 3) / 4) * 16; }
 };
-std::wstring material_path(const std::wstring &dir, uint64_t map_key);
+std::wstring material_path(const std::wstring &dir, uint64_t map_key, const wchar_t *kind = L".vmat");
 // A whole file (64 MB at most); false if it is missing or the 32-bit game has no room for it.
 bool material_read_file(const std::wstring &path, std::vector<uint8_t> &out);
 // Map files read and checked on a thread of their own, so no frame waits on them: a file's first open costs 5 to 10 ms
@@ -58,7 +62,8 @@ class MaterialReader {
     struct Read {
         uint64_t key = 0;
         std::vector<uint8_t> file;
-        bool ok = false;   // read, and a map file by its header (MaterialFile::read)
+        bool ok = false;               // read, and a map file by its header (MaterialFile::read)
+        std::vector<uint8_t> heights;  // its .vhgt beside it, when ok and the pack has one (empty: none)
     };
     ~MaterialReader() { stop(); }
     void ask(uint64_t key, std::wstring path);   // (the thread starts at the first ask)
@@ -106,11 +111,11 @@ class MaterialMaps {
     // At the start of a colour pass, where a submission is safe: the maps the reader has read are put on the GPU, as far
     // as the frame's budget goes; maps no frame has needed for about a minute are let go.
     void begin(Renderer &r);
-    // `image`'s maps: its two views (normal, roughness / metal). Found by the picture's bytes, else by `identity` (the
+    // `image`'s maps: its views (normal, roughness / metal, height; the height's ptr 0 where the pack has none). Found by the picture's bytes, else by `identity` (the
     // texture's name as the game holds it; 0: unknown) in the names file. With `may_read` (before the pass's draws), a map
     // not on the GPU yet is asked of the reader at its first use, and is there a frame or two later. False: none (no pack,
     // a texture the pack does not know, its picture still being written, or not read yet).
-    bool prepare(Renderer &r, Image &image, D3D12_CPU_DESCRIPTOR_HANDLE (&views)[2], bool may_read, uint64_t identity);
+    bool prepare(Renderer &r, Image &image, D3D12_CPU_DESCRIPTOR_HANDLE (&views)[3], bool may_read, uint64_t identity);
     uint64_t spent() const { return spent_; }   // the bytes put on the GPU this frame
     // The frame's draws of our own light (for the log): all, the game's bump pieces, cut-outs, those without a texture.
     void census(unsigned draws, unsigned bump, unsigned cut, unsigned plain) { census_[0] = draws, census_[1] = bump, census_[2] = cut, census_[3] = plain; }
@@ -118,8 +123,8 @@ class MaterialMaps {
 
   private:
     struct Map {
-        ID3D12Resource *res[2]{};
-        unsigned srv[2]{~0u, ~0u};
+        ID3D12Resource *res[3]{};
+        unsigned srv[3]{~0u, ~0u, ~0u};
         uint64_t used = 0;
     };
     bool upload(Renderer &r, const MaterialFile &mat, Map &out);
@@ -131,6 +136,6 @@ class MaterialMaps {
     MaterialReader reader_;
     std::unordered_set<uint64_t> asked_, bad_;   // maps asked of the reader and not back yet; maps that could not be had
     uint64_t spent_ = 0, frame_ = 0, swept_ = 0;
-    unsigned known_ = 0, by_name_ = 0, unknown_ = 0, failed_ = 0, logged_ = 0, census_[4]{}, waiting_ = 0;
+    unsigned known_ = 0, by_name_ = 0, unknown_ = 0, failed_ = 0, bad_heights_ = 0, logged_ = 0, census_[4]{}, waiting_ = 0;
 };
 } // namespace xi12::native

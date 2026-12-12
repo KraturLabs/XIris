@@ -267,6 +267,9 @@ struct LookOptions {
     // bounces, mirrors and grain remover; with surface shine, each texel's roughness makes its mirror sharper or blurrier,
     // stronger or weaker. Their tilt: 0 none (the start), 1 as the pack made it, to 3.
     float material_maps = 0.f;
+    // ... their depth: the pack's height maps (Texture Foundry's .vhgt) sunk into the surface by parallax, 0 none (the start),
+    // 1 the whole height 3% of the texture's width deep (scenery_renderer.hpp kMaterialDepth), to 3.
+    float material_depth = 0.f;
     // ... and their check (not remembered by the add-on): green over our scenery where its texture has maps, red where the
     // pack has none for it; the textures are looked up with the dial at 0 too.
     uint32_t material_check = 0;
@@ -534,6 +537,7 @@ inline constexpr LookSetting kLookSettings[] = {
     look_number("item_light", "lamps items", "native.rt_item_light", &LookOptions::item_light, 0, 3),
     look_number("craft_light", "lamps crafting", "native.rt_craft_light", &LookOptions::craft_light, 0, 3),
     look_number("material_maps", "traced maps", "native.material_maps", &LookOptions::material_maps, 0, 3),
+    look_number("material_depth", "traced depth", "native.material_depth", &LookOptions::material_depth, 0, 3),
     look_switch("material_check", "traced mapscheck", nullptr, &LookOptions::material_check),
     look_choice("fps_limit", &LookOptions::fps_limit),   // off, screen or 20 to 1000 (and native.max_fps)
     look_choice("fps_background", &LookOptions::fps_background),   // "fps background off|5 to 1000"

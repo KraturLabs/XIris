@@ -30,6 +30,8 @@ inline void add_mip_bias(D3D12_SAMPLER_DESC &s,float bias) {
 inline void add_aniso(D3D12_SAMPLER_DESC &s,bool on) {
     if(on && s.MaxLOD>s.MinLOD) s.Filter=D3D12_FILTER_ANISOTROPIC, s.MaxAnisotropy=16;
 }
+// Material depth at 1 (100%): the height map's whole range this share of the texture's width deep.
+constexpr float kMaterialDepth=0.03f;
 // Common color consumer. Cameras/overlays/observation are not part of this class.
 class SceneryRenderer {
 public:
@@ -65,12 +67,13 @@ public:
     // Material maps (material_maps.hpp) on our own light's pieces, their tilt at `strength` (0: none; 1 as the pack made
     // it), from the pack in `dir` (opened at the first use), set with rock_soft. A bump piece takes them in place of the
     // game's own bump map where its texture has them. `check`: the check view, green where a texture has maps, red where
-    // the pack has none for it (at any strength, 0 too).
-    void material_maps(float strength,const std::wstring &dir,bool check,bool labels) {
-        material_strength_=strength; material_check_=check; material_labels_=labels;
-        if((strength>0 || check) && r_) materials_.open(*r_,dir);
+    // the pack has none for it (at any strength, 0 too). `depth`: the pack's height maps (Texture Foundry's .vhgt) sunk
+    // into the surface by parallax, 0 none, 1 the whole height kMaterialDepth of the texture's size deep, to 3.
+    void material_maps(float strength,float depth,const std::wstring &dir,bool check,bool labels) {
+        material_strength_=strength; material_depth_=depth; material_check_=check; material_labels_=labels;
+        if((strength>0 || depth>0 || check) && r_) materials_.open(*r_,dir);
     }
-    std::string material_state() const { return material_strength_>0 || material_check_ ? materials_.state() : "off"; }
+    std::string material_state() const { return material_strength_>0 || material_depth_>0 || material_check_ ? materials_.state() : "off"; }
     // The finish grids (material_maps.cpp) for a character's draw, made ready now: nullptr without the labels (path
     // tracing's Reflections by Surface) or while they are not on the GPU.
     Image *material_grids();
@@ -207,7 +210,7 @@ private:
     bool sun_=false,sun_cutouts_=false;           // the next render writes the sun term and its depth (sun_targets)
     bool sun_own_=false,sun_only_=false,sun_flat_=false;   // ... lit by our own sun light (sun_targets)
     float rock_soft_=0;                                     // ... round rock's cut softened (rock_soft)
-    MaterialMaps materials_; float material_strength_=0; bool material_check_=false, material_labels_=false;
+    MaterialMaps materials_; float material_strength_=0,material_depth_=0; bool material_check_=false, material_labels_=false;
     Image material_grids_;
     bool aniso_=false;                                      // 16x filtering in the colour passes (aniso)
     float night_ambient_=1,night_moon_=1;                   // darker nights (night)

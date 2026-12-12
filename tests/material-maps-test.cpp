@@ -90,9 +90,28 @@ int main() {
         std::ofstream(dir / name, std::ios::binary).write(reinterpret_cast<const char *>(bytes.data()), std::streamsize(bytes.size()));
     };
     vmat.push_back(159);   // (whole again)
-    CHECK(f.read(vmat));
+    CHECK(f.read(vmat) && !f.height_map);
+    // Its height map beside it: the same size and levels, BC4 (8 bytes a block): 4 + 1 blocks.
+    std::vector<uint8_t> vhgt{'V', 'H', 'G', 'T'};
+    for (uint32_t v : {1u, 8u, 8u, 2u}) put32(vhgt, v);
+    for (int i = 0; i < 5 * 8; ++i) vhgt.push_back(uint8_t(200 + i));
+    CHECK(f.read_height(vhgt) && f.height_map == vhgt.data() + 20 && f.height_map[39] == 239);
+    vhgt.pop_back();
+    CHECK(!f.read_height(vhgt) && !f.height_map);   // cut short
+    vhgt.push_back(239);
+    vhgt[16] = 1;
+    CHECK(!f.read_height(vhgt));   // its levels differ from the map's
+    vhgt[16] = 2, vhgt[8] = 16;
+    CHECK(!f.read_height(vhgt));   // so does its width
+    vhgt[8] = 8, vhgt[0] = 'X';
+    CHECK(!f.read_height(vhgt) && !f.read_height(vmat));   // not a height map
+    vhgt[0] = 'V';
+    CHECK(f.read_height(vhgt) && f.read(vmat) && !f.height_map);   // a map read anew has none until its own is read
+    CHECK(material_path(L"C:\\pack", 0x12ab00ull << 40, L".vhgt") == L"C:\\pack\\maps\\12\\12ab000000000000.vhgt");
     put_file("good.vmat", vmat);
+    put_file("good.vhgt", vhgt);
     put_file("broken.vmat", huge);
+    put_file("broken.vhgt", vhgt);
     {
         MaterialReader reader;
         MaterialReader::Read r;
@@ -107,8 +126,8 @@ int main() {
                     got.push_back(std::move(r));
                 else
                     std::this_thread::sleep_for(std::chrono::milliseconds(1));
-            CHECK(got.size() == 3 && got[0].key == 1 && got[0].ok && got[0].file == vmat);
-            CHECK(got[1].key == 2 && !got[1].ok && got[2].key == 3 && !got[2].ok);
+            CHECK(got.size() == 3 && got[0].key == 1 && got[0].ok && got[0].file == vmat && got[0].heights == vhgt);
+            CHECK(got[1].key == 2 && !got[1].ok && got[1].heights.empty() && got[2].key == 3 && !got[2].ok);
             CHECK(!reader.take(r));
             reader.stop();
         }

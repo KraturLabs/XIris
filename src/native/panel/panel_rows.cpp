@@ -347,7 +347,10 @@ std::vector<Row> sun(const C &c) {
             "stone, sand and wood catch the sun, moon and ray-traced lamps in their grain; with reflections, "
             "smooth spots reflect more than rough ones. Needs the pack in the \"materials\" folder beside XIris. 0%: off.")
             .indent(1).off(!own),
-        state(c.num("material_maps") > 0 && c.has("state_materials") && !c.is("state_materials", "off")
+        slider("material_depth", "Material Depth", 0, 300, PCT, 100, "Depth from the material pack's height maps: stones, "
+            "bricks and planks look sunk in and hide what lies behind them as you pass. Needs a pack with height maps "
+            "(Texture Foundry makes them). 0%: off.").indent(1).off(!own),
+        state((c.num("material_maps") > 0 || c.num("material_depth") > 0) && c.has("state_materials") && !c.is("state_materials", "off")
             ? f(tr("Material maps: %s."), c.get("state_materials")->c_str()) : ""),
     };
 }
@@ -828,7 +831,7 @@ const std::unordered_map<std::string, std::vector<Section>> &layouts() {
             { "Night & Dark Places", { "night", "min_light", "cave_light" }, nullptr },
             { "Characters", { "traced_bodies", "glow_light" }, nullptr } } },
         { "surfaces", {
-            { "Materials", { "material_maps" }, nullptr },
+            { "Materials", { "material_maps", "material_depth" }, nullptr },
             { "Reflections", { "traced_shine", ">traced_rough", ">traced_surfaces", "traced_water", ">traced_screen" }, nullptr } } },
         { "quality", {
             { "Path Tracing", { "traced_bounces", "traced_lamps", "traced_preset", "traced_regen" }, nullptr } } },
@@ -1088,7 +1091,7 @@ const std::vector<std::string> &order() {
         "traced_bounces", "traced_bodies", "traced_lamps", "traced_preset", "traced_shine", "traced_rough",
         "traced", "effect_light", "spell_light", "ability_light", "skill_light", "monster_light", "pet_light", "item_light",
         "craft_light", "weapon_light", "effect_mine", "effect_players", "effect_others", "spell_reach", "spell_most", "paint_shade", "air_fog", "streaks", "halos", "mist",
-        "traced_surfaces", "traced_screen", "traced_water", "traced_regen", "material_maps", "ao", "shaft_strength", "shafts",
+        "traced_surfaces", "traced_screen", "traced_water", "traced_regen", "material_maps", "material_depth", "ao", "shaft_strength", "shafts",
         "glows_still", "glows", "lamp_halos", "sun_own",
         "sun_strength", "sun_darkness", "sun_characters_shade", "sun", "upscaler", "dlss", "vr_dlss", "vr_edge", "vr_spacewarp", "vr_ahead", "framegen_by",
         "framegen", "dlss5_preset", "dlss5_mix", "dlss5_model", "dlss5_passes", "dlss5_size", "dlss5_look", "dlss5_amount", "dlss5_tone", "dlss5_detail", "dlss5_automask", "dlss5_skin", "dlss5_keep", "dlss5_colors",

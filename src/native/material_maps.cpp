@@ -173,13 +173,16 @@ void MaterialMaps::begin(Renderer &r) {
             if (!failed_++)
                 log("native: material maps: %s missing or unreadable (textures that need it draw without)", narrow(material_path(dir_, got.key)).c_str());
         } else if (!maps_.count(got.key)) {
+            // (a height map that does not fit its map: drawn without depth, logged once)
+            if (!got.heights.empty() && !mat.read_height(got.heights) && !bad_heights_++)
+                log("native: material maps: %s unreadable (drawn without depth)", narrow(material_path(dir_, got.key, L".vhgt")).c_str());
             if (!upload(r, mat, m)) {
                 bad_.insert(got.key);
                 continue;
             }
             m.used = frame_;
             maps_.emplace(got.key, m);
-            spent_ += got.file.size();
+            spent_ += got.file.size() + got.heights.size();
         }
     }
     if (frame_ < swept_ + 600)
@@ -187,9 +190,12 @@ void MaterialMaps::begin(Renderer &r) {
     swept_ = frame_;
     if (known_ + unknown_ != logged_) {   // (a few times a minute at most, when something changed)
         logged_ = known_ + unknown_;
-        log("native: material maps: %u of our textures with maps (%u by their names), %u without, %zu maps on the GPU, %u unreadable; "
+        unsigned deep = 0;
+        for (const auto &[key, m] : maps_)
+            deep += m.srv[2] != ~0u;
+        log("native: material maps: %u of our textures with maps (%u by their names), %u without, %zu maps on the GPU (%u with heights), %u unreadable; "
             "the last frame's %u draws: %u the game's bump pieces, %u cut-outs, %u without a texture; %u looks waited on a picture being written",
-            known_, by_name_, unknown_, maps_.size(), failed_, census_[0], census_[1], census_[2], census_[3], waiting_);
+            known_, by_name_, unknown_, maps_.size(), deep, failed_, census_[0], census_[1], census_[2], census_[3], waiting_);
     }
     waiting_ = 0;
     for (auto it = maps_.begin(); it != maps_.end();)
@@ -200,7 +206,7 @@ void MaterialMaps::begin(Renderer &r) {
             ++it;
 }
 
-bool MaterialMaps::prepare(Renderer &r, Image &image, D3D12_CPU_DESCRIPTOR_HANDLE (&views)[2], bool may_read, uint64_t identity) {
+bool MaterialMaps::prepare(Renderer &r, Image &image, D3D12_CPU_DESCRIPTOR_HANDLE (&views)[3], bool may_read, uint64_t identity) {
     if (!ready() || image.material_state == 1)
         return false;
     if (image.material_state == 0) {
@@ -237,25 +243,29 @@ bool MaterialMaps::prepare(Renderer &r, Image &image, D3D12_CPU_DESCRIPTOR_HANDL
     found->second.used = frame_;
     views[0] = r.srv_cpu.at(found->second.srv[0]);
     views[1] = r.srv_cpu.at(found->second.srv[1]);
+    views[2] = found->second.srv[2] != ~0u ? r.srv_cpu.at(found->second.srv[2]) : D3D12_CPU_DESCRIPTOR_HANDLE{};
     return true;
 }
 
 bool MaterialMaps::upload(Renderer &r, const MaterialFile &mat, Map &out) {
     D3D12_HEAP_PROPERTIES heap{};
     heap.Type = D3D12_HEAP_TYPE_DEFAULT;
-    D3D12_RESOURCE_DESC desc{};
-    desc.Dimension = D3D12_RESOURCE_DIMENSION_TEXTURE2D;
-    desc.Width = mat.width;
-    desc.Height = mat.height;
-    desc.DepthOrArraySize = 1;
-    desc.MipLevels = UINT16(mat.levels);
-    desc.Format = DXGI_FORMAT_BC5_UNORM;
-    desc.SampleDesc.Count = 1;
-    D3D12_PLACED_SUBRESOURCE_FOOTPRINT foot[16];
-    UINT rows[16];
-    UINT64 row_bytes[16], total = 0;
-    r.dev->GetCopyableFootprints(&desc, 0, mat.levels, 0, foot, rows, row_bytes, &total);
-    for (unsigned i = 0; i < 2; ++i) {
+    // (the normal map and the roughness / metal map, BC5; the height map, BC4 at 8 bytes a block, where the pack has one)
+    for (unsigned i = 0; i < (mat.height_map ? 3u : 2u); ++i) {
+        const DXGI_FORMAT format = i < 2 ? DXGI_FORMAT_BC5_UNORM : DXGI_FORMAT_BC4_UNORM;
+        const size_t block = i < 2 ? 16 : 8;
+        D3D12_RESOURCE_DESC desc{};
+        desc.Dimension = D3D12_RESOURCE_DIMENSION_TEXTURE2D;
+        desc.Width = mat.width;
+        desc.Height = mat.height;
+        desc.DepthOrArraySize = 1;
+        desc.MipLevels = UINT16(mat.levels);
+        desc.Format = format;
+        desc.SampleDesc.Count = 1;
+        D3D12_PLACED_SUBRESOURCE_FOOTPRINT foot[16];
+        UINT rows[16];
+        UINT64 row_bytes[16], total = 0;
+        r.dev->GetCopyableFootprints(&desc, 0, mat.levels, 0, foot, rows, row_bytes, &total);
         if (FAILED(r.dev->CreateCommittedResource(&heap, D3D12_HEAP_FLAG_NONE, &desc, D3D12_RESOURCE_STATE_COPY_DEST, nullptr,
                                                   IID_PPV_ARGS(&out.res[i])))) {
             drop(r, out);
@@ -267,12 +277,12 @@ bool MaterialMaps::upload(Renderer &r, const MaterialFile &mat, Map &out) {
             return false;
         }
         r.ensure_open();   // (a large piece from a full ring ended the list: the copies go in a new one)
-        const uint8_t *src = i ? mat.rough_metal : mat.normal;
+        const uint8_t *src = i == 0 ? mat.normal : i == 1 ? mat.rough_metal : mat.height_map;
         for (uint32_t l = 0; l < mat.levels; ++l) {
-            const size_t line = size_t(((mat.width >> l) + 3) / 4) * 16;
+            const size_t line = size_t(((mat.width >> l) + 3) / 4) * block;
             for (UINT y = 0; y < rows[l]; ++y)
                 memcpy(up.cpu + foot[l].Offset + UINT64(foot[l].Footprint.RowPitch) * y, src + line * y, line);
-            src += MaterialFile::level_bytes(mat.width >> l, mat.height >> l);
+            src += MaterialFile::level_bytes(mat.width >> l, mat.height >> l) / 16 * block;
             D3D12_TEXTURE_COPY_LOCATION to{}, from{};
             to.pResource = out.res[i];
             to.Type = D3D12_TEXTURE_COPY_TYPE_SUBRESOURCE_INDEX;
@@ -291,7 +301,7 @@ bool MaterialMaps::upload(Renderer &r, const MaterialFile &mat, Map &out) {
             return false;
         }
         D3D12_SHADER_RESOURCE_VIEW_DESC view{};
-        view.Format = DXGI_FORMAT_BC5_UNORM;
+        view.Format = format;
         view.ViewDimension = D3D12_SRV_DIMENSION_TEXTURE2D;
         view.Shader4ComponentMapping = D3D12_DEFAULT_SHADER_4_COMPONENT_MAPPING;
         view.Texture2D.MipLevels = mat.levels;
@@ -301,7 +311,7 @@ bool MaterialMaps::upload(Renderer &r, const MaterialFile &mat, Map &out) {
 }
 
 void MaterialMaps::drop(Renderer &r, Map &m) {
-    for (unsigned i = 0; i < 2; ++i) {
+    for (unsigned i = 0; i < 3; ++i) {
         if (m.srv[i] != ~0u)
             r.srv_cpu.release(m.srv[i]);
         r.release_later(m.res[i]);
@@ -320,6 +330,6 @@ void MaterialMaps::close(Renderer &r) {
     index_ = {};
     names_ = {};
     tried_ = false;
-    known_ = by_name_ = unknown_ = failed_ = logged_ = 0;
+    known_ = by_name_ = unknown_ = failed_ = bad_heights_ = logged_ = 0;
 }
 } // namespace xi12::native
