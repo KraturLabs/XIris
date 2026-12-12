@@ -548,7 +548,7 @@ std::vector<Row> experimental(const C &c) {
         slider("own_sea_ripples", "Ripples", 0, 200, PCT, 100, "How strongly the wind ruffles our water: the size of the "
             "ripples and how much they break up its reflections. 0%: a still mirror.").indent(1).off(!c.on("own_sea")).rays(),
         slider("own_sea_clarity", "Clarity", 0, 200, PCT, 100, "How clear our water is: how deep the sand and fish under it "
-            "still show before the sea's own color takes over. At 100% about two to three units.").indent(1).off(!c.on("own_sea")).rays(),
+            "still show before the sea's own color takes over. At 100% about as deep as a beach's shallows.").indent(1).off(!c.on("own_sea")).rays(),
         slider("own_sea_foam", "Foam", 0, 200, PCT, 100, "How much foam our water leaves where it runs up the sand.")
             .indent(1).off(!c.on("own_sea")).rays(),
         // DLSS 5: any lighting, any upscaler; NVIDIA's file for it is the player's own to add (look_helper.inl's dlss5_why).

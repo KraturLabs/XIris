@@ -1010,17 +1010,18 @@ float sea_wash(float2 xz) {
 // Foam where the water is thin over the sand (`thin`: its depth there, units): a lace that drifts and changes, thick at
 // the water's edge and gone where it is a few tenths deep.
 float sea_foam(float2 xz, float thin) {
-    const float t = sea_clock(), edge = exp(-max(thin, 0) / 0.06);
+    const float t = sea_clock(), edge = exp(-max(thin, 0) / 0.15);   // (0.06 was a hairline on Valkurm's slope)
     const float lace = 0.6 * sea_noise(xz * 2.3 + float2(0.3, 0.17) * t) + 0.4 * sea_noise(xz * 5.1 - float2(0.21, 0.4) * t);
     return saturate(saturate((lace - (1 - edge)) * 2.5) * edge * sea_dials().z);
 }
 // What a colour keeps through `len` units of the water: each channel by its own share, the game's deep sea colour's own
-// hue keeping longest (a sand bed turns turquoise in the shallows, then the game's teal takes over by two to three units
-// deep).
+// hue keeping longest (a sand bed turns turquoise in the shallows, then the game's teal takes over in deeper water).
 float3 sea_through(float len) {
     const float3 c = sea_deep();
     const float3 hue = c / max(max(c.r, max(c.g, c.b)), 1e-3);
-    return exp(-min(len / max(sea_dials().y, 0.05), 1e4) * (0.35 + 0.9 * (1 - hue)));
+    // (0.3: the sand shows through about half as far as 7 units, as deep as Valkurm's shallows, where the game's own
+    // sheets let about half of the sand through; at 1 it was gone past 2 or 3, murkier than the game's)
+    return exp(-min(len / max(sea_dials().y, 0.05), 1e4) * 0.3 * (0.35 + 0.9 * (1 - hue)));
 }
 
 // What pixel `px` shows, as path tracing (truth_pixel) and ray tracing's water mirror (`mirrors`) take it. `kind` 0: not
@@ -1183,8 +1184,9 @@ void truth_look(uint2 px, out Look s) {
     // of a beach as water too (Valkurm's, a tenth of a unit under the level), where a full mirror was a grey sheet on dry
     // sand with the marking's straight edge. (A surface with no colour of its own, painted black, takes it whole.)
     // (own_water: wet by our own water's depth, its mirror over the fog; sea: under the game's own sea beyond the water it
-    // marks, whole, the game's picture under it)
-    if (!s.wet && !s.ours_sea && !marked && (traced_job.x & 768) == 768 && water_set.y > 0 && !traced_job.y) {
+    // marks, whole, the game's picture under it). Not with our own water on: the map's wet sand by the shore is dry sand
+    // to it (Valkurm's beach took a grey mirror all over).
+    if (!s.wet && !s.ours_sea && !sea_on() && !marked && (traced_job.x & 768) == 768 && water_set.y > 0 && !traced_job.y) {
         const float code = view_paint[uint3(px, 0)].a, deep = water_code_deep(code);
         const float3 eye_at = inverse_view[3].xyz, p = s.p;
         if (code > 0 && code < 0.998 && eye_at.y < p.y - deep - 0.05) {   // (1: the game's own picture of the sea, no mirror)
