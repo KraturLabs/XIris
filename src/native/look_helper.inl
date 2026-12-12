@@ -577,8 +577,8 @@ void own_sea_note() {
     for (int i=0;i<3;++i) d.colour[i]=colour[i];
 }
 // Our own water's part of the hand-off: on where it is live and the game's deep sea was drawn in the last ten seconds
-// (its level: the zone's marked water level nearest that sheet, which lies a little under it: Valkurm's 4.10 over its
-// 3.9), in the game's colours of that time; its clock in seconds.
+// (its level: that sheet's, the game's own waterline: the zone's marked water level, 3.9 at Valkurm, lies over the sand
+// the shore's characters stand on), in the game's colours of that time; its clock in seconds.
 float sea_level_=0; uint64_t sea_level_frame_=UINT64_MAX; float sea_deep_said_=-1e30f;
 LARGE_INTEGER sea_clock_{};
 static uint32_t sea_pack(const float c[3]) {
@@ -589,11 +589,7 @@ static uint32_t sea_pack(const float c[3]) {
 void own_sea_slot(look::Slot &slot) {
     slot.sea=0; slot.sea_level=slot.sea_time=0; slot.sea_deep=slot.sea_near=slot.sea_fog=0;
     if (!own_sea_live() || !slot.sun_own) return;
-    if (sea_deep_.frame==r_.frame) {
-        float level=sea_deep_.height,best=1.f;
-        for (const float l:scenery_->registry.water_map.marked) if (std::fabs(l-sea_deep_.height)<best) best=std::fabs(l-sea_deep_.height),level=l;
-        sea_level_=level; sea_level_frame_=r_.frame;
-    }
+    if (sea_deep_.frame==r_.frame) sea_level_=sea_deep_.height,sea_level_frame_=r_.frame;   // (the game's own waterline)
     if (sea_level_frame_==UINT64_MAX || r_.frame-sea_level_frame_>600) return;
     LARGE_INTEGER now,rate; QueryPerformanceCounter(&now); QueryPerformanceFrequency(&rate);
     if (!sea_clock_.QuadPart) sea_clock_=now;

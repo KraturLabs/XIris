@@ -1053,9 +1053,9 @@ struct Look {
     float sea_w, sea_len, sea_thin, damp;
 };
 // Our own water over pixel `px` (truth_look's `s`, its depth, mark and lamp surface filled in): where the eye above the
-// water's level sees through it to what the pixel shows (our scenery the zone marks as under water, the wash's film on
-// the sand by the shore, what is not our scenery: a wader's legs, a fish) or to nothing (the open sea past the zone's
-// floor: the sky's pixel).
+// water's level sees through it to what the pixel shows (our scenery under the level, marked as water or not: the zone's
+// map leaves the open sea's floor unmarked; the wash's film on the sand by the shore; what is not our scenery: a wader's
+// legs, a fish) or to nothing (the open sea past the zone's floor: the sky's pixel).
 void sea_look(uint2 px, inout Look s) {
     const float3 eye = inverse_view[3].xyz, ray = point_at(int2(px), 1) - eye;   // (a unit of view distance along the pixel)
     const float h = sea_level();
@@ -1076,7 +1076,6 @@ void sea_look(uint2 px, inout Look s) {
     if (!(ray.y > 1e-6)) return;   // (looking up: no water)
     const float ws = (level - eye.y) / ray.y;
     if (!(wp > ws * (1 + 1e-5))) return;   // what the pixel shows stands over the water
-    if (scenery && coded && !(code > 0 && code < 0.998) && !(level < h)) return;   // (dry ground under the level: not the sea)
     s.ours_sea = true;
     s.sea_w = ws;
     s.sea_at = eye + ws * ray;
