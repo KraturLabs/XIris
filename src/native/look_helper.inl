@@ -513,7 +513,9 @@ bool lamp_halo_card(uintptr_t element) const {
 }
 // Our own water (own_sea, a trial: Valkurm Dunes alone, look_frame.inl): where it is drawn (path tracing, or ray tracing's
 // reflections), the game's sea is not. `sea_hidden_`: this effect draw is one of the game's sea pictures (effect_order_dispatch;
-// its draws are dropped in prepare): 1 one of them, 2 its deep sea (`ukro`, whose colour ours takes), 3 its near sea (`uma1`).
+// its draws are dropped in prepare): 1 one of them, 2 its deep sea (`ukro`, whose colour ours takes), 3 its near sea (`uma1`),
+// 4 its sea fill (`umf1`, `umf2`: laid over the deep sea at every hour, a third of a teal-green at Valkurm; at night it is
+// most of the game's bright green sea).
 // Told by the zone's own placed generator's folder, `umi` and a digit (Valkurm's three stretches of coast: its sheets,
 // waves, foam and spray); its fish and the splash round a wader's legs are not in it. Each generator's answer is kept for
 // the zone (sun_epoch_).
@@ -533,7 +535,7 @@ uint8_t own_sea_sheet(uintptr_t element) {
     uint32_t tags[8]{};
     constexpr auto tag=[](const char *t) { return uint32_t(uint8_t(t[0]))|uint32_t(uint8_t(t[1]))<<8|uint32_t(uint8_t(t[2]))<<16|uint32_t(uint8_t(t[3]))<<24; };
     if (LampRegistry::zone_lamp(g) && LampRegistry::tags_of(g,tags)>=2 && (tags[1]&0xFFFFFF)==(tag("umi0")&0xFFFFFF))
-        kind=tags[0]==tag("ukro") ? 2 : tags[0]==tag("uma1") ? 3 : 1;
+        kind=tags[0]==tag("ukro") ? 2 : tags[0]==tag("uma1") ? 3 : tags[0]==tag("umf1") || tags[0]==tag("umf2") ? 4 : 1;
     sea_kind_.emplace(g,kind);
     return kind;
 }
@@ -541,8 +543,8 @@ uint8_t own_sea_sheet(uintptr_t element) {
 // sea's colours (its texture's mean times its colour factor, as effect_draw_colour takes it), each from the draw nearest
 // the light meters' middle (where the player is) on the ground, and that deep sheet's height. Where a sheet lies (its
 // box on the ground and its height) is read from its corners once a zone: the zone's sea sheets stay where they are.
-struct SeaDrawn { uint64_t frame=UINT64_MAX; float colour[3]{},away=1e30f,height=0; };
-SeaDrawn sea_deep_,sea_near_;
+struct SeaDrawn { uint64_t frame=UINT64_MAX; float colour[3]{},amount=0,away=1e30f,height=0; };
+SeaDrawn sea_deep_,sea_near_,sea_fill_;
 struct SeaPlace { float box[4],height; };
 std::unordered_map<uintptr_t,SeaPlace> sea_place_;
 void own_sea_note() {
@@ -570,10 +572,10 @@ void own_sea_note() {
     }
     const SeaPlace &p=at->second;
     const float dx=(std::max)((std::max)(p.box[0]-light_centre_.x,light_centre_.x-p.box[2]),0.f),dz=(std::max)((std::max)(p.box[1]-light_centre_.z,light_centre_.z-p.box[3]),0.f);
-    SeaDrawn &d=sea_hidden_==2 ? sea_deep_ : sea_near_;
+    SeaDrawn &d=sea_hidden_==2 ? sea_deep_ : sea_hidden_==3 ? sea_near_ : sea_fill_;
     const float away=dx*dx+dz*dz;
     if (d.frame==r_.frame && !(away<d.away)) return;
-    d.frame=r_.frame; d.away=away; d.height=p.height;
+    d.frame=r_.frame; d.away=away; d.height=p.height; d.amount=amount;
     for (int i=0;i<3;++i) d.colour[i]=colour[i];
 }
 // Our own water's part of the hand-off: on where it is live and the game's deep sea was drawn in the last ten seconds
@@ -595,7 +597,14 @@ void own_sea_slot(look::Slot &slot) {
     if (!sea_clock_.QuadPart) sea_clock_=now;
     slot.sea=1; slot.sea_level=sea_level_;
     slot.sea_time=float(double((now.QuadPart-sea_clock_.QuadPart)%(rate.QuadPart*3600))/double(rate.QuadPart));   // (an hour round)
-    slot.sea_deep=sea_pack(sea_deep_.colour);
+    // (the deep sea's colour with the fill over it, as the game blends them: the fill's share its opacity against the deep
+    // sheet's, which is whole; a fill not drawn lately is left out)
+    float deep[3]={sea_deep_.colour[0],sea_deep_.colour[1],sea_deep_.colour[2]};
+    if (sea_fill_.frame!=UINT64_MAX && r_.frame-sea_fill_.frame<600 && sea_deep_.amount>0) {
+        const float f=std::clamp(sea_fill_.amount/sea_deep_.amount,0.f,1.f);
+        for (int i=0;i<3;++i) deep[i]+=(sea_fill_.colour[i]-deep[i])*f;
+    }
+    slot.sea_deep=sea_pack(deep);
     slot.sea_near=sea_near_.frame!=UINT64_MAX ? sea_pack(sea_near_.colour) : slot.sea_deep;
     const auto dial=[](float v) { return uint32_t(std::clamp(v,0.f,2.f)*100.f+.5f); };
     slot.sea_dials=dial(look_used_.own_sea_ripples)|dial(look_used_.own_sea_clarity)<<8|dial(look_used_.own_sea_foam)<<16;
