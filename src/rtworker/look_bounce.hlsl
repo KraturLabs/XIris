@@ -953,7 +953,7 @@ float3 water_seen(float3 at, float3 toward, inout uint rng, out float far, bool 
 // ---- Our own water (a trial: Slot::sea, Valkurm Dunes alone) ----------------------------------------------------------
 // A level sea at water_set.z where the game's own sea is no longer drawn, from the sand to the horizon, in path tracing
 // (truth_pixel) and ray tracing's mirrors alike: what lies under it seen through clear water that takes on the game's
-// own deep sea colour with depth (sea_through), ripples made of waves summed here (sea_normal: no picture of them), the
+// own deep sea colour with depth (sea_through), ripples from an FFT run each frame (sea_normal, waves_rows), the
 // sky, the land and the sun's or moon's glitter mirrored in them, and the wash running up the sand and back with foam at
 // its edge (sea_wash, sea_foam), the sand it reaches darker. Its values: look_role.cpp's spare places in the job.
 bool sea_on() { return before[1].w == 1; }
@@ -972,27 +972,92 @@ float sea_noise(float2 p) {   // smooth noise, 0 to 1
     const int2 c = int2(i);
     return lerp(lerp(sea_hash(c), sea_hash(c + int2(1, 0)), u.x), lerp(sea_hash(c + int2(0, 1)), sea_hash(c + int2(1, 1)), u.x), u.y);
 }
-// The ripples: kSeaWaves waves over the level surface, from 9 units long down to a fifth of a unit, each its own way within
-// 70 degrees of the wind's, at deep water's speed for its length (a gentle breeze: their slopes together 0.1, as a mean
-// square). A wave under two pixels long at the point (`footprint`: a pixel's length across the water there) is left out
-// of the slope and its slope taken as roughness instead, so far off the waves turn to a sheen and never shimmer.
-// `alpha`: the surface's roughness (GGX's), the water's own in, with the waves left out after.
-static const uint kSeaWaves = 24;
+// The ripples: a wind sea made by an FFT each frame (waves_rows, then waves_columns, before a pass that draws the water),
+// in kSeaPatches square patches of kSeaN by kSeaN points that repeat across the sea. Each patch holds the waves of one
+// band, 24 units long down to 6, 6 to 1.5, 1.5 to 0.375 and 0.375 to a tenth: each wave on the patch's grid in its band,
+// with an amount and start of its own (random, fixed), runs at deep water's speed for its length; their amounts are a
+// wind sea's (the same slope in each band, a gentle breeze's 0.1 in all, as a mean square at the Ripples dial's 100 %),
+// most of them with the wind, few across it, none against it. The patches' sizes are no multiples of one another, so their
+// repeats never line up. What the FFT makes is the surface's slope along x and z at each point (sea_waves).
+static const uint kSeaN = 128, kSeaBits = 7, kSeaPatches = 4;
+static const float kSeaPatch[kSeaPatches] = {192.0, 47.0, 11.65, 2.96};   // (each about eight of its band's longest waves)
+static const float kSeaLongest[kSeaPatches] = {24.0, 6.0, 1.5, 0.375};    // (its band: down to a quarter of this)
+static const float kSeaSlope = 0.01;    // the mean-square slope of all the waves, at the dial's 100 %
+static const float kSeaWind = 0.6;      // the wind's way, as an angle from +x toward +z
+static const float kSeaRepeat = 256;    // seconds: each wave's speed is rounded so the whole sea repeats after this
+RWStructuredBuffer<float2> sea_waves : register(u4);   // by patch, z point and x point: the slope along x and along z
+RWStructuredBuffer<float2> sea_work : register(u5);    // the rows' pass's result, the same way
+groupshared float2 sea_line[2][kSeaN];
+float2 sea_mul(float2 a, float2 b) { return float2(a.x * b.x - a.y * b.y, a.x * b.y + a.y * b.x); }   // (complex numbers)
+int sea_index(uint m) { return m < kSeaN / 2 ? int(m) : int(m) - int(kSeaN); }   // a grid place's wave number, -64 to 63
+// A wave's amount and start (complex), wave number `n` in patch `c`: fixed, from its own random numbers.
+float2 sea_amplitude(uint c, int2 n) {
+    const float r = length(float2(n)), len = kSeaPatch[c] / max(r, 1e-6);
+    if (!(len < kSeaLongest[c] && len >= 0.25 * kSeaLongest[c]))
+        return 0;
+    float spread = max(1 + dot(float2(n) / r, float2(cos(kSeaWind), sin(kSeaWind))), 0);   // (never below 0: pow's NaN)
+    spread *= spread, spread *= spread / (35 * 3.14159265 / 4);
+    const float slope2 = kSeaSlope / log(kSeaLongest[0] / (0.25 * kSeaLongest[kSeaPatches - 1])) * spread / (r * r);
+    const float k = 6.2831853 / len, size = sqrt(slope2) / k;   // (so its mean-square slope, k^2 |a|^2 / 2, is slope2)
+    const uint seed = hash(c * 0x9E3779B9u ^ hash(uint(n.x + 1024) | (uint(n.y + 1024) << 16)));
+    const float u = (float(hash(seed)) + 0.5) / 4294967296.0, v = float(hash(seed ^ 0x68E31DA4u)) / 4294967296.0;
+    return size * sqrt(-2 * log(u)) * float2(cos(6.2831853 * v), sin(6.2831853 * v));   // (Box and Muller's: normal)
+}
+// The slopes' spectrum at grid place `m` of patch `c` at this frame's time: x's slope as the real part, z's as the imaginary.
+float2 sea_spectrum(uint c, uint2 m) {
+    const int2 n = int2(sea_index(m.x), sea_index(m.y));
+    const float2 k = 6.2831853 / kSeaPatch[c] * float2(n);
+    const float w = 6.2831853 / kSeaRepeat * round(sqrt(9.8 * length(k)) * kSeaRepeat / 6.2831853);
+    const float t = fmod(sea_clock(), kSeaRepeat) * w;
+    const float2 a = sea_amplitude(c, n), b = sea_amplitude(c, -n);
+    const float2 h = 0.5 * (sea_mul(a, float2(cos(t), -sin(t))) + sea_mul(float2(b.x, -b.y), float2(cos(t), sin(t))));
+    return sea_dials().x * sea_mul(h, float2(-k.y, k.x));   // (i kx h + i (i kz h))
+}
+// The inverse discrete Fourier transform of sea_line[0], set in bit-reversed order by each of kSeaN threads: entry `i`.
+float2 sea_fft(uint i) {
+    uint from = 0;
+    [unroll] for (uint span = 1; span < kSeaN; span <<= 1) {
+        GroupMemoryBarrierWithGroupSync();
+        const uint pos = i & (2 * span - 1), p = pos & (span - 1), base = i - pos;
+        const float2 a = sea_line[from][base + p];
+        const float2 b = sea_mul(float2(cos(3.14159265 * p / span), sin(3.14159265 * p / span)), sea_line[from][base + p + span]);
+        sea_line[1 - from][i] = pos < span ? a + b : a - b;
+        from = 1 - from;
+    }
+    GroupMemoryBarrierWithGroupSync();
+    return sea_line[from][i];
+}
+[numthreads(128, 1, 1)]   // (kSeaN)
+void waves_rows(uint3 group : SV_GroupID, uint i : SV_GroupIndex) {   // a group per patch and z wave number
+    sea_line[0][reversebits(i) >> (32 - kSeaBits)] = sea_spectrum(group.y, uint2(i, group.x));
+    sea_work[(group.y * kSeaN + group.x) * kSeaN + i] = sea_fft(i);
+}
+[numthreads(128, 1, 1)]   // (kSeaN)
+void waves_columns(uint3 group : SV_GroupID, uint i : SV_GroupIndex) {   // a group per patch and x point
+    sea_line[0][reversebits(i) >> (32 - kSeaBits)] = sea_work[(group.y * kSeaN + i) * kSeaN + group.x];
+    sea_waves[(group.y * kSeaN + i) * kSeaN + group.x] = sea_fft(i);
+}
+// The surface's normal at `xz`: the patches' slopes there, read between their points. A patch whose shortest wave is under
+// two pixels long at the point (`footprint`: a pixel's length across the water there) is left out of the slope and its
+// slope taken as roughness instead, so far off the waves turn to a sheen and never shimmer. `alpha`: the surface's
+// roughness (GGX's), the water's own in, with the waves left out after.
 float3 sea_normal(float2 xz, float footprint, inout float alpha) {
-    const float t = sea_clock();
-    const float each = 0.1 * sqrt(2.0 / kSeaWaves) * sea_dials().x;   // (a wave's steepest slope)
     float2 slope = 0;
     float lost = 0;
-    [loop] for (uint i = 0; i < kSeaWaves; ++i) {
-        const float len = 9 * pow(0.2 / 9, i / float(kSeaWaves - 1));
-        const float k = 6.2831853 / len;
-        const float r = float(hash(i * 0x9E3779B9u + 17u)) / 4294967296.0, q = float(hash(i * 0x85EBCA6Bu + 5u)) / 4294967296.0;
-        const float a = 0.6 + (r - 0.5) * 2.44;
-        const float2 way = float2(cos(a), sin(a));
-        const float s = each * lerp(0.7, 1.0, q);
-        const float seen = saturate(len / (2 * footprint) - 1);   // (two pixels a wave: whole; one: none)
-        slope += seen * s * way * cos(k * dot(way, xz) - sqrt(9.8 * k) * t + q * 6.2831853);
-        lost += (1 - seen) * 0.5 * s * s;
+    const float each = kSeaSlope / kSeaPatches * sea_dials().x * sea_dials().x;   // (a patch's mean-square slope)
+    [unroll] for (uint c = 0; c < kSeaPatches; ++c) {
+        const float seen = saturate(0.25 * kSeaLongest[c] / (2 * footprint) - 1);   // (two pixels a wave: whole; one: none)
+        if (seen > 0) {
+            const float2 p = xz * (kSeaN / kSeaPatch[c]), f = p - floor(p);
+            const int2 i = int2(floor(p));
+            float2 s[4];
+            [unroll] for (uint q = 0; q < 4; ++q) {
+                const uint2 at = uint2(i + int2(q & 1, q >> 1)) & (kSeaN - 1);
+                s[q] = sea_waves[(c * kSeaN + at.y) * kSeaN + at.x];
+            }
+            slope += seen * lerp(lerp(s[0], s[1], f.x), lerp(s[2], s[3], f.x), f.y);
+        }
+        lost += (1 - seen) * each;
     }
     alpha = sqrt(alpha * alpha + 2 * lost);
     return normalize(float3(slope.x, -1, slope.y));   // (+y is down: the normal up)
