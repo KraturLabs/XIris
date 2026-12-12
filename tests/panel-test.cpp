@@ -430,6 +430,8 @@ int main() {
         }
         CHECK(has("experimental", v, "water") && !has("surfaces", v, "water") && command("water", "1") == "water on" &&
               command("water", "0") == "water off" && remembered("water"));
+        CHECK(has("experimental", v, "own_sea") && command("own_sea", "1") == "own sea on" && command("own_sea", "0") == "own sea off" &&
+              remembered("own_sea"));
         CHECK(has("light", v, "bounce_lamp_strength") && find(rows("light", v), "bounce_lamp_strength").indent == 0);
         // Effect Lighting: its switch and the button to its window on the Light tab; each group's strength, whose effects
         // light, its range and most lights in the window, greyed with the switch off.

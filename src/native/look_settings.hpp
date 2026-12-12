@@ -165,6 +165,11 @@ struct LookOptions {
     // all such water, the sea the game draws as a moving sheet included. Off: the water mirror on the game's water
     // planes only, as before.
     uint32_t water = 0;
+    // Our own water, a trial (with our own light, under ray tracing or path tracing; Valkurm Dunes alone for now): the
+    // game's sea there is not drawn, and ours lies in its place, a level surface from the sand to the horizon in the
+    // colours the game gives its sea for the hour (look_bounce.hlsl's `sea`). It brings Water (Trial)'s map of the
+    // zone's water with it. Off, and in every other zone: as before.
+    uint32_t own_sea = 0;
     // With lamps as our own lights: a lantern's glass (its own surface, SceneRegistry::lamp_glass) takes its lamp's light
     // evenly whichever way it faces, as lit by the flame inside it (the game lit it from outside, its light hung below).
     // The hood or housing beside it keeps ordinary light.
@@ -557,6 +562,7 @@ inline constexpr LookSetting kLookSettings[] = {
     look_switch("sun_maps", "sun maps", "native.rt_sun_maps", &LookOptions::sun_maps).own(),   // (a new try of the helper)
     look_switch("lamps_flames", "lamps flames", "native.rt_lamps_flames", &LookOptions::lamps_flames),
     look_switch("water", "water", "native.rt_water", &LookOptions::water),
+    look_switch("own_sea", "own sea", "native.rt_own_sea", &LookOptions::own_sea),
     look_switch("dlss5", "dlss5", "native.dlss5", &LookOptions::dlss5).own(),   // (a new try of the helper)
     // DLSS 5's own four dials: above its top a value comes in as the top, typed or in the ini (kDlss5Dials).
     look_number("dlss5_amount", "dlss5 amount", nullptr, &LookOptions::dlss5_amount, 0, look_dlss5_top).own(),

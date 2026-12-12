@@ -846,6 +846,16 @@ int main() {
                 LookOptions before = w; CHECK(!look_apply_command(w, bad) && w == before);
             }
         }
+        // Our own water, a trial: off at first and from XIris's start; its command, saved value and description.
+        CHECK(LookOptions{}.own_sea == 0 && look_start().own_sea == 0 && look_values(LookOptions{}).find("\nown_sea=0\n") != npos);
+        {
+            LookOptions w = s;
+            CHECK(look_apply_command(w, "sun on") && look_apply_command(w, "sun own on") && look_apply_command(w, "own sea on") &&
+                  w.own_sea == 1 && look_values(w).find("\nown_sea=1\n") != npos &&
+                  look_describe(w).find("our own water in place of the game's sea (a trial)") != npos);
+            LookOptions other = w;
+            CHECK(look_apply_command(other, "own sea off") && other.own_sea == 0 && !(other == w));
+        }
         {
             LookOptions lg = s;
             CHECK(look_apply_command(lg, "sun on") && look_apply_command(lg, "sun own on") && look_apply_command(lg, "lamps on"));

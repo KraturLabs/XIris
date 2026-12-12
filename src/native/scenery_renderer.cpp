@@ -1089,7 +1089,7 @@ bool SceneryRenderer::render(const SceneRegistry &scene,const SceneryTarget &tar
             for(unsigned i=0;i<fog_count_ && !fog_index;++i) if(fog_table_[i]==rgb) fog_index=i+1;
             if(!fog_index && fog_count_<3) { fog_table_[fog_count_]=rgb; fog_index=++fog_count_; }
         }
-        c.fog_color=unpack_color(environment.fog_color); fog_end_=environment.fog_end; fog_seen_ok_=fog_enabled_; c.fog_params={environment.fog_start,environment.fog_end,fog_enabled_?1.f:0.f,o.normalize_normals?1.f:0.f};
+        c.fog_color=unpack_color(environment.fog_color); fog_start_=environment.fog_start; fog_end_=environment.fog_end; fog_seen_ok_=fog_enabled_; c.fog_params={environment.fog_start,environment.fog_end,fog_enabled_?1.f:0.f,o.normalize_normals?1.f:0.f};
         const bool eye=target.view_id==1 || target.view_id==2 || independent_view_;
         const auto &lights=eye?o.eye_local_lights:o.local_lights;
         // (The game's own light off, or made ours: none of its lights. And lamps and torches as our own lights: none of

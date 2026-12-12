@@ -506,6 +506,7 @@ std::string look_describe(const LookOptions &o) {
         s += o.sun_rock == RockFlat ? ", our own sun and moon light (each face by its own facing)"
                                     : ", our own sun and moon light (the game's rounded light, gone where a face turns from it)";
         if (o.water) s += ", the game's water kept under its level and mirrored wherever it lies (a trial)";
+        if (o.own_sea) s += ", our own water in place of the game's sea (a trial)";
         char text[200];
         if (o.sun_soft) {
             snprintf(text, sizeof text, ", soft shadow edges (the light %.2f degrees wide)", o.sun_size);

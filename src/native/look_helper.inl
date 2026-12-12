@@ -511,6 +511,104 @@ bool lamp_halo_card(uintptr_t element) const {
     const auto &flames=scenery_->registry.lamps->flames();
     return f>=0 && size_t(f)<flames.size() && size_t(f)<flame_by_.size() && !flames[size_t(f)].sheet && (flame_by_[size_t(f)]&4);
 }
+// Our own water (own_sea, a trial: Valkurm Dunes alone, look_frame.inl): where it is drawn (path tracing, or ray tracing's
+// reflections), the game's sea is not. `sea_hidden_`: this effect draw is one of the game's sea pictures (effect_order_dispatch;
+// its draws are dropped in prepare): 1 one of them, 2 its deep sea (`ukro`, whose colour ours takes), 3 its near sea (`uma1`).
+// Told by the zone's own placed generator's folder, `umi` and a digit (Valkurm's three stretches of coast: its sheets,
+// waves, foam and spray); its fish and the splash round a wader's legs are not in it. Each generator's answer is kept for
+// the zone (sun_epoch_).
+uint8_t sea_hidden_=0;
+uintptr_t sea_generator_=0;   // ... its generator
+std::unordered_map<uintptr_t,uint8_t> sea_kind_; uint64_t sea_kind_epoch_=UINT64_MAX;
+bool own_sea_live() const { return look_used_.own_sea && scenery_ && (look_traced_wanted() || look_rt_mirrors()); }
+uint8_t own_sea_sheet(uintptr_t element) {
+    if (!own_sea_live()) return 0;
+    const uintptr_t g=effect_generator(element);
+    if (!g) return 0;
+    sea_generator_=g;
+    if (sea_kind_epoch_!=sun_epoch_) { sea_kind_.clear(); sea_place_.clear(); sea_kind_epoch_=sun_epoch_; }
+    const auto found=sea_kind_.find(g);
+    if (found!=sea_kind_.end()) return found->second;
+    uint8_t kind=0;
+    uint32_t tags[8]{};
+    constexpr auto tag=[](const char *t) { return uint32_t(uint8_t(t[0]))|uint32_t(uint8_t(t[1]))<<8|uint32_t(uint8_t(t[2]))<<16|uint32_t(uint8_t(t[3]))<<24; };
+    if (LampRegistry::zone_lamp(g) && LampRegistry::tags_of(g,tags)>=2 && (tags[1]&0xFFFFFF)==(tag("umi0")&0xFFFFFF))
+        kind=tags[0]==tag("ukro") ? 2 : tags[0]==tag("uma1") ? 3 : 1;
+    sea_kind_.emplace(g,kind);
+    return kind;
+}
+// The game's sea as it would have drawn it this frame (own_sea_note, from its dropped draws): its deep sea's and near
+// sea's colours (its texture's mean times its colour factor, as effect_draw_colour takes it), each from the draw nearest
+// the light meters' middle (where the player is) on the ground, and that deep sheet's height. Where a sheet lies (its
+// box on the ground and its height) is read from its corners once a zone: the zone's sea sheets stay where they are.
+struct SeaDrawn { uint64_t frame=UINT64_MAX; float colour[3]{},away=1e30f,height=0; };
+SeaDrawn sea_deep_,sea_near_;
+struct SeaPlace { float box[4],height; };
+std::unordered_map<uintptr_t,SeaPlace> sea_place_;
+void own_sea_note() {
+    if (sea_hidden_<2 || glow_view_frame_!=r_.frame) return;
+    float colour[3],amount,corner_alpha;
+    if (!effect_draw_colour(colour,amount,corner_alpha)) return;
+    auto at=sea_place_.find(sea_generator_);
+    if (at==sea_place_.end()) {
+        if (!effect_light_vertices_ || effect_light_vertex_count_<3 || (vs_&0x80000000) || (vs_&D3DFVF_POSITION_MASK)==D3DFVF_XYZRHW ||
+            effect_light_stride_<12) return;
+        using namespace DirectX;
+        XMVECTOR det;
+        const XMMATRIX to=XMLoadFloat4x4(reinterpret_cast<const XMFLOAT4X4 *>(&xf_[10]))*XMLoadFloat4x4(reinterpret_cast<const XMFLOAT4X4 *>(&xf_[0]))*
+            XMMatrixInverse(&det,XMLoadFloat4x4(reinterpret_cast<const XMFLOAT4X4 *>(&glow_view_)));
+        SeaPlace p{{1e30f,1e30f,-1e30f,-1e30f},0}; UINT n=0;
+        for (UINT v=0,step=(effect_light_vertex_count_+255)/256;v<effect_light_vertex_count_;v+=step,++n) {
+            XMFLOAT3 c; effect_light_corner(v,0,&c,12);
+            XMFLOAT3 w; XMStoreFloat3(&w,XMVector3TransformCoord(XMLoadFloat3(&c),to));
+            if (!(std::isfinite(w.x) && std::isfinite(w.y) && std::isfinite(w.z))) return;
+            p.box[0]=(std::min)(p.box[0],w.x); p.box[1]=(std::min)(p.box[1],w.z); p.box[2]=(std::max)(p.box[2],w.x); p.box[3]=(std::max)(p.box[3],w.z);
+            p.height+=w.y;
+        }
+        p.height/=float(n);
+        at=sea_place_.emplace(sea_generator_,p).first;
+    }
+    const SeaPlace &p=at->second;
+    const float dx=(std::max)((std::max)(p.box[0]-light_centre_.x,light_centre_.x-p.box[2]),0.f),dz=(std::max)((std::max)(p.box[1]-light_centre_.z,light_centre_.z-p.box[3]),0.f);
+    SeaDrawn &d=sea_hidden_==2 ? sea_deep_ : sea_near_;
+    const float away=dx*dx+dz*dz;
+    if (d.frame==r_.frame && !(away<d.away)) return;
+    d.frame=r_.frame; d.away=away; d.height=p.height;
+    for (int i=0;i<3;++i) d.colour[i]=colour[i];
+}
+// Our own water's part of the hand-off: on where it is live and the game's deep sea was drawn in the last ten seconds
+// (its level: the zone's marked water level nearest that sheet, which lies a little under it: Valkurm's 4.10 over its
+// 3.9), in the game's colours of that time; its clock in seconds.
+float sea_level_=0; uint64_t sea_level_frame_=UINT64_MAX; float sea_deep_said_=-1e30f;
+LARGE_INTEGER sea_clock_{};
+static uint32_t sea_pack(const float c[3]) {
+    uint32_t v=0;
+    for (int i=0;i<3;++i) v=v<<8|uint32_t(std::clamp(5.f*c[i],0.f,1.f)*255.f+.5f);
+    return v;
+}
+void own_sea_slot(look::Slot &slot) {
+    slot.sea=0; slot.sea_level=slot.sea_time=0; slot.sea_deep=slot.sea_near=slot.sea_fog=0;
+    if (!own_sea_live() || !slot.sun_own) return;
+    if (sea_deep_.frame==r_.frame) {
+        float level=sea_deep_.height,best=1.f;
+        for (const float l:scenery_->registry.water_map.marked) if (std::fabs(l-sea_deep_.height)<best) best=std::fabs(l-sea_deep_.height),level=l;
+        sea_level_=level; sea_level_frame_=r_.frame;
+    }
+    if (sea_level_frame_==UINT64_MAX || r_.frame-sea_level_frame_>600) return;
+    LARGE_INTEGER now,rate; QueryPerformanceCounter(&now); QueryPerformanceFrequency(&rate);
+    if (!sea_clock_.QuadPart) sea_clock_=now;
+    slot.sea=1; slot.sea_level=sea_level_;
+    slot.sea_time=float(double((now.QuadPart-sea_clock_.QuadPart)%(rate.QuadPart*3600))/double(rate.QuadPart));   // (an hour round)
+    slot.sea_deep=sea_pack(sea_deep_.colour);
+    slot.sea_near=sea_near_.frame!=UINT64_MAX ? sea_pack(sea_near_.colour) : slot.sea_deep;
+    if (float start=0,end=0; scenery_->color.fog_range(start,end) && end>start)
+        slot.sea_fog=uint32_t(std::clamp(start*8.f,0.f,65535.f))|uint32_t(std::clamp(end*8.f,1.f,65535.f))<<16;   // (eighths of a unit)
+    if (std::fabs(sea_level_-sea_deep_said_)>0.01f) {
+        sea_deep_said_=sea_level_;
+        log("native: own sea: at %.2f from frame %llu (the game's deep sea at %.2f, its colour %06x; near %06x; fog %08x)",sea_level_,
+            static_cast<unsigned long long>(r_.frame),sea_deep_.height,slot.sea_deep,slot.sea_near,slot.sea_fog);
+    }
+}
 uint32_t lamp_pairing_version_=UINT32_MAX;
 uint64_t lamp_pairing_frame_=0,lamp_restarts_=0,lamp_keys_restarts_=0;
 uint32_t lamps_in_list_last_=0,lamps_moved_last_=0,lamps_added_last_=0;
@@ -2348,6 +2446,7 @@ void helper_slot_fill(look::Slot &slot,UINT w,UINT h,const float (&jitter)[2],bo
                      water_said_,r_.frame,water[0].height,water[0].box[0],water[0].box[1],water[0].box[2],water[0].box[3],light_centre_.x,light_centre_.y,light_centre_.z);
         }
     }
+    own_sea_slot(slot);
     if ((slot.shaft_strength>0)!=shafts_said_) {
         shafts_said_=!shafts_said_;
         log("native: light shafts: %s from frame %llu (the light %.2f %.2f %.2f)",shafts_said_ ? "on" : "off",
@@ -2413,7 +2512,7 @@ bool look_traced_wanted() const { return (look_used_.traced || look_used_.view==
 // above 0, our own light by rays, and what a mirror needs there: the light probes (bounce light), which light what it
 // sees, and the lamp surface (lamps as our own lights), which tells it each pixel's surface and fog.
 static bool look_rt_mirrors_in(const LookOptions &o) {
-    return !o.traced && o.sun && o.sun_own && !o.sun_maps && o.sun_bounce && o.lamps_own && (o.traced_water>0.f || o.traced_shine>0.f);
+    return !o.traced && o.sun && o.sun_own && !o.sun_maps && o.sun_bounce && o.lamps_own && (o.traced_water>0.f || o.traced_shine>0.f || o.own_sea);
 }
 bool look_rt_mirrors() const { return look_rt_mirrors_in(look_used_); }
 ID3D12Resource *effects_before_texture() const { return helper_tex_.before ? helper_tex_.before.Get() : helper_tex_.colour.Get(); }

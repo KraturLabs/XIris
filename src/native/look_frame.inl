@@ -453,6 +453,9 @@ void look_frame_end() {
     // Hall of the Gods (zone 251): the game marks its hall as water 1.6 units over the floor and draws none there (a sheet
     // nobody sees at that height): Water (Trial) put a mirror over the floor. Its marked water is left out.
     if (chosen.water && environment_.zone_kind().zone==251) chosen.water=0;
+    // Our own water (a trial): Valkurm Dunes (zone 103) alone, where it reads the zone's water as Water (Trial) does.
+    if (chosen.own_sea && environment_.zone_kind().zone==103) chosen.water=1;
+    else chosen.own_sea=0;
     LookOptions want=look_effective(chosen);
     // Spacewarp in the headset: the eyes' depth and motion are made in the helper's step (eyes_cut_look), so it keeps the
     // helper on (a plain copy where nothing else asks for it), with or without DLSS.

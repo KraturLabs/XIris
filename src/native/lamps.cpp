@@ -659,6 +659,11 @@ bool LampRegistry::zone_lamp(uintptr_t generator) {
     }
     return m.lamp>0;
 }
+unsigned LampRegistry::tags_of(uintptr_t generator,uint32_t tags[8]) {
+    auto *self=active_; uintptr_t root=0;
+    Reader &readable=frame_reader(self && self->renderer_ ? self->renderer_->frame : 0);
+    __try { return chain(readable,generator,tags,root); } __except(EXCEPTION_EXECUTE_HANDLER) { return 0; }
+}
 void __fastcall LampRegistry::retire(uintptr_t object,void *) {
     if(active_) { active_->sources_.erase(object);++active_->retirements_; }
     g_frame_reader_frame=~0ull;   // (memory the game frees is not taken as readable afterwards)

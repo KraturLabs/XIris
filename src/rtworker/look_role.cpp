@@ -2717,6 +2717,13 @@ bool Helper::bounce_pass(ID3D12GraphicsCommandList2 *list, const Slot &slot, uns
         std::memcpy(j.water_height, slot.water_height, sizeof j.water_height);
         j.water_set[0] = float(count), j.water_set[1] = slot.water < 1.f ? slot.water : 1.f;
     }
+    // Our own water (Slot::sea, look_bounce.hlsl's `sea`), in the block's spare places: its level and clock (water_set.z,
+    // .w), the game's deep and near sea colours (traced_more.x, cave.w, as bits), the fog's range (the first grid's
+    // before.w) and whether it is on (the second's: 1).
+    j.water_set[2] = slot.sea ? slot.sea_level : 0.f, j.water_set[3] = slot.sea ? slot.sea_time : 0.f;
+    std::memcpy(&j.traced_more[0], &slot.sea_deep, 4), std::memcpy(&j.cave[3], &slot.sea_near, 4);
+    std::memcpy(&j.before[0][3], &slot.sea_fog, 4);
+    j.before[1][3] = slot.sea ? 1 : 0, j.before[2][3] = 0;
     {   // (the true picture: no check view, characters as every surface)
         const float one = 1.f;
         std::memcpy(&j.traced[2], &one, sizeof one);
@@ -3117,7 +3124,7 @@ bool Helper::clean_pass(ID3D12GraphicsCommandList2 *list, Opened &g, const Slot 
     j.step[1] = fresh;
     ++g.clean_frames;
     // (as the job's constants switch them on: surface shine's dial, or water's mirror where the frame has water)
-    const bool mirrors = slot.traced_set[TracedShine] > 0.f ||
+    const bool mirrors = slot.traced_set[TracedShine] > 0.f || slot.sea ||
                          (slot.water > 0.f && (slot.water_count || (slot.traced_flags & TracedWaterDepth)));
     const uint32_t mirror_fresh = fresh || !g.clean_mirror ? 1u : 0u;
     g.clean_mirror = mirrors;
@@ -4164,7 +4171,7 @@ void Helper::view_job(ID3D12GraphicsCommandList2 *list, Opened &g, const Slot *s
     if (!traced && slot && slot->sun && g.desc.sun) {
         // Ray tracing's reflections (Slot::water and surface shine: look_helper.inl sends them where they are wanted) over the sun pass's
         // picture, under the air, which traced_air then lays on as path tracing's.
-        const char *why = !(slot->water > 0.f || slot->traced_set[TracedShine] > 0.f) ? "off" : slot->sun_maps ? "not under shadow maps" : slot->sun_view || slot->bounce_view ?
+        const char *why = !(slot->water > 0.f || slot->traced_set[TracedShine] > 0.f || slot->sea) ? "off" : slot->sun_maps ? "not under shadow maps" : slot->sun_view || slot->bounce_view ?
                           "not in a check view" : !bounce_done ? "waiting: the light meters did not run" : !g.soft_heap ? "waiting: no table for the air" : "on";
         if (strcmp(why, mirror_why_) && (mirror_why_ = why, log()))
             fprintf(log_, "mirrors: %s (hand-off %llu)\n", why, static_cast<unsigned long long>(slot->n)), fflush(log_);
