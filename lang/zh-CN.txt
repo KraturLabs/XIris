@@ -271,7 +271,7 @@ All Lamps in View=视野内全部灯具发光
 Every lamp whose light comes within 300 units of you is lit (up to 512), so a lamp far down a street already shines. Off: only the nearest 32.=点亮 300 单位内所有灯具（最多 512 盏），让长街尽头的路灯也能照亮远处。关闭则仅计算最近的 32 盏。
 Flame-First Lamps (Trial)=以火焰为准的灯光（试验）
 Water (Trial)=水面（试验）
-Not finished. Wherever the game marks water (where characters wade and splash), the water the game paints on the ground under it stays at any Baked Shading, and with Path Tracing, Water Reflections lie on all of it, the open sea included, with the sky as the game draws it. Off: water as before.=尚未完成。凡游戏标为水域之处（角色涉水溅起水花的地方），游戏画在水下地面上的水色在任何烘焙阴影设置下都会保留；路径追踪下水面实时反射覆盖全部水域（包括外海），并映出游戏所画的天空。关闭：水面与以前相同。
+Not finished. Wherever the game marks water (where characters wade and splash), the water the game paints on the ground under it stays at any Baked Shading, and with Ray Tracing or Path Tracing, Water Reflections lie on all of it, the open sea included, with the sky as the game draws it. Off: water as before.=尚未完成。凡游戏标为水域之处（角色涉水溅起水花的地方），游戏画在水下地面上的水色在任何烘焙阴影设置下都会保留；光线追踪或路径追踪下水面实时反射覆盖全部水域（包括外海），并映出游戏所画的天空。关闭：水面与以前相同。
 Not finished. Every fire, torch, candle and lamp gives light at its flame, where the game draws it, in the colour the game gives its kind, coming on and going off with the game's own lamps. A lamp the game lights keeps that light; a very strong one is held to the size of its painted glow. Needs Ray-Traced Lamps (Light tab). Off: lamp light as before.=尚未完成。每一处火焰、火把、蜡烛和灯都从游戏绘制火焰的位置发光，使用游戏为其种类设定的颜色，并随游戏自身的灯一起亮灭。游戏本身照亮的灯保留其光；非常强的灯会按其绘制的光晕大小加以限制。需要光线追踪灯光（光照标签页）。关闭：沿用原来的灯光。
 Trials of new features, off at first. They may change or go away.=新功能的试验，默认关闭。可能会更改或移除。
 DLSS 5 (Trial)=DLSS 5（试验）
@@ -416,7 +416,7 @@ How blurred reflections are: 5% a mirror, 100% matte.=控制反射清晰度：5%
 Reflections by Surface=按材质区分反射
 Each surface reflects by its material: stone, metal, ice and ceramic the most (metal in its own color), wood and snow less, leaves a soft sheen, sand, soil, cloth and paper hardly; surfaces without a known material not at all. Floors take the full strength, walls a quarter. Off: every surface alike.=按材质反射：石、金属、冰、陶瓷最强（金属以自身颜色反射），木材和雪稍弱，树叶有柔和光泽，沙、土、布、纸几乎不反射；材质未知的表面不反射。地面全强度，墙面 1/4。关闭则所有表面一视同仁。
 Water Reflections=水面实时反射
-Water reflects the sky, the shore and buildings, more the flatter you look across it. Not on all water yet: Water (Trial), on the Experimental tab, reaches more of it.=水面反射天空、岸边与建筑，掠射角度下更明显。尚未覆盖所有水面：实验功能标签页的“水面（试验）”可覆盖更多水域。
+Water reflects the sky, the shore and buildings, more the flatter you look across it. Not on all water yet: Water (Trial), on the Experimental tab, reaches more of it. With Ray Tracing it needs Global Illumination and Ray-Traced Lamps (Light tab).=水面反射天空、岸边与建筑，掠射角度下更明显。尚未覆盖所有水面：实验功能标签页的“水面（试验）”可覆盖更多水域。光线追踪下需要全局光照 (GI) 和光追灯具（光线标签页）。
 Detailed Characters in Reflections=反射中显示精细角色
 Reflections show characters with their own textures and gear, and lantern flares and spell glows. Off: a character as a figure in one color.=在反射中完整显示角色贴图、装备、灯焰与魔法光效。关闭则仅显示纯色剪影。
 
