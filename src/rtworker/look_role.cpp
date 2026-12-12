@@ -2982,7 +2982,6 @@ bool Helper::mirror_pass(ID3D12GraphicsCommandList2 *list, Opened &g, const Slot
     j.view[1] = 0;
     j.view[2] = uint32_t(slot.n);          // this frame's random numbers
     j.view[3] = job_bodies_ ? 1u : 0u;     // characters in its rays
-    j.truth[0] = slot.fog_colour;
     j.truth[2] = slot.lamp_marked != 0;    // characters and cut-outs wrote the lamp surface
     j.truth[3] = (j.truth[3] & 0xFFFFFFFCu) | (g.before && (slot.traced_flags & TracedBefore) ? 1u : 0u) |
                  (slot.traced_flags & TracedScreen ? 2u : 0u);
