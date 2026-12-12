@@ -200,7 +200,7 @@ bool effect_light_upload_=false;   // the corners lie in upload memory (a dynami
 mutable std::vector<uint8_t> effect_light_copy_;   // ... copied out at the draw's first read (effect_light_corner)
 mutable bool effect_light_copied_=false;
 void effect_light_corners(const void *data,UINT stride,UINT count,bool upload=false) {
-    effect_light_vertices_=effect_light_kind_ || effect_crystal_>=0 || effect_flame_>=0 || effect_sea_ ? static_cast<const uint8_t *>(data) : nullptr; effect_light_stride_=stride; effect_light_vertex_count_=count;
+    effect_light_vertices_=effect_light_kind_ || effect_crystal_>=0 || effect_flame_>=0 || effect_sea_ || sea_hidden_>=2 ? static_cast<const uint8_t *>(data) : nullptr; effect_light_stride_=stride; effect_light_vertex_count_=count;
     effect_light_upload_=upload; effect_light_copied_=false;
 }
 // `size` bytes of corner v, `at` bytes in. In upload memory, the draw's first read copies all its corners out in whole
@@ -220,7 +220,7 @@ void effect_light_corner(UINT v,UINT at,void *out,UINT size) const {
 // end, as the game's count for an indexed draw can, still lights by the corners there.)
 void effect_light_corners_stream(UINT first,UINT count) {
     effect_light_vertices_=nullptr;
-    if((!effect_light_kind_ && effect_crystal_<0 && effect_flame_<0 && !effect_sea_) || !streams_[0].vb || !streams_[0].stride) return;
+    if((!effect_light_kind_ && effect_crystal_<0 && effect_flame_<0 && !effect_sea_ && sea_hidden_<2) || !streams_[0].vb || !streams_[0].stride) return;
     const auto &b=streams_[0].vb->buf;
     const uint8_t *bytes=b.dynamic ? b.slice.cpu : (b.shadow.empty() ? nullptr : b.shadow.data());
     const UINT64 from=UINT64(first)*streams_[0].stride;

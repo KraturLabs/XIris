@@ -61,6 +61,8 @@ static void __cdecl effect_order_dispatch(uintptr_t element) {
     const uintptr_t prior_sea=self.effect_sea_enter(element);   // (the sea the game draws past the water it marks)
     const bool prior_halo=self.lamp_halo_hidden_;
     self.lamp_halo_hidden_=self.lamp_halo_card(element);   // (a lamp's glow card, lamp_halos off: its draws are dropped in prepare)
+    const uint8_t prior_sea_hidden=self.sea_hidden_;
+    self.sea_hidden_=self.own_sea_sheet(element);   // (the game's sea, our own water in its place: its draws are dropped in prepare)
     const auto *prior_copies=self.flame_copies_now_;   // (a lit lantern's flame: its draws drawn again in the lantern's dark copies)
     self.flame_copies_now_=self.flame_copies_.empty() ? nullptr : self.flame_copies_of(LampRegistry::flame_of(effect_generator(element)));
     const auto prior_card=self.flame_card_; self.flame_card_.kind=0;   // (its card, as the matrix builder leaves it: note_flame_card)
@@ -68,6 +70,7 @@ static void __cdecl effect_order_dispatch(uintptr_t element) {
     self.flame_card_=prior_card;
     self.flame_copies_now_=prior_copies;
     self.lamp_halo_hidden_=prior_halo;
+    self.sea_hidden_=prior_sea_hidden;
     self.effect_flame_=prior_flame;
     self.effect_sea_=prior_sea;
     self.effect_crystal_=prior_crystal;

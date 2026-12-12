@@ -33,6 +33,8 @@
 #include "look_bounce_traced_cs.h"   // ... path tracing's program
 #include "look_bounce_mirrors_cs.h"  // ... ray tracing's water mirror
 #include "look_bounce_wipe_cs.h"
+#include "look_bounce_waves_rows_cs.h"      // ... our own water's ripples, its FFT's two passes
+#include "look_bounce_waves_columns_cs.h"
 #include "look_soft_across_cs.h"   // look_soft.hlsl's six programs, the same way
 #include "look_soft_air_cs.h"      // ... path tracing's last step for the air
 #include "look_soft_compose_cs.h"
@@ -774,6 +776,8 @@ class Helper {
     float truth_camera_[16]{};
     ComPtr<ID3D12Resource> bounce_light_, bounce_reach_, bounce_light_was_, bounce_reach_was_, bounce_spots_, bounce_constants_;
     ComPtr<ID3D12Resource> bounce_spot_fills_;   // per meter and ray: the game's light on what it met (look_bounce.hlsl)
+    ComPtr<ID3D12Resource> sea_waves_, sea_work_;   // our own water's ripples and its FFT's half-way result (u4, u5)
+    ComPtr<ID3D12PipelineState> waves_pso_[2];      // ... the FFT's rows, then its columns (sea_waves)
     uint8_t *bounce_constant_values_ = nullptr;
     ComPtr<ID3D12Resource> bounce_lamp_constants_;   // the lamp block, a ring slot each, as the meters read it (b1)
     uint8_t *bounce_lamp_constant_values_ = nullptr;
@@ -791,9 +795,10 @@ class Helper {
     // Each part is opened once (one that failed is not tried again): at the start, as XI12_LIGHT_EARLY names it, else for
     // the first generation that asks for it (open_parts). The check views and path tracing stand on bounce light's root.
     bool sun_tried_ = false, bounce_tried_ = false, views_tried_ = false, traced_tried_ = false, pq_tried_ = false;
-    void open_parts(bool sun, bool bounce, bool traced, bool views);
+    void open_parts(bool sun, bool bounce, bool traced, bool views, bool mirrors = false);
     void open_views();
     void open_traced();
+    void open_mirrors();
     void open_pq();
     // The shadow maps go once no hand-off has asked for them for kMapsKeepMs and our queue is past their last job (a
     // later ask opens them again, in its job, as the first did).
@@ -804,6 +809,7 @@ class Helper {
     bool bounce_view(ID3D12GraphicsCommandList2 *list, Opened &g, const Slot &slot, uint32_t width, uint32_t height, unsigned r);
     bool truth_start(Opened &g, const Slot &slot, uint32_t width, uint32_t height, BounceJob &j, UINT64 at);
     void bounce_bind(ID3D12GraphicsCommandList2 *list, const Slot &slot, D3D12_GPU_VIRTUAL_ADDRESS tlas, UINT64 at, unsigned r, const Opened *g);
+    void sea_waves(ID3D12GraphicsCommandList2 *list, const Slot &slot);
     void sun_view_log();
     void sun_turned_log();
 #endif
@@ -2237,6 +2243,11 @@ void Helper::open_bounce() {
         hr = make_buffer(dev, kRing * kLampBlock, D3D12_HEAP_TYPE_UPLOAD, D3D12_RESOURCE_STATE_GENERIC_READ, bounce_lamp_constants_);
     if (SUCCEEDED(hr))
         hr = bounce_lamp_constants_->Map(0, nullptr, reinterpret_cast<void **>(&bounce_lamp_constant_values_));
+    constexpr UINT64 kSeaWaveBytes = 4 * 128 * 128 * 8;   // look_bounce.hlsl's kSeaPatches by kSeaN by kSeaN slopes (float2)
+    if (SUCCEEDED(hr))
+        hr = make_buffer(dev, kSeaWaveBytes, D3D12_HEAP_TYPE_DEFAULT, D3D12_RESOURCE_STATE_UNORDERED_ACCESS, sea_waves_);
+    if (SUCCEEDED(hr))
+        hr = make_buffer(dev, kSeaWaveBytes, D3D12_HEAP_TYPE_DEFAULT, D3D12_RESOURCE_STATE_UNORDERED_ACCESS, sea_work_);
     if (SUCCEEDED(hr)) {
         step = "its pipelines";
         // The scene's heap: our four views (t1, t2: our copies; u0, u1: the shared pictures); from the heap's start the
@@ -2256,7 +2267,7 @@ void Helper::open_bounce() {
         ranges[10] = {D3D12_DESCRIPTOR_RANGE_TYPE_SRV, 1, 10, 3, kTraceTable + 8};  // (each pixel's own colour as layered, t10)
         ranges[11] = {D3D12_DESCRIPTOR_RANGE_TYPE_SRV, 1, 11, 3, kTraceTable + 9};  // (the game's sky round the eye, t11)
         ranges[12] = {D3D12_DESCRIPTOR_RANGE_TYPE_SRV, 1, 12, 3, kTraceTable + 10}; // (the sun pass's hard shadow, t12)
-        D3D12_ROOT_PARAMETER params[14]{};
+        D3D12_ROOT_PARAMETER params[16]{};
         params[0].ParameterType = D3D12_ROOT_PARAMETER_TYPE_CBV;   // b0: the job
         params[1].ParameterType = D3D12_ROOT_PARAMETER_TYPE_SRV;   // t0: the scene
         params[2].ParameterType = D3D12_ROOT_PARAMETER_TYPE_DESCRIPTOR_TABLE;
@@ -2281,6 +2292,9 @@ void Helper::open_bounce() {
         params[11].Descriptor = {0, 4};
         params[12].Descriptor = {0, 4};
         params[13].Descriptor = {1, 4};
+        params[14].ParameterType = params[15].ParameterType = D3D12_ROOT_PARAMETER_TYPE_UAV;   // u4, u5: our own water's ripples
+        params[14].Descriptor.ShaderRegister = 4;
+        params[15].Descriptor.ShaderRegister = 5;
         D3D12_STATIC_SAMPLER_DESC samplers[2]{};   // s0: linear and wrapped, every level; s1: linear and clamped
         for (unsigned i = 0; i < 2; ++i) {
             samplers[i].Filter = D3D12_FILTER_MIN_MAG_MIP_LINEAR;
@@ -2289,7 +2303,7 @@ void Helper::open_bounce() {
             samplers[i].ShaderRegister = i;
         }
         D3D12_ROOT_SIGNATURE_DESC rd{};
-        rd.NumParameters = 14;
+        rd.NumParameters = 16;
         rd.pParameters = params;
         rd.NumStaticSamplers = 2;
         rd.pStaticSamplers = samplers;
@@ -2302,6 +2316,10 @@ void Helper::open_bounce() {
         hr = make_pipeline(dev, bounce_root_.Get(), {kLookBounce_meters, sizeof kLookBounce_meters}, bounce_pso_);
     if (SUCCEEDED(hr))
         hr = make_pipeline(dev, bounce_root_.Get(), {kLookBounce_wipe, sizeof kLookBounce_wipe}, bounce_wipe_pso_);
+    if (SUCCEEDED(hr))
+        hr = make_pipeline(dev, bounce_root_.Get(), {kLookBounce_waves_rows, sizeof kLookBounce_waves_rows}, waves_pso_[0]);
+    if (SUCCEEDED(hr))
+        hr = make_pipeline(dev, bounce_root_.Get(), {kLookBounce_waves_columns, sizeof kLookBounce_waves_columns}, waves_pso_[1]);
     // (the check views, the true picture and path tracing, on this root: open_views and open_traced, at their first use)
     if (SUCCEEDED(hr)) {
         step = "its views";
@@ -2345,13 +2363,14 @@ void Helper::open_bounce() {
         bounce_lamp_constant_values_ = nullptr;
         bounce_light_.Reset(), bounce_reach_.Reset(), bounce_light_was_.Reset(), bounce_reach_was_.Reset();
         bounce_spots_.Reset(), bounce_spot_fills_.Reset(), bounce_constants_.Reset(), bounce_lamp_constants_.Reset();
+        sea_waves_.Reset(), sea_work_.Reset(), waves_pso_[0].Reset(), waves_pso_[1].Reset();
     }
 }
 
 // The parts a generation (or the start) asks for, each opened once, in the order they stand on each other: the sun,
-// bounce light on its rays, then the check views and path tracing on bounce light's root. A part asked for before the one
-// it stands on is open waits for a later ask.
-void Helper::open_parts(bool sun, bool bounce, bool traced, bool views) {
+// bounce light on its rays, then the check views, path tracing and ray tracing's reflections on bounce light's root. A
+// part asked for before the one it stands on is open waits for a later ask.
+void Helper::open_parts(bool sun, bool bounce, bool traced, bool views, bool mirrors) {
     if (sun && !sun_tried_) {
         sun_tried_ = true;
         start_line("the sun's pass");
@@ -2369,6 +2388,10 @@ void Helper::open_parts(bool sun, bool bounce, bool traced, bool views) {
     if (traced && !traced_tried_ && bounce_pso_) {
         start_line("path tracing");
         open_traced();
+    }
+    if (mirrors && !mirror_tried_ && bounce_pso_) {   // (made here, not at its first frame: the card can take over a second)
+        start_line("ray tracing's reflections");
+        open_mirrors();
     }
 }
 
@@ -2717,6 +2740,13 @@ bool Helper::bounce_pass(ID3D12GraphicsCommandList2 *list, const Slot &slot, uns
         std::memcpy(j.water_height, slot.water_height, sizeof j.water_height);
         j.water_set[0] = float(count), j.water_set[1] = slot.water < 1.f ? slot.water : 1.f;
     }
+    // Our own water (Slot::sea, look_bounce.hlsl's `sea`), in the block's spare places: its level and clock (water_set.z,
+    // .w), the game's deep and near sea colours (traced_more.x, cave.w, as bits), the panel's dials (the first grid's
+    // before.w, as bits) and whether it is on (the second's: 1).
+    j.water_set[2] = slot.sea ? slot.sea_level : 0.f, j.water_set[3] = slot.sea ? slot.sea_time : 0.f;
+    std::memcpy(&j.traced_more[0], &slot.sea_deep, 4), std::memcpy(&j.cave[3], &slot.sea_near, 4);
+    std::memcpy(&j.before[0][3], &slot.sea_dials, 4);
+    j.before[1][3] = slot.sea ? 1 : 0, j.before[2][3] = 0;
     {   // (the true picture: no check view, characters as every surface)
         const float one = 1.f;
         std::memcpy(&j.traced[2], &one, sizeof one);
@@ -2795,6 +2825,8 @@ void Helper::bounce_bind(ID3D12GraphicsCommandList2 *list, const Slot &slot, D3D
     list->SetComputeRootConstantBufferView(0, bounce_constants_->GetGPUVirtualAddress() + at);
     list->SetComputeRootConstantBufferView(8, bounce_lamp_constants_->GetGPUVirtualAddress() + r * kLampBlock);
     list->SetComputeRootDescriptorTable(2, {start.ptr + UINT64(bounce_views_.first) * srv_size_});
+    list->SetComputeRootUnorderedAccessView(14, sea_waves_->GetGPUVirtualAddress());
+    list->SetComputeRootUnorderedAccessView(15, sea_work_->GetGPUVirtualAddress());
     if (!tlas)
         return;
     list->SetComputeRootShaderResourceView(1, tlas);
@@ -2805,6 +2837,21 @@ void Helper::bounce_bind(ID3D12GraphicsCommandList2 *list, const Slot &slot, D3D
     list->SetComputeRootShaderResourceView(10, scene_.fills(slot.scene_frame));
     if (g)
         list->SetComputeRootDescriptorTable(7, {start.ptr + UINT64(g->sun_views.first) * srv_size_});
+}
+
+// Our own water's ripples (look_bounce.hlsl's waves_rows, then waves_columns): its FFT, before a pass that draws the
+// water, on bounce light's root as bounce_bind left it (the job's block: the water's clock and the Ripples dial).
+void Helper::sea_waves(ID3D12GraphicsCommandList2 *list, const Slot &slot) {
+    if (!slot.sea || !waves_pso_[0] || !waves_pso_[1])
+        return;
+    D3D12_RESOURCE_BARRIER b{};
+    b.Type = D3D12_RESOURCE_BARRIER_TYPE_UAV;   // (every UAV: the last pass's reads of the ripples, then each pass's writes)
+    list->ResourceBarrier(1, &b);
+    for (unsigned i = 0; i < 2; ++i) {
+        list->SetPipelineState(waves_pso_[i].Get());
+        list->Dispatch(128, 4, 1);   // (look_bounce.hlsl's kSeaN lines of each of its kSeaPatches patches)
+        list->ResourceBarrier(1, &b);
+    }
 }
 
 // Bounce light's check views, over the sun pass's picture (after both passes of the job): the meters as dots, or the
@@ -2949,6 +2996,7 @@ bool Helper::traced_pass(ID3D12GraphicsCommandList2 *list, Opened &g, const Slot
     const unsigned eye = TimeEye + (g.view & 1) * kEyePoints;   // this eye's timestamps
     mark(list, r, eye + EyeSunBegin);
     bounce_bind(list, slot, tlas, at, r, &g);
+    sea_waves(list, slot);
     list->SetPipelineState(traced_pso_.Get());
     list->SetComputeRootShaderResourceView(12, job_bodies_ ? job_bodies_ : tlas);   // (no bodies: never traced, view.w says so)
     list->SetComputeRootShaderResourceView(13, job_bodies_ && bodies_.ready() ? bodies_.fades(r) : tlas);
@@ -2962,19 +3010,23 @@ bool Helper::traced_pass(ID3D12GraphicsCommandList2 *list, Opened &g, const Slot
 
 // Ray tracing's reflections (look_bounce.hlsl's `mirrors`) over the sun pass's picture, before the air is laid on
 // (view_job): path tracing's water and surface shine, with path tracing's constants (traced_pass's) in this view's block.
+// Ray tracing's reflections' program (on bounce light's root): made for the first generation that asks for them
+// (GenerationMirrors), else at their first frame.
+void Helper::open_mirrors() {
+    mirror_tried_ = true;
+    D3D12_FEATURE_DATA_D3D12_OPTIONS options{};
+    if (bounce_root_ && SUCCEEDED(dev_->CheckFeatureSupport(D3D12_FEATURE_D3D12_OPTIONS, &options, sizeof options)) &&
+        options.TypedUAVLoadAdditionalFormats &&
+        FAILED(make_pipeline(dev_.Get(), bounce_root_.Get(), {kLookBounce_mirrors, sizeof kLookBounce_mirrors}, mirror_pso_)))
+        mirror_pso_.Reset();
+    if (log())
+        fprintf(log_, mirror_pso_ ? "mirrors: its program made\n" : "mirrors: its program could not be made; no reflections in ray tracing\n"),
+            fflush(log_);
+}
 bool Helper::mirror_pass(ID3D12GraphicsCommandList2 *list, Opened &g, const Slot &slot, uint32_t width, uint32_t height, unsigned r,
                          bool apart) {
-    if (!mirror_tried_) {
-        mirror_tried_ = true;
-        D3D12_FEATURE_DATA_D3D12_OPTIONS options{};
-        if (bounce_root_ && SUCCEEDED(dev_->CheckFeatureSupport(D3D12_FEATURE_D3D12_OPTIONS, &options, sizeof options)) &&
-            options.TypedUAVLoadAdditionalFormats &&
-            FAILED(make_pipeline(dev_.Get(), bounce_root_.Get(), {kLookBounce_mirrors, sizeof kLookBounce_mirrors}, mirror_pso_)))
-            mirror_pso_.Reset();
-        if (log())
-            fprintf(log_, mirror_pso_ ? "mirrors: its program made\n" : "mirrors: its program could not be made; no reflections in ray tracing\n"),
-                fflush(log_);
-    }
+    if (!mirror_tried_)
+        open_mirrors();
     float mip_bias = 0;
     const D3D12_GPU_VIRTUAL_ADDRESS tlas = scene_.tlas(slot.scene_frame, mip_bias);
     BounceJob j;
@@ -3011,6 +3063,7 @@ bool Helper::mirror_pass(ID3D12GraphicsCommandList2 *list, Opened &g, const Slot
     D3D12_RESOURCE_BARRIER b = transition(g.sun_lit.Get(), D3D12_RESOURCE_STATE_NON_PIXEL_SHADER_RESOURCE, D3D12_RESOURCE_STATE_UNORDERED_ACCESS);
     list->ResourceBarrier(1, &b);
     bounce_bind(list, slot, tlas, at, r, &g);
+    sea_waves(list, slot);
     list->SetPipelineState(mirror_pso_.Get());
     list->SetComputeRootShaderResourceView(12, job_bodies_ ? job_bodies_ : tlas);   // (no bodies: never traced, view.w says so)
     list->SetComputeRootShaderResourceView(13, job_bodies_ && bodies_.ready() ? bodies_.fades(r) : tlas);
@@ -3117,7 +3170,7 @@ bool Helper::clean_pass(ID3D12GraphicsCommandList2 *list, Opened &g, const Slot 
     j.step[1] = fresh;
     ++g.clean_frames;
     // (as the job's constants switch them on: surface shine's dial, or water's mirror where the frame has water)
-    const bool mirrors = slot.traced_set[TracedShine] > 0.f ||
+    const bool mirrors = slot.traced_set[TracedShine] > 0.f || slot.sea ||
                          (slot.water > 0.f && (slot.water_count || (slot.traced_flags & TracedWaterDepth)));
     const uint32_t mirror_fresh = fresh || !g.clean_mirror ? 1u : 0u;
     g.clean_mirror = mirrors;
@@ -3844,7 +3897,8 @@ bool Helper::generations() {
     serve_written();
     // The parts these pictures ask for that are not open yet, now, before they are acknowledged (no hand-off waits on it).
 #ifdef XI12_SUN
-    open_parts(g.sun != 0, (g.before & GenerationBounce) != 0, (g.before & (2 | GenerationMirrors)) != 0, (g.before & GenerationViews) != 0);
+    open_parts(g.sun != 0, (g.before & GenerationBounce) != 0, (g.before & (2 | GenerationMirrors)) != 0, (g.before & GenerationViews) != 0,
+               (g.before & GenerationMirrors) != 0);
     if (between_pq(g.before) && !pq_tried_)
         open_pq();
 #endif
@@ -4164,7 +4218,7 @@ void Helper::view_job(ID3D12GraphicsCommandList2 *list, Opened &g, const Slot *s
     if (!traced && slot && slot->sun && g.desc.sun) {
         // Ray tracing's reflections (Slot::water and surface shine: look_helper.inl sends them where they are wanted) over the sun pass's
         // picture, under the air, which traced_air then lays on as path tracing's.
-        const char *why = !(slot->water > 0.f || slot->traced_set[TracedShine] > 0.f) ? "off" : slot->sun_maps ? "not under shadow maps" : slot->sun_view || slot->bounce_view ?
+        const char *why = !(slot->water > 0.f || slot->traced_set[TracedShine] > 0.f || slot->sea) ? "off" : slot->sun_maps ? "not under shadow maps" : slot->sun_view || slot->bounce_view ?
                           "not in a check view" : !bounce_done ? "waiting: the light meters did not run" : !g.soft_heap ? "waiting: no table for the air" : "on";
         if (strcmp(why, mirror_why_) && (mirror_why_ = why, log()))
             fprintf(log_, "mirrors: %s (hand-off %llu)\n", why, static_cast<unsigned long long>(slot->n)), fflush(log_);

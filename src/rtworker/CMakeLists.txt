@@ -86,7 +86,7 @@ if(XI12_DXC)
   endforeach()
   # Bounce light's programs (look_bounce.hlsl: the meters' pass, the wipe, the check views), the same way.
   set(XI12_BOUNCE_HEADERS)
-  foreach(entry meters wipe view truth traced mirrors)
+  foreach(entry meters wipe view truth traced mirrors waves_rows waves_columns)
     set(header "${CMAKE_CURRENT_BINARY_DIR}/look_bounce_${entry}_cs.h")
     add_custom_command(OUTPUT "${header}"
       COMMAND "${XI12_DXC}" -T cs_6_5 -E ${entry} -O3 -Fh "${header}" -Vn kLookBounce_${entry} "${CMAKE_CURRENT_SOURCE_DIR}/look_bounce.hlsl"

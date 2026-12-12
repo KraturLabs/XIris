@@ -112,6 +112,9 @@ public:
     static bool zone_lamp(uintptr_t generator);
     // The listed flame a generator the game ran is (its index in flames(); -1: none, or not met yet). Lists nothing.
     static int32_t flame_of(uintptr_t generator);
+    // A generator's name and its folders' names (four letters each, its own first: "ukro", "umi2", "effe", "f_ki"); how
+    // many (0: not readable).
+    static unsigned tags_of(uintptr_t generator,uint32_t tags[8]);
 private:
     static inline int32_t running_flame_=-1;
     struct Bound { uint32_t key=0; unsigned sources=0; uint8_t pools=0; LampSource source{}; D3DLIGHT8 light{}; bool ready=false; };

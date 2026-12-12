@@ -950,6 +950,159 @@ float3 water_seen(float3 at, float3 toward, inout uint rng, out float far, bool 
     if (dot(r, up) <= 0) r = reflect(r, up);
     return truth_seen(at + up * 0.03, r, rng, far, 2 * size.w / projection.y, length(inverse_view[3].xyz - at), unlit);
 }
+// ---- Our own water (a trial: Slot::sea, Valkurm Dunes alone) ----------------------------------------------------------
+// A level sea at water_set.z where the game's own sea is no longer drawn, from the sand to the horizon, in path tracing
+// (truth_pixel) and ray tracing's mirrors alike: what lies under it seen through clear water that takes on the game's
+// own deep sea colour with depth (sea_through), ripples from an FFT run each frame (sea_normal, waves_rows), the
+// sky, the land and the sun's or moon's glitter mirrored in them, and the wash running up the sand and back with foam at
+// its edge (sea_wash, sea_foam), the sand it reaches darker. Its values: look_role.cpp's spare places in the job.
+bool sea_on() { return before[1].w == 1; }
+float sea_level() { return water_set.z; }
+float sea_clock() { return water_set.w; }
+float3 sea_rgb(uint c) { return float3((c >> 16) & 255, (c >> 8) & 255, c & 255) / 255.0; }
+float3 sea_deep() { return sea_rgb(asuint(traced_more.x)); }   // the game's deep sea colour this frame, as it drew it
+// The panel's dials (Slot::sea_dials): the ripples' strength, the water's clarity and the foam's, 1 as made.
+float3 sea_dials() {
+    const uint d = asuint(before[0].w);
+    return d ? float3(d & 255, (d >> 8) & 255, (d >> 16) & 255) / 100.0 : 1;
+}
+float sea_hash(int2 i) { return float(hash(uint(i.x) * 73856093u ^ uint(i.y) * 19349663u)) / 4294967296.0; }
+float sea_noise(float2 p) {   // smooth noise, 0 to 1
+    const float2 i = floor(p), f = p - i, u = f * f * (3 - 2 * f);
+    const int2 c = int2(i);
+    return lerp(lerp(sea_hash(c), sea_hash(c + int2(1, 0)), u.x), lerp(sea_hash(c + int2(0, 1)), sea_hash(c + int2(1, 1)), u.x), u.y);
+}
+// The ripples: a wind sea made by an FFT each frame (waves_rows, then waves_columns, before a pass that draws the water),
+// in kSeaPatches square patches of kSeaN by kSeaN points that repeat across the sea. Each patch holds the waves of one
+// band, 24 units long down to 6, 6 to 1.5, 1.5 to 0.375 and 0.375 to a tenth: each wave on the patch's grid in its band,
+// with an amount and start of its own (random, fixed), runs at deep water's speed for its length; their amounts are a
+// wind sea's (the same slope in each band, a gentle breeze's 0.1 in all, as a mean square at the Ripples dial's 100 %),
+// most of them with the wind, few across it, none against it. The patches' sizes are no multiples of one another, so their
+// repeats never line up. What the FFT makes is the surface's slope along x and z at each point (sea_waves).
+static const uint kSeaN = 128, kSeaBits = 7, kSeaPatches = 4;
+static const float kSeaPatch[kSeaPatches] = {192.0, 47.0, 11.65, 2.96};   // (each about eight of its band's longest waves)
+static const float kSeaLongest[kSeaPatches] = {24.0, 6.0, 1.5, 0.375};    // (its band: down to a quarter of this)
+static const float kSeaSlope = 0.01;    // the mean-square slope of all the waves, at the dial's 100 %
+static const float kSeaWind = 0.6;      // the wind's way, as an angle from +x toward +z
+static const float kSeaRepeat = 256;    // seconds: each wave's speed is rounded so the whole sea repeats after this
+RWStructuredBuffer<float2> sea_waves : register(u4);   // by patch, z point and x point: the slope along x and along z
+RWStructuredBuffer<float2> sea_work : register(u5);    // the rows' pass's result, the same way
+groupshared float2 sea_line[2][kSeaN];
+float2 sea_mul(float2 a, float2 b) { return float2(a.x * b.x - a.y * b.y, a.x * b.y + a.y * b.x); }   // (complex numbers)
+int sea_index(uint m) { return m < kSeaN / 2 ? int(m) : int(m) - int(kSeaN); }   // a grid place's wave number, -64 to 63
+// A wave's amount and start (complex), wave number `n` in patch `c`: fixed, from its own random numbers.
+float2 sea_amplitude(uint c, int2 n) {
+    const float r = length(float2(n)), len = kSeaPatch[c] / max(r, 1e-6);
+    if (!(len < kSeaLongest[c] && len >= 0.25 * kSeaLongest[c]))
+        return 0;
+    float spread = max(1 + dot(float2(n) / r, float2(cos(kSeaWind), sin(kSeaWind))), 0);   // (never below 0: pow's NaN)
+    spread *= spread, spread *= spread / (35 * 3.14159265 / 4);
+    const float slope2 = kSeaSlope / log(kSeaLongest[0] / (0.25 * kSeaLongest[kSeaPatches - 1])) * spread / (r * r);
+    const float k = 6.2831853 / len, size = sqrt(slope2) / k;   // (so its mean-square slope, k^2 |a|^2 / 2, is slope2)
+    const uint seed = hash(c * 0x9E3779B9u ^ hash(uint(n.x + 1024) | (uint(n.y + 1024) << 16)));
+    const float u = (float(hash(seed)) + 0.5) / 4294967296.0, v = float(hash(seed ^ 0x68E31DA4u)) / 4294967296.0;
+    return size * sqrt(-2 * log(u)) * float2(cos(6.2831853 * v), sin(6.2831853 * v));   // (Box and Muller's: normal)
+}
+// The slopes' spectrum at grid place `m` of patch `c` at this frame's time: x's slope as the real part, z's as the imaginary.
+float2 sea_spectrum(uint c, uint2 m) {
+    const int2 n = int2(sea_index(m.x), sea_index(m.y));
+    const float2 k = 6.2831853 / kSeaPatch[c] * float2(n);
+    const float w = 6.2831853 / kSeaRepeat * round(sqrt(9.8 * length(k)) * kSeaRepeat / 6.2831853);
+    const float t = fmod(sea_clock(), kSeaRepeat) * w;
+    const float2 a = sea_amplitude(c, n), b = sea_amplitude(c, -n);
+    const float2 h = 0.5 * (sea_mul(a, float2(cos(t), -sin(t))) + sea_mul(float2(b.x, -b.y), float2(cos(t), sin(t))));
+    return sea_dials().x * sea_mul(h, float2(-k.y, k.x));   // (i kx h + i (i kz h))
+}
+// The inverse discrete Fourier transform of sea_line[0], set in bit-reversed order by each of kSeaN threads: entry `i`.
+float2 sea_fft(uint i) {
+    uint from = 0;
+    [unroll] for (uint span = 1; span < kSeaN; span <<= 1) {
+        GroupMemoryBarrierWithGroupSync();
+        const uint pos = i & (2 * span - 1), p = pos & (span - 1), base = i - pos;
+        const float2 a = sea_line[from][base + p];
+        const float2 b = sea_mul(float2(cos(3.14159265 * p / span), sin(3.14159265 * p / span)), sea_line[from][base + p + span]);
+        sea_line[1 - from][i] = pos < span ? a + b : a - b;
+        from = 1 - from;
+    }
+    GroupMemoryBarrierWithGroupSync();
+    return sea_line[from][i];
+}
+[numthreads(128, 1, 1)]   // (kSeaN)
+void waves_rows(uint3 group : SV_GroupID, uint i : SV_GroupIndex) {   // a group per patch and z wave number
+    sea_line[0][reversebits(i) >> (32 - kSeaBits)] = sea_spectrum(group.y, uint2(i, group.x));
+    sea_work[(group.y * kSeaN + group.x) * kSeaN + i] = sea_fft(i);
+}
+[numthreads(128, 1, 1)]   // (kSeaN)
+void waves_columns(uint3 group : SV_GroupID, uint i : SV_GroupIndex) {   // a group per patch and x point
+    sea_line[0][reversebits(i) >> (32 - kSeaBits)] = sea_work[(group.y * kSeaN + i) * kSeaN + group.x];
+    sea_waves[(group.y * kSeaN + i) * kSeaN + group.x] = sea_fft(i);
+}
+// The surface's normal at `xz`: the patches' slopes there, read between their points. A patch whose shortest wave is under
+// two pixels long at the point (`footprint`: a pixel's length across the water there) is left out of the slope and its
+// slope taken as roughness instead, so far off the waves turn to a sheen and never shimmer. `alpha`: the surface's
+// roughness (GGX's), the water's own in, with the waves left out after.
+float3 sea_normal(float2 xz, float footprint, inout float alpha) {
+    float2 slope = 0;
+    float lost = 0;
+    const float each = kSeaSlope / kSeaPatches * sea_dials().x * sea_dials().x;   // (a patch's mean-square slope)
+    [unroll] for (uint c = 0; c < kSeaPatches; ++c) {
+        const float seen = saturate(0.25 * kSeaLongest[c] / (2 * footprint) - 1);   // (two pixels a wave: whole; one: none)
+        if (seen > 0) {
+            const float2 p = xz * (kSeaN / kSeaPatch[c]), f = p - floor(p);
+            const int2 i = int2(floor(p));
+            float2 s[4];
+            [unroll] for (uint q = 0; q < 4; ++q) {
+                const uint2 at = uint2(i + int2(q & 1, q >> 1)) & (kSeaN - 1);
+                s[q] = sea_waves[(c * kSeaN + at.y) * kSeaN + at.x];
+            }
+            slope += seen * lerp(lerp(s[0], s[1], f.x), lerp(s[2], s[3], f.x), f.y);
+        }
+        lost += (1 - seen) * each;
+    }
+    alpha = sqrt(alpha * alpha + 2 * lost);
+    return normalize(float3(slope.x, -1, slope.y));   // (+y is down: the normal up)
+}
+// The wash: how far the water stands over its level at a point of the shore (0 to kSeaWash units: Valkurm's beach
+// lies a tenth of a unit over the water and slopes so little that a few hundredths run a body's length up it): a surge
+// every 7 seconds or so that runs up fast and drains back slowly, with a smaller one every 11, a little earlier or later
+// along the shore. kSeaDamp: what the sand it reaches keeps of its colour (wet sand is darker).
+static const float kSeaWash = 0.03, kSeaDamp = 0.72;
+float sea_surge(float u) { return smoothstep(0, 0.18, u) * (1 - smoothstep(0.18, 1, u)); }
+float sea_wash(float2 xz) {
+    const float shift = 0.6 * sea_noise(xz * 0.035), t = sea_clock();
+    return kSeaWash * max(sea_surge(frac(t / 7.0 + shift)), 0.6 * sea_surge(frac(t / 11.0 + 0.5 * shift + 0.37)));
+}
+// Foam where the water is thin over the sand (`thin`: its depth there, units): a lace that drifts and changes, thick at
+// the water's edge and gone where it is a few tenths deep.
+float sea_foam(float2 xz, float thin) {
+    const float t = sea_clock(), edge = exp(-max(thin, 0) / 0.15);   // (0.06 was a hairline on Valkurm's slope)
+    const float lace = 0.6 * sea_noise(xz * 2.3 + float2(0.3, 0.17) * t) + 0.4 * sea_noise(xz * 5.1 - float2(0.21, 0.4) * t);
+    return saturate(saturate((lace - (1 - edge)) * 2.5) * edge * sea_dials().z);
+}
+// Caustics: the ripples gather the sun's light into a drifting net of bright lines on the sand under shallow water (two
+// layers of a smooth noise's middle line, sharpened), strongest a few tenths down and blurred away with depth; none at
+// night's dimmer light, nor on still water (the ripples' dial). `thin`: the water's depth over the sand there.
+// shortcut: taken at the surface's point, not the sand's under it; a pattern that slides a little as the eye moves.
+float sea_caustic(float2 xz, float thin) {
+    if (!(thin < 1e29) || !(sun.w > 0.5 && sun.y < 0)) return 1;
+    const float t = sea_clock();
+    const float a = 1 - abs(2 * sea_noise(xz * 1.7 + float2(0.21, 0.13) * t) - 1);
+    const float b = 1 - abs(2 * sea_noise(xz * 2.3 - float2(0.09, 0.17) * t + 5.3) - 1);
+    const float net = pow(a, 8) + pow(b, 8);   // (its mean about 0.22)
+    const float k = 1.2 * smoothstep(0, 0.3, thin) * exp(-thin / 4) * saturate(-3 * sun.y) *
+                    saturate(dot(sun_colour.rgb, float3(0.2126, 0.7152, 0.0722))) * sea_dials().x;
+    return max(1 + k * (net - 0.22), 0);
+}
+// What a colour keeps through `len` units of the water: each channel by its own share, the game's deep sea colour's own
+// hue keeping longest (a sand bed turns turquoise in the shallows, then the game's teal takes over in deeper water).
+float3 sea_through(float len) {
+    const float3 c = sea_deep();
+    const float3 hue = c / max(max(c.r, max(c.g, c.b)), 1e-3);
+    // (0.3: the sand shows through about half as far as 7 units, as deep as Valkurm's shallows, where the game's own
+    // sheets let about half of the sand through; at 1 it was gone past 2 or 3, murkier than the game's)
+    return exp(-min(len / max(sea_dials().y, 0.05), 1e4) * 0.3 * (0.35 + 0.9 * (1 - hue)));
+}
+
 // What pixel `px` shows, as path tracing (truth_pixel) and ray tracing's water mirror (`mirrors`) take it. `kind` 0: not
 // a surface of ours that wrote its own colour (the sky, the game's own draws, a fading character): the game's picture
 // stands; 1: the game's own water sheet (truth_sheet), `at` its point; 2: a surface of ours, its point, faces and finish,
@@ -970,7 +1123,47 @@ struct Look {
     bool wet, own_water, sea;
     float3 at;
     float shallow;           // how much of the water's mirror its depth takes (shallow water comes in from none)
+    // Our own water (sea_look): over this pixel, where the eye's line meets its surface (`sea_at`, at view distance `sea_w`),
+    // how far that line goes under it (`sea_len`: 1e30 the open sea, its floor too deep to see) and how deep the water
+    // stands over the sand there (`sea_thin`: 1e30 not over our scenery); `damp`: the share of wet sand on a dry pixel.
+    bool ours_sea;
+    float3 sea_at;
+    float sea_w, sea_len, sea_thin, damp;
 };
+// Our own water over pixel `px` (truth_look's `s`, its depth, mark and lamp surface filled in): where the eye above the
+// water's level sees through it to what the pixel shows (our scenery under the level, marked as water or not: the zone's
+// map leaves the open sea's floor unmarked; the wash's film on the sand by the shore; what is not our scenery: a wader's
+// legs, a fish) or to nothing (the open sea past the zone's floor: the sky's pixel).
+void sea_look(uint2 px, inout Look s) {
+    const float3 eye = inverse_view[3].xyz, ray = point_at(int2(px), 1) - eye;   // (a unit of view distance along the pixel)
+    const float h = sea_level();
+    if (!(eye.y < h - 0.02)) return;   // (the eye under the water: none, a trial; +y is down)
+    const float d = s.d, sd = view_sun_depth[uint3(px, 0)];
+    const bool scenery = d < 1 && !s.marked && abs(abs(sd) - d) <= 2 * depth_map.w;
+    const float wp = scenery ? asfloat(view_surface[uint3(px, 0)].x) : d < 1 ? view_w(d) : 1e30;
+    const float code = view_paint[uint3(px, 0)].a;
+    const bool coded = (traced_job.x & 768) == 768;
+    float level = h;
+    if (scenery) {   // the sand by the shore: the wash over it, and wet as far as the surges reach
+        const float above = h - (eye + wp * ray).y;
+        if (above > -0.5 && above < kSeaWash + 0.02) {
+            const float rise = sea_wash((eye + wp * ray).xz);
+            level = h - rise;
+            s.damp = 1 - smoothstep(rise, kSeaWash + 0.015, above);
+        }
+    }
+    if (!(ray.y > 1e-6)) return;   // (looking up: no water)
+    const float ws = (level - eye.y) / ray.y;
+    if (!(wp > ws * (1 + 1e-5))) return;   // what the pixel shows stands over the water
+    s.ours_sea = true;
+    s.sea_w = ws;
+    s.sea_at = eye + ws * ray;
+    // (how much of the water's colour it takes: by its depth there, with a fifth of the slant's longer way, so the sand
+    // and fish of the shallows show as clearly as in the game's own sea when looked at across them)
+    const float depth = (eye + wp * ray).y - level, slant = (wp - ws) * length(ray);
+    s.sea_len = wp < 1e29 && !(scenery && coded && water_sea(code)) ? depth + 0.2 * max(slant - depth, 0) : 1e30;
+    s.sea_thin = scenery ? (eye + wp * ray).y - level : 1e30;
+}
 void truth_look(uint2 px, out Look s) {
     s = (Look)0;
     s.shallow = 1;
@@ -978,13 +1171,14 @@ void truth_look(uint2 px, out Look s) {
     const bool marked = (asuint(sd) >> 31) != 0;
     const uint2 l = view_lamps[uint3(px, 0)];
     s.d = d, s.l = l, s.marked = marked;
+    if (sea_on()) sea_look(px, s);
     float3 sheet;
     // Where our scenery under the game's sheet lies under our own water (its own colour's depth code), that water's path
     // below takes it, as on the water next to it: the sheet's own path there met ours at the sheet's edge, a straight
     // line with a paler sea beyond (Buburimu Peninsula).
     const float under_code = view_paint[uint3(px, 0)].a;
     const bool ours_under = (traced_job.x & 768) == 768 && view_sun_depth[uint3(px, 0)] < 1 && !marked && under_code > 0 && under_code < 0.998;
-    const bool sheet_shown = truth_sheet(int2(px), sheet);
+    const bool sheet_shown = !s.ours_sea && truth_sheet(int2(px), sheet);
     if (sheet_shown && !ours_under) {   // the game's own water: its picture, and the water's mirror on it
         s.kind = 1, s.at = sheet;
         return;
@@ -993,7 +1187,7 @@ void truth_look(uint2 px, out Look s) {
     // straight line: a long strip the game draws a little under the level, its dark picture across the mirror): the
     // surface stands in front of it. What stands over the water (a boat, an effect) stays the game's.
     bool drawn_under = false;
-    if (ours_under && !sheet_shown && d < 1 && abs(sd - d) > 2 * depth_map.w) {
+    if (ours_under && !sheet_shown && !s.ours_sea && d < 1 && abs(sd - d) > 2 * depth_map.w) {
         const float level = point_at(int2(px), asfloat(view_surface[uint3(px, 0)].x)).y - water_code_deep(under_code);
         drawn_under = point_at(int2(px), view_w(d)).y > level - 0.5;   // (+y is down)
     }
@@ -1062,15 +1256,16 @@ void truth_look(uint2 px, out Look s) {
     }
     // A surface with no colour of its own (not our scenery's) is the game's to show, unless it lies at the water's level
     // or under it (truth_water: the boxes of the game's untextured water planes), where it takes the water's mirror.
-    s.wet = truth_water(inverse_view[3].xyz, s.p, s.at);
+    s.wet = !s.ours_sea && truth_water(inverse_view[3].xyz, s.p, s.at);   // (our own water: its own path)
     // The zone's water (traced_job.x's bit 9): our scenery's own colour carries in its alpha how deep under the zone's
     // water this pixel lies (the root of its 64th; 0: dry), so the water's level stands that far over the point, and the
     // mirror lies wherever the game marks water. It comes in over the first 0.4 of depth: the game marks the wet sand
     // of a beach as water too (Valkurm's, a tenth of a unit under the level), where a full mirror was a grey sheet on dry
     // sand with the marking's straight edge. (A surface with no colour of its own, painted black, takes it whole.)
     // (own_water: wet by our own water's depth, its mirror over the fog; sea: under the game's own sea beyond the water it
-    // marks, whole, the game's picture under it)
-    if (!s.wet && !marked && (traced_job.x & 768) == 768 && water_set.y > 0 && !traced_job.y) {
+    // marks, whole, the game's picture under it). Not with our own water on: the map's wet sand by the shore is dry sand
+    // to it (Valkurm's beach took a grey mirror all over).
+    if (!s.wet && !s.ours_sea && !sea_on() && !marked && (traced_job.x & 768) == 768 && water_set.y > 0 && !traced_job.y) {
         const float code = view_paint[uint3(px, 0)].a, deep = water_code_deep(code);
         const float3 eye_at = inverse_view[3].xyz, p = s.p;
         if (code > 0 && code < 0.998 && eye_at.y < p.y - deep - 0.05) {   // (1: the game's own picture of the sea, no mirror)
@@ -1157,15 +1352,88 @@ float3 truth_shine_seen(Look s, Shine h, float3 toward, inout uint rng, out floa
     if (sun_free && !closed) seen += truth_glint(h.n, toward, h.rough);
     return seen * h.tint;
 }
+// Our own water at pixel `px` (truth_look's `s`, ours_sea), over `bed`: what lies under it, as the eye would see it with
+// no water (path tracing's light on our scenery, or the picture: ray tracing's, the game's draws, the sky's), `bed_fx`
+// the same with the game's effects in it (a fish under the water), `through` what the water leaves of it (sea_through).
+// The water's own colour is the game's deep sea's; a mirror ray off the rippled surface (sea_normal) sees what it meets,
+// with the sun's or moon's glint where its light reaches the water; Fresnel's share of it, 2 % looking straight down and
+// all of it at a grazing look, the open sea far off; the whole fogged at the surface's distance, and foam over it where
+// the water is thin over the sand, white in the sand's own light.
+struct SeaShown {
+    float3 colour, plain;    // the result with the effects in what lies under, and without
+    float3 albedo, n, seen;  // for the grain remover: the surface's colour, normal, and what the mirror saw
+    float alpha, share, far; // its roughness (GGX), the mirror's share of the result, how far its ray went
+};
+SeaShown sea_pixel(uint2 px, Look s, inout uint rng, float3 through, float3 bed, float3 bed_fx, float3 bed_albedo) {
+    SeaShown o;
+    const float3 eye = inverse_view[3].xyz, at = s.sea_at, up = float3(0, -1, 0);
+    const float3 toward = normalize(eye - at);
+    const float pixel = 2 * s.sea_w * size.w / projection.y;   // (a pixel's width at the surface)
+    float alpha = 0.01;
+    const float3 n = sea_normal(at.xz, pixel / max(-toward.y, 0.04), alpha);
+    float3 r = reflect(-toward, n);
+    r = normalize(lerp(r, truth_cosine(r, rng), alpha));
+    if (dot(r, up) <= 0) r = reflect(r, up);   // (never into the water)
+    float far;
+    float3 seen = truth_seen(at + up * 0.03, r, rng, far, max(2 * size.w / projection.y, 0.5 * alpha), length(eye - at));
+    // the glitter toward the sun or moon: its glint on every ripple its light reaches
+    if (sun.w > 0.5 && sun.y < 0 && !truth_blocked(at + up * 0.05, truth_cone(sun.xyz, asfloat(true_job.y), rng), 4000, 0, rng))
+        seen += truth_glint(n, toward, sqrt(alpha));
+    // (Fresnel's share by the ripples' own faces: far off, where they are roughness, a level surface's grazing look would
+    // mirror all of it, but the faces turned toward the eye take the sea's own colour in; no fog: the game's sea has none)
+    const float fresnel = 0.02 + 0.98 * pow(1 - saturate(max(dot(n, toward), 1.5 * alpha)), 5);
+    const float3 water = sea_deep();
+    const float caustic = sea_caustic(at.xz, s.sea_thin);
+    bed *= caustic, bed_fx *= caustic;
+    // foam: white in the light that falls on the sand under it (its lit colour over its own), or in the sky's and sun's
+    const float foam = s.sea_thin < 1e29 ? sea_foam(at.xz, s.sea_thin) : 0;
+    const float3 w = float3(0.2126, 0.7152, 0.0722);
+    const float3 white = 0.9 * (s.kind == 2 ? bed / max(dot(s.own, w), 0.25) : sky.rgb + sun_colour.rgb * max(-sun.y, 0));
+    o.plain = lerp(lerp(bed * through + water * (1 - through), seen, fresnel), white, foam);
+    o.colour = lerp(lerp(bed_fx * through + water * (1 - through), seen, fresnel), white, foam);
+    o.albedo = lerp((1 - fresnel) * lerp(0.5, bed_albedo, dot(through, w)), 0.9, foam);
+    o.n = n, o.seen = seen, o.alpha = alpha, o.far = far;
+    o.share = fresnel * (1 - foam);
+    return o;
+}
+static bool sea_done = false;    // truth_pixel: this pixel is our own water's (the game's effects already laid in under it)
+static float3 sea_plain = 0;     // ... and its colour without them
+bool truth_surface(uint2 px, Look s, inout uint rng, uint bounces, bool cached, out float3 colour, out float3 albedo, out float3 normal,
+                   out float rough, out float3 specular, out float far, out float3 mirrored, out float4 mirror_light);
+// One frame's traced light for pixel `px` (truth_surface), with our own water over it where it lies (sea_pixel): what
+// lies under it traced only where the water lets some of it through.
 bool truth_pixel(uint2 px, inout uint rng, uint bounces, bool cached, out float3 colour, out float3 albedo, out float3 normal,
                  out float rough, out float3 specular, out float far, out float3 mirrored, out float4 mirror_light) {
+    Look s;
+    truth_look(px, s);
+    sea_done = false;
+    if (!s.ours_sea) {
+        const bool ours = truth_surface(px, s, rng, bounces, cached, colour, albedo, normal, rough, specular, far, mirrored, mirror_light);
+        if (ours && s.damp > 0) colour *= lerp(1, kSeaDamp, s.damp), albedo *= lerp(1, kSeaDamp, s.damp);   // (wet sand)
+        return ours;
+    }
+    const float3 through = sea_through(s.sea_len);
+    float3 bed = 0, bed_fx = 0, bed_albedo = 0.5;
+    if (any(through > 1e-3)) {
+        float3 n, sp, mr;
+        float4 ml;
+        float rr, fr;
+        if (!(s.kind == 2 && truth_surface(px, s, rng, bounces, cached, bed, bed_albedo, n, rr, sp, fr, mr, ml))) bed = truth_base(px), bed_albedo = 0.5;
+        bed_fx = (true_job.w & 1) ? effects(bed, view_colour, view_before, px) : bed;
+    }
+    const SeaShown o = sea_pixel(px, s, rng, through, bed, bed_fx, bed_albedo);
+    colour = o.colour, albedo = o.albedo, normal = o.n, rough = sqrt(o.alpha), specular = o.share, far = o.far;
+    mirrored = 0, mirror_light = float4(o.seen, o.share);
+    sea_done = true, sea_plain = o.plain;
+    return true;
+}
+bool truth_surface(uint2 px, Look s, inout uint rng, uint bounces, bool cached, out float3 colour, out float3 albedo, out float3 normal,
+                   out float rough, out float3 specular, out float far, out float3 mirrored, out float4 mirror_light) {
     colour = albedo = normal = mirrored = 0;
     mirror_light = 0;
     rough = 1;
     specular = 0;
     far = 65504.0;
-    Look s;
-    truth_look(px, s);
     if (s.kind == 1) {   // the game's own water: its picture, and the water's mirror on it
         const float3 back = normalize(inverse_view[3].xyz - s.at);
         rough = 0.08;
@@ -1437,6 +1705,19 @@ void mirrors(uint3 id : SV_DispatchThreadID) {
     if (apart) trace_mirror[px] = 0, trace_normal[px] = 0;
     Look s;
     truth_look(px, s);
+    if (s.ours_sea) {   // our own water over the picture as ray tracing drew it (what lies under it, or the sky)
+        const float4 was = lit[px];
+        const SeaShown o = sea_pixel(px, s, rng, sea_through(s.sea_len), was.rgb, was.rgb, 0.5);
+        float3 colour = o.colour;
+        if (apart && o.share > 0) {   // (the mirror's light apart, for our own grain remover)
+            colour -= o.share * o.seen;
+            trace_mirror[px] = float4(o.seen, o.share);
+            trace_normal[px] = float4(o.n, sqrt(o.alpha));
+        }
+        lit[px] = float4(max(colour, 0), was.a);
+        return;
+    }
+    if (s.damp > 0) lit[px] = float4(lit[px].rgb * lerp(1, kSeaDamp, s.damp), lit[px].a);   // (wet sand by our own water)
     if (!s.kind) return;
     const bool water = s.kind == 1 || s.wet;
     const float3 toward = normalize(inverse_view[3].xyz - (s.kind == 1 ? s.at : s.p));
@@ -1511,6 +1792,7 @@ void traced(uint3 id : SV_DispatchThreadID) {
     float rough, far;
     float3 ball = 0;
     const bool balled = lamp_more.x && lamp_ball(px, ball);   // the check: the ball in this pixel's place, a pixel not ours
+    sea_done = false;
     if (!balled && truth_pixel(px, rng, clamp(traced_job.x & 255, 1, kTruthBounces), true, colour, albedo, normal, rough, specular, far, mirrored, mirror_light)) {
         if (traced_job.y == 5) colour = albedo;
         if (traced_job.y == 6) colour = normal * 0.5 + 0.5;
@@ -1527,10 +1809,10 @@ void traced(uint3 id : SV_DispatchThreadID) {
         trace_far[px] = 65504.0;
         mirror_light = 0;
     }
-    trace_under[px] = float4(colour, 1);
+    trace_under[px] = float4(sea_done && !balled ? sea_plain : colour, 1);
     trace_mirror[px] = mirror_light;
     // (The water's mirror lies on the water the game draws as an effect, not under it: darkened by the sea's sheet, the
-    // open sea mirrored nothing beside a lagoon that did.)
-    if ((true_job.w & 1) && !balled) colour = effects(colour - mirrored, view_colour, view_before, px) + mirrored;
+    // open sea mirrored nothing beside a lagoon that did. Our own water has the effects under it already: sea_pixel.)
+    if ((true_job.w & 1) && !balled && !sea_done) colour = effects(colour - mirrored, view_colour, view_before, px) + mirrored;
     trace_colour[px] = float4(colour, 1);
 }

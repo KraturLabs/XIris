@@ -4866,6 +4866,15 @@ namespace xi12::native
 		{
 			if (!rt_ || lamp_halo_hidden_)   // (a lamp's glow card, lamp_halos off: the game ran it; nothing of it is drawn)
 				return false;
+			if (sea_hidden_)   // (the game's sea under our own water: noted as it would have been drawn, nothing of it drawn)
+			{
+				if (!independent_view_target_ && !ui_count_ && rt_->img == world_picture_)
+				{
+					if (effect_sea_) effect_sea_note();   // (Water (Trial)'s map of the sea past the water it marks)
+					own_sea_note();
+				}
+				return false;
+			}
 			// (spells' haze steps held: a draw that cannot be one draws them first; the rest decide in replay_take)
 			if (replay_held() && vs_ != (D3DFVF_XYZRHW | D3DFVF_DIFFUSE | D3DFVF_TEX1) && vs_ != (D3DFVF_XYZ | D3DFVF_DIFFUSE | D3DFVF_TEX1))
 				replay_flush();
