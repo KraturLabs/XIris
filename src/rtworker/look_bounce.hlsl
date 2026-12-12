@@ -771,6 +771,9 @@ float water_code_deep(float code) { const float q = (uint(code * 255 + 0.5) & ~1
 // where nothing draws a dome), the rays' own sky. (Before: the picture's own sky pixel where the picture had one, a
 // remembered sky elsewhere, an estimate past both: three colours for one sky, blocks and streaks in the sea at night.)
 TextureCube<float4> view_sky : register(t11, space3);
+// The sun pass's hard shadow this frame (its soft edges' `shade`: x 1 shadowed, 0 lit, -1 not traced; traced_job.x's
+// bit 12 says it was written), which ray tracing's reflections take for the glint instead of a ray of their own.
+Texture2D<float2> view_shade : register(t12, space3);
 float3 truth_sky_shown(float3 way) {
     if (!(traced_job.x & 1024)) return truth_sky(way);
     return view_sky.SampleLevel(bounce_linear, normalize(float3(way.x, min(way.y, -0.02), way.z)), 0).rgb;   // (+y is down)
@@ -1456,8 +1459,11 @@ void mirrors(uint3 id : SV_DispatchThreadID) {
     if (water) {
         seen = water_seen(s.at, toward, rng, far);
         mirror = (s.kind == 2 ? s.shallow * (1 - inside) : 1) * water_share(toward);
-    } else {   // surface shine: its glint where the sun or moon reaches the pixel (one ray, as path tracing's light on it)
-        const bool sun_free = any(truth_sunlit(px, s, 2 * view_w(s.d) * size.w / projection.y, rng) > 0);
+    } else {   // surface shine: its glint where the sun or moon reaches the pixel: the sun pass's own answer where it traced
+               // it this frame, else one ray (as path tracing's light on it; none where the sun has no share)
+        const float shaded = (traced_job.x & 4096) ? view_shade[px].x : -1;
+        const bool sun_free = shaded >= 0 ? shaded < 0.5 && sun.w > 0.5 && any(view_sun_term[uint3(px, 0)].rgb > 0)
+                                          : any(truth_sunlit(px, s, 2 * view_w(s.d) * size.w / projection.y, rng) > 0);
         seen = truth_shine_seen(s, h, toward, rng, far, false, sun_free);
         mirror = h.share * (1 - inside) * (1 - s.glowing);   // (a glowing body's own light stays, as path tracing's)
     }

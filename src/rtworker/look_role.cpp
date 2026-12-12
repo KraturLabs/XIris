@@ -197,7 +197,10 @@ static_assert(LookBodies::kRing == kRing, "each job slot has its own bodies' fad
 enum TimePoint : unsigned { TimeJobBegin, TimeJobEnd, TimeStart, TimeMetersBegin, TimeMetersEnd, TimeRowsEnd, TimeBodiesBegin, TimeBodiesEnd,
                             TimeBetween, TimeEye };   // (TimeBetween: frame generation's evaluate, after the flat view's final)
 enum EyePoint : unsigned { EyeSunBegin, EyeSunRays, EyeSunSoft, EyeLampRays, EyeLampSoft, EyeAoFilter, EyeCompose,
-                           EyeDlssBegin, EyeDlssEnd, EyeFinal, kEyePoints };
+                           EyeDlssBegin, EyeDlssEnd, EyeFinal,
+                           EyeMirrors, EyeMirrorClean, EyeAir,   // (ray tracing's reflections, their grain remover, the air over them)
+                           EyeMirrorGather, EyeMirrorSpread,     // (the remover's first two steps; EyeMirrorClean then its smoothing)
+                           kEyePoints };
 constexpr unsigned kTimePoints = TimeEye + 2 * kEyePoints, kNoPoint = kTimePoints;
 constexpr size_t kTimeRows = 65536;   // jobs kept for look-times.csv (as the renderer's frames)
 static_assert(kTimePoints <= 255, "a point fits the order list's byte");
@@ -289,8 +292,9 @@ enum : uint32_t { ComposeOnLit = 1, ComposeSun = 2, ComposeLamps = 4, ComposeAo 
 constexpr uint32_t kSunTable = 0, kLampTable = 12, kAoTable = 24, kRayTables = 36;
 // ... and after them path tracing's views (look_bounce.hlsl's u1 to u7, t9 and t10 of space 3): the traced picture, the three
 // pictures that tell Ray Reconstruction of each surface and how far each mirror ray went, then the picture before effects
-// and each pixel's own colour as layered (t10), then the game's sky round the eye (t11, a cube).
-constexpr uint32_t kTraceTable = kRayTables, kTraceViews = 10, kGenerationViews = kTraceTable + kTraceViews;
+// and each pixel's own colour as layered (t10), then the game's sky round the eye (t11, a cube), then the sun pass's hard
+// shadow (t12: its soft edges' `shade`, read by ray tracing's reflections for the glint).
+constexpr uint32_t kTraceTable = kRayTables, kTraceViews = 11, kGenerationViews = kTraceTable + kTraceViews;
 static_assert(sizeof(BounceJob) == 1024 && sizeof(BounceJob) <= kBounceSecond && kBounceSecond + sizeof(BounceJob) <= kBounceThird &&
               kBounceThird + sizeof(BounceJob) <= kBounceBlock && kBounceBlock % 256 == 0 && kBounceSecond % 256 == 0 &&
               kBounceThird % 256 == 0, "look_bounce.hlsl's job (VR: a second at kBounceSecond, a third at kBounceThird)");
@@ -756,7 +760,7 @@ class Helper {
     bool clean_pass(ID3D12GraphicsCommandList2 *list, Opened &g, const Slot &slot, bool afresh);
     bool mirror_missed_[2]{true, true};   // ... ray tracing's reflections' (mirror_clean): the same
     int mirror_smooth_said_ = -1;          // whether they were smoothed, as the log last told
-    bool mirror_clean(ID3D12GraphicsCommandList2 *list, Opened &g, const Slot &slot, bool afresh);
+    bool mirror_clean(ID3D12GraphicsCommandList2 *list, Opened &g, const Slot &slot, bool afresh, unsigned r);
 #ifdef XI12_FFX_REGEN
     // AMD's Ray Regeneration in our own grain remover's place where the pictures ask for it (GenerationRegen) and it is
     // made: the flat view's or the left eye's, and the right eye's (each its own history); the camera's last place for it.
@@ -2238,7 +2242,7 @@ void Helper::open_bounce() {
         // The scene's heap: our four views (t1, t2: our copies; u0, u1: the shared pictures); from the heap's start the
         // shapes' buffers (space 1) and the alpha-tested shapes' textures (space 2); for the views, the generation's own
         // block as the sun pass has it (space 3: colour, depth, the sun term, our depth; its picture).
-        D3D12_DESCRIPTOR_RANGE ranges[12]{};
+        D3D12_DESCRIPTOR_RANGE ranges[13]{};
         ranges[0] = {D3D12_DESCRIPTOR_RANGE_TYPE_SRV, 2, 1, 0, 0};
         ranges[1] = {D3D12_DESCRIPTOR_RANGE_TYPE_UAV, 2, 0, 0, 2};
         ranges[2] = {D3D12_DESCRIPTOR_RANGE_TYPE_SRV, UINT_MAX, 0, 1, 0};
@@ -2251,6 +2255,7 @@ void Helper::open_bounce() {
         ranges[9] = {D3D12_DESCRIPTOR_RANGE_TYPE_SRV, 1, 9, 3, kTraceTable + 7};   // (the picture before effects, t9)
         ranges[10] = {D3D12_DESCRIPTOR_RANGE_TYPE_SRV, 1, 10, 3, kTraceTable + 8};  // (each pixel's own colour as layered, t10)
         ranges[11] = {D3D12_DESCRIPTOR_RANGE_TYPE_SRV, 1, 11, 3, kTraceTable + 9};  // (the game's sky round the eye, t11)
+        ranges[12] = {D3D12_DESCRIPTOR_RANGE_TYPE_SRV, 1, 12, 3, kTraceTable + 10}; // (the sun pass's hard shadow, t12)
         D3D12_ROOT_PARAMETER params[14]{};
         params[0].ParameterType = D3D12_ROOT_PARAMETER_TYPE_CBV;   // b0: the job
         params[1].ParameterType = D3D12_ROOT_PARAMETER_TYPE_SRV;   // t0: the scene
@@ -2263,7 +2268,7 @@ void Helper::open_bounce() {
         params[5].ParameterType = params[6].ParameterType = params[7].ParameterType = D3D12_ROOT_PARAMETER_TYPE_DESCRIPTOR_TABLE;
         params[5].DescriptorTable = {1, ranges + 2};
         params[6].DescriptorTable = {1, ranges + 3};
-        params[7].DescriptorTable = {8, ranges + 4};
+        params[7].DescriptorTable = {9, ranges + 4};
         params[8].ParameterType = D3D12_ROOT_PARAMETER_TYPE_CBV;   // b1: the lamps (look_lamps.hlsli)
         params[8].Descriptor.ShaderRegister = 1;
         params[9].ParameterType = D3D12_ROOT_PARAMETER_TYPE_UAV;   // u3: the game's light on what the rays met
@@ -2998,7 +3003,8 @@ bool Helper::mirror_pass(ID3D12GraphicsCommandList2 *list, Opened &g, const Slot
     const float dial = slot.traced_set[TracedBounce];   // (the light from all round on what it sees, at bounce light's dial)
     j.least[3] = dial > 0.f ? (dial < 3.f ? dial : 3.f) : 0.f;
     j.traced[0] = (g.paint ? 256u : 0u) | (g.paint && (slot.traced_flags & TracedWaterDepth) ? 512u : 0u) |
-                  (g.sky && (slot.traced_flags & TracedSkyRound) ? 1024u : 0u) | (apart ? 2048u : 0u);   // (2048: smoothed after)
+                  (g.sky && (slot.traced_flags & TracedSkyRound) ? 1024u : 0u) | (apart ? 2048u : 0u) |   // (2048: smoothed after)
+                  (slot.sun_own && slot.sun_soft > 0.f && g.soft_heap && g.soft_shade ? 4096u : 0u);   // (4096: the sun pass wrote its hard shadow, as sun_pass's `soft`)
     j.traced[1] = 0;                       // (no check view)
     float dials[4] = {1.f, 1.f, 0.f, 0.f};
     hdr_dials(g.desc, slot, dials);        // an HDR world's dials
@@ -3196,9 +3202,9 @@ bool Helper::clean_pass(ID3D12GraphicsCommandList2 *list, Opened &g, const Slot 
 
 // Ray tracing's reflections smoothed by our own grain remover (GenerationMirrors), after the reflection pass wrote their
 // light apart (look_bounce.hlsl's `mirrors`): the mirror light's lane alone, as clean_pass runs it (its gather, which
-// writes the surfaces too; the spread; four smoothing steps, the last into the mirror light), then `add` lays it back on
+// writes the surfaces too; the spread; its smoothing steps, the last into the mirror light), then `add` lays it back on
 // the sun pass's picture by its share. `afresh`: no history.
-bool Helper::mirror_clean(ID3D12GraphicsCommandList2 *list, Opened &g, const Slot &slot, bool afresh) {
+bool Helper::mirror_clean(ID3D12GraphicsCommandList2 *list, Opened &g, const Slot &slot, bool afresh, unsigned r) {
     if (!g.clean_heap || !clean_root_ || !clean_pso_[5] || !g.sun_lit || slot.projection[14] == 0)
         return false;
     const uint32_t w = g.desc.render_width, h = g.desc.render_height;
@@ -3227,13 +3233,19 @@ bool Helper::mirror_clean(ID3D12GraphicsCommandList2 *list, Opened &g, const Slo
         list->Dispatch(gx, gy, 1);
         list->ResourceBarrier(1, &between);
     };
+    const unsigned eye = TimeEye + (g.view & 1) * kEyePoints;
     j.step[3] = 16u | 64u;
     run(0);   // gather (and the surfaces)
+    mark(list, r, eye + EyeMirrorGather);
     j.step[3] = 16u;
     run(1);   // spread
-    for (unsigned k = 0; k < 4; ++k) {   // smooth: 1, 2, 4 and 8 pixels apart, the last into the mirror light
+    mark(list, r, eye + EyeMirrorSpread);
+    // Smooth: 1 and 2 pixels apart, the last into the mirror light. Two steps, not path tracing's four: the history
+    // carries most of the grain away, and each step costs about 0.6 ms at 5120 x 2160 with DLSS (measured December 11).
+    constexpr unsigned kSteps = 2;
+    for (unsigned k = 0; k < kSteps; ++k) {
         j.step[2] = 1u << k;
-        j.step[3] = (k & 1) << 2 | ((k & 1) ^ 1) << 3 | 16u | (k == 3 ? 32u : 0u);
+        j.step[3] = (k & 1) << 2 | ((k & 1) ^ 1) << 3 | 16u | (k == kSteps - 1 ? 32u : 0u);
         run(2);
     }
     D3D12_RESOURCE_BARRIER t = transition(g.sun_lit.Get(), D3D12_RESOURCE_STATE_NON_PIXEL_SHADER_RESOURCE, D3D12_RESOURCE_STATE_UNORDERED_ACCESS);
@@ -3572,6 +3584,9 @@ HRESULT Helper::open_generation(const Generation &g, Opened &out, unsigned view)
             cube.Shader4ComponentMapping = D3D12_DEFAULT_SHADER_4_COMPONENT_MAPPING;
             cube.TextureCube.MipLevels = 1;
             dev_->CreateShaderResourceView(out.sky.Get(), &cube, h);
+            h.ptr += srv_size_;
+            const D3D12_SHADER_RESOURCE_VIEW_DESC shade = plain_view(DXGI_FORMAT_R16G16_FLOAT);   // (a null view without it)
+            dev_->CreateShaderResourceView(out.soft_shade.Get(), &shade, h);
         }
         if (out.sun_views.first == UINT32_MAX)
             out.sun_lit.Reset();
@@ -4161,9 +4176,14 @@ void Helper::view_job(ID3D12GraphicsCommandList2 *list, Opened &g, const Slot *s
         if (sun_done && mirrors) {
             // (their light smoothed by our own grain remover where its pictures are made: GenerationMirrors)
             const bool apart = g.clean_heap && g.trace_normal && clean_pso_[5] && slot->projection[14] != 0;
-            if (mirror_pass(list, g, *slot, width, height, r, apart) && apart)
-                smoothed = mirror_clean(list, g, *slot, slot->reset != 0 || viewed_before_[v] || mirror_missed_[v]);
-            traced_air(list, g, *slot, width, height, r, g.soft_heap.Get(), g.sun_lit.Get());
+            const unsigned eye = TimeEye + (g.view & 1) * kEyePoints;   // this eye's timestamps (each pass ends with a barrier)
+            if (mirror_pass(list, g, *slot, width, height, r, apart)) {
+                mark(list, r, eye + EyeMirrors);
+                if (apart && (smoothed = mirror_clean(list, g, *slot, slot->reset != 0 || viewed_before_[v] || mirror_missed_[v], r)))
+                    mark(list, r, eye + EyeMirrorClean);
+            }
+            if (traced_air(list, g, *slot, width, height, r, g.soft_heap.Get(), g.sun_lit.Get()))
+                mark(list, r, eye + EyeAir);
         }
         if (mirrors && int(smoothed) != mirror_smooth_said_ && (mirror_smooth_said_ = int(smoothed), log()))   // (one line at each change)
             fprintf(log_, "mirrors: %s (hand-off %llu)\n", smoothed ? "smoothed by our own grain remover" : "not smoothed: its pictures are not made for these",
@@ -4411,7 +4431,7 @@ bool Helper::time_dump() const {
         {"sun_rays_ms", EyeSunRays}, {"sun_soft_ms", EyeSunSoft}, {"lamp_rays_ms", EyeLampRays}, {"lamp_soft_ms", EyeLampSoft},
         {"ao_filter_ms", EyeAoFilter}, {"compose_ms", EyeCompose},
         {"dlss_ms", EyeDlssEnd}, {"final_ms", EyeFinal}};
-    unsigned points[sizeof world / sizeof *world + 2 * (sizeof each / sizeof *each) + 1], columns = 0;
+    unsigned points[sizeof world / sizeof *world + 2 * (sizeof each / sizeof *each) + 1 + 2 * 5], columns = 0;
     fputs("n,eyes,job_ms", f);
     for (const auto &w : world)
         fprintf(f, ",%s", w.name), points[columns++] = w.point;
@@ -4419,6 +4439,12 @@ bool Helper::time_dump() const {
         for (const auto &c : each)
             fprintf(f, ",%s_%u", c.name, e), points[columns++] = TimeEye + e * kEyePoints + c.point;
     fputs(",between_ms", f), points[columns++] = TimeBetween;   // (frame generation's evaluate, after the final)
+    static const struct { const char *name; unsigned point; } later[] = {   // (added after: ray tracing's reflections)
+        {"mirrors_ms", EyeMirrors}, {"mirror_clean_ms", EyeMirrorClean}, {"air_ms", EyeAir},
+        {"mirror_gather_ms", EyeMirrorGather}, {"mirror_spread_ms", EyeMirrorSpread}};
+    for (unsigned e = 0; e < 2; ++e)
+        for (const auto &c : later)
+            fprintf(f, ",%s_%u", c.name, e), points[columns++] = TimeEye + e * kEyePoints + c.point;
     fputs(",other_ms\n", f);
     for (const TimeRow &row : time_copy_) {
         fprintf(f, "%llu,%u,%.4f", static_cast<unsigned long long>(row.n), row.eyes, double(row.job));
