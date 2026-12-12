@@ -104,6 +104,8 @@ bool load_dlls() {
 }
 
 int wmain(int argc, wchar_t **argv) {
+    // A DLL that cannot load fails the call (error 193 and the log above) instead of a "Bad Image" box that holds the helper.
+    SetErrorMode(GetErrorMode() | SEM_FAILCRITICALERRORS | SEM_NOOPENFILEERRORBOX);
 #ifdef XI12_NR_PROBE
     if (argc >= 2 && !wcscmp(argv[1], L"--nr-probe"))   // DLSS 5 on one saved picture, without the game (look_nr.hpp)
         return load_dlls() ? xi12::look::nr_probe(argc, argv) : xi12::look::exit_dll_missing;

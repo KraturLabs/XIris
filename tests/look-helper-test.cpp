@@ -4166,7 +4166,9 @@ int wmain(int argc, wchar_t **argv) {
             std::wstring command = L"\"" + exe + L"\" Local\\XI12-NO-BLOCK";
             STARTUPINFOW si{sizeof si};
             PROCESS_INFORMATION pi{};
-            if (CreateProcessW(exe.c_str(), command.data(), nullptr, nullptr, FALSE, CREATE_NO_WINDOW, nullptr, dir, &si, &pi)) {
+            // Windows' default error mode, not this test's: the helper itself must keep the "Bad Image" box away.
+            if (CreateProcessW(exe.c_str(), command.data(), nullptr, nullptr, FALSE, CREATE_NO_WINDOW | CREATE_DEFAULT_ERROR_MODE,
+                               nullptr, dir, &si, &pi)) {
                 if (WaitForSingleObject(pi.hProcess, 30000) != WAIT_OBJECT_0)
                     TerminateProcess(pi.hProcess, 1);
                 GetExitCodeProcess(pi.hProcess, &code);
