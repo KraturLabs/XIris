@@ -259,6 +259,36 @@ bool shaded_beyond(float3 from, float3 way, float reach, uint mask, float fade =
 }
 // The sky's light from direction `way`: the sky above the horizon, nothing from below it (up is -y).
 float3 sky_from(float3 way) { return sky.rgb * saturate(0.5 - 8 * way.y); }
+// The sky by direction, as the meters' rays and path tracing's see it. Where the game drew its sky dome this frame, the
+// dome's own colours by height (sky_rings: the hour's and the weather's, as the game blended them), each over the dome's
+// mean, so a level floor's light stays exactly as one colour gave it and only walls, slopes and shade take the horizon's
+// or the zenith's hue. Without a dome (indoors): toward the horizon the hue of the game's haze (the frame's fog colour)
+// at the sky light's own brightness, and overhead what keeps a level floor's light as it was (over the dome a third of
+// it comes from the horizon's colour, two thirds from overhead).
+float3 truth_sky(float3 way) {
+    const float3 flat = sky_from(way);
+    const uint rings = (true_job.w >> 2) & 31;
+    if (rings >= 2) {
+        const float e = asin(saturate(-way.y)) * (2 / 3.14159265);   // (+y is down)
+        float3 c = sky_rings[rings - 1].rgb;
+        if (e <= sky_rings[0].w) c = sky_rings[0].rgb;
+        else
+            for (uint i = 1; i < rings; ++i)
+                if (e <= sky_rings[i].w) {
+                    c = lerp(sky_rings[i - 1].rgb, sky_rings[i].rgb, (e - sky_rings[i - 1].w) / max(sky_rings[i].w - sky_rings[i - 1].w, 1e-5));
+                    break;
+                }
+        return flat * c;
+    }
+    const uint f = true_job.x;
+    const float3 haze = float3((f >> 16) & 255, (f >> 8) & 255, f & 255) / 255;
+    const float3 grey = float3(0.299, 0.587, 0.114);
+    const float bright = dot(haze, grey);
+    if (bright < 0.02) return flat;
+    const float3 level = dot(sky.rgb, grey) * haze / bright;
+    const float3 over = max(1.5 * sky.rgb - 0.5 * level, 0);
+    return lerp(level, over, saturate(-way.y)) * saturate(0.5 - 8 * way.y);   // (+y is down)
+}
 // The light a lit surface sends back: its colour (toward grey by the colour dial) times the sun or moon where it
 // reaches the spot and what the meters there held last time; and, with the game's own light made ours (tune.y), the
 // game's ambient on its piece (`fill`, rt::Placement::fill) as far as the spot is closed in (the meters round it see no
@@ -400,7 +430,7 @@ void meters(uint3 group : SV_GroupID, uint thread : SV_GroupIndex) {
         float3 light = 0;
         float far = min(sight, cap);
         if ((spot.x & 0x7FFFFFFF) == 0x7F800000)
-            light = sky_from(way);
+            light = truth_sky(way);
         else if (spot.x >> 31) {   // a back face: no light, and a short sight (so the meter is not trusted through it)
             far = min(0.2 * sight, cap);
             if (t < cap) ++backs;   // (counted toward "inside a wall" only this near: a town seen from outside is all backs)
@@ -480,7 +510,7 @@ void view(uint3 id : SV_DispatchThreadID) {
     const float3 way = normalize(through);
     if (show.x == 2) {   // the world as a meter's ray sees it
         const Spot s = nearest(eye, way, 4000);
-        const float3 c = !s.met ? sky_from(way) : s.back ? float3(0.35, 0, 0.5) : spot_light(eye + way * s.t, s.facing, s.colour, s.t, s.fill);
+        const float3 c = !s.met ? truth_sky(way) : s.back ? float3(0.35, 0, 0.5) : spot_light(eye + way * s.t, s.facing, s.colour, s.t, s.fill);
         lit[id.xy] = float4(saturate(c), 1);
         return;
     }
@@ -523,7 +553,7 @@ void view(uint3 id : SV_DispatchThreadID) {
 // soft edges' setting) and of each lamp and torch within reach, where nothing stands between (scenery, cut-outs by the
 // game's rule, characters), and on in a random direction (by the cosine's weight) through up to kTruthBounces bounces,
 // each bounce lit the same way (one lamp of those within reach at random, for all of them), ending in the open sky's
-// light (sky_from) where a ray leaves the world. Every surface is Lambert's (the game has no shininess) in the game's
+// light (truth_sky) where a ray leaves the world. Every surface is Lambert's (the game has no shininess) in the game's
 // units: it shows its own colour (twice its texture times its painted colour) times the light on it, as our scenery's
 // raster does, fogged as the game fogs it. Every other pixel (the sky, water, the game's own draws) is the game's
 // picture as it came. The frames add up in `truth_sum` while the camera holds still (the helper starts the sum over when
@@ -727,36 +757,6 @@ float3 truth_specular(float3 f0, float alpha, float n_v) {
     const float scale = dot(mul(m3, x.xy), y.xy) * rcp(dot(mul(m4, x.xzw), y.xyw));
     bias *= saturate(f0.g * 50);
     return mad(f0, max(0, scale), max(0, bias));
-}
-// The sky as path tracing's rays see it by direction (the meters keep one colour). Where the game drew its sky dome this frame, the dome's own colours by height (sky_rings: the hour's
-// and the weather's, as the game blended them), each over the dome's mean, so a level floor's light stays exactly as
-// one colour gave it and only walls, slopes and shade take the horizon's or the zenith's hue. Without a dome (indoors):
-// toward the horizon the hue of the game's haze (the frame's fog colour) at the sky light's own brightness, and
-// overhead what keeps a level floor's light as it was (over the dome a third of it comes from the horizon's colour,
-// two thirds from overhead).
-float3 truth_sky(float3 way) {
-    const float3 flat = sky_from(way);
-    const uint rings = (true_job.w >> 2) & 31;
-    if (rings >= 2) {
-        const float e = asin(saturate(-way.y)) * (2 / 3.14159265);   // (+y is down)
-        float3 c = sky_rings[rings - 1].rgb;
-        if (e <= sky_rings[0].w) c = sky_rings[0].rgb;
-        else
-            for (uint i = 1; i < rings; ++i)
-                if (e <= sky_rings[i].w) {
-                    c = lerp(sky_rings[i - 1].rgb, sky_rings[i].rgb, (e - sky_rings[i - 1].w) / max(sky_rings[i].w - sky_rings[i - 1].w, 1e-5));
-                    break;
-                }
-        return flat * c;
-    }
-    const uint f = true_job.x;
-    const float3 haze = float3((f >> 16) & 255, (f >> 8) & 255, f & 255) / 255;
-    const float3 grey = float3(0.299, 0.587, 0.114);
-    const float bright = dot(haze, grey);
-    if (bright < 0.02) return flat;
-    const float3 level = dot(sky.rgb, grey) * haze / bright;
-    const float3 over = max(1.5 * sky.rgb - 0.5 * level, 0);
-    return lerp(level, over, saturate(-way.y)) * saturate(0.5 - 8 * way.y);   // (+y is down)
 }
 // Under the game's own sea beyond the water it marks (our scenery's depth code odd there, scenery_renderer.cpp), the
 // mirror lies over the game's own picture of that sea, fog and light as it drew them: our bed's own colour showed through

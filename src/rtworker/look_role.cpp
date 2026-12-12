@@ -2643,6 +2643,7 @@ bool Helper::bounce_pass(ID3D12GraphicsCommandList2 *list, const Slot &slot, uns
     // the least light (minimum brightness) for the true picture and path tracing, bounced light at its full strength
     // (path tracing sets its own dial).
     j.tune[3] = slot.paint_out > 0.f ? (slot.paint_out < 1.f ? slot.paint_out : 1.f) : 0.f;
+    j.truth[0] = slot.fog_colour;   // the sky's haze without a dome (truth_sky: the meters' rays and path tracing's)
     j.truth[3] = (slot.traced_flags & 0xFFFF0000u) | (slot.traced_flags & TracedSurfaces ? 128u : 0u);   // (closed-in places' edge; bit 7: shine by the surface)
     // The game's own sky by height (the dome's rings): each ring's colour over the dome's mean colour as a level floor
     // takes it (weighed by the cosine), so the sky's light by direction leaves a level floor's light exactly as one
@@ -2856,7 +2857,6 @@ bool Helper::truth_start(Opened &g, const Slot &slot, uint32_t width, uint32_t h
     j.view[1] = truth_frames_ ? 1u : 0u;   // add to the sum (else start it)
     j.view[2] = truth_frames_;             // this frame's random numbers
     j.view[3] = job_bodies_ ? 1u : 0u;     // characters cast
-    j.truth[0] = slot.fog_colour;
     j.truth[2] = slot.lamp_marked != 0;   // characters and cut-outs wrote the lamp surface
     j.truth[3] = (j.truth[3] & 0xFFFFFFFCu) | (g.before && (slot.traced_flags & TracedBefore) ? 1u : 0u) |   // the picture before effects
                  (slot.traced_flags & TracedScreen ? 2u : 0u);
@@ -2908,7 +2908,6 @@ bool Helper::traced_pass(ID3D12GraphicsCommandList2 *list, Opened &g, const Slot
     j.view[1] = 0;
     j.view[2] = uint32_t(slot.n);          // this frame's random numbers
     j.view[3] = job_bodies_ ? 1u : 0u;     // characters cast
-    j.truth[0] = slot.fog_colour;
     j.truth[2] = slot.lamp_marked != 0;    // characters and cut-outs wrote the lamp surface
     j.truth[3] = (j.truth[3] & 0xFFFFFFFCu) | (g.before && (slot.traced_flags & TracedBefore) ? 1u : 0u) |
                  (slot.traced_flags & TracedScreen ? 2u : 0u);
