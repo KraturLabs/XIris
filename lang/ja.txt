@@ -271,7 +271,7 @@ All Lamps in View=視界内の全ランプを点灯
 Every lamp whose light comes within 300 units of you is lit (up to 512), so a lamp far down a street already shines. Off: only the nearest 32.=300 単位以内の全ランプ（最大 512 灯）を点灯し遠景まで照らします。オフ時は最近 32 灯のみ。
 Flame-First Lamps (Trial)=炎を基準にしたランプ光（試験）
 Water (Trial)=水面（試験）
-Not finished. Wherever the game marks water (where characters wade and splash), the water the game paints on the ground under it stays at any Baked Shading, and with Path Tracing, Water Reflections lie on all of it, the open sea included, with the sky as the game draws it. Off: water as before.=未完成。キャラクターが水に入る場所としてゲームが定めた水域で、その下の地面にゲームが描いた水の色をベイク陰影の設定に関係なく残し、パストレーシングでは水面反射を外海も含めたすべての水に、ゲームが描く空とともに映します。オフ：従来どおりの水。
+Not finished. Wherever the game marks water (where characters wade and splash), the water the game paints on the ground under it stays at any Baked Shading, and with Ray Tracing or Path Tracing, Water Reflections lie on all of it, the open sea included, with the sky as the game draws it. Off: water as before.=未完成。キャラクターが水に入る場所としてゲームが定めた水域で、その下の地面にゲームが描いた水の色をベイク陰影の設定に関係なく残し、レイトレーシングやパストレーシングでは水面反射を外海も含めたすべての水に、ゲームが描く空とともに映します。オフ：従来どおりの水。
 Not finished. Every fire, torch, candle and lamp gives light at its flame, where the game draws it, in the colour the game gives its kind, coming on and going off with the game's own lamps. A lamp the game lights keeps that light; a very strong one is held to the size of its painted glow. Needs Ray-Traced Lamps (Light tab). Off: lamp light as before.=未完成です。火・たいまつ・ろうそく・ランプは、ゲームが炎を描く場所から、ゲームがその種類に与える色で光り、ゲーム自身のランプと一緒に点いたり消えたりします。ゲームが照らすランプはその光を保ち、とても強いランプは描かれた光の輪の大きさに抑えられます。レイトレースランプ（ライトタブ）が必要です。オフ：従来のランプ光。
 Trials of new features, off at first. They may change or go away.=新機能の試験です。最初はオフです。変更または削除されることがあります。
 DLSS 5 (Trial)=DLSS 5（試験）
@@ -416,7 +416,7 @@ How blurred reflections are: 5% a mirror, 100% matte.=反射のにじみ具合�
 Reflections by Surface=表面ごとの反射調整
 Each surface reflects by its material: stone, metal, ice and ceramic the most (metal in its own color), wood and snow less, leaves a soft sheen, sand, soil, cloth and paper hardly; surfaces without a known material not at all. Floors take the full strength, walls a quarter. Off: every surface alike.=素材ごとに反射します：石・金属・氷・陶器が最も強く（金属は自身の色で反射）、木と雪はやや弱く、葉はやわらかな光沢、砂・土・布・紙はごくわずか。素材が不明な表面は反射しません。床は全強度、壁は 1/4。オフ：すべての表面が同じ。
 Water Reflections=水面反射
-Water reflects the sky, the shore and buildings, more the flatter you look across it. Not on all water yet: Water (Trial), on the Experimental tab, reaches more of it.=水面に空や建物が映り込みます。まだすべての水には対応していません。試験機能タブの「水面（試験）」でより多くの水に広がります。
+Water reflects the sky, the shore and buildings, more the flatter you look across it. Not on all water yet: Water (Trial), on the Experimental tab, reaches more of it. With Ray Tracing it needs Global Illumination and Ray-Traced Lamps (Light tab).=水面に空や建物が映り込みます。まだすべての水には対応していません。試験機能タブの「水面（試験）」でより多くの水に広がります。レイトレーシングでは大域照明 (GI) とレイトレースランプ（ライトタブ）が必要です。
 Detailed Characters in Reflections=反射内の詳細キャラクター
 Reflections show characters with their own textures and gear, and lantern flares and spell glows. Off: a character as a figure in one color.=反射像にもキャラクターのテクスチャ・装備・炎や魔法光を精密に描画します。
 

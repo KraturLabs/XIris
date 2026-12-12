@@ -519,6 +519,7 @@ uint32_t frame_lamps_dimmed_=0;   // of this frame's lamps: those the game had d
 uint64_t frame_lamps_frame_=UINT64_MAX;
 bool lamps_marked_=false,lamps_marked_said_=false,lamp_soft_said_=false,ao_said_=false,shafts_said_=false;
 unsigned water_said_=0;   // how many pieces of the water's surface the log last told of
+bool rt_water_said_=false;   // ray tracing's water mirror wanted (look_rt_water), as the log last told
 bool sun_celestial_=false;       // this frame's zone light is the sun or moon (its direction's z exactly 0: the game's arc),
                                  // or a fixed light under the game's own sky (sun_sky_seen_): ours to trace either way
 // A fixed light under an open sky (Al'Taieu: its zone file's light, with the game's sky dome drawn): every piece's own
@@ -2319,9 +2320,14 @@ void helper_slot_fill(look::Slot &slot,UINT w,UINT h,const float (&jitter)[2],bo
     }
     slot.halos=look_used_.halos; slot.between=0; slot.nr=0;   // halos round lamps and torches (frame generation: the flat hand-off's own)
     slot.hdr_sun=look_used_.hdr_sun; slot.hdr_sky=look_used_.hdr_sky;   // an HDR world's dials (the helper reads them only in one)
-    // Water's mirror for path tracing: the nearest sixteen pieces of the water's surface in reach of the main view.
+    // Water's mirror for path tracing, and ray tracing's (look_rt_water): the nearest sixteen pieces of the water's surface
+    // in reach of the main view.
     slot.water=0.f; slot.water_count=0;
-    if (look_used_.traced && look_used_.traced_water>0.f && scenery_) {
+    if (look_rt_water()!=rt_water_said_) {
+        rt_water_said_=!rt_water_said_;
+        log("native: water's mirror under ray tracing: %s from frame %llu",rt_water_said_ ? "wanted" : "not wanted",static_cast<unsigned long long>(r_.frame));
+    }
+    if ((look_used_.traced || look_rt_water()) && look_used_.traced_water>0.f && scenery_) {
         auto water=scenery_->color.water();
         const float ex=light_centre_.x,ez=light_centre_.z;   // (the light meters' middle: where the player is)
         const auto away=[&](const SceneryRenderer::Water &w) {
@@ -2400,6 +2406,13 @@ uint64_t effects_before_frame_=0, effects_seen_frame_=0, effects_views_generatio
 UINT effects_before_srv_=UINT_MAX, effects_rtv_=UINT_MAX;
 uint32_t effects_masked_=0, effects_handoffs_=0;   // hand-offs with a mask drawn, of all, since the last line
 bool look_traced_wanted() const { return (look_used_.traced || look_used_.view==ViewTruth) && helper_tex_.before!=nullptr; }
+// Ray tracing's own water mirror, outside path tracing (the helper's mirror_pass): Water Reflections above 0, our own
+// light by rays, and what the mirror needs there: the light probes (bounce light), which light what it sees, and the lamp
+// surface (lamps as our own lights), which tells it each pixel's fog.
+bool look_rt_water() const {
+    return !look_used_.traced && look_used_.sun && look_used_.sun_own && !look_used_.sun_maps && look_used_.sun_bounce &&
+           look_used_.lamps_own && look_used_.traced_water>0.f;
+}
 ID3D12Resource *effects_before_texture() const { return helper_tex_.before ? helper_tex_.before.Get() : helper_tex_.colour.Get(); }
 // (Its twin in the headset: eyes_copy_before, look_eyes.inl. A change to when the copy is taken goes into both.)
 void look_effects_before(bool effect=true) {
@@ -2523,7 +2536,7 @@ const uint8_t *stream_vertices(UINT first,UINT count) const {
     return base && SIZE_T(first+count)*streams_[0].stride<=b.size ? base+SIZE_T(first)*streams_[0].stride : nullptr;
 }
 template<class Draw> bool sky_cube_draws(Draw draw,const uint8_t *v,UINT stride,UINT count) {
-    if (sky_cube_drawing_ || independent_view_target_ || recording_ || ui_count_ || !helper_tex_.sky || !look_traced_wanted() ||
+    if (sky_cube_drawing_ || independent_view_target_ || recording_ || ui_count_ || !helper_tex_.sky || !(look_traced_wanted() || look_rt_water()) ||
         !look_used_.water || !v || stride<12 || !count || (vs_&0x80000000) || (vs_&D3DFVF_POSITION_MASK)!=D3DFVF_XYZ ||
         rs_[D3DRS_ZWRITEENABLE] || rs_[D3DRS_FOGENABLE] || !rt_ || !(rt_->img==world_picture_ || (stereo_.mode && rt_==stereo_scene_.Get())))
         return false;

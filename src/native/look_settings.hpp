@@ -256,7 +256,8 @@ struct LookOptions {
     // and gear, a lantern's flare, a spell's light, wherever the mirrored spot is also in view); off, a character as a
     // figure in one colour and no effects, as before.
     uint32_t traced_screen = 1;
-    // Water that mirrors, with path tracing: the sky, the shore and the buildings, more the flatter you look across it.
+    // Water that mirrors, with path tracing or ray tracing (there with bounce light and lamps as our own lights): the sky,
+    // the shore and the buildings, more the flatter you look across it.
     // The water itself stays the game's. Without Water (Trial), only where a zone's scenery holds the game's own water planes (models named
     // "water...": Bastok Markets); where the water is the game's effect alone (Windurst Waters) there is no mirror yet.
     // 0 none (the start), to 1.

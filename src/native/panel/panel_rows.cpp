@@ -489,6 +489,8 @@ std::vector<Row> lamps(const C &c) {
 
 std::vector<Row> traced(const C &c) {
     const bool off = !c.on("traced"), shine = c.num("traced_shine") > 0;
+    // (the water's mirror runs with ray tracing too, there on bounce light and our own lamps: look_helper.inl's look_rt_water)
+    const bool rays = c.mode == 2, water_off = rays ? !(c.on("sun_bounce") && c.on("lamps_own")) : off;
     const Upscaler u = upscaler_of(c);
     return {
         choice("traced_bounces", "Light Bounces", { { 1, "1 (Least Grain)" }, { 2, "2 Bounces" }, { 3, "3 Bounces" } },
@@ -516,10 +518,11 @@ std::vector<Row> traced(const C &c) {
             "hardly; surfaces without a known material not at all. Floors take the full strength, walls a quarter. Off: "
             "every surface alike.").indent(2).off(off || !shine),
         slider("traced_water", "Water Reflections", 0, 100, PCT, 100, "Water reflects the sky, the shore and buildings, more "
-            "the flatter you look across it. Not on all water yet: Water (Trial), on the Experimental tab, reaches more of it.").indent(1).off(off),
+            "the flatter you look across it. Not on all water yet: Water (Trial), on the Experimental tab, reaches more of it. "
+            "With Ray Tracing it needs Global Illumination and Ray-Traced Lamps (Light tab).").indent(1).off(water_off),
         toggle("traced_screen", "Detailed Characters in Reflections", "Reflections show characters with their own textures "
             "and gear, and lantern flares and spell glows. Off: a character as a figure in one color.")
-            .indent(2).off(off || (!shine && c.num("traced_water") == 0)),
+            .indent(2).off(water_off || ((rays || !shine) && c.num("traced_water") == 0)),
     };
 }
 
@@ -535,8 +538,8 @@ std::vector<Row> experimental(const C &c) {
             "game's own lamps. A lamp the game lights keeps that light; a very strong one is held to the size of its "
             "painted glow. Needs Ray-Traced Lamps (Light tab). Off: lamp light as before.").off(!c.on("lamps_own")).rays(),
         toggle("water", "Water (Trial)", "Not finished. Wherever the game marks water (where characters wade and splash), the "
-            "water the game paints on the ground under it stays at any Baked Shading, and with Path Tracing, Water "
-            "Reflections lie on all of it, the open sea included, with the sky as the game draws it. Off: water as before.").rays(),
+            "water the game paints on the ground under it stays at any Baked Shading, and with Ray Tracing or Path Tracing, "
+            "Water Reflections lie on all of it, the open sea included, with the sky as the game draws it. Off: water as before.").rays(),
         // DLSS 5: any lighting, any upscaler; NVIDIA's file for it is the player's own to add (look_helper.inl's dlss5_why).
         toggle("dlss5", "DLSS 5 (Trial)", "Not finished. NVIDIA's DLSS 5 redoes the light and surfaces of the finished picture, "
             "after upscaling and before Frame Generation. Menus and names are not touched. It needs an NVIDIA RTX 50 card "
@@ -975,14 +978,14 @@ std::vector<Row> rows(const std::string &tab, const Values &v) {
                 e.from = from, e.rows.push_back(std::move(r));
             }
         }
-        // Shown in the lighting chosen: path tracing's own only with it; with shadow maps nothing that needs rays; with path
-        // tracing nothing it does itself (what it turns on, what it shades itself).
+        // Shown in the lighting chosen: path tracing's own only with it (its water's mirror with ray tracing too); with shadow
+        // maps nothing that needs rays; with path tracing nothing it does itself (what it turns on, what it shades itself).
         const auto shown = [&](const std::string &key) {
             const auto e = by_key.find(key);
             if (e == by_key.end() || e->second.rows.empty()) return false;
             if (key[0] == '@' || !lit_own) return true;
             const Row &r = e->second.rows[0];
-            if (e->second.from == "traced" && mode != 3) return false;
+            if (e->second.from == "traced" && mode != 3 && !(mode == 2 && (key == "traced_water" || key == "traced_screen"))) return false;
             if (mode == 1 && needs_rays(r, e->second.from)) return false;
             // (Enhanced Sun & Moon Lighting is a switch under shadow maps alone, and Shadow Strength works only with it off.)
             if (key == "sun_own" && mode >= 2) return false;
