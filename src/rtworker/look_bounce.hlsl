@@ -1079,6 +1079,81 @@ void truth_look(uint2 px, out Look s) {
     }
     if ((l.x & 0xFFFFFF) || s.wet) s.kind = 2;
 }
+// The sun or moon on pixel `px` (truth_look's `s`, `pixel` its width there): the share the renderer wrote for it (today's
+// own: the game's rounded light and bump maps, each piece's rule for taking it, closed-in places' part of it, the
+// horizon's fade), kept where a ray to a random point of the light is free (the sun pass's own ray: our scenery's face
+// turned from it, which keeps a share by the softened cut of rounded rock, from its far side as the sun pass's beyond()).
+// Path tracing's light on the pixel, and ray tracing's mirrors' glint (truth_shine_seen).
+float3 truth_sunlit(uint2 px, Look s, float pixel, inout uint rng) {
+    float3 sunlit = 0;
+    const float3 term = view_sun_term[uint3(px, 0)].rgb;
+    truth_card = s.card;
+    shadow_footprint = pixel;
+    if (sun.w > 0.5 && any(term > 0)) {
+        const float3 l = truth_cone(sun.xyz, asfloat(true_job.y), rng);
+        const bool turned = !s.marked && dot(s.face, l) <= 0;
+        // (the pixel's width across the light, as the sun pass's: on our scenery stretched by how it slants to the eye)
+        if (!s.marked) shadow_footprint = pixel * saturate(abs(dot(s.face, l))) / max(dot(s.face, normalize(inverse_view[3].xyz - s.p)), 0.05);
+        if (!truth_blocked(s.p + (turned ? -s.face : truth_off(s.face, l, s.marked)) * s.lift, l, 4000, s.marked ? 0.25 : 0, rng, turned))
+            sunlit = term;
+    }
+    truth_card = 0;
+    shadow_footprint = 0.25;
+    return sunlit;
+}
+// Surface shine on a pixel of ours (truth_look's `s`) looked at along `toward` (path tracing's truth_pixel and ray
+// tracing's `mirrors` alike): the share of its light its mirror takes (0: none), how rough that mirror is, what it lies
+// on, and a metal's colour on what it sees.
+struct Shine {
+    float share;
+    float rough;
+    float3 n;      // the mirror's normal
+    float3 face;   // the face its ray leaves by
+    float3 tint;   // a metal's own colour (1: none)
+};
+Shine truth_shine_at(Look s, float3 toward) {
+    Shine h;
+    // What a mirror lies on: a metal cut-out's own card, turned to the eye (its smooth normal may face away: the game
+    // lights a card's two sides alike); every other surface's smooth normal and true face, but the true face where the
+    // smooth one leans over 20 degrees off it. A box's corners share their normals with its sides, so a bridge's boards
+    // lean 45 to 58 degrees at their edges: there the mirror took a grazing look's share and the low sky, a ragged
+    // lavender band along the deck (Windurst Waters). Rounded rock leans less; a character's true face is its smooth normal.
+    const bool card_metal = s.finish && any(s.card != 0);
+    h.n = card_metal ? (dot(s.card, toward) < 0 ? -s.card : s.card)
+                     : normalize(lerp(s.n, s.face, 1 - smoothstep(0.906, 0.966, dot(s.n, s.face))));   // (25 and 15 degrees)
+    h.face = card_metal ? h.n : s.face;
+    // With a roughness of its own (its material's, or the material maps' texel), the dial is the roughness of the pack's
+    // typical texel (0.42, its median) and the surface's own makes it blurrier or sharper, and a smoother surface mirrors
+    // more than a rougher one (as much as the dial at the median, none at 1): worn stone against its cracks.
+    h.rough = clamp(traced_dials.w, 0.05, 1);
+    float gloss = 1;
+    if (s.map_rough > 0) {
+        h.rough = clamp(h.rough * s.map_rough / 0.42, 0.05, 1);
+        gloss = saturate((1 - s.map_rough) / 0.58);
+    }
+    // (a character's gear: four times the game's strength, its usual 32 of 255 half the dial; a cut-out only as metal)
+    const float shine = traced_dials.z > 0 && !traced_job.y
+                        ? saturate(traced_dials.z) * (s.marked ? (s.gear > 0 ? saturate(4 * s.gear) : s.finish && (true_job.w & 128) ? (s.character ? gloss : truth_shine(h.n, s.finish) * gloss) : 0)
+                                                               : truth_shine(s.face, s.finish) * gloss) : 0;
+    const bool shiny = shine > 0.004 && !s.wet;   // (under half a step of 8 bits at a grazing look: no ray; water has its own)
+    // A metal's mirror takes its own colour (brass, copper, gold); every other surface's mirror shows what it sees.
+    h.tint = shiny && s.finish == 2 ? saturate(s.own) : 1;
+    // A grazing look's rise toward a full mirror, capped by the roughness (as Lagarde's Fresnel with roughness): a rough
+    // board's tiny faces turn every way, so it stays near its straight-down share; a polished one keeps the whole rise.
+    h.share = shiny ? shine * lerp(0.25, max(1 - h.rough, 0.25), pow(1 - saturate(dot(h.n, toward)), 5)) : 0;
+    return h;
+}
+// What a shiny pixel's mirror (truth_shine_at's `h`) sees along the view's reflection, spread by its roughness, with the
+// sun's or moon's glint where the light reaches the pixel (`sun_free`), in a metal's colour. `closed`: its hit unlit.
+float3 truth_shine_seen(Look s, Shine h, float3 toward, inout uint rng, out float far, bool closed, bool sun_free) {
+    float3 r = reflect(-toward, h.n);
+    r = normalize(lerp(r, truth_cosine(r, rng), h.rough * h.rough));
+    if (dot(r, h.face) <= 0) r = reflect(r, h.face);
+    float3 seen = truth_seen(s.p + h.face * s.lift, r, rng, far, max(2 * size.w / projection.y, 0.5 * h.rough * h.rough),
+                             length(inverse_view[3].xyz - s.p), closed);
+    if (sun_free && !closed) seen += truth_glint(h.n, toward, h.rough);
+    return seen * h.tint;
+}
 bool truth_pixel(uint2 px, inout uint rng, uint bounces, bool cached, out float3 colour, out float3 albedo, out float3 normal,
                  out float rough, out float3 specular, out float far, out float3 mirrored, out float4 mirror_light) {
     colour = albedo = normal = mirrored = 0;
@@ -1118,23 +1193,10 @@ bool truth_pixel(uint2 px, inout uint rng, uint bounces, bool cached, out float3
     shadow_footprint = pixel;
     const float3 direct = truth_direct(p, n, face, lift, marked, marked ? 0.25 : 0, true, rng, by_lamps);
     truth_glass = truth_character = false;
-    // The sun or moon on the pixel itself: the share the renderer wrote for it (today's own: the game's rounded light
-    // and bump maps, each piece's rule for taking it, closed-in places' part of it, the horizon's fade), kept where a
-    // ray to a random point of the light is free (the sun pass's own ray: our scenery's face turned from it, which keeps
-    // a share by the softened cut of rounded rock, from its far side as the sun pass's beyond()).
-    float3 sunlit = 0;
+    // The sun or moon on the pixel itself (truth_sunlit)
     const float3 term = view_sun_term[uint3(px, 0)].rgb;
-    if (sun.w > 0.5 && any(term > 0)) {
-        const float3 l = truth_cone(sun.xyz, asfloat(true_job.y), rng);
-        const bool turned = !marked && dot(face, l) <= 0;
-        // (the pixel's width across the light, as the sun pass's: on our scenery stretched by how it slants to the eye)
-        if (!marked) shadow_footprint = pixel * saturate(abs(dot(face, l))) / max(dot(face, normalize(inverse_view[3].xyz - p)), 0.05);
-        if (!truth_blocked(p + (turned ? -face : truth_off(face, l, marked)) * lift, l, 4000, marked ? 0.25 : 0, rng, turned))
-            sunlit = term;
-    }
+    const float3 sunlit = truth_sunlit(px, s, pixel, rng);
     const bool sun_free = any(sunlit > 0);   // (the mirror's glint below: the same ray)
-    truth_card = 0;
-    shadow_footprint = 0.25;
     // The meters' light here, and closed-in places (today's rule: the scenery shader's `closed`, the same meters and edge,
     // true_job.w's upper half in 100 000ths): where no open sky is seen the game's own light stands as the renderer drew
     // it (its picture less the sun's share), with the lamps' traced light on it; nothing else is traced there. Between,
@@ -1151,33 +1213,10 @@ bool truth_pixel(uint2 px, inout uint rng, uint bounces, bool cached, out float3
     // the mirror by its share of what the two are likely to bring (a bounce taken as about 0.4 of what a mirror shows),
     // each one's light over its odds. (Both, each frame, cost a second path for what the grain remover made the same.)
     const float3 eye = inverse_view[3].xyz, toward = normalize(eye - p);
-    // What a mirror lies on: a metal cut-out's own card, turned to the eye (its smooth normal may face away: the game
-    // lights a card's two sides alike); every other surface's smooth normal and true face, but the true face where the
-    // smooth one leans over 20 degrees off it. A box's corners share their normals with its sides, so a bridge's boards
-    // lean 45 to 58 degrees at their edges: there the mirror took a grazing look's share and the low sky, a ragged
-    // lavender band along the deck (Windurst Waters). Rounded rock leans less; a character's true face is its smooth normal.
-    const bool card_metal = finish && any(card != 0);
-    const float3 mn = card_metal ? (dot(card, toward) < 0 ? -card : card)
-                                 : normalize(lerp(n, face, 1 - smoothstep(0.906, 0.966, dot(n, face))));   // (25 and 15 degrees)
-    const float3 mface = card_metal ? mn : face;
-    // With a roughness of its own (its material's, or the material maps' texel), the dial is the roughness of the pack's
-    // typical texel (0.42, its median) and the surface's own makes it blurrier or sharper, and a smoother surface mirrors
-    // more than a rougher one (as much as the dial at the median, none at 1): worn stone against its cracks.
-    float shine_rough = clamp(traced_dials.w, 0.05, 1), gloss = 1;
-    if (map_rough > 0) {
-        shine_rough = clamp(shine_rough * map_rough / 0.42, 0.05, 1);
-        gloss = saturate((1 - map_rough) / 0.58);
-    }
-    // (a character's gear: four times the game's strength, its usual 32 of 255 half the dial; a cut-out only as metal)
-    const float shine = traced_dials.z > 0 && !traced_job.y
-                        ? saturate(traced_dials.z) * (marked ? (gear > 0 ? saturate(4 * gear) : finish && (true_job.w & 128) ? (character ? gloss : truth_shine(mn, finish) * gloss) : 0)
-                                                             : truth_shine(face, finish) * gloss) : 0;
-    const bool shiny = shine > 0.004 && !wet;   // (under half a step of 8 bits at a grazing look: no ray; water has its own)
-    // A metal's mirror takes its own colour (brass, copper, gold); every other surface's mirror shows what it sees.
-    const float3 tint = shiny && finish == 2 ? saturate(own) : 1;
-    // A grazing look's rise toward a full mirror, capped by the roughness (as Lagarde's Fresnel with roughness): a rough
-    // board's tiny faces turn every way, so it stays near its straight-down share; a polished one keeps the whole rise.
-    const float shine_share = shiny ? shine * lerp(0.25, max(1 - shine_rough, 0.25), pow(1 - saturate(dot(mn, toward)), 5)) : 0;
+    const Shine h = truth_shine_at(s, toward);
+    const bool shiny = h.share > 0;
+    const float3 tint = h.tint;
+    const float shine_share = h.share, shine_rough = h.rough;
     const bool pick = shiny && !closed;
     const float mirror_odds = pick ? clamp(shine_share / (shine_share + 0.4 * (1 - shine_share)), 0.1, 0.9) : 1;
     const bool mirror_only = pick && truth_random(rng) < mirror_odds, bounces_only = pick && !mirror_only;
@@ -1312,14 +1351,8 @@ bool truth_pixel(uint2 px, inout uint rng, uint bounces, bool cached, out float3
     // Water and surface shine are exclusive. Trace once with the reflecting surface's own normal and footprint.
     if (wet)
         seen = water_seen(water_at, toward, rng, far, closed);
-    else if (shiny && !bounces_only) {
-        float3 r = reflect(-toward, mn);
-        r = normalize(lerp(r, truth_cosine(r, rng), rough * rough));
-        if (dot(r, mface) <= 0) r = reflect(r, mface);
-        seen = truth_seen(p + mface * lift, r, rng, far, max(2 * size.w / projection.y, 0.5 * rough * rough), length(eye - p), closed);
-        seen = seen * tint / mirror_odds;
-        if (sun_free && !closed) seen += truth_glint(mn, toward, rough) * tint / mirror_odds;
-    }
+    else if (shiny && !bounces_only)
+        seen = truth_shine_seen(s, h, toward, rng, far, closed, sun_free) / mirror_odds;
     // The fog colour of the pixel's own piece (each area has its own): its place among the frame's first three, in the
     // lowest bit of each half of the lamp surface's normal; 0, and every pixel with no fog share: the frame's.
     const uint area = (l.y & 1) | ((l.y >> 15) & 2);
@@ -1382,21 +1415,33 @@ void truth(uint3 id : SV_DispatchThreadID) {
     lit[px] = float4(saturate(ours && (true_job.w & 1) ? effects(mean, view_colour, view_before, px) : mean), 1);
 }
 
-// ---- Ray tracing's water mirror (Slot::water outside path tracing) ------------------------------------------------
-// Path tracing's water mirror over ray tracing's picture (the sun pass's), after the sun pass and before the air is
-// laid on (look_role.cpp's mirror_pass): the same water (truth_look), share and mirror ray (water_share, water_seen),
-// laid over the picture as path tracing lays it over its own light: on the game's water sheet and on our own water
-// (Water (Trial)) over the pixel as drawn, on the game's water planes under the pixel's fog. Over the game's effects too
-// (its moving water, a spell), as path tracing lays it with Water (Trial): this picture has the effects in it. Where no
-// open sky is seen and the game's own light stands (bounce_closed), none.
+// ---- Ray tracing's reflections (Slot::water and surface shine outside path tracing) --------------------------------
+// Path tracing's mirrors over ray tracing's picture (the sun pass's), after the sun pass and before the air is laid on
+// (look_role.cpp's mirror_pass): the same pixel (truth_look), water (water_share, water_seen) and surface shine
+// (truth_shine_at, truth_shine_seen), laid over the picture as path tracing lays them over its own light: the water's on
+// the game's water sheet and on our own water (Water (Trial)) over the pixel as drawn, over the game's effects too (its
+// moving water), as path tracing lays it with Water (Trial); on the game's water planes and our surfaces under the
+// pixel's fog. A shiny pixel sends its mirror ray every frame (path tracing picks it or a bounce). Where no open sky is
+// seen and the game's own light stands (bounce_closed), none.
 [numthreads(8, 8, 1)]
 void mirrors(uint3 id : SV_DispatchThreadID) {
     if (id.x >= (uint)size.x || id.y >= (uint)size.y) return;
     const uint2 px = id.xy;
     uint rng = hash(px.x | (px.y << 16)) ^ hash(show.z * 0x9e3779b9u + 0x632be5abu);
+    // (smoothed after, traced_job.x's bit 11: the mirror light and the surface it lies on written apart, for our own grain
+    // remover's mirror lane, look_clean.hlsl; nothing at a pixel with no mirror)
+    const bool apart = (traced_job.x & 2048) != 0;
+    if (apart) trace_mirror[px] = 0, trace_normal[px] = 0;
     Look s;
     truth_look(px, s);
-    if (!s.kind || (s.kind == 2 && !s.wet)) return;
+    if (!s.kind) return;
+    const bool water = s.kind == 1 || s.wet;
+    const float3 toward = normalize(inverse_view[3].xyz - (s.kind == 1 ? s.at : s.p));
+    Shine h = (Shine)0;
+    if (!water) {   // (the game's water sheet has no surface of ours to shine)
+        h = truth_shine_at(s, toward);
+        if (!(h.share > 0)) return;
+    }
     float inside = 0;
     const float edge = (true_job.w >> 16) * 1e-5;
     if (s.kind == 2 && edge > 0) {
@@ -1405,17 +1450,36 @@ void mirrors(uint3 id : SV_DispatchThreadID) {
         inside = bounce_closed(met, sky, edge);
         if (inside >= 1) return;
     }
-    const float3 toward = normalize(inverse_view[3].xyz - s.at);
     float far;
-    const float3 seen = water_seen(s.at, toward, rng, far);
-    const float mirror = (s.kind == 2 ? s.shallow * (1 - inside) : 1) * water_share(toward);
+    float3 seen;
+    float mirror;
+    if (water) {
+        seen = water_seen(s.at, toward, rng, far);
+        mirror = (s.kind == 2 ? s.shallow * (1 - inside) : 1) * water_share(toward);
+    } else {   // surface shine: its glint where the sun or moon reaches the pixel (one ray, as path tracing's light on it)
+        const bool sun_free = any(truth_sunlit(px, s, 2 * view_w(s.d) * size.w / projection.y, rng) > 0);
+        seen = truth_shine_seen(s, h, toward, rng, far, false, sun_free);
+        mirror = h.share * (1 - inside) * (1 - s.glowing);   // (a glowing body's own light stays, as path tracing's)
+    }
     const float4 was = lit[px];
     float3 colour = lerp(was.rgb, seen, mirror);
+    float share = mirror;   // (the mirror light's share of the colour: by the fog's below)
     if (s.kind == 2 && !s.own_water) {   // (the fog colour of the pixel's own piece, as truth_pixel's)
         const uint area = (s.l.y & 1) | ((s.l.y >> 15) & 2);
         const uint f = area ? asuint(traced_more[area]) : true_job.x;
         const float3 fog = float3((f >> 16) & 255, (f >> 8) & 255, f & 255) / 255;
-        colour = was.rgb + mirror * (s.keep * seen - (was.rgb - (1 - s.keep) * fog));
+        // A surface's mirror lies under the game's effects (a spell's glow), as path tracing lays them: the light they
+        // add is taken off before and put back after (this picture adds its own light to the game's, so the glow in
+        // it is the game's own). The water's lies over them, as path tracing's with Water (Trial).
+        const float3 added = !water && (true_job.w & 1) ? max(view_colour[px].rgb - view_before[px].rgb, 0) : 0;
+        const float3 base = max(was.rgb - added, 0);
+        colour = base + mirror * (s.keep * seen - (base - (1 - s.keep) * fog)) + added;
+        share = mirror * s.keep;
+    }
+    if (apart && share > 0) {   // the picture without the mirror's light, which `add` lays back on smoothed
+        colour -= share * seen;
+        trace_mirror[px] = float4(seen, share);
+        trace_normal[px] = float4(water ? float3(0, -1, 0) : h.n, water ? 0.08 : h.rough);
     }
     lit[px] = float4(max(colour, 0), was.a);
 }

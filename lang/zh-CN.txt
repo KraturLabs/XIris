@@ -196,7 +196,7 @@ Sunrise & Sunset Fade Angle=日出日落过渡高度角
 How high above the horizon the fade starts. Higher: a longer, gentler dawn and dusk.=日月高出地平线多少度开始淡入淡出。数值越高，黎明与黄昏越悠长柔和。
 Surfaces=材质表面
 Material Maps=材质贴图强度 (Material Maps)
-Surface detail from a material pack (none is included): stone, sand and wood catch the sun, moon and ray-traced lamps in their grain; with Path Tracing reflections, smooth spots reflect more than rough ones. Needs the pack in the "materials" folder beside XIris. 0%: off.=使用外部法线/粗糙度材质包（XIris 不自带）增强石材、沙地与木材质感；需将材质包放于 XIris 同级 materials 文件夹。0% 为关闭。
+Surface detail from a material pack (none is included): stone, sand and wood catch the sun, moon and ray-traced lamps in their grain; with reflections, smooth spots reflect more than rough ones. Needs the pack in the "materials" folder beside XIris. 0%: off.=使用外部法线/粗糙度材质包（XIris 不自带）增强石材、沙地与木材质感；需将材质包放于 XIris 同级 materials 文件夹。0% 为关闭。
 Material maps: %s.=材质贴图状态：%s。
 
 # ---- Tab: GI ----
@@ -410,7 +410,7 @@ With FSR: AMD's own grain remover in place of XIris's, on Radeon RX 9000 cards a
 AMD Ray Regeneration does not run here: XIris's grain filter instead.=当前显卡不支持 AMD 光线再生，已改用 XIris 内置降噪。
 Reflections=实时反射
 Reflection Strength=场景表面反射强度
-The scenery and characters reflect what is around them. 0%: matte, as the game draws it.=地面、建筑与角色反射周围景物的强度。0% 为哑光原版质感。
+The scenery and characters reflect what is around them. 0%: matte, as the game draws it. With Ray Tracing it needs Global Illumination and Ray-Traced Lamps (Light tab).=地面、建筑与角色反射周围景物的强度。0% 为哑光原版质感。光线追踪下需要全局光照 (GI) 和光追灯具（光线标签页）。
 Surface Roughness=表面粗糙度
 How blurred reflections are: 5% a mirror, 100% matte.=控制反射清晰度：5% 接近镜面，100% 完全哑光。
 Reflections by Surface=按材质区分反射

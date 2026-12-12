@@ -26,6 +26,9 @@
 //   pixels went: tree shadows kept three fifths of it, and the picture a little way off looked out of focus.
 // `finish`: the matte light multiplied back by the pixel's colour, the mirror's light added by its share, the game's
 //   effects laid over it, into the picture the upscaler reads.
+// `add`: ray tracing's reflections (look_role.cpp's mirror_clean), where only the mirror light is smoothed: its gather
+//   writes the surfaces too (job.step.w's bit 7), and its last smoothing step's result is added to the sun pass's picture
+//   by its share (look_bounce.hlsl's `mirrors` took that share off it).
 // `prepare`: in their place, AMD's Ray Regeneration (look_fsr.hpp's FsrRegen) where it is chosen and runs: its pictures
 //   from ours, the two lights as one (divided by the diffuse and specular colours together); AMD's result is then
 //   `finish`'s first smoothing picture.
@@ -55,7 +58,8 @@ struct Job {
     uint4 step;         // x: this frame's history (0, 1); y: 1 no history (start afresh); z: the smoothing's spacing;
                         // w: bit 1 the game's effects laid over, bits 2 and 3
                         // which `smoothed` is read and written, bit 4 the mirror light (`finish`: the two lights apart),
-                        // bit 5 the step's result goes to `mirror`
+                        // bit 5 the step's result goes to `mirror`, bit 6 the mirror light's gather writes the surfaces
+                        // (no matte light: ray tracing's reflections)
 };
 ConstantBuffer<Job> job : register(b0);
 #define MOST_FRAMES 32.0   // the history's weight is never under 1/32 of the new frame's... (1 / its frames)
@@ -100,12 +104,12 @@ void gather(uint3 id : SV_DispatchThreadID, uint3 group : SV_GroupID, uint3 in_g
     if (!mine || !light_at(px, lane, light)) {
         history[now][px] = 0;
         moments[now][px] = 0;
-        if (!lane && !mine) surface[frame][px] = 0;
+        if ((!lane && !mine) || (job.step.w & 64)) surface[frame][px] = 0;
         return;
     }
     const float3 n = normalize(normal[px].xyz);
     const float iw = inverse_w(depth[px]);
-    if (!lane) surface[frame][px] = float4(n, iw);
+    if (!lane || (job.step.w & 64)) surface[frame][px] = float4(n, iw);
     const float b = bright(light);
     if (b > 16) light *= 16 / b;   // (a rare ray that finds a lamp close by must not stay a speck for 32 frames)
     const float lb = min(b, 16);
@@ -257,6 +261,13 @@ void finish(uint3 id : SV_DispatchThreadID) {
     picture[px] = float4(max(c, 0), 1);
 }
 
+[numthreads(8, 8, 1)]
+void add(uint3 id : SV_DispatchThreadID) {
+    if (id.x >= (uint)job.size.x || id.y >= (uint)job.size.y) return;
+    const uint2 px = id.xy;
+    const float4 m = mirror[px];
+    if (m.a > 0) picture[px] = float4(max(picture[px].rgb + m.a * m.rgb, 0), picture[px].a);
+}
 // AMD's pictures from ours: the light without the pixel's colour and a typical bounce's reach (history[0]: rgb, a), the
 // octahedral normal with its roughness (history[1]), the colour it is divided by (smoothed[1]: AMD's diffuse albedo, not
 // encoded), the view distance (regen_depth; a pixel not ours far beyond AMD's bounds, so it passes through).

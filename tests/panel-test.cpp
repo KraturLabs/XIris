@@ -193,20 +193,29 @@ int main() {
         const Values v = { { "ready", "1" }, { "sun", "1" }, { "sun_own", "1" }, { "sun_cutouts", "1" }, { "state_rt", "yes" },
                            { "sun_bounce", "1" }, { "lamps_own", "1" } };
         CHECK(!find(rows("light", v), "sun_bounce").off && !find(rows("shadows", v), "sun_soft").off && !find(rows("effects", v), "lamp_halos").off);
-        CHECK(has("shadows", v, "ao") && !has("quality", v, "traced_dlss") && !has("surfaces", v, "traced_shine") && has("surfaces", v, "material_maps"));
-        // Water's mirror runs with ray tracing too (surface shine not yet): its rows there, greyed without bounce light or our
-        // own lamps, and none under Shadow Maps.
-        CHECK(has("surfaces", v, "traced_water") && has("surfaces", v, "traced_screen") && !find(rows("surfaces", v), "traced_water").off);
-        CHECK(!has("surfaces", v, "traced_rough") && !has("surfaces", v, "traced_surfaces") && find(rows("surfaces", v), "traced_screen").off);
+        CHECK(has("shadows", v, "ao") && !has("quality", v, "traced_dlss") && has("surfaces", v, "material_maps"));
+        // Reflections run with ray tracing too: their rows there, greyed without bounce light or our own lamps, and none
+        // under Shadow Maps. Roughness, surfaces and characters greyed while nothing mirrors.
+        for (const char *key : { "traced_shine", "traced_rough", "traced_surfaces", "traced_water", "traced_screen" })
+            CHECK(has("surfaces", v, key));
+        CHECK(!find(rows("surfaces", v), "traced_shine").off && !find(rows("surfaces", v), "traced_water").off);
+        CHECK(find(rows("surfaces", v), "traced_rough").off && find(rows("surfaces", v), "traced_screen").off);
+        {
+            Values shiny = v;
+            shiny["traced_shine"] = "0.500";
+            CHECK(!find(rows("surfaces", shiny), "traced_rough").off && !find(rows("surfaces", shiny), "traced_surfaces").off &&
+                  !find(rows("surfaces", shiny), "traced_screen").off);
+        }
         for (const char *needed : { "sun_bounce", "lamps_own" }) {
             Values without = v;
             without[needed] = "0";
-            CHECK(find(rows("surfaces", without), "traced_water").off);
+            CHECK(find(rows("surfaces", without), "traced_water").off && find(rows("surfaces", without), "traced_shine").off);
         }
         {
             Values maps = v;
             maps["sun_maps"] = "1";
-            CHECK(!has("surfaces", maps, "traced_water") && !has("surfaces", maps, "traced_screen"));
+            for (const char *key : { "traced_shine", "traced_rough", "traced_surfaces", "traced_water", "traced_screen" })
+                CHECK(!has("surfaces", maps, key));
         }
         // Path tracing: what it turns on itself and what it does itself are not there; its own are, and its GI rows are not
         // greyed for a GI switch left off.

@@ -344,7 +344,7 @@ std::vector<Row> sun(const C &c) {
         slider("sun_horizon_height", "Sunrise & Sunset Fade Angle", 2, 30, "%.0f degrees", 1, "How high above the horizon "
             "the fade starts. Higher: a longer, gentler dawn and dusk.").indent(2).off(!own || !c.on("sun_horizon")),
         slider("material_maps", "Material Maps", 0, 300, PCT, 100, "Surface detail from a material pack (none is included): "
-            "stone, sand and wood catch the sun, moon and ray-traced lamps in their grain; with Path Tracing reflections, "
+            "stone, sand and wood catch the sun, moon and ray-traced lamps in their grain; with reflections, "
             "smooth spots reflect more than rough ones. Needs the pack in the \"materials\" folder beside XIris. 0%: off.")
             .indent(1).off(!own),
         state(c.num("material_maps") > 0 && c.has("state_materials") && !c.is("state_materials", "off")
@@ -489,8 +489,8 @@ std::vector<Row> lamps(const C &c) {
 
 std::vector<Row> traced(const C &c) {
     const bool off = !c.on("traced"), shine = c.num("traced_shine") > 0;
-    // (the water's mirror runs with ray tracing too, there on bounce light and our own lamps: look_helper.inl's look_rt_water)
-    const bool rays = c.mode == 2, water_off = rays ? !(c.on("sun_bounce") && c.on("lamps_own")) : off;
+    // (reflections run with ray tracing too, there on bounce light and our own lamps: look_helper.inl's look_rt_mirrors)
+    const bool rays = c.mode == 2, mirrors_off = rays ? !(c.on("sun_bounce") && c.on("lamps_own")) : off;
     const Upscaler u = upscaler_of(c);
     return {
         choice("traced_bounces", "Light Bounces", { { 1, "1 (Least Grain)" }, { 2, "2 Bounces" }, { 3, "3 Bounces" } },
@@ -510,19 +510,20 @@ std::vector<Row> traced(const C &c) {
         state(c.on("traced") && u.fsr && c.on("traced_regen") && c.is("state_regen", "unavailable")
             ? "AMD Ray Regeneration does not run here: XIris's grain filter instead." : ""),
         slider("traced_shine", "Reflection Strength", 0, 100, PCT, 100, "The scenery and characters reflect what is around "
-            "them. 0%: matte, as the game draws it.").indent(1).off(off),
+            "them. 0%: matte, as the game draws it. With Ray Tracing it needs Global Illumination and Ray-Traced Lamps "
+            "(Light tab).").indent(1).off(mirrors_off),
         slider("traced_rough", "Surface Roughness", 5, 100, PCT, 100, "How blurred reflections are: 5% a mirror, 100% matte.")
-            .indent(2).off(off || !shine),
+            .indent(2).off(mirrors_off || !shine),
         toggle("traced_surfaces", "Reflections by Surface", "Each surface reflects by its material: stone, metal, ice and "
             "ceramic the most (metal in its own color), wood and snow less, leaves a soft sheen, sand, soil, cloth and paper "
             "hardly; surfaces without a known material not at all. Floors take the full strength, walls a quarter. Off: "
-            "every surface alike.").indent(2).off(off || !shine),
+            "every surface alike.").indent(2).off(mirrors_off || !shine),
         slider("traced_water", "Water Reflections", 0, 100, PCT, 100, "Water reflects the sky, the shore and buildings, more "
             "the flatter you look across it. Not on all water yet: Water (Trial), on the Experimental tab, reaches more of it. "
-            "With Ray Tracing it needs Global Illumination and Ray-Traced Lamps (Light tab).").indent(1).off(water_off),
+            "With Ray Tracing it needs Global Illumination and Ray-Traced Lamps (Light tab).").indent(1).off(mirrors_off),
         toggle("traced_screen", "Detailed Characters in Reflections", "Reflections show characters with their own textures "
             "and gear, and lantern flares and spell glows. Off: a character as a figure in one color.")
-            .indent(2).off(water_off || ((rays || !shine) && c.num("traced_water") == 0)),
+            .indent(2).off(mirrors_off || (!shine && c.num("traced_water") == 0)),
     };
 }
 
@@ -978,14 +979,16 @@ std::vector<Row> rows(const std::string &tab, const Values &v) {
                 e.from = from, e.rows.push_back(std::move(r));
             }
         }
-        // Shown in the lighting chosen: path tracing's own only with it (its water's mirror with ray tracing too); with shadow
+        // Shown in the lighting chosen: path tracing's own only with it (its reflections with ray tracing too); with shadow
         // maps nothing that needs rays; with path tracing nothing it does itself (what it turns on, what it shades itself).
         const auto shown = [&](const std::string &key) {
             const auto e = by_key.find(key);
             if (e == by_key.end() || e->second.rows.empty()) return false;
             if (key[0] == '@' || !lit_own) return true;
             const Row &r = e->second.rows[0];
-            if (e->second.from == "traced" && mode != 3 && !(mode == 2 && (key == "traced_water" || key == "traced_screen"))) return false;
+            const bool reflections = key == "traced_shine" || key == "traced_rough" || key == "traced_surfaces" ||
+                                     key == "traced_water" || key == "traced_screen";
+            if (e->second.from == "traced" && mode != 3 && !(mode == 2 && reflections)) return false;
             if (mode == 1 && needs_rays(r, e->second.from)) return false;
             // (Enhanced Sun & Moon Lighting is a switch under shadow maps alone, and Shadow Strength works only with it off.)
             if (key == "sun_own" && mode >= 2) return false;
