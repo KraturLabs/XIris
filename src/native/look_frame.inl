@@ -28,7 +28,8 @@ uint64_t look_proxy_by_[5]{}, look_proxy_skipped_=0;
 SceneryTarget names_target_{};
 bool final_copy_scope_=false, after_final_copy_=false, final_copy_seen_=false;
 bool names_scope_=false, names_drawn_=false, names_failed_=false, window_image_ready_=false, look_depth_warned_=false;
-bool flash_scope_=false, flash_logged_=false;
+bool flash_scope_=false;
+uint64_t flash_frame_=0;   // (the last frame the game's screen flash went into the names layer: its made frames move no names)
 uint64_t look_final_copies_=0, look_menu_copies_=0, look_name_draws_=0, look_tinted_copies_=0, look_proxy_refreshes_=0;
 static inline Device *look_device_=nullptr;
 static inline uintptr_t look_copy_original_=0;
@@ -313,7 +314,10 @@ void look_route_names(const VertexDecl &decl) {
         dirty_|=DIRTY_RT|DIRTY_VP|DIRTY_VSCOMMON;
     }
     if (divert) ++look_name_draws_;
-    if (divert && flash_scope_ && !flash_logged_) { flash_logged_=true; log("native: look: the game's screen flash goes over the finished light"); }
+    if (divert && flash_scope_) {
+        if (!flash_frame_) log("native: look: the game's screen flash goes over the finished light");
+        flash_frame_=r_.frame;
+    }
 }
 // Once per frame, at the first name draw: the layer cleared, and the names depth filled from the world depth.
 bool begin_names_layer() {
