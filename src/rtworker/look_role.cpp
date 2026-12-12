@@ -35,6 +35,7 @@
 #include "look_bounce_wipe_cs.h"
 #include "look_bounce_waves_rows_cs.h"      // ... our own water's ripples, its FFT's two passes
 #include "look_bounce_waves_columns_cs.h"
+#include "look_bounce_waves_mips_cs.h"
 #include "look_soft_across_cs.h"   // look_soft.hlsl's six programs, the same way
 #include "look_soft_air_cs.h"      // ... path tracing's last step for the air
 #include "look_soft_compose_cs.h"
@@ -776,8 +777,9 @@ class Helper {
     float truth_camera_[16]{};
     ComPtr<ID3D12Resource> bounce_light_, bounce_reach_, bounce_light_was_, bounce_reach_was_, bounce_spots_, bounce_constants_;
     ComPtr<ID3D12Resource> bounce_spot_fills_;   // per meter and ray: the game's light on what it met (look_bounce.hlsl)
-    ComPtr<ID3D12Resource> sea_waves_, sea_work_;   // our own water's ripples and its FFT's half-way result (u4, u5)
-    ComPtr<ID3D12PipelineState> waves_pso_[2];      // ... the FFT's rows, then its columns (sea_waves)
+    ComPtr<ID3D12Resource> sea_waves_, sea_work_, sea_mips_;   // our own water's ripples, its FFT's half-way result, the
+                                                               // ripples averaged at four levels (u4, u5, u6)
+    ComPtr<ID3D12PipelineState> waves_pso_[3];      // ... the FFT's rows, then its columns, then the levels (sea_waves)
     uint8_t *bounce_constant_values_ = nullptr;
     ComPtr<ID3D12Resource> bounce_lamp_constants_;   // the lamp block, a ring slot each, as the meters read it (b1)
     uint8_t *bounce_lamp_constant_values_ = nullptr;
@@ -2248,6 +2250,8 @@ void Helper::open_bounce() {
         hr = make_buffer(dev, kSeaWaveBytes, D3D12_HEAP_TYPE_DEFAULT, D3D12_RESOURCE_STATE_UNORDERED_ACCESS, sea_waves_);
     if (SUCCEEDED(hr))
         hr = make_buffer(dev, kSeaWaveBytes, D3D12_HEAP_TYPE_DEFAULT, D3D12_RESOURCE_STATE_UNORDERED_ACCESS, sea_work_);
+    if (SUCCEEDED(hr))   // (look_bounce.hlsl's kSeaPatches by kSeaMipPoints, float3)
+        hr = make_buffer(dev, 4 * 5440 * 12, D3D12_HEAP_TYPE_DEFAULT, D3D12_RESOURCE_STATE_UNORDERED_ACCESS, sea_mips_);
     if (SUCCEEDED(hr)) {
         step = "its pipelines";
         // The scene's heap: our four views (t1, t2: our copies; u0, u1: the shared pictures); from the heap's start the
@@ -2267,7 +2271,7 @@ void Helper::open_bounce() {
         ranges[10] = {D3D12_DESCRIPTOR_RANGE_TYPE_SRV, 1, 10, 3, kTraceTable + 8};  // (each pixel's own colour as layered, t10)
         ranges[11] = {D3D12_DESCRIPTOR_RANGE_TYPE_SRV, 1, 11, 3, kTraceTable + 9};  // (the game's sky round the eye, t11)
         ranges[12] = {D3D12_DESCRIPTOR_RANGE_TYPE_SRV, 1, 12, 3, kTraceTable + 10}; // (the sun pass's hard shadow, t12)
-        D3D12_ROOT_PARAMETER params[16]{};
+        D3D12_ROOT_PARAMETER params[17]{};
         params[0].ParameterType = D3D12_ROOT_PARAMETER_TYPE_CBV;   // b0: the job
         params[1].ParameterType = D3D12_ROOT_PARAMETER_TYPE_SRV;   // t0: the scene
         params[2].ParameterType = D3D12_ROOT_PARAMETER_TYPE_DESCRIPTOR_TABLE;
@@ -2292,9 +2296,10 @@ void Helper::open_bounce() {
         params[11].Descriptor = {0, 4};
         params[12].Descriptor = {0, 4};
         params[13].Descriptor = {1, 4};
-        params[14].ParameterType = params[15].ParameterType = D3D12_ROOT_PARAMETER_TYPE_UAV;   // u4, u5: our own water's ripples
+        params[14].ParameterType = params[15].ParameterType = params[16].ParameterType = D3D12_ROOT_PARAMETER_TYPE_UAV;   // u4 to u6: our own water's ripples
         params[14].Descriptor.ShaderRegister = 4;
         params[15].Descriptor.ShaderRegister = 5;
+        params[16].Descriptor.ShaderRegister = 6;
         D3D12_STATIC_SAMPLER_DESC samplers[2]{};   // s0: linear and wrapped, every level; s1: linear and clamped
         for (unsigned i = 0; i < 2; ++i) {
             samplers[i].Filter = D3D12_FILTER_MIN_MAG_MIP_LINEAR;
@@ -2303,7 +2308,7 @@ void Helper::open_bounce() {
             samplers[i].ShaderRegister = i;
         }
         D3D12_ROOT_SIGNATURE_DESC rd{};
-        rd.NumParameters = 16;
+        rd.NumParameters = 17;
         rd.pParameters = params;
         rd.NumStaticSamplers = 2;
         rd.pStaticSamplers = samplers;
@@ -2320,6 +2325,8 @@ void Helper::open_bounce() {
         hr = make_pipeline(dev, bounce_root_.Get(), {kLookBounce_waves_rows, sizeof kLookBounce_waves_rows}, waves_pso_[0]);
     if (SUCCEEDED(hr))
         hr = make_pipeline(dev, bounce_root_.Get(), {kLookBounce_waves_columns, sizeof kLookBounce_waves_columns}, waves_pso_[1]);
+    if (SUCCEEDED(hr))
+        hr = make_pipeline(dev, bounce_root_.Get(), {kLookBounce_waves_mips, sizeof kLookBounce_waves_mips}, waves_pso_[2]);
     // (the check views, the true picture and path tracing, on this root: open_views and open_traced, at their first use)
     if (SUCCEEDED(hr)) {
         step = "its views";
@@ -2363,7 +2370,7 @@ void Helper::open_bounce() {
         bounce_lamp_constant_values_ = nullptr;
         bounce_light_.Reset(), bounce_reach_.Reset(), bounce_light_was_.Reset(), bounce_reach_was_.Reset();
         bounce_spots_.Reset(), bounce_spot_fills_.Reset(), bounce_constants_.Reset(), bounce_lamp_constants_.Reset();
-        sea_waves_.Reset(), sea_work_.Reset(), waves_pso_[0].Reset(), waves_pso_[1].Reset();
+        sea_waves_.Reset(), sea_work_.Reset(), sea_mips_.Reset(), waves_pso_[0].Reset(), waves_pso_[1].Reset(), waves_pso_[2].Reset();
     }
 }
 
@@ -2827,6 +2834,7 @@ void Helper::bounce_bind(ID3D12GraphicsCommandList2 *list, const Slot &slot, D3D
     list->SetComputeRootDescriptorTable(2, {start.ptr + UINT64(bounce_views_.first) * srv_size_});
     list->SetComputeRootUnorderedAccessView(14, sea_waves_->GetGPUVirtualAddress());
     list->SetComputeRootUnorderedAccessView(15, sea_work_->GetGPUVirtualAddress());
+    list->SetComputeRootUnorderedAccessView(16, sea_mips_->GetGPUVirtualAddress());
     if (!tlas)
         return;
     list->SetComputeRootShaderResourceView(1, tlas);
@@ -2839,17 +2847,21 @@ void Helper::bounce_bind(ID3D12GraphicsCommandList2 *list, const Slot &slot, D3D
         list->SetComputeRootDescriptorTable(7, {start.ptr + UINT64(g->sun_views.first) * srv_size_});
 }
 
-// Our own water's ripples (look_bounce.hlsl's waves_rows, then waves_columns): its FFT, before a pass that draws the
-// water, on bounce light's root as bounce_bind left it (the job's block: the water's clock and the Ripples dial).
+// Our own water's ripples (look_bounce.hlsl's waves_rows, then waves_columns: its FFT; then waves_mips: their levels),
+// before a pass that draws the water, on bounce light's root as bounce_bind left it (the job's block: the water's clock
+// and the Ripples dial).
 void Helper::sea_waves(ID3D12GraphicsCommandList2 *list, const Slot &slot) {
-    if (!slot.sea || !waves_pso_[0] || !waves_pso_[1])
+    if (!slot.sea || !waves_pso_[0] || !waves_pso_[1] || !waves_pso_[2])
         return;
     D3D12_RESOURCE_BARRIER b{};
     b.Type = D3D12_RESOURCE_BARRIER_TYPE_UAV;   // (every UAV: the last pass's reads of the ripples, then each pass's writes)
     list->ResourceBarrier(1, &b);
-    for (unsigned i = 0; i < 2; ++i) {
+    for (unsigned i = 0; i < 3; ++i) {
         list->SetPipelineState(waves_pso_[i].Get());
-        list->Dispatch(128, 4, 1);   // (look_bounce.hlsl's kSeaN lines of each of its kSeaPatches patches)
+        if (i < 2)
+            list->Dispatch(128, 4, 1);   // (look_bounce.hlsl's kSeaN lines of each of its kSeaPatches patches)
+        else
+            list->Dispatch(8, 8, 4);     // (16 by 16 blocks of points)
         list->ResourceBarrier(1, &b);
     }
 }

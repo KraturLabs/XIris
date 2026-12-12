@@ -988,12 +988,15 @@ static const float kSeaSlope = 0.01;    // the mean-square slope of all the wave
 static const float kSeaWind = 0.6;      // the wind's way, as an angle from +x toward +z
 static const float kSeaPeak = 1.6, kSeaSwell = 4.2, kSeaCut = 0.11;   // (lengths, units: clearwater's 0.62, 1.6, 0.045 m
                                                                      // made 2.6 times longer, for a camera farther off)
-// sea_bands over every patch's band (d ln k) and each patch's share of it: tools/own-water/check_fft.py works them out.
-static const float kSeaBands = 1.2375;
-static const float kSeaShare[kSeaPatches] = {0.0250, 0.6079, 0.3416, 0.0255};
+static const float kSeaBands = 1.2375;   // sea_bands over every patch's band (d ln k): tools/own-water/check_fft.py
 static const float kSeaRepeat = 256;    // seconds: each wave's speed is rounded so the whole sea repeats after this
 RWStructuredBuffer<float2> sea_waves : register(u4);   // by patch, z point and x point: the slope along x and along z
 RWStructuredBuffer<float2> sea_work : register(u5);    // the rows' pass's result, the same way
+// Each patch's slopes averaged over 2 by 2 points, 4 by 4, 8 by 8 and 16 by 16 (levels 1 to 4, waves_mips): the mean slope
+// (xy) and the mean of the slope squared (z), by patch, level, z point and x point. At level 4 a point is as wide as the
+// patch's longest wave.
+static const uint kSeaMipAt[5] = {0, 0, 4096, 5120, 5376}, kSeaMipPoints = 5440;   // (each level's start, a patch's points)
+RWStructuredBuffer<float3> sea_mips : register(u6);
 groupshared float2 sea_line[2][kSeaN];
 float2 sea_mul(float2 a, float2 b) { return float2(a.x * b.x - a.y * b.y, a.x * b.y + a.y * b.x); }   // (complex numbers)
 int sea_index(uint m) { return m < kSeaN / 2 ? int(m) : int(m) - int(kSeaN); }   // a grid place's wave number, -64 to 63
@@ -1050,27 +1053,61 @@ void waves_columns(uint3 group : SV_GroupID, uint i : SV_GroupIndex) {   // a gr
     sea_line[0][reversebits(i) >> (32 - kSeaBits)] = sea_work[(group.y * kSeaN + i) * kSeaN + group.x];
     sea_waves[(group.y * kSeaN + i) * kSeaN + group.x] = sea_fft(i);
 }
-// The surface's normal at `xz`: the patches' slopes there, read between their points. A patch whose shortest wave is under
-// two pixels long at the point (`footprint`: a pixel's length across the water there) is left out of the slope and its
-// slope taken as roughness instead, so far off the waves turn to a sheen and never shimmer. `alpha`: the surface's
-// roughness (GGX's), the water's own in, with the waves left out after.
+// The levels (sea_mips) of one 16 by 16 block of points of patch group.z, after the columns.
+groupshared float3 sea_block[16][16];
+[numthreads(16, 16, 1)] void waves_mips(uint3 group : SV_GroupID, uint3 i : SV_GroupThreadID) {
+    const uint2 at = group.xy * 16 + i.xy;
+    const float2 s = sea_waves[(group.z * kSeaN + at.y) * kSeaN + at.x];
+    sea_block[i.y][i.x] = float3(s, dot(s, s));
+    [unroll] for (uint l = 1; l <= 4; ++l) {
+        const uint n = 16u >> l;
+        GroupMemoryBarrierWithGroupSync();
+        float3 m = 0;
+        if (all(i.xy < n)) {
+            m = 0.25 * (sea_block[2 * i.y][2 * i.x] + sea_block[2 * i.y][2 * i.x + 1] +
+                        sea_block[2 * i.y + 1][2 * i.x] + sea_block[2 * i.y + 1][2 * i.x + 1]);
+            const uint2 o = group.xy * n + i.xy;
+            sea_mips[group.z * kSeaMipPoints + kSeaMipAt[l] + o.y * (kSeaN >> l) + o.x] = m;
+        }
+        GroupMemoryBarrierWithGroupSync();
+        if (all(i.xy < n)) sea_block[i.y][i.x] = m;
+    }
+}
+// Patch `c`'s level `l` (0: its own points, sea_waves; 1 to 4: sea_mips) at `p` (in its points), read between its points:
+// the mean slope (xy) and the mean of the slope squared (z).
+float3 sea_read(uint c, uint l, float2 p) {
+    const uint n = kSeaN >> l;
+    const float2 q = (p + 0.5) / float(1u << l) - 0.5, f = q - floor(q);   // (a level's point: the middle of its block)
+    const int2 i = int2(floor(q));
+    float3 v[4];
+    [unroll] for (uint k = 0; k < 4; ++k) {
+        const uint2 at = uint2(i + int2(k & 1, k >> 1)) & (n - 1);
+        if (l == 0) {
+            const float2 s = sea_waves[(c * kSeaN + at.y) * kSeaN + at.x];
+            v[k] = float3(s, dot(s, s));
+        } else {
+            v[k] = sea_mips[c * kSeaMipPoints + kSeaMipAt[l] + at.y * n + at.x];
+        }
+    }
+    return lerp(lerp(v[0], v[1], f.x), lerp(v[2], v[3], f.x), f.y);
+}
+// The surface's normal at `xz`: each patch's slope there, at the level where a point is as wide as a pixel's length
+// across the water (`footprint`), between two levels. What the level averages away (the mean of the slope squared over
+// the square of the mean slope: LEAN mapping, as clearwater has it) is taken as roughness instead, so each wave fades to
+// a sheen as it shrinks to a pixel, the shortest first, and never shimmers. `alpha`: the surface's roughness (GGX's), the
+// water's own in, with what the waves lost after.
 float3 sea_normal(float2 xz, float footprint, inout float alpha) {
     float2 slope = 0;
     float lost = 0;
-    const float dial2 = sea_dials().x * sea_dials().x;
     [unroll] for (uint c = 0; c < kSeaPatches; ++c) {
-        const float seen = saturate(0.25 * kSeaLongest[c] / (2 * footprint) - 1);   // (two pixels a wave: whole; one: none)
-        if (seen > 0) {
-            const float2 p = xz * (kSeaN / kSeaPatch[c]), f = p - floor(p);
-            const int2 i = int2(floor(p));
-            float2 s[4];
-            [unroll] for (uint q = 0; q < 4; ++q) {
-                const uint2 at = uint2(i + int2(q & 1, q >> 1)) & (kSeaN - 1);
-                s[q] = sea_waves[(c * kSeaN + at.y) * kSeaN + at.x];
-            }
-            slope += seen * lerp(lerp(s[0], s[1], f.x), lerp(s[2], s[3], f.x), f.y);
-        }
-        lost += (1 - seen) * kSeaSlope * kSeaShare[c] * dial2;   // (the patch's mean-square slope)
+        const float lod = clamp(log2(footprint * kSeaN / kSeaPatch[c]), 0, 5), at = min(floor(lod), 3);
+        const float2 p = xz * (kSeaN / kSeaPatch[c]);
+        const float3 m = lerp(sea_read(c, uint(at), p), sea_read(c, uint(at) + 1, p), saturate(lod - at));
+        // past level 4, the slope left goes over one more level (shortcut: the levels stop at 16 by 16 points; a level 5
+        // only if far water shows blotches)
+        const float2 kept = (1 - saturate(lod - 4)) * m.xy;
+        slope += kept;
+        lost += max(m.z - dot(kept, kept), 0);
     }
     alpha = sqrt(alpha * alpha + 2 * lost);
     return normalize(float3(slope.x, -1, slope.y));   // (+y is down: the normal up)
@@ -1171,10 +1208,24 @@ void sea_look(uint2 px, inout Look s) {
     s.ours_sea = true;
     s.sea_w = ws;
     s.sea_at = eye + ws * ray;
-    // (how much of the water's colour it takes: by its depth there, with a fifth of the slant's longer way, so the sand
-    // and fish of the shallows show as clearly as in the game's own sea when looked at across them)
+    // (how much of the water's colour it takes: by the way light goes through it, bent at the surface as water bends it
+    // (1.33), never more than half as long again as the depth. Over our scenery a ray down that bent way finds the sand:
+    // the eye's own line goes on to deeper sand far off, and the shallows' colour moved with the camera, much nearer
+    // looked at across the water than straight down. Elsewhere (a fish, a body) by the depth of what the pixel shows.)
     const float depth = (eye + wp * ray).y - level, slant = (wp - ws) * length(ray);
-    s.sea_len = wp < 1e29 && !(scenery && coded && water_sea(code)) ? depth + 0.2 * max(slant - depth, 0) : 1e30;
+    float len = min(slant, 1.5 * depth);
+    if (scenery) {
+        RayDesc bent;
+        bent.Origin = s.sea_at;
+        bent.Direction = refract(normalize(ray), float3(0, -1, 0), 0.75);
+        bent.TMin = 0;
+        bent.TMax = 64;
+        RayQuery<RAY_FLAG_CULL_NON_OPAQUE | RAY_FLAG_SKIP_PROCEDURAL_PRIMITIVES> q;   // (plants seen past)
+        q.TraceRayInline(scene, RAY_FLAG_NONE, PICTURE_RAYS, bent);
+        q.Proceed();
+        if (q.CommittedStatus() == COMMITTED_TRIANGLE_HIT) len = q.CommittedRayT();
+    }
+    s.sea_len = wp < 1e29 && !(scenery && coded && water_sea(code)) ? len : 1e30;
     s.sea_thin = scenery ? (eye + wp * ray).y - level : 1e30;
 }
 void truth_look(uint2 px, out Look s) {
