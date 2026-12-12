@@ -46,6 +46,7 @@
 #include "look_clean_smooth_cs.h"
 #include "look_clean_finish_cs.h"
 #include "look_clean_prepare_cs.h"   // ... and AMD's Ray Regeneration's pictures from ours
+#include "look_clean_add_cs.h"       // ... and ray tracing's reflections laid back on (mirror_clean)
 #include "look_pq_cs.h"              // look_pq.hlsl: an HDR world's result in HDR10's form, for NVIDIA's frame generation
 #endif
 #include <cmath>
@@ -196,7 +197,10 @@ static_assert(LookBodies::kRing == kRing, "each job slot has its own bodies' fad
 enum TimePoint : unsigned { TimeJobBegin, TimeJobEnd, TimeStart, TimeMetersBegin, TimeMetersEnd, TimeRowsEnd, TimeBodiesBegin, TimeBodiesEnd,
                             TimeBetween, TimeEye };   // (TimeBetween: frame generation's evaluate, after the flat view's final)
 enum EyePoint : unsigned { EyeSunBegin, EyeSunRays, EyeSunSoft, EyeLampRays, EyeLampSoft, EyeAoFilter, EyeCompose,
-                           EyeDlssBegin, EyeDlssEnd, EyeFinal, kEyePoints };
+                           EyeDlssBegin, EyeDlssEnd, EyeFinal,
+                           EyeMirrors, EyeMirrorClean, EyeAir,   // (ray tracing's reflections, their grain remover, the air over them)
+                           EyeMirrorGather, EyeMirrorSpread,     // (the remover's first two steps; EyeMirrorClean then its smoothing)
+                           kEyePoints };
 constexpr unsigned kTimePoints = TimeEye + 2 * kEyePoints, kNoPoint = kTimePoints;
 constexpr size_t kTimeRows = 65536;   // jobs kept for look-times.csv (as the renderer's frames)
 static_assert(kTimePoints <= 255, "a point fits the order list's byte");
@@ -288,8 +292,9 @@ enum : uint32_t { ComposeOnLit = 1, ComposeSun = 2, ComposeLamps = 4, ComposeAo 
 constexpr uint32_t kSunTable = 0, kLampTable = 12, kAoTable = 24, kRayTables = 36;
 // ... and after them path tracing's views (look_bounce.hlsl's u1 to u7, t9 and t10 of space 3): the traced picture, the three
 // pictures that tell Ray Reconstruction of each surface and how far each mirror ray went, then the picture before effects
-// and each pixel's own colour as layered (t10), then the game's sky round the eye (t11, a cube).
-constexpr uint32_t kTraceTable = kRayTables, kTraceViews = 10, kGenerationViews = kTraceTable + kTraceViews;
+// and each pixel's own colour as layered (t10), then the game's sky round the eye (t11, a cube), then the sun pass's hard
+// shadow (t12: its soft edges' `shade`, read by ray tracing's reflections for the glint).
+constexpr uint32_t kTraceTable = kRayTables, kTraceViews = 11, kGenerationViews = kTraceTable + kTraceViews;
 static_assert(sizeof(BounceJob) == 1024 && sizeof(BounceJob) <= kBounceSecond && kBounceSecond + sizeof(BounceJob) <= kBounceThird &&
               kBounceThird + sizeof(BounceJob) <= kBounceBlock && kBounceBlock % 256 == 0 && kBounceSecond % 256 == 0 &&
               kBounceThird % 256 == 0, "look_bounce.hlsl's job (VR: a second at kBounceSecond, a third at kBounceThird)");
@@ -734,24 +739,28 @@ class Helper {
     // Path tracing (look_bounce.hlsl's `traced`, on the bounce root; look_rr.cpp).
     ComPtr<ID3D12PipelineState> traced_pso_;
     const char *traced_why_ = "";   // the last job's answer (one log line at each change)
-    const char *mirror_why_ = "";   // ray tracing's water mirror: the last job's answer (one log line at each change)
+    const char *mirror_why_ = "";   // ray tracing's reflections: the last job's answer (one log line at each change)
     bool traced_pass(ID3D12GraphicsCommandList2 *list, Opened &g, const Slot &slot, uint32_t width, uint32_t height, unsigned r);
     bool traced_air(ID3D12GraphicsCommandList2 *list, Opened &g, const Slot &slot, uint32_t width, uint32_t height, unsigned r,
                     ID3D12DescriptorHeap *heap, ID3D12Resource *onto);
     void traced_said(const char *why, const Slot &slot);
-    // Ray tracing's water mirror (look_bounce.hlsl's `mirrors`, on the bounce root): made at its first use, where the card
+    // Ray tracing's reflections (look_bounce.hlsl's `mirrors`, on the bounce root): made at its first use, where the card
     // reads the sun pass's picture back as it writes it.
     ComPtr<ID3D12PipelineState> mirror_pso_;
     bool mirror_tried_ = false;
-    bool mirror_pass(ID3D12GraphicsCommandList2 *list, Opened &g, const Slot &slot, uint32_t width, uint32_t height, unsigned r);
+    bool mirror_pass(ID3D12GraphicsCommandList2 *list, Opened &g, const Slot &slot, uint32_t width, uint32_t height, unsigned r,
+                     bool apart);
     // Path tracing's own grain remover (look_clean.hlsl), for pictures whose upscaler is FSR (Ray Reconstruction is
     // NVIDIA's): its table's root and four programs (none where the card cannot read its pictures back as it writes them).
     ComPtr<ID3D12RootSignature> clean_root_;
-    ComPtr<ID3D12PipelineState> clean_pso_[5];   // gather, spread, smooth, finish; prepare (AMD's Ray Regeneration)
+    ComPtr<ID3D12PipelineState> clean_pso_[6];   // gather, spread, smooth, finish; prepare (AMD's Ray Regeneration); add (mirror_clean)
     ComPtr<ID3D12RootSignature> pq_root_;   // look_pq.hlsl's (null: no NVIDIA frame generation with an HDR world)
     ComPtr<ID3D12PipelineState> pq_pso_;
     bool clean_missed_[2]{true, true};   // the last job did not run it on this view: its history starts afresh
     bool clean_pass(ID3D12GraphicsCommandList2 *list, Opened &g, const Slot &slot, bool afresh);
+    bool mirror_missed_[2]{true, true};   // ... ray tracing's reflections' (mirror_clean): the same
+    int mirror_smooth_said_ = -1;          // whether they were smoothed, as the log last told
+    bool mirror_clean(ID3D12GraphicsCommandList2 *list, Opened &g, const Slot &slot, bool afresh, unsigned r);
 #ifdef XI12_FFX_REGEN
     // AMD's Ray Regeneration in our own grain remover's place where the pictures ask for it (GenerationRegen) and it is
     // made: the flat view's or the left eye's, and the right eye's (each its own history); the camera's last place for it.
@@ -2233,7 +2242,7 @@ void Helper::open_bounce() {
         // The scene's heap: our four views (t1, t2: our copies; u0, u1: the shared pictures); from the heap's start the
         // shapes' buffers (space 1) and the alpha-tested shapes' textures (space 2); for the views, the generation's own
         // block as the sun pass has it (space 3: colour, depth, the sun term, our depth; its picture).
-        D3D12_DESCRIPTOR_RANGE ranges[12]{};
+        D3D12_DESCRIPTOR_RANGE ranges[13]{};
         ranges[0] = {D3D12_DESCRIPTOR_RANGE_TYPE_SRV, 2, 1, 0, 0};
         ranges[1] = {D3D12_DESCRIPTOR_RANGE_TYPE_UAV, 2, 0, 0, 2};
         ranges[2] = {D3D12_DESCRIPTOR_RANGE_TYPE_SRV, UINT_MAX, 0, 1, 0};
@@ -2246,6 +2255,7 @@ void Helper::open_bounce() {
         ranges[9] = {D3D12_DESCRIPTOR_RANGE_TYPE_SRV, 1, 9, 3, kTraceTable + 7};   // (the picture before effects, t9)
         ranges[10] = {D3D12_DESCRIPTOR_RANGE_TYPE_SRV, 1, 10, 3, kTraceTable + 8};  // (each pixel's own colour as layered, t10)
         ranges[11] = {D3D12_DESCRIPTOR_RANGE_TYPE_SRV, 1, 11, 3, kTraceTable + 9};  // (the game's sky round the eye, t11)
+        ranges[12] = {D3D12_DESCRIPTOR_RANGE_TYPE_SRV, 1, 12, 3, kTraceTable + 10}; // (the sun pass's hard shadow, t12)
         D3D12_ROOT_PARAMETER params[14]{};
         params[0].ParameterType = D3D12_ROOT_PARAMETER_TYPE_CBV;   // b0: the job
         params[1].ParameterType = D3D12_ROOT_PARAMETER_TYPE_SRV;   // t0: the scene
@@ -2258,7 +2268,7 @@ void Helper::open_bounce() {
         params[5].ParameterType = params[6].ParameterType = params[7].ParameterType = D3D12_ROOT_PARAMETER_TYPE_DESCRIPTOR_TABLE;
         params[5].DescriptorTable = {1, ranges + 2};
         params[6].DescriptorTable = {1, ranges + 3};
-        params[7].DescriptorTable = {8, ranges + 4};
+        params[7].DescriptorTable = {9, ranges + 4};
         params[8].ParameterType = D3D12_ROOT_PARAMETER_TYPE_CBV;   // b1: the lamps (look_lamps.hlsli)
         params[8].Descriptor.ShaderRegister = 1;
         params[9].ParameterType = D3D12_ROOT_PARAMETER_TYPE_UAV;   // u3: the game's light on what the rays met
@@ -2403,10 +2413,10 @@ void Helper::open_traced() {
     clean_rd.pParameters = clean_params;
     if (SUCCEEDED(clean))
         clean = make_root(dev_.Get(), clean_rd, clean_root_);
-    const D3D12_SHADER_BYTECODE clean_code[5] = {{kLookClean_gather, sizeof kLookClean_gather}, {kLookClean_spread, sizeof kLookClean_spread},
+    const D3D12_SHADER_BYTECODE clean_code[6] = {{kLookClean_gather, sizeof kLookClean_gather}, {kLookClean_spread, sizeof kLookClean_spread},
                                                  {kLookClean_smooth, sizeof kLookClean_smooth}, {kLookClean_finish, sizeof kLookClean_finish},
-                                                 {kLookClean_prepare, sizeof kLookClean_prepare}};
-    for (unsigned i = 0; i < 5 && SUCCEEDED(clean); ++i)
+                                                 {kLookClean_prepare, sizeof kLookClean_prepare}, {kLookClean_add, sizeof kLookClean_add}};
+    for (unsigned i = 0; i < 6 && SUCCEEDED(clean); ++i)
         clean = make_pipeline(dev_.Get(), clean_root_.Get(), clean_code[i], clean_pso_[i]);
     if (FAILED(clean)) {
         for (auto &p : clean_pso_)
@@ -2950,9 +2960,10 @@ bool Helper::traced_pass(ID3D12GraphicsCommandList2 *list, Opened &g, const Slot
     return true;
 }
 
-// Ray tracing's water mirror (look_bounce.hlsl's `mirrors`) over the sun pass's picture, before the air is laid on
-// (view_job): path tracing's water, with path tracing's constants (traced_pass's) in this view's block.
-bool Helper::mirror_pass(ID3D12GraphicsCommandList2 *list, Opened &g, const Slot &slot, uint32_t width, uint32_t height, unsigned r) {
+// Ray tracing's reflections (look_bounce.hlsl's `mirrors`) over the sun pass's picture, before the air is laid on
+// (view_job): path tracing's water and surface shine, with path tracing's constants (traced_pass's) in this view's block.
+bool Helper::mirror_pass(ID3D12GraphicsCommandList2 *list, Opened &g, const Slot &slot, uint32_t width, uint32_t height, unsigned r,
+                         bool apart) {
     if (!mirror_tried_) {
         mirror_tried_ = true;
         D3D12_FEATURE_DATA_D3D12_OPTIONS options{};
@@ -2961,7 +2972,7 @@ bool Helper::mirror_pass(ID3D12GraphicsCommandList2 *list, Opened &g, const Slot
             FAILED(make_pipeline(dev_.Get(), bounce_root_.Get(), {kLookBounce_mirrors, sizeof kLookBounce_mirrors}, mirror_pso_)))
             mirror_pso_.Reset();
         if (log())
-            fprintf(log_, mirror_pso_ ? "mirrors: the water's mirror made\n" : "mirrors: the water's mirror could not be made; none in ray tracing\n"),
+            fprintf(log_, mirror_pso_ ? "mirrors: its program made\n" : "mirrors: its program could not be made; no reflections in ray tracing\n"),
                 fflush(log_);
     }
     float mip_bias = 0;
@@ -2990,7 +3001,8 @@ bool Helper::mirror_pass(ID3D12GraphicsCommandList2 *list, Opened &g, const Slot
     const float dial = slot.traced_set[TracedBounce];   // (the light from all round on what it sees, at bounce light's dial)
     j.least[3] = dial > 0.f ? (dial < 3.f ? dial : 3.f) : 0.f;
     j.traced[0] = (g.paint ? 256u : 0u) | (g.paint && (slot.traced_flags & TracedWaterDepth) ? 512u : 0u) |
-                  (g.sky && (slot.traced_flags & TracedSkyRound) ? 1024u : 0u);
+                  (g.sky && (slot.traced_flags & TracedSkyRound) ? 1024u : 0u) | (apart ? 2048u : 0u) |   // (2048: smoothed after)
+                  (slot.sun_own && slot.sun_soft > 0.f && g.soft_heap && g.soft_shade ? 4096u : 0u);   // (4096: the sun pass wrote its hard shadow, as sun_pass's `soft`)
     j.traced[1] = 0;                       // (no check view)
     float dials[4] = {1.f, 1.f, 0.f, 0.f};
     hdr_dials(g.desc, slot, dials);        // an HDR world's dials
@@ -3181,6 +3193,62 @@ bool Helper::clean_pass(ID3D12GraphicsCommandList2 *list, Opened &g, const Slot 
     list->ResourceBarrier(1, &t);
     j.step[3] = effects | (amd ? 0u : 16u);   // finish: from the first smoothing picture (AMD's: the two lights as one)
     run(3);
+    std::swap(t.Transition.StateBefore, t.Transition.StateAfter);
+    list->ResourceBarrier(1, &t);
+    return true;
+}
+
+// Ray tracing's reflections smoothed by our own grain remover (GenerationMirrors), after the reflection pass wrote their
+// light apart (look_bounce.hlsl's `mirrors`): the mirror light's lane alone, as clean_pass runs it (its gather, which
+// writes the surfaces too; the spread; its smoothing steps, the last into the mirror light), then `add` lays it back on
+// the sun pass's picture by its share. `afresh`: no history.
+bool Helper::mirror_clean(ID3D12GraphicsCommandList2 *list, Opened &g, const Slot &slot, bool afresh, unsigned r) {
+    if (!g.clean_heap || !clean_root_ || !clean_pso_[5] || !g.sun_lit || slot.projection[14] == 0)
+        return false;
+    const uint32_t w = g.desc.render_width, h = g.desc.render_height;
+    struct {
+        float size[4], depth_map[4];
+        uint32_t step[4];
+    } j{};
+    static_assert(sizeof j == 12 * 4, "look_clean.hlsl's Job");
+    j.size[0] = float(w), j.size[1] = float(h), j.size[2] = 1.f / float(w), j.size[3] = 1.f / float(h);
+    const float *p = slot.projection;
+    j.depth_map[0] = p[14], j.depth_map[1] = p[11] * p[10], j.depth_map[2] = p[11];
+    j.step[0] = uint32_t(g.clean_frames & 1);
+    j.step[1] = afresh || !g.clean_frames ? 1u : 0u;
+    ++g.clean_frames;
+    D3D12_RESOURCE_BARRIER between{};   // (every unordered access done before the next program reads it)
+    between.Type = D3D12_RESOURCE_BARRIER_TYPE_UAV;
+    ID3D12DescriptorHeap *own[] = {g.clean_heap.Get()};
+    list->SetDescriptorHeaps(1, own);
+    list->SetComputeRootSignature(clean_root_.Get());
+    list->SetComputeRootDescriptorTable(1, g.clean_heap->GetGPUDescriptorHandleForHeapStart());
+    list->ResourceBarrier(1, &between);   // (the reflection pass wrote the mirror light)
+    const UINT gx = (w + 7) / 8, gy = (h + 7) / 8;
+    const auto run = [&](unsigned program) {
+        list->SetComputeRoot32BitConstants(0, sizeof j / 4, &j, 0);
+        list->SetPipelineState(clean_pso_[program].Get());
+        list->Dispatch(gx, gy, 1);
+        list->ResourceBarrier(1, &between);
+    };
+    const unsigned eye = TimeEye + (g.view & 1) * kEyePoints;
+    j.step[3] = 16u | 64u;
+    run(0);   // gather (and the surfaces)
+    mark(list, r, eye + EyeMirrorGather);
+    j.step[3] = 16u;
+    run(1);   // spread
+    mark(list, r, eye + EyeMirrorSpread);
+    // Smooth: 1 and 2 pixels apart, the last into the mirror light. Two steps, not path tracing's four: the history
+    // carries most of the grain away, and each step costs about 0.6 ms at 5120 x 2160 with DLSS (measured December 11).
+    constexpr unsigned kSteps = 2;
+    for (unsigned k = 0; k < kSteps; ++k) {
+        j.step[2] = 1u << k;
+        j.step[3] = (k & 1) << 2 | ((k & 1) ^ 1) << 3 | 16u | (k == kSteps - 1 ? 32u : 0u);
+        run(2);
+    }
+    D3D12_RESOURCE_BARRIER t = transition(g.sun_lit.Get(), D3D12_RESOURCE_STATE_NON_PIXEL_SHADER_RESOURCE, D3D12_RESOURCE_STATE_UNORDERED_ACCESS);
+    list->ResourceBarrier(1, &t);
+    run(5);   // add
     std::swap(t.Transition.StateBefore, t.Transition.StateAfter);
     list->ResourceBarrier(1, &t);
     return true;
@@ -3439,8 +3507,15 @@ HRESULT Helper::open_generation(const Generation &g, Opened &out, unsigned view)
                 dev_->CreateUnorderedAccessView(written[i], nullptr, &uv, at);
             }
         }
-        // Our own grain remover's pictures and table, where path tracing runs before FSR (all or none).
-        if (out.trace_colour && clean_pso_[3] && (g.before & 2) && generation_upscaler(g) == UpscalerFsr) {
+        // Our own grain remover's pictures and table, where path tracing runs before FSR (all or none); or, for ray tracing's
+        // reflections (GenerationMirrors, no path tracing), the mirror light's alone and the normal the reflection pass
+        // writes beside it (the matte light's history and moments, and AMD's view distance, none: views of nothing).
+        const bool mirror_light_only = !(g.before & 2) && (g.before & GenerationMirrors) && clean_pso_[5] && out.sun_lit &&
+                                       out.sun_views.first != UINT32_MAX;
+        if (mirror_light_only && FAILED(make_picture(dev_.Get(), DXGI_FORMAT_R16G16B16A16_FLOAT, g.render_width, g.render_height,
+                                                     D3D12_RESOURCE_STATE_UNORDERED_ACCESS, out.trace_normal)))
+            out.trace_normal.Reset();
+        if ((out.trace_colour && clean_pso_[3] && (g.before & 2) && generation_upscaler(g) == UpscalerFsr) || (mirror_light_only && out.trace_normal)) {
             const DXGI_FORMAT kept[14] = {DXGI_FORMAT_R16G16B16A16_FLOAT, DXGI_FORMAT_R16G16B16A16_FLOAT, DXGI_FORMAT_R16G16_FLOAT,
                                           DXGI_FORMAT_R16G16_FLOAT, DXGI_FORMAT_R16G16B16A16_FLOAT, DXGI_FORMAT_R16G16B16A16_FLOAT,
                                           DXGI_FORMAT_R16G16B16A16_FLOAT, DXGI_FORMAT_R16G16B16A16_FLOAT, DXGI_FORMAT_R32_FLOAT,
@@ -3448,7 +3523,7 @@ HRESULT Helper::open_generation(const Generation &g, Opened &out, unsigned view)
                                           DXGI_FORMAT_R16G16_FLOAT, DXGI_FORMAT_R16G16B16A16_FLOAT};
             bool made = true;
             for (unsigned i = 0; i < 14 && made; ++i) {
-                if (i == 8 && !(g.before & GenerationRegen))   // (AMD's view distance: only where asked for)
+                if ((i == 8 && !(g.before & GenerationRegen)) || (mirror_light_only && i < 4))   // (AMD's view distance: only where asked for)
                     continue;
                 made = SUCCEEDED(make_picture(dev_.Get(), kept[i], g.render_width, g.render_height, D3D12_RESOURCE_STATE_UNORDERED_ACCESS,
                                               out.clean[i]));
@@ -3474,7 +3549,7 @@ HRESULT Helper::open_generation(const Generation &g, Opened &out, unsigned view)
                 const int order[15] = {0, 1, 9, 10, 2, 3, 11, 12, 4, 5, 6, 7, -1, 8, 13};
                 for (unsigned i = 0; i < 15; ++i, at.ptr += srv_size_) {
                     uv.Format = order[i] < 0 ? lit_format(g) : kept[order[i]];   // (the picture: float in an HDR world)
-                    dev_->CreateUnorderedAccessView(order[i] < 0 ? out.sun_lit.Get() : out.clean[order[i]].Get(), nullptr, &uv, at);
+                    dev_->CreateUnorderedAccessView(order[i] < 0 ? out.sun_lit.Get() : out.clean[order[i]].Get(), nullptr, &uv, at);   // (none made: a view of nothing)
                 }
             } else {
                 for (auto &c : out.clean)
@@ -3493,7 +3568,7 @@ HRESULT Helper::open_generation(const Generation &g, Opened &out, unsigned view)
             uv.ViewDimension = D3D12_UAV_DIMENSION_TEXTURE2D;
             for (unsigned i = 0; i < 7; ++i, h.ptr += srv_size_) {
                 uv.Format = i == 4 ? DXGI_FORMAT_R16_FLOAT : i == 1 || i == 3 ? DXGI_FORMAT_R8G8B8A8_UNORM : DXGI_FORMAT_R16G16B16A16_FLOAT;
-                dev_->CreateUnorderedAccessView(out.trace_colour ? traced[i] : nullptr, nullptr, &uv, h);
+                dev_->CreateUnorderedAccessView(traced[i], nullptr, &uv, h);   // (those not made: views of nothing)
             }
             const D3D12_SHADER_RESOURCE_VIEW_DESC sv = plain_view(DXGI_FORMAT(g.colour_format));
             dev_->CreateShaderResourceView(out.before.Get(), &sv, h);
@@ -3507,6 +3582,9 @@ HRESULT Helper::open_generation(const Generation &g, Opened &out, unsigned view)
             cube.Shader4ComponentMapping = D3D12_DEFAULT_SHADER_4_COMPONENT_MAPPING;
             cube.TextureCube.MipLevels = 1;
             dev_->CreateShaderResourceView(out.sky.Get(), &cube, h);
+            h.ptr += srv_size_;
+            const D3D12_SHADER_RESOURCE_VIEW_DESC shade = plain_view(DXGI_FORMAT_R16G16_FLOAT);   // (a null view without it)
+            dev_->CreateShaderResourceView(out.soft_shade.Get(), &shade, h);
         }
         if (out.sun_views.first == UINT32_MAX)
             out.sun_lit.Reset();
@@ -3766,7 +3844,7 @@ bool Helper::generations() {
     serve_written();
     // The parts these pictures ask for that are not open yet, now, before they are acknowledged (no hand-off waits on it).
 #ifdef XI12_SUN
-    open_parts(g.sun != 0, (g.before & GenerationBounce) != 0, (g.before & 2) != 0, (g.before & GenerationViews) != 0);
+    open_parts(g.sun != 0, (g.before & GenerationBounce) != 0, (g.before & (2 | GenerationMirrors)) != 0, (g.before & GenerationViews) != 0);
     if (between_pq(g.before) && !pq_tried_)
         open_pq();
 #endif
@@ -4084,18 +4162,31 @@ void Helper::view_job(ID3D12GraphicsCommandList2 *list, Opened &g, const Slot *s
                     "waiting: a check view, or no DLSS or sun in this job", *slot);
 #endif
     if (!traced && slot && slot->sun && g.desc.sun) {
-        // Ray tracing's water mirror (Slot::water: look_helper.inl fills it where it is wanted) over the sun pass's
+        // Ray tracing's reflections (Slot::water and surface shine: look_helper.inl sends them where they are wanted) over the sun pass's
         // picture, under the air, which traced_air then lays on as path tracing's.
-        const char *why = !(slot->water > 0.f) ? "off" : slot->sun_maps ? "not under shadow maps" : slot->sun_view || slot->bounce_view ?
+        const char *why = !(slot->water > 0.f || slot->traced_set[TracedShine] > 0.f) ? "off" : slot->sun_maps ? "not under shadow maps" : slot->sun_view || slot->bounce_view ?
                           "not in a check view" : !bounce_done ? "waiting: the light meters did not run" : !g.soft_heap ? "waiting: no table for the air" : "on";
         if (strcmp(why, mirror_why_) && (mirror_why_ = why, log()))
             fprintf(log_, "mirrors: %s (hand-off %llu)\n", why, static_cast<unsigned long long>(slot->n)), fflush(log_);
         const bool mirrors = !strcmp(why, "on");
         sun_done = sun_pass(list, g, *slot, width, height, r, !mirrors);
+        bool smoothed = false;
         if (sun_done && mirrors) {
-            mirror_pass(list, g, *slot, width, height, r);
-            traced_air(list, g, *slot, width, height, r, g.soft_heap.Get(), g.sun_lit.Get());
+            // (their light smoothed by our own grain remover where its pictures are made: GenerationMirrors)
+            const bool apart = g.clean_heap && g.trace_normal && clean_pso_[5] && slot->projection[14] != 0;
+            const unsigned eye = TimeEye + (g.view & 1) * kEyePoints;   // this eye's timestamps (each pass ends with a barrier)
+            if (mirror_pass(list, g, *slot, width, height, r, apart)) {
+                mark(list, r, eye + EyeMirrors);
+                if (apart && (smoothed = mirror_clean(list, g, *slot, slot->reset != 0 || viewed_before_[v] || mirror_missed_[v], r)))
+                    mark(list, r, eye + EyeMirrorClean);
+            }
+            if (traced_air(list, g, *slot, width, height, r, g.soft_heap.Get(), g.sun_lit.Get()))
+                mark(list, r, eye + EyeAir);
         }
+        if (mirrors && int(smoothed) != mirror_smooth_said_ && (mirror_smooth_said_ = int(smoothed), log()))   // (one line at each change)
+            fprintf(log_, "mirrors: %s (hand-off %llu)\n", smoothed ? "smoothed by our own grain remover" : "not smoothed: its pictures are not made for these",
+                    static_cast<unsigned long long>(slot->n)), fflush(log_);
+        mirror_missed_[v] = !smoothed;
     }
     if (sun_done && bounce_done && slot->bounce_view)
         bounce_viewed = bounce_view(list, g, *slot, width, height, r);
@@ -4338,7 +4429,7 @@ bool Helper::time_dump() const {
         {"sun_rays_ms", EyeSunRays}, {"sun_soft_ms", EyeSunSoft}, {"lamp_rays_ms", EyeLampRays}, {"lamp_soft_ms", EyeLampSoft},
         {"ao_filter_ms", EyeAoFilter}, {"compose_ms", EyeCompose},
         {"dlss_ms", EyeDlssEnd}, {"final_ms", EyeFinal}};
-    unsigned points[sizeof world / sizeof *world + 2 * (sizeof each / sizeof *each) + 1], columns = 0;
+    unsigned points[sizeof world / sizeof *world + 2 * (sizeof each / sizeof *each) + 1 + 2 * 5], columns = 0;
     fputs("n,eyes,job_ms", f);
     for (const auto &w : world)
         fprintf(f, ",%s", w.name), points[columns++] = w.point;
@@ -4346,6 +4437,12 @@ bool Helper::time_dump() const {
         for (const auto &c : each)
             fprintf(f, ",%s_%u", c.name, e), points[columns++] = TimeEye + e * kEyePoints + c.point;
     fputs(",between_ms", f), points[columns++] = TimeBetween;   // (frame generation's evaluate, after the final)
+    static const struct { const char *name; unsigned point; } later[] = {   // (added after: ray tracing's reflections)
+        {"mirrors_ms", EyeMirrors}, {"mirror_clean_ms", EyeMirrorClean}, {"air_ms", EyeAir},
+        {"mirror_gather_ms", EyeMirrorGather}, {"mirror_spread_ms", EyeMirrorSpread}};
+    for (unsigned e = 0; e < 2; ++e)
+        for (const auto &c : later)
+            fprintf(f, ",%s_%u", c.name, e), points[columns++] = TimeEye + e * kEyePoints + c.point;
     fputs(",other_ms\n", f);
     for (const TimeRow &row : time_copy_) {
         fprintf(f, "%llu,%u,%.4f", static_cast<unsigned long long>(row.n), row.eyes, double(row.job));

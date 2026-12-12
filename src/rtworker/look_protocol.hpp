@@ -105,6 +105,10 @@ constexpr uint32_t GenerationNrPassesShift = 23, GenerationNrPasses = 3u << Gene
 // Bit 18 (version 52, flat only): an HDR world: the result is R16G16B16A16_FLOAT and the light above white is kept in it
 // (the sun pass's picture float too, DLSS and FSR told the picture is HDR); the renderer sends it to an HDR screen.
 constexpr uint32_t GenerationHdr = 1u << 18;
+// Bit 25: ray tracing's reflections (surface shine, water's mirror) are wanted on these pictures, without path tracing:
+// the helper makes our own grain remover's pictures for their light (look_role.cpp's mirror_clean; a change publishes new
+// pictures).
+constexpr uint32_t GenerationMirrors = 1u << 25;
 // With bit 8 too: frame generation's made frames keep that light. AMD's maker takes the float result as it is; NVIDIA's
 // keeps nothing above white in float, so it gets the result in HDR10's own form, as an HDR game's screen picture is:
 // R10G10B10A2, PQ of the light at between_pq_white nits for 1 (the helper's copy), and its made frames ("between") come out

@@ -519,7 +519,7 @@ uint32_t frame_lamps_dimmed_=0;   // of this frame's lamps: those the game had d
 uint64_t frame_lamps_frame_=UINT64_MAX;
 bool lamps_marked_=false,lamps_marked_said_=false,lamp_soft_said_=false,ao_said_=false,shafts_said_=false;
 unsigned water_said_=0;   // how many pieces of the water's surface the log last told of
-bool rt_water_said_=false;   // ray tracing's water mirror wanted (look_rt_water), as the log last told
+bool rt_mirrors_said_=false;   // ray tracing's reflections wanted (look_rt_mirrors), as the log last told
 bool sun_celestial_=false;       // this frame's zone light is the sun or moon (its direction's z exactly 0: the game's arc),
                                  // or a fixed light under the game's own sky (sun_sky_seen_): ours to trace either way
 // A fixed light under an open sky (Al'Taieu: its zone file's light, with the game's sky dome drawn): every piece's own
@@ -2193,6 +2193,7 @@ void helper_frame_end(const LookOptions &want) {
     const uint32_t key=traced_key | (want.view==ViewBetween || framegen_on(want) ? look::GenerationBetween |
         (made-1)<<look::GenerationBetweenShift | (want.framegen_by==UpscalerFsr ? look::GenerationBetweenFsr : 0u) : 0u) |
         (hdr_world ? look::GenerationHdr : 0u) |
+        (look_rt_mirrors_in(want) ? look::GenerationMirrors : 0u) |   // (ray tracing's reflections: their grain remover's pictures)
         (dlss5_on(want) ? look::GenerationNr | (want.dlss5_size&3u)<<look::GenerationNrSizeShift |
             (want.dlss5_model<<look::GenerationNrModelShift&look::GenerationNrModel) |
             ((std::clamp(want.dlss5_passes,1u,4u)-1u)<<look::GenerationNrPassesShift) : 0u) |   // (DLSS 5 is made with the pictures too, at its size, with its model and passes)
@@ -2285,7 +2286,9 @@ void helper_slot_fill(look::Slot &slot,UINT w,UINT h,const float (&jitter)[2],bo
     slot.traced_set[look::TracedBounce]=look_used_.bounce_strength; slot.traced_set[look::TracedBounces]=float(look_used_.traced_bounces);
     slot.traced_set[look::TracedView]=float(look_used_.traced_view); slot.traced_set[look::TracedCharacters]=look_used_.traced_characters;
     slot.traced_set[look::TracedLamps]=float(look_used_.traced_lamps);   // (Ray Reconstruction's model goes with the key: traced_key)
-    slot.traced_set[look::TracedShine]=look_used_.traced_shine; slot.traced_set[look::TracedRough]=look_used_.traced_rough;
+    // (ray tracing's surface shine only where its mirrors can run: the helper runs them when this is above 0)
+    slot.traced_set[look::TracedShine]=look_used_.traced || look_used_.view==ViewTruth || look_rt_mirrors() ? look_used_.traced_shine : 0.f;
+    slot.traced_set[look::TracedRough]=look_used_.traced_rough;
     if ((slot.ao_strength>0)!=ao_said_) {
         ao_said_=!ao_said_;
         log("native: contact shading: %s from frame %llu",ao_said_ ? "on" : "off",static_cast<unsigned long long>(r_.frame));
@@ -2320,14 +2323,14 @@ void helper_slot_fill(look::Slot &slot,UINT w,UINT h,const float (&jitter)[2],bo
     }
     slot.halos=look_used_.halos; slot.between=0; slot.nr=0;   // halos round lamps and torches (frame generation: the flat hand-off's own)
     slot.hdr_sun=look_used_.hdr_sun; slot.hdr_sky=look_used_.hdr_sky;   // an HDR world's dials (the helper reads them only in one)
-    // Water's mirror for path tracing, and ray tracing's (look_rt_water): the nearest sixteen pieces of the water's surface
+    // Water's mirror for path tracing, and ray tracing's (look_rt_mirrors): the nearest sixteen pieces of the water's surface
     // in reach of the main view.
     slot.water=0.f; slot.water_count=0;
-    if (look_rt_water()!=rt_water_said_) {
-        rt_water_said_=!rt_water_said_;
-        log("native: water's mirror under ray tracing: %s from frame %llu",rt_water_said_ ? "wanted" : "not wanted",static_cast<unsigned long long>(r_.frame));
+    if (look_rt_mirrors()!=rt_mirrors_said_) {
+        rt_mirrors_said_=!rt_mirrors_said_;
+        log("native: reflections under ray tracing: %s from frame %llu",rt_mirrors_said_ ? "wanted" : "not wanted",static_cast<unsigned long long>(r_.frame));
     }
-    if ((look_used_.traced || look_rt_water()) && look_used_.traced_water>0.f && scenery_) {
+    if ((look_used_.traced || look_rt_mirrors()) && look_used_.traced_water>0.f && scenery_) {
         auto water=scenery_->color.water();
         const float ex=light_centre_.x,ez=light_centre_.z;   // (the light meters' middle: where the player is)
         const auto away=[&](const SceneryRenderer::Water &w) {
@@ -2406,13 +2409,13 @@ uint64_t effects_before_frame_=0, effects_seen_frame_=0, effects_views_generatio
 UINT effects_before_srv_=UINT_MAX, effects_rtv_=UINT_MAX;
 uint32_t effects_masked_=0, effects_handoffs_=0;   // hand-offs with a mask drawn, of all, since the last line
 bool look_traced_wanted() const { return (look_used_.traced || look_used_.view==ViewTruth) && helper_tex_.before!=nullptr; }
-// Ray tracing's own water mirror, outside path tracing (the helper's mirror_pass): Water Reflections above 0, our own
-// light by rays, and what the mirror needs there: the light probes (bounce light), which light what it sees, and the lamp
-// surface (lamps as our own lights), which tells it each pixel's fog.
-bool look_rt_water() const {
-    return !look_used_.traced && look_used_.sun && look_used_.sun_own && !look_used_.sun_maps && look_used_.sun_bounce &&
-           look_used_.lamps_own && look_used_.traced_water>0.f;
+// Ray tracing's own reflections, outside path tracing (the helper's mirror_pass): Reflection Strength or Water Reflections
+// above 0, our own light by rays, and what a mirror needs there: the light probes (bounce light), which light what it
+// sees, and the lamp surface (lamps as our own lights), which tells it each pixel's surface and fog.
+static bool look_rt_mirrors_in(const LookOptions &o) {
+    return !o.traced && o.sun && o.sun_own && !o.sun_maps && o.sun_bounce && o.lamps_own && (o.traced_water>0.f || o.traced_shine>0.f);
 }
+bool look_rt_mirrors() const { return look_rt_mirrors_in(look_used_); }
 ID3D12Resource *effects_before_texture() const { return helper_tex_.before ? helper_tex_.before.Get() : helper_tex_.colour.Get(); }
 // (Its twin in the headset: eyes_copy_before, look_eyes.inl. A change to when the copy is taken goes into both.)
 void look_effects_before(bool effect=true) {
@@ -2536,7 +2539,7 @@ const uint8_t *stream_vertices(UINT first,UINT count) const {
     return base && SIZE_T(first+count)*streams_[0].stride<=b.size ? base+SIZE_T(first)*streams_[0].stride : nullptr;
 }
 template<class Draw> bool sky_cube_draws(Draw draw,const uint8_t *v,UINT stride,UINT count) {
-    if (sky_cube_drawing_ || independent_view_target_ || recording_ || ui_count_ || !helper_tex_.sky || !(look_traced_wanted() || look_rt_water()) ||
+    if (sky_cube_drawing_ || independent_view_target_ || recording_ || ui_count_ || !helper_tex_.sky || !(look_traced_wanted() || look_rt_mirrors()) ||
         !look_used_.water || !v || stride<12 || !count || (vs_&0x80000000) || (vs_&D3DFVF_POSITION_MASK)!=D3DFVF_XYZ ||
         rs_[D3DRS_ZWRITEENABLE] || rs_[D3DRS_FOGENABLE] || !rt_ || !(rt_->img==world_picture_ || (stereo_.mode && rt_==stereo_scene_.Get())))
         return false;
@@ -3335,7 +3338,7 @@ bool look_sun_frame(const SceneRegistry &scene,const DirectX::XMFLOAT3 &eye,cons
         LARGE_INTEGER started,ended;
         QueryPerformanceCounter(&started);
         // The texture level's bias the helper takes for cut-outs: our cut-outs' own sampler, this frame's bias.
-        sun_assets_->ray_textures(look_traced_wanted() && look_used_.traced_shine>0);   // (the mirror ray reads textures)
+        sun_assets_->ray_textures((look_traced_wanted() || look_rt_mirrors()) && look_used_.traced_shine>0);   // (the mirror ray reads textures)
         sun_stats_=sun_assets_->publish_sun(scene,sun_service_,eye,scenery_->color.base_sampler(false,look_main_shift().bias,false));   // (rays: no anisotropy)
         QueryPerformanceCounter(&ended);
         const double ms=double(ended.QuadPart-started.QuadPart)*tick_ms;
