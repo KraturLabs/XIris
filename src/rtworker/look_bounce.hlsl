@@ -1014,6 +1014,20 @@ float sea_foam(float2 xz, float thin) {
     const float lace = 0.6 * sea_noise(xz * 2.3 + float2(0.3, 0.17) * t) + 0.4 * sea_noise(xz * 5.1 - float2(0.21, 0.4) * t);
     return saturate(saturate((lace - (1 - edge)) * 2.5) * edge * sea_dials().z);
 }
+// Caustics: the ripples gather the sun's light into a drifting net of bright lines on the sand under shallow water (two
+// layers of a smooth noise's middle line, sharpened), strongest a few tenths down and blurred away with depth; none at
+// night's dimmer light, nor on still water (the ripples' dial). `thin`: the water's depth over the sand there.
+// shortcut: taken at the surface's point, not the sand's under it; a pattern that slides a little as the eye moves.
+float sea_caustic(float2 xz, float thin) {
+    if (!(thin < 1e29) || !(sun.w > 0.5 && sun.y < 0)) return 1;
+    const float t = sea_clock();
+    const float a = 1 - abs(2 * sea_noise(xz * 1.7 + float2(0.21, 0.13) * t) - 1);
+    const float b = 1 - abs(2 * sea_noise(xz * 2.3 - float2(0.09, 0.17) * t + 5.3) - 1);
+    const float net = pow(a, 8) + pow(b, 8);   // (its mean about 0.22)
+    const float k = 1.2 * smoothstep(0, 0.3, thin) * exp(-thin / 4) * saturate(-3 * sun.y) *
+                    saturate(dot(sun_colour.rgb, float3(0.2126, 0.7152, 0.0722))) * sea_dials().x;
+    return max(1 + k * (net - 0.22), 0);
+}
 // What a colour keeps through `len` units of the water: each channel by its own share, the game's deep sea colour's own
 // hue keeping longest (a sand bed turns turquoise in the shallows, then the game's teal takes over in deeper water).
 float3 sea_through(float len) {
@@ -1304,6 +1318,8 @@ SeaShown sea_pixel(uint2 px, Look s, inout uint rng, float3 through, float3 bed,
     // mirror all of it, but the faces turned toward the eye take the sea's own colour in; no fog: the game's sea has none)
     const float fresnel = 0.02 + 0.98 * pow(1 - saturate(max(dot(n, toward), 1.5 * alpha)), 5);
     const float3 water = sea_deep();
+    const float caustic = sea_caustic(at.xz, s.sea_thin);
+    bed *= caustic, bed_fx *= caustic;
     // foam: white in the light that falls on the sand under it (its lit colour over its own), or in the sky's and sun's
     const float foam = s.sea_thin < 1e29 ? sea_foam(at.xz, s.sea_thin) : 0;
     const float3 w = float3(0.2126, 0.7152, 0.0722);
