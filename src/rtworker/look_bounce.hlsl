@@ -961,13 +961,10 @@ float sea_level() { return water_set.z; }
 float sea_clock() { return water_set.w; }
 float3 sea_rgb(uint c) { return float3((c >> 16) & 255, (c >> 8) & 255, c & 255) / 255.0; }
 float3 sea_deep() { return sea_rgb(asuint(traced_more.x)); }   // the game's deep sea colour this frame, as it drew it
-// The share of a point's own colour the game's fog leaves at view distance `w` (the scenery's own rule: linear from the
-// fog's start to its end); 1 without fog.
-float sea_keep(float w) {
-    const uint f = asuint(before[0].w);
-    if (!f) return 1;
-    const float a = (f & 0xFFFF) / 8.0, b = (f >> 16) / 8.0;
-    return saturate((b - w) / max(b - a, 1));
+// The panel's dials (Slot::sea_dials): the ripples' strength, the water's clarity and the foam's, 1 as made.
+float3 sea_dials() {
+    const uint d = asuint(before[0].w);
+    return d ? float3(d & 255, (d >> 8) & 255, (d >> 16) & 255) / 100.0 : 1;
 }
 float sea_hash(int2 i) { return float(hash(uint(i.x) * 73856093u ^ uint(i.y) * 19349663u)) / 4294967296.0; }
 float sea_noise(float2 p) {   // smooth noise, 0 to 1
@@ -983,7 +980,7 @@ float sea_noise(float2 p) {   // smooth noise, 0 to 1
 static const uint kSeaWaves = 24;
 float3 sea_normal(float2 xz, float footprint, inout float alpha) {
     const float t = sea_clock();
-    const float each = 0.1 * sqrt(2.0 / kSeaWaves);   // (a wave's steepest slope)
+    const float each = 0.1 * sqrt(2.0 / kSeaWaves) * sea_dials().x;   // (a wave's steepest slope)
     float2 slope = 0;
     float lost = 0;
     [loop] for (uint i = 0; i < kSeaWaves; ++i) {
@@ -1000,10 +997,11 @@ float3 sea_normal(float2 xz, float footprint, inout float alpha) {
     alpha = sqrt(alpha * alpha + 2 * lost);
     return normalize(float3(slope.x, -1, slope.y));   // (+y is down: the normal up)
 }
-// The wash: how far the water stands over its level at a point of the shore (0 to kSeaWash units): a surge every 7
-// seconds or so that runs up fast and drains back slowly, with a smaller one every 11, a little earlier or later along
-// the shore. kSeaDamp: what the sand it reaches keeps of its colour (wet sand is darker).
-static const float kSeaWash = 0.12, kSeaDamp = 0.62;
+// The wash: how far the water stands over its level at a point of the shore (0 to kSeaWash units: Valkurm's beach
+// lies a tenth of a unit over the water and slopes so little that a few hundredths run a body's length up it): a surge
+// every 7 seconds or so that runs up fast and drains back slowly, with a smaller one every 11, a little earlier or later
+// along the shore. kSeaDamp: what the sand it reaches keeps of its colour (wet sand is darker).
+static const float kSeaWash = 0.03, kSeaDamp = 0.72;
 float sea_surge(float u) { return smoothstep(0, 0.18, u) * (1 - smoothstep(0.18, 1, u)); }
 float sea_wash(float2 xz) {
     const float shift = 0.6 * sea_noise(xz * 0.035), t = sea_clock();
@@ -1014,7 +1012,7 @@ float sea_wash(float2 xz) {
 float sea_foam(float2 xz, float thin) {
     const float t = sea_clock(), edge = exp(-max(thin, 0) / 0.06);
     const float lace = 0.6 * sea_noise(xz * 2.3 + float2(0.3, 0.17) * t) + 0.4 * sea_noise(xz * 5.1 - float2(0.21, 0.4) * t);
-    return saturate((lace - (1 - edge)) * 2.5) * edge;
+    return saturate(saturate((lace - (1 - edge)) * 2.5) * edge * sea_dials().z);
 }
 // What a colour keeps through `len` units of the water: each channel by its own share, the game's deep sea colour's own
 // hue keeping longest (a sand bed turns turquoise in the shallows, then the game's teal takes over by two to three units
@@ -1022,7 +1020,7 @@ float sea_foam(float2 xz, float thin) {
 float3 sea_through(float len) {
     const float3 c = sea_deep();
     const float3 hue = c / max(max(c.r, max(c.g, c.b)), 1e-3);
-    return exp(-min(len, 1e4) * (0.35 + 0.9 * (1 - hue)));
+    return exp(-min(len / max(sea_dials().y, 0.05), 1e4) * (0.35 + 0.9 * (1 - hue)));
 }
 
 // What pixel `px` shows, as path tracing (truth_pixel) and ray tracing's water mirror (`mirrors`) take it. `kind` 0: not
@@ -1066,11 +1064,12 @@ void sea_look(uint2 px, inout Look s) {
     const float code = view_paint[uint3(px, 0)].a;
     const bool coded = (traced_job.x & 768) == 768;
     float level = h;
-    if (scenery) {   // the sand by the shore: the wash over it, and how wet it stays
+    if (scenery) {   // the sand by the shore: the wash over it, and wet as far as the surges reach
         const float above = h - (eye + wp * ray).y;
-        if (above > -0.5 && above < kSeaWash + 0.05) {
-            level = h - sea_wash((eye + wp * ray).xz);
-            s.damp = 1 - smoothstep(0.6 * kSeaWash, kSeaWash + 0.04, above);
+        if (above > -0.5 && above < kSeaWash + 0.02) {
+            const float rise = sea_wash((eye + wp * ray).xz);
+            level = h - rise;
+            s.damp = 1 - smoothstep(rise, kSeaWash + 0.015, above);
         }
     }
     if (!(ray.y > 1e-6)) return;   // (looking up: no water)
@@ -1079,7 +1078,10 @@ void sea_look(uint2 px, inout Look s) {
     s.ours_sea = true;
     s.sea_w = ws;
     s.sea_at = eye + ws * ray;
-    s.sea_len = wp < 1e29 && !(scenery && coded && water_sea(code)) ? (wp - ws) * length(ray) : 1e30;
+    // (how much of the water's colour it takes: by its depth there, with a fifth of the slant's longer way, so the sand
+    // and fish of the shallows show as clearly as in the game's own sea when looked at across them)
+    const float depth = (eye + wp * ray).y - level, slant = (wp - ws) * length(ray);
+    s.sea_len = wp < 1e29 && !(scenery && coded && water_sea(code)) ? depth + 0.2 * max(slant - depth, 0) : 1e30;
     s.sea_thin = scenery ? (eye + wp * ray).y - level : 1e30;
 }
 void truth_look(uint2 px, out Look s) {
@@ -1296,19 +1298,19 @@ SeaShown sea_pixel(uint2 px, Look s, inout uint rng, float3 through, float3 bed,
     // the glitter toward the sun or moon: its glint on every ripple its light reaches
     if (sun.w > 0.5 && sun.y < 0 && !truth_blocked(at + up * 0.05, truth_cone(sun.xyz, asfloat(true_job.y), rng), 4000, 0, rng))
         seen += truth_glint(n, toward, sqrt(alpha));
-    const float fresnel = 0.02 + 0.98 * pow(1 - saturate(dot(n, toward)), 5);
-    const float keep = sea_keep(s.sea_w);
-    const float3 fog = float3((true_job.x >> 16) & 255, (true_job.x >> 8) & 255, true_job.x & 255) / 255;
-    const float3 water = lerp(fog, sea_deep(), keep), mirror = lerp(fog, seen, keep);
+    // (Fresnel's share by the ripples' own faces: far off, where they are roughness, a level surface's grazing look would
+    // mirror all of it, but the faces turned toward the eye take the sea's own colour in; no fog: the game's sea has none)
+    const float fresnel = 0.02 + 0.98 * pow(1 - saturate(max(dot(n, toward), 1.5 * alpha)), 5);
+    const float3 water = sea_deep();
     // foam: white in the light that falls on the sand under it (its lit colour over its own), or in the sky's and sun's
     const float foam = s.sea_thin < 1e29 ? sea_foam(at.xz, s.sea_thin) : 0;
     const float3 w = float3(0.2126, 0.7152, 0.0722);
-    const float3 white = 0.9 * (s.kind == 2 ? bed / max(dot(s.own, w), 0.25) : lerp(fog, sky.rgb + sun_colour.rgb * max(-sun.y, 0), keep));
-    o.plain = lerp(lerp(bed * through + water * (1 - through), mirror, fresnel), white, foam);
-    o.colour = lerp(lerp(bed_fx * through + water * (1 - through), mirror, fresnel), white, foam);
+    const float3 white = 0.9 * (s.kind == 2 ? bed / max(dot(s.own, w), 0.25) : sky.rgb + sun_colour.rgb * max(-sun.y, 0));
+    o.plain = lerp(lerp(bed * through + water * (1 - through), seen, fresnel), white, foam);
+    o.colour = lerp(lerp(bed_fx * through + water * (1 - through), seen, fresnel), white, foam);
     o.albedo = lerp((1 - fresnel) * lerp(0.5, bed_albedo, dot(through, w)), 0.9, foam);
     o.n = n, o.seen = seen, o.alpha = alpha, o.far = far;
-    o.share = fresnel * keep * (1 - foam);
+    o.share = fresnel * (1 - foam);
     return o;
 }
 static bool sea_done = false;    // truth_pixel: this pixel is our own water's (the game's effects already laid in under it)

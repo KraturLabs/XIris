@@ -852,9 +852,14 @@ int main() {
             LookOptions w = s;
             CHECK(look_apply_command(w, "sun on") && look_apply_command(w, "sun own on") && look_apply_command(w, "own sea on") &&
                   w.own_sea == 1 && look_values(w).find("\nown_sea=1\n") != npos &&
-                  look_describe(w).find("our own water in place of the game's sea (a trial)") != npos);
+                  look_describe(w).find("our own water in place of the game's sea (a trial; ripples 100 %, clarity 100 %, foam 100 %)") != npos);
             LookOptions other = w;
             CHECK(look_apply_command(other, "own sea off") && other.own_sea == 0 && !(other == w));
+            // its dials: 0 to 2, saved, in the description
+            CHECK(look_apply_command(w, "sea ripples 0.5") && w.own_sea_ripples == 0.5f && look_apply_command(w, "sea clarity 1.5") &&
+                  w.own_sea_clarity == 1.5f && look_apply_command(w, "sea foam 0") && w.own_sea_foam == 0.f && !look_apply_command(w, "sea foam 3"));
+            CHECK(look_values(w).find("\nown_sea_ripples=0.500\nown_sea_clarity=1.500\nown_sea_foam=0.000\n") != npos);
+            CHECK(look_describe(w).find("(a trial; ripples 50 %, clarity 150 %, foam 0 %)") != npos);
         }
         {
             LookOptions lg = s;

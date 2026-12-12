@@ -791,9 +791,10 @@ class Helper {
     // Each part is opened once (one that failed is not tried again): at the start, as XI12_LIGHT_EARLY names it, else for
     // the first generation that asks for it (open_parts). The check views and path tracing stand on bounce light's root.
     bool sun_tried_ = false, bounce_tried_ = false, views_tried_ = false, traced_tried_ = false, pq_tried_ = false;
-    void open_parts(bool sun, bool bounce, bool traced, bool views);
+    void open_parts(bool sun, bool bounce, bool traced, bool views, bool mirrors = false);
     void open_views();
     void open_traced();
+    void open_mirrors();
     void open_pq();
     // The shadow maps go once no hand-off has asked for them for kMapsKeepMs and our queue is past their last job (a
     // later ask opens them again, in its job, as the first did).
@@ -2349,9 +2350,9 @@ void Helper::open_bounce() {
 }
 
 // The parts a generation (or the start) asks for, each opened once, in the order they stand on each other: the sun,
-// bounce light on its rays, then the check views and path tracing on bounce light's root. A part asked for before the one
-// it stands on is open waits for a later ask.
-void Helper::open_parts(bool sun, bool bounce, bool traced, bool views) {
+// bounce light on its rays, then the check views, path tracing and ray tracing's reflections on bounce light's root. A
+// part asked for before the one it stands on is open waits for a later ask.
+void Helper::open_parts(bool sun, bool bounce, bool traced, bool views, bool mirrors) {
     if (sun && !sun_tried_) {
         sun_tried_ = true;
         start_line("the sun's pass");
@@ -2369,6 +2370,10 @@ void Helper::open_parts(bool sun, bool bounce, bool traced, bool views) {
     if (traced && !traced_tried_ && bounce_pso_) {
         start_line("path tracing");
         open_traced();
+    }
+    if (mirrors && !mirror_tried_ && bounce_pso_) {   // (made here, not at its first frame: the card can take over a second)
+        start_line("ray tracing's reflections");
+        open_mirrors();
     }
 }
 
@@ -2718,11 +2723,11 @@ bool Helper::bounce_pass(ID3D12GraphicsCommandList2 *list, const Slot &slot, uns
         j.water_set[0] = float(count), j.water_set[1] = slot.water < 1.f ? slot.water : 1.f;
     }
     // Our own water (Slot::sea, look_bounce.hlsl's `sea`), in the block's spare places: its level and clock (water_set.z,
-    // .w), the game's deep and near sea colours (traced_more.x, cave.w, as bits), the fog's range (the first grid's
-    // before.w) and whether it is on (the second's: 1).
+    // .w), the game's deep and near sea colours (traced_more.x, cave.w, as bits), the panel's dials (the first grid's
+    // before.w, as bits) and whether it is on (the second's: 1).
     j.water_set[2] = slot.sea ? slot.sea_level : 0.f, j.water_set[3] = slot.sea ? slot.sea_time : 0.f;
     std::memcpy(&j.traced_more[0], &slot.sea_deep, 4), std::memcpy(&j.cave[3], &slot.sea_near, 4);
-    std::memcpy(&j.before[0][3], &slot.sea_fog, 4);
+    std::memcpy(&j.before[0][3], &slot.sea_dials, 4);
     j.before[1][3] = slot.sea ? 1 : 0, j.before[2][3] = 0;
     {   // (the true picture: no check view, characters as every surface)
         const float one = 1.f;
@@ -2969,19 +2974,23 @@ bool Helper::traced_pass(ID3D12GraphicsCommandList2 *list, Opened &g, const Slot
 
 // Ray tracing's reflections (look_bounce.hlsl's `mirrors`) over the sun pass's picture, before the air is laid on
 // (view_job): path tracing's water and surface shine, with path tracing's constants (traced_pass's) in this view's block.
+// Ray tracing's reflections' program (on bounce light's root): made for the first generation that asks for them
+// (GenerationMirrors), else at their first frame.
+void Helper::open_mirrors() {
+    mirror_tried_ = true;
+    D3D12_FEATURE_DATA_D3D12_OPTIONS options{};
+    if (bounce_root_ && SUCCEEDED(dev_->CheckFeatureSupport(D3D12_FEATURE_D3D12_OPTIONS, &options, sizeof options)) &&
+        options.TypedUAVLoadAdditionalFormats &&
+        FAILED(make_pipeline(dev_.Get(), bounce_root_.Get(), {kLookBounce_mirrors, sizeof kLookBounce_mirrors}, mirror_pso_)))
+        mirror_pso_.Reset();
+    if (log())
+        fprintf(log_, mirror_pso_ ? "mirrors: its program made\n" : "mirrors: its program could not be made; no reflections in ray tracing\n"),
+            fflush(log_);
+}
 bool Helper::mirror_pass(ID3D12GraphicsCommandList2 *list, Opened &g, const Slot &slot, uint32_t width, uint32_t height, unsigned r,
                          bool apart) {
-    if (!mirror_tried_) {
-        mirror_tried_ = true;
-        D3D12_FEATURE_DATA_D3D12_OPTIONS options{};
-        if (bounce_root_ && SUCCEEDED(dev_->CheckFeatureSupport(D3D12_FEATURE_D3D12_OPTIONS, &options, sizeof options)) &&
-            options.TypedUAVLoadAdditionalFormats &&
-            FAILED(make_pipeline(dev_.Get(), bounce_root_.Get(), {kLookBounce_mirrors, sizeof kLookBounce_mirrors}, mirror_pso_)))
-            mirror_pso_.Reset();
-        if (log())
-            fprintf(log_, mirror_pso_ ? "mirrors: its program made\n" : "mirrors: its program could not be made; no reflections in ray tracing\n"),
-                fflush(log_);
-    }
+    if (!mirror_tried_)
+        open_mirrors();
     float mip_bias = 0;
     const D3D12_GPU_VIRTUAL_ADDRESS tlas = scene_.tlas(slot.scene_frame, mip_bias);
     BounceJob j;
@@ -3851,7 +3860,8 @@ bool Helper::generations() {
     serve_written();
     // The parts these pictures ask for that are not open yet, now, before they are acknowledged (no hand-off waits on it).
 #ifdef XI12_SUN
-    open_parts(g.sun != 0, (g.before & GenerationBounce) != 0, (g.before & (2 | GenerationMirrors)) != 0, (g.before & GenerationViews) != 0);
+    open_parts(g.sun != 0, (g.before & GenerationBounce) != 0, (g.before & (2 | GenerationMirrors)) != 0, (g.before & GenerationViews) != 0,
+               (g.before & GenerationMirrors) != 0);
     if (between_pq(g.before) && !pq_tried_)
         open_pq();
 #endif

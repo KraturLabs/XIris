@@ -545,6 +545,12 @@ std::vector<Row> experimental(const C &c) {
             "XIris's own water lies in its place, from the sand to the horizon, clear in the shallows and deeper in color "
             "farther out, in the colors the game gives its sea for the hour, with moving ripples, reflections and foam along "
             "the shore. Needs Ray Tracing or Path Tracing. Off, and in every other zone: water as before.").rays(),
+        slider("own_sea_ripples", "Ripples", 0, 200, PCT, 100, "How strongly the wind ruffles our water: the size of the "
+            "ripples and how much they break up its reflections. 0%: a still mirror.").indent(1).off(!c.on("own_sea")).rays(),
+        slider("own_sea_clarity", "Clarity", 0, 200, PCT, 100, "How clear our water is: how deep the sand and fish under it "
+            "still show before the sea's own color takes over. At 100% about two to three units.").indent(1).off(!c.on("own_sea")).rays(),
+        slider("own_sea_foam", "Foam", 0, 200, PCT, 100, "How much foam our water leaves where it runs up the sand.")
+            .indent(1).off(!c.on("own_sea")).rays(),
         // DLSS 5: any lighting, any upscaler; NVIDIA's file for it is the player's own to add (look_helper.inl's dlss5_why).
         toggle("dlss5", "DLSS 5 (Trial)", "Not finished. NVIDIA's DLSS 5 redoes the light and surfaces of the finished picture, "
             "after upscaling and before Frame Generation. Menus and names are not touched. It needs an NVIDIA RTX 50 card "
@@ -849,7 +855,7 @@ const std::unordered_map<std::string, std::vector<Section>> &layouts() {
         { "experimental", {
             { "HDR", { "hdr", ">hdr_white", ">hdr_peak", ">hdr_sun", ">hdr_sky" }, "Trials of new features, off at first. They may change or go away." },
             { "Lamps", { "lamps_flames" }, nullptr },
-            { "Water", { "water", "own_sea" }, nullptr },
+            { "Water", { "water", "own_sea", ">own_sea_ripples", ">own_sea_clarity", ">own_sea_foam" }, nullptr },
             { "DLSS 5", { "dlss5", ">dlss5_preset", ">dlss5_model", ">dlss5_size", ">dlss5_look", ">dlss5_passes", ">dlss5_amount", ">dlss5_tone", ">dlss5_detail",
                           ">dlss5_automask", ">>dlss5_skin", ">dlss5_mix", ">>dlss5_keep", ">>dlss5_colors", ">>dlss5_brighten", ">>dlss5_darken",
                           ">>dlss5_characters", ">>dlss5_effects", ">>dlss5_sky", ">>dlss5_lights", ">dlss5_compare" }, nullptr } } },
@@ -1088,6 +1094,7 @@ const std::vector<std::string> &order() {
         "bounce_strength", "bounce_sky", "bounce_back", "bounce_colour", "bounce_lamp_strength",
         "cave_light", "min_light", "glow_light", "sun_bounce", "lamp_strength", "lamp_reach", "lamp_size", "lamps_far",
         "lamps_body", "lamps_plants", "lamps_crystals", "lamps_windows", "lamps_all", "lamps_flames", "water", "own_sea",
+        "own_sea_ripples", "own_sea_clarity", "own_sea_foam",
         "lamps_own", "ao_strength", "ao_radius", "dlss_effects",
         "traced_bounces", "traced_bodies", "traced_lamps", "traced_preset", "traced_shine", "traced_rough",
         "traced", "effect_light", "spell_light", "ability_light", "skill_light", "monster_light", "pet_light", "item_light",

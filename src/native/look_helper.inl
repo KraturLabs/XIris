@@ -587,7 +587,7 @@ static uint32_t sea_pack(const float c[3]) {
     return v;
 }
 void own_sea_slot(look::Slot &slot) {
-    slot.sea=0; slot.sea_level=slot.sea_time=0; slot.sea_deep=slot.sea_near=slot.sea_fog=0;
+    slot.sea=0; slot.sea_level=slot.sea_time=0; slot.sea_deep=slot.sea_near=slot.sea_dials=0;
     if (!own_sea_live() || !slot.sun_own) return;
     if (sea_deep_.frame==r_.frame) sea_level_=sea_deep_.height,sea_level_frame_=r_.frame;   // (the game's own waterline)
     if (sea_level_frame_==UINT64_MAX || r_.frame-sea_level_frame_>600) return;
@@ -597,12 +597,12 @@ void own_sea_slot(look::Slot &slot) {
     slot.sea_time=float(double((now.QuadPart-sea_clock_.QuadPart)%(rate.QuadPart*3600))/double(rate.QuadPart));   // (an hour round)
     slot.sea_deep=sea_pack(sea_deep_.colour);
     slot.sea_near=sea_near_.frame!=UINT64_MAX ? sea_pack(sea_near_.colour) : slot.sea_deep;
-    if (float start=0,end=0; scenery_->color.fog_range(start,end) && end>start)
-        slot.sea_fog=uint32_t(std::clamp(start*8.f,0.f,65535.f))|uint32_t(std::clamp(end*8.f,1.f,65535.f))<<16;   // (eighths of a unit)
+    const auto dial=[](float v) { return uint32_t(std::clamp(v,0.f,2.f)*100.f+.5f); };
+    slot.sea_dials=dial(look_used_.own_sea_ripples)|dial(look_used_.own_sea_clarity)<<8|dial(look_used_.own_sea_foam)<<16;
     if (std::fabs(sea_level_-sea_deep_said_)>0.01f) {
         sea_deep_said_=sea_level_;
-        log("native: own sea: at %.2f from frame %llu (the game's deep sea at %.2f, its colour %06x; near %06x; fog %08x)",sea_level_,
-            static_cast<unsigned long long>(r_.frame),sea_deep_.height,slot.sea_deep,slot.sea_near,slot.sea_fog);
+        log("native: own sea: at %.2f from frame %llu (the game's deep sea at %.2f, its colour %06x; near %06x)",sea_level_,
+            static_cast<unsigned long long>(r_.frame),sea_deep_.height,slot.sea_deep,slot.sea_near);
     }
 }
 uint32_t lamp_pairing_version_=UINT32_MAX;

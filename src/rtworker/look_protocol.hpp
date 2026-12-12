@@ -413,10 +413,11 @@ struct alignas(8) Slot {
     // Our own water (58, a trial: look_bounce.hlsl's `sea`, in path tracing's pass and ray tracing's mirrors): `sea` 1 on;
     // `sea_level` the height of its surface in the world; `sea_time` seconds, its motion's clock; `sea_deep`, `sea_near`
     // the game's deep and near sea colours this frame (0x00RRGGBB, as it would have drawn them: five times its texture's
-    // mean times its colour factor); `sea_fog` the frame's fog start and end (16 bits each, in eighths of a unit, the start the lower; 0: none).
+    // mean times its colour factor); `sea_dials` the panel's dials, a byte each from the lowest: the ripples, the water's
+    // clarity, the foam (in hundredths, 100: as made; 0 for all three: each as made).
     uint32_t sea;
     float sea_level, sea_time;
-    uint32_t sea_deep, sea_near, sea_fog;
+    uint32_t sea_deep, sea_near, sea_dials;
     // (The renderer copies a slot only up to its last body in use: nothing follows the bodies.)
     Lamp lamp[max_lamps];
     Body body[max_bodies];

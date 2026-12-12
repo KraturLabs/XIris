@@ -85,7 +85,6 @@ public:
     // Where the game's fog ends for the piece our scenery last drew (its area's; units from the eye), for the air's
     // thickness; false before any piece, or when the game's fog was off for it.
     bool fog_range(float &end) const { end=fog_end_; return fog_seen_ok_; }
-    bool fog_range(float &start,float &end) const { start=fog_start_; end=fog_end_; return fog_seen_ok_; }
     // The game's fog colour of the last piece drawn (D3DCOLOR): the helper's true picture fogs toward it.
     DWORD fog_colour() const { return fog_colour_; }
     // ... and the first three fog colours this frame's pieces drew with (0x00RRGGBB; unused: 0): a piece's own is told
@@ -212,7 +211,7 @@ private:
     Image material_grids_;
     bool aniso_=false;                                      // 16x filtering in the colour passes (aniso)
     float night_ambient_=1,night_moon_=1;                   // darker nights (night)
-    float fog_start_=0.f,fog_end_=0.f; bool fog_seen_ok_=false;   // where the last piece's fog starts and ends (fog_range)
+    float fog_end_=0.f; bool fog_seen_ok_=false;             // where the last piece's fog ends (fog_range)
     std::vector<Water> water_;
     // The zone's water map as a texture (SceneRegistry::water_map, by its generation), with our own light and water_on.
     // A map of the zone's as a texture (our own water's, the game's sea sheets'), made anew when its generation changes.
