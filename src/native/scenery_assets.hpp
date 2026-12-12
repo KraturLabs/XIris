@@ -71,6 +71,10 @@ struct ScenerySurface {
     uint64_t texture_identity = 0;   // the texture's identity as the game names it (scenery_texture_identity; 0: unknown)
     MaterialLabel label;
     bool blend = false, two_sided = false, bump = false;
+    // Its texture repeats across it (its coordinates span more than once, as a floor's or a wall's tiles): material depth
+    // is drawn only there. A sheet of pieces, each laid once on a prop (a sign, a tent, an umbrella), would read the
+    // pieces beside the one it shows.
+    bool repeats = false;
     // The water's surface (path tracing's water mirrors): a surface with no picture of its own, level at one height, in
     // a model the game names as water (scenery_water_name), painted the water's colour (the
     // sea in Mhaura and Selbina; under the game's effects in Bastok Markets); it says where the water's surface is. `height`: that height; `box`: its extent on

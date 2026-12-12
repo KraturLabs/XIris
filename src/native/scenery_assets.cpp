@@ -512,6 +512,7 @@ std::shared_ptr<SceneryAsset> read_scenery_asset(uintptr_t a, const WorldCasterL
             surface.water_sheet = base && scenery_texture_water(rd<uintptr_t>(part + l.texture));
             surface.blend = rd<int16_t>(part + w.mesh_blend) != 0; surface.two_sided = rd<int16_t>(part + l.two_sided) != 0;
             surface.vertices.resize(vertices);
+            float low_u = FLT_MAX, high_u = -FLT_MAX, low_v = FLT_MAX, high_v = -FLT_MAX;
             for (unsigned v = 0; v < vertices; ++v) {
                 auto &vertex = surface.vertices[v]; const auto *pos = vb->buf.shadow.data() + size_t(v) * stride;
                 memcpy(&vertex.position, pos, 12);
@@ -520,7 +521,10 @@ std::shared_ptr<SceneryAsset> read_scenery_asset(uintptr_t a, const WorldCasterL
                 if (bump) memcpy(&vertex.tangent, pos + 36, 12);
                 if (!finite(vertex.position) || !finite(vertex.normal) || !finite_bits(vertex.uv.x) || !finite_bits(vertex.uv.y) || (bump && !finite(vertex.tangent))) return fail("nonfinite scenery vertex");
                 bounds(vertex.position);
+                low_u = (std::min)(low_u, vertex.uv.x), high_u = (std::max)(high_u, vertex.uv.x);
+                low_v = (std::min)(low_v, vertex.uv.y), high_v = (std::max)(high_v, vertex.uv.y);
             }
+            surface.repeats = vertices && (high_u - low_u > 1.1f || high_v - low_v > 1.1f);
             // Level, and the water's surface: in a model named as water, with no picture `water`, with one `sea`; in any
             // model, a picture named as the water's surface.
             if (vertices && !surface.blend) {

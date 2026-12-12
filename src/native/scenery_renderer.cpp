@@ -502,8 +502,8 @@ OwnOut ps_sun_own(OwnVertex o) {
  // fog's share, and the piece's smooth normal turned to the side the camera sees (sn), bent by the material maps or the
 // game's own bump map (rn).
  float3 own_colour=((!bump && material.z<.5) ? float3(.5,.5,.5) : base_map.Sample(sampler0,v.uv).rgb)*v.color.rgb;
- // The material maps' check: green where this texture has maps, red where the pack has none for it, over the picture and
- // over the own colour path tracing lights.
+ // The material maps' check: green where this texture has maps, blue where it has their depth too, red where the pack
+ // has none for it, over the picture and over the own colour path tracing lights.
  if(maps.y>=3) {
   // Unassigned, stone, wood, metal, sand, soil, snow, fabric, paper, vegetation, ice, ceramic and water imagery.
   static const float3 classes[13]={float3(.22,.22,.22),float3(.52,.60,.72),float3(.66,.32,.12),
@@ -513,7 +513,7 @@ OwnOut ps_sun_own(OwnVertex o) {
   const float3 tint=classes[cell.y ? cell.y : uint(maps.y)-3];
   r.color.rgb=tint; own_colour=tint*.5;
  } else if(maps.y>.5) {
-  const float3 tint=maps.y<1.5 ? float3(.1,.85,.1) : float3(.9,.1,.1);
+  const float3 tint=maps.y<1.5 ? float3(.1,.85,.1) : maps.y<2.25 ? float3(.9,.1,.1) : float3(.15,.45,1);
   r.color.rgb=lerp(r.color.rgb,tint,.55); own_colour=lerp(own_colour,tint*.5,.6);
  }
  // The game's own picture of the water's surface, where it is not under the water (a ship's sea, at the level): no
@@ -1081,10 +1081,10 @@ bool SceneryRenderer::render(const SceneRegistry &scene,const SceneryTarget &tar
         D3D12_CPU_DESCRIPTOR_HANDLE map_views[3];
         const bool mapped=maps && mappable(o,s) && materials_.prepare(*r_,static_cast<Texture8 *>(s.texture.Get())->img,map_views,false,s.texture_identity);
         if(mapped) { textures[2]=map_views[0]; textures[3]=map_views[1]; if(map_views[2].ptr) textures[4]=map_views[2]; }
-        const bool deep=mapped && map_views[2].ptr && material_depth_>0;
+        const bool deep=mapped && map_views[2].ptr && material_depth_>0 && s.repeats;
         Constants c{}; XMStoreFloat4x4(&c.clip,world*XMLoadFloat4x4(&vp)); XMStoreFloat4x4(&c.normal,XMMatrixTranspose(inverse));
-        // (the check: 1 green, maps; 2 red, the pack has none for this texture; 0 not looked up)
-        const float check=!material_check_ || !maps || !mappable(o,s) ? 0.f : mapped ? 1.f :
+        // (the check: 1 green, maps; 2.5 blue, maps and depth; 2 red, the pack has none for this texture; 0 not looked up)
+        const float check=!material_check_ || !maps || !mappable(o,s) ? 0.f : mapped ? (deep ? 2.5f : 1.f) :
                           static_cast<Texture8 *>(s.texture.Get())->img.material_state==1 ? 2.f : 0.f;
         // (a cut-out's too: ps_sun_cut marks its metal, by its label or by its grid where the grid has metal)
         const bool cut=o.alpha_mode==1 && s.texture;

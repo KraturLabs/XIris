@@ -734,6 +734,8 @@ std::vector<Row> checks(const C &c) {
         state(c.on("material_check") ? "Material colors: grey unassigned, blue-grey stone, brown wood, cyan metal, gold sand, "
             "dark brown soil, white snow, purple fabric, beige paper, green plants, light blue ice, terracotta ceramic, deep "
             "blue water. Bright green: a pack's maps in use. Red: the pack has none for that texture." : ""),
+        state(c.on("material_check") && c.num("material_depth") > 0 ? "Bright blue: a pack's maps with their depth, on "
+            "textures the game repeats across a surface." : ""),
         heading("Time of Day"),
         toggle("sun_stage", "Hold Sun & Moon at an Hour", "The sun and moon, the light's color, the fog, the sky and the "
             "lamps that light at night as at the hour below, whatever the game's clock says. NPCs and everything else keep "

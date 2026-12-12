@@ -515,6 +515,7 @@ Show Light Sources=光源位置を球で表示
 Every lamp light near you as a ball of its color, where its light comes from, through walls too. Dark rim: the game's light; white rim: moved to the visible flame; green rim: added by XIris.=周辺ランプの光源位置を色球で表示（黒縁=元、白縁=炎位置移動、緑縁=XIris 追加）。
 Material Map Coverage=マテリアルマップ適用状況
 Material colors: grey unassigned, blue-grey stone, brown wood, cyan metal, gold sand, dark brown soil, white snow, purple fabric, beige paper, green plants, light blue ice, terracotta ceramic, deep blue water. Bright green: a pack's maps in use. Red: the pack has none for that texture.=マテリアルの色：灰色は未分類、青灰色は石、茶色は木、シアンは金属、金色は砂、焦げ茶は土、白は雪、紫は布、ベージュは紙、緑は植物、水色は氷、テラコッタは陶器、濃い青は水。明るい緑：パックのマップを使用中。赤：そのテクスチャのマップがパックにない。
+Bright blue: a pack's maps with their depth, on textures the game repeats across a surface.=明るい青：高さマップの深さも使われているマップ（面に繰り返し貼られたテクスチャのみ）。
 With surface shine set by the surface, colours show the built-in material class. Grey marks unassigned scenery and green marks active pack maps. In the pack-only view, green marks matches and red marks textures missing from the pack.=表面ごとに反射を決める設定では、色で組み込みの材質分類を表示します。灰色は未分類の背景、緑は適用中のパックのマップです。パックのみの表示では、緑は一致、赤は対応するテクスチャがパックにないことを示します。
 Time of Day=時刻コントロール（見た目のみ）
 Hold Sun & Moon at an Hour=太陽・月の時刻を固定
