@@ -95,6 +95,8 @@ cbuffer job : register(b0) {
                              // to 1: every spot counts that much closed in for the game's light made ours (tune.y);
                              // path tracing: an HDR world's dials (1: as the game draws it), y the sun's or moon's share
                              // on a lit surface, z the open sky
+    float4 sun_seen;         // toward the sun or moon as the game has it (world, unit), never raised or turned as `sun` is:
+                             // the water's glint (water_seen), under the sun or moon the sky shows
 };
 #define LOOK_VIEW
 #include "look_common.hlsli"   // (view_w, point_at, card_shown, unoct, hash, effects; PICTURE_RAYS: the pose the picture shows)
@@ -881,8 +883,7 @@ float3 truth_seen(float3 from, float3 way, inout uint rng, out float far, float 
 // size, so a polished surface shows a small bright spot and a rough one a broad sheen. In the units of the rest of the
 // light (a lit matte surface's colour times the light), at most 8 as a bounce's. The mirror ray alone never met it: the
 // rays' sky has no sun or moon in it. `n`: the surface's normal; the caller has seen the light reach the point.
-float3 truth_glint(float3 n, float3 v, float rough) {
-    const float3 l = sun.xyz;
+float3 truth_glint_toward(float3 l, float3 n, float3 v, float rough) {
     const float nl = dot(n, l), nv = dot(n, v);
     if (!(nl > 0 && nv > 0)) return 0;
     const float a = max(rough * rough, asfloat(true_job.y)), a2 = a * a;
@@ -890,6 +891,7 @@ float3 truth_glint(float3 n, float3 v, float rough) {
     const float vis = 0.5 / (nl * sqrt(nv * nv * (1 - a2) + a2) + nv * sqrt(nl * nl * (1 - a2) + a2));
     return min(sun_colour.rgb * (a2 / (dd * dd)) * vis * nl, 8);   // (pi D V n.l, the sun's colour being its light over pi)
 }
+float3 truth_glint(float3 n, float3 v, float rough) { return truth_glint_toward(sun.xyz, n, v, rough); }
 // Which surfaces mirror, and how much of the shine dial each takes (true_job.w's bit 7; else every surface alike): by
 // its material, never its colour. `kind`: its finish's kind (scenery_renderer.cpp: 0 not known, 1 known, 2 metal); its
 // roughness then says how much and how sharp (truth_pixel's gloss: fabric and paper hardly any). Scenery with no
@@ -941,14 +943,27 @@ bool truth_water(float3 eye, float3 p, out float3 at) {
 // pale grey-blue, its fish faded), and moving water must not turn to glass. `toward`: from the water toward the eye.
 float water_share(float3 toward) { return water_set.y * lerp(0.1, 0.5, pow(1 - saturate(dot(float3(0, -1, 0), toward)), 5)); }
 // What the water's mirror at `at` shows the eye (toward it: `toward`): a mirror ray off the water's level, at the water's
-// roughness (0.08), the pixel's footprint. `far`: how far it went. `unlit`: only how far (truth_seen's).
+// roughness (0.08), the pixel's footprint, and the sun's or moon's glint (truth_glint) where its light reaches the water:
+// the game draws no sun disc for the mirror ray to meet (only a glow and a flare laid on the screen; the moon and the glow
+// are left out of the mirror's sky, sky_cube_draws), so without it the sea showed no sun. The glint's roughness
+// (kWaterGlint) is the own-water trial's (December 13), a small round spot the size of the light; 0.25 stretched it
+// into a white column down the sea from a low sun. `far`: how far it went. `unlit`: only how far (truth_seen's).
+static const float kWaterGlint = 0.03;
 float3 water_seen(float3 at, float3 toward, inout uint rng, out float far, bool unlit = false) {
     const float3 up = float3(0, -1, 0);
     const float rough = 0.08;
     float3 r = reflect(-toward, up);
     r = normalize(lerp(r, truth_cosine(r, rng), rough * rough));
     if (dot(r, up) <= 0) r = reflect(r, up);
-    return truth_seen(at + up * 0.03, r, rng, far, 2 * size.w / projection.y, length(inverse_view[3].xyz - at), unlit);
+    float3 seen = truth_seen(at + up * 0.03, r, rng, far, 2 * size.w / projection.y, length(inverse_view[3].xyz - at), unlit);
+    // (toward the sun as the sky shows it: our light's own way never goes under 20 degrees high, look_shape_sun, and
+    // put its glint well below a low sun)
+    if (unlit || !(sun.w > 0.5 && sun_seen.y < 0)) return seen;   // (+y is down: the light above the horizon)
+    const float3 glint = truth_glint_toward(sun_seen.xyz, up, toward, kWaterGlint);
+    // (one ray toward the light, only where the glint shows: most of the water is far from it)
+    if (dot(glint, 1) > 0.003 && !truth_blocked(at + up * 0.05, truth_cone(sun_seen.xyz, asfloat(true_job.y), rng), 4000, 0, rng))
+        seen += glint;
+    return seen;
 }
 // What pixel `px` shows, as path tracing (truth_pixel) and ray tracing's water mirror (`mirrors`) take it. `kind` 0: not
 // a surface of ours that wrote its own colour (the sky, the game's own draws, a fading character): the game's picture

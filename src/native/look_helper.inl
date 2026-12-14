@@ -2280,6 +2280,9 @@ void helper_slot_fill(look::Slot &slot,UINT w,UINT h,const float (&jitter)[2],bo
     slot.reset=fresh || !slot.motion_valid || helper_last_frame_+1!=r_.frame;
     slot.depth_step=depth16 ? 1.f/65535 : 1.f/16777216;
     memcpy(slot.sun_light,sun_ray_,sizeof slot.sun_light);   // (the game's direction unless look_shape_sun shapes it)
+    // The water's glint: the game's own light, where the sky draws its sun or moon (its card lies on it; our light is raised
+    // and turned, look_shape_sun, and put the glint well under a low sun).
+    memcpy(slot.sun_seen,sun_light_,sizeof sun_light_);
     slot.scene_frame=sun_scene_frame_;
     slot.sun_strength=look_used_.sun_strength;
     // The turned faces' rule, with the sun: faces turned from it that still carry the game's sun share take other objects'
@@ -2590,6 +2593,11 @@ template<class Draw> bool sky_cube_draws(Draw draw,const uint8_t *v,UINT stride,
     const XMMATRIX back=XMMatrixMultiply(seen,XMMatrixInverse(nullptr,turn));   // (into the world's axes round the eye)
     sky_cube_drawing_=true;
     draw();   // the game's own first
+    // The sun's glow and the moon (and the like) add their light to the sky: left out of the faces, so a mirror shows
+    // only our own sun or moon, by its glint (look_bounce.hlsl's truth_glint), where our light is. (Both: two suns in
+    // the sea, the moon's card looking like a second one close the horizon. The sky census, December 13, 2026: the sun
+    // an untextured glow of 186 points, the moon a textured quad, both adding; the dome drawn solid.)
+    if (rs_[D3DRS_ALPHABLENDENABLE] && rs_[D3DRS_DESTBLEND]==D3DBLEND_ONE) { sky_cube_drawing_=false; return true; }
     if (sky_rtv_generation_!=helper_tex_.generation) {
         const DXGI_FORMAT format=helper_tex_.sky->GetDesc().Format;
         for (UINT f=0;f<6;++f) {
