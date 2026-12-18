@@ -16,6 +16,8 @@ constexpr ULONGLONG kSetupTimeoutMs = 60000;
 // make the driver compile).
 constexpr ULONGLONG kStallMs = 1000, kSettleMs = 5000;
 constexpr uint64_t kSettleHandOffs = 120;
+constexpr ULONGLONG kQuietMs = 300;     // a helper quiet this long gets a note in the log (quiet) ...
+constexpr unsigned kQuietNotes = 20;    // ... this many times a link
 // The parts of the helper's job a hand-off asks for, each with shaders of its own.
 struct Part {
     const char *name;
@@ -340,6 +342,22 @@ void LookLink::wait_between(ID3D12CommandQueue *queue, uint64_t n, uint64_t afte
         after_ = after;
 }
 
+// A note on a helper that owes an answer, for issue 277 (its own side of it: xiris-helper-stalls.log, look_watch.hpp).
+void LookLink::quiet(const char *what, uint64_t own_done, ULONGLONG ms) {
+    FILETIME made, ended, kernel{}, user{};
+    GetProcessTimes(process_, &made, &ended, &kernel, &user);
+    const auto cpu = [](const FILETIME &t) { return (uint64_t(t.dwHighDateTime) << 32 | t.dwLowDateTime) / 10000; };
+    DWORD front = 0;
+    GetWindowThreadProcessId(GetForegroundWindow(), &front);
+    log("native: look helper: %s %llu ms (hand-off %llu; inputs %llu, done %llu, made frames %llu, last handed %llu; our queue %llu, %llu is the "
+        "first behind the wait; pictures %llu; the helper has used %llu ms of processor time, %llu of it in Windows; the game %s front)",
+        what, ms, static_cast<unsigned long long>(stall_done_ + 1), static_cast<unsigned long long>(inputs_->GetCompletedValue()),
+        static_cast<unsigned long long>(done_->GetCompletedValue()), static_cast<unsigned long long>(between_->GetCompletedValue()),
+        static_cast<unsigned long long>(last_n_), static_cast<unsigned long long>(own_done), static_cast<unsigned long long>(after_),
+        static_cast<unsigned long long>(used_generation_), static_cast<unsigned long long>(cpu(kernel) + cpu(user)),
+        static_cast<unsigned long long>(cpu(kernel)), front == GetCurrentProcessId() ? "in" : "not in");
+}
+
 void LookLink::check(uint64_t own_done) {
     if (record_) {
         // A dying process's late GPU signal can lower the done fence: keep it at H until our queue is past the Wait.
@@ -389,8 +407,16 @@ void LookLink::check(uint64_t own_done) {
         }
     }
     // The stall clock counts only work the helper owes: inputs given, no answer yet. It resets whenever done moves.
+    if (quiet_n_ && done >= quiet_n_) {
+        quiet("answered after", own_done, awake_ms() - stall_since_);
+        quiet_n_ = 0;
+    }
     if (inputs_->GetCompletedValue() > done) {
         const ULONGLONG now = awake_ms();
+        if (stall_since_ && done == stall_done_ && !quiet_n_ && now - stall_since_ >= kQuietMs && quiet_said_ < kQuietNotes) {
+            ++quiet_said_, quiet_n_ = done + 1;
+            quiet("no answer for", own_done, now - stall_since_);
+        }
         const ULONGLONG limit = first_run_ ? kSetupTimeoutMs : done + 1 < settled_ ? kSettleMs : kStallMs;   // (nothing waits for a first run)
         if (!stall_since_ || done != stall_done_) {
             stall_since_ = now;
@@ -858,6 +884,8 @@ void LookLink::release() {
     first_run_ = first_run_since_ = used_generation_ = settled_ = 0;
     used_parts_ = 0;
     logged_errors_ = 0;
+    quiet_said_ = 0;
+    quiet_n_ = 0;
     record_ = false;
 }
 }

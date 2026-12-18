@@ -144,7 +144,7 @@ class LookScene {
     HRESULT make_top(Top &top);
     Shape *shape(uint32_t serial, uint64_t frame);
     HRESULT buffer(UINT64 size, D3D12_HEAP_TYPE type, D3D12_RESOURCE_STATES state, ComPtr<ID3D12Resource> &out);
-    HRESULT submit(ID3D12GraphicsCommandList4 *list);
+    HRESULT submit(ID3D12GraphicsCommandList4 *list, const char *what, uint64_t n, uint64_t size);   // (what, n, size: the stall watch's)
     HRESULT unmirror(Pending &asset);
     Retired &retiring();
     void retire(ComPtr<ID3D12DeviceChild> object);

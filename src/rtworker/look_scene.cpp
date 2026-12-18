@@ -3,6 +3,7 @@
 #include "look_open.hpp"
 #include "mirror.hpp"
 #include "look_protocol.hpp"
+#include "look_watch.hpp"
 #include <algorithm>
 #include <cstdarg>
 #include <cstdio>
@@ -97,13 +98,15 @@ HRESULT LookScene::buffer(UINT64 size, D3D12_HEAP_TYPE type, D3D12_RESOURCE_STAT
 }
 
 // One list on our queue (what it uses is retired after it: retire() takes the value signalled here).
-HRESULT LookScene::submit(ID3D12GraphicsCommandList4 *list) {
+HRESULT LookScene::submit(ID3D12GraphicsCommandList4 *list, const char *what, uint64_t n, uint64_t size) {
     HRESULT hr = list->Close();
     if (FAILED(hr))
         return hr;
     ID3D12CommandList *lists[] = {list};
     queue_->ExecuteCommandLists(1, lists);
-    return queue_->Signal(fence_, ++*fence_value_);
+    const HRESULT signalled = queue_->Signal(fence_, ++*fence_value_);
+    look::watch().sent(*fence_value_, what, n, size);
+    return signalled;
 }
 
 // What is let go waits until everything already submitted on our queue (any job that may read it) is done.
@@ -163,7 +166,7 @@ HRESULT LookScene::unmirror(Pending &asset) {
     if (SUCCEEDED(hr)) {
         std::vector<bool> rows(asset.mirror->GetDesc().Height, true);
         mirror::copy_rows(list.Get(), asset.mirror.Get(), own.Get(), rows, false);
-        hr = submit(list.Get());
+        hr = submit(list.Get(), "scenery: a shape's copy", asset.slot.serial, 0);
     }
     retire(std::move(allocator));
     retire(std::move(list));
@@ -312,7 +315,10 @@ HRESULT LookScene::build_asset(Pending &asset) {
     shape.source = asset.source;   // (the shadow maps draw from it, a view or not)
     shape.textures = std::move(asset.textures);
     if (list) {
-        hr = submit(list.Get());
+        uint64_t triangles = 0;
+        for (uint32_t i = 0; i < slot.geometry_count; ++i)
+            triangles += uint64_t(slot.geometry[i].index_count / 3) * slot.pose_count;
+        hr = submit(list.Get(), alpha ? "scenery: a cut-out shape's structure" : "scenery: a shape's structure", slot.serial, triangles);
         retire(std::move(scratch));   // only the build reads these
         retire(std::move(allocator));
         retire(std::move(list));
@@ -487,7 +493,7 @@ HRESULT LookScene::build_tlas(const rt::FrameSlot &frame, uint64_t completed) {
     u.Type = D3D12_RESOURCE_BARRIER_TYPE_UAV;
     u.UAV.pResource = t.result.Get();
     t.list->ResourceBarrier(1, &u);
-    hr = submit(t.list.Get());
+    hr = submit(t.list.Get(), "scenery: the scene's structure for frame", frame.frame, next_.size());
     if (FAILED(hr))
         return hr;
     t.frame = frame.frame;
@@ -586,6 +592,7 @@ void LookScene::drop_scene() {
 void LookScene::update(uint64_t completed) {
     if (!c_ || !queue_)
         return;
+    look::watch().step("scenery: letting old shapes go", retired_.size());
     for (size_t i = 0; i < retired_.size();)
         if (retired_[i].value <= completed) {
             for (const Views &v : retired_[i].views)
@@ -596,6 +603,7 @@ void LookScene::update(uint64_t completed) {
     // A new zone (the renderer's scene epoch): every structure goes (once the GPU is past them).
     const uint64_t epoch = uint64_t(InterlockedCompareExchange64(&c_->scene_epoch, 0, 0));
     if (epoch != epoch_) {
+        look::watch().step("scenery: a new zone, the old one dropped", epoch);
         drop_scene();
         epoch_ = epoch;
     }
@@ -610,6 +618,7 @@ void LookScene::update(uint64_t completed) {
         }
         if (slot.epoch == epoch_ && slot.geometry_count && slot.geometry_count <= rt::max_geometry && slot.pose_count &&
             slot.texture_count <= rt::max_geometry && !shapes_.count(slot.serial)) {
+            look::watch().step("scenery: opening a shape", slot.serial);
             Pending p;
             p.slot = slot;
             p.named = newest_frame_;
@@ -656,6 +665,7 @@ void LookScene::update(uint64_t completed) {
             }
             for (uint32_t g = 0; g < p.slot.geometry_count; ++g)
                 spent += uint64_t(p.slot.geometry[g].index_count / 3) * p.slot.pose_count;
+            look::watch().step("scenery: building a shape", p.slot.serial);
             HRESULT hr = p.mirror ? unmirror(p) : S_OK;
             if (SUCCEEDED(hr))
                 hr = build_asset(p);
@@ -686,6 +696,7 @@ void LookScene::update(uint64_t completed) {
             const bool trace = rays_ && !maps_wanted_;
             if (!trace)
                 ++pass_;   // (build_tlas's: each frame looks its shapes up afresh)
+            look::watch().step("scenery: the scene's structure", oldest->frame);
             const HRESULT hr = trace ? build_tlas(*oldest, completed) : S_OK;
             if (FAILED(hr)) {
                 failed(hr, "frame %llu's scene could not be built", (unsigned long long)oldest->frame);
@@ -710,6 +721,7 @@ void LookScene::update(uint64_t completed) {
     }
     // Shapes no placement has named for kUnused renderer frames and no kept structure names (each names only shapes
     // used at or after the frame it was built for).
+    look::watch().step("scenery: unused shapes");
     uint64_t named = UINT64_MAX;
     for (const Built &b : built_)
         if (b.top >= 0)

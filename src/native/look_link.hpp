@@ -227,6 +227,9 @@ class LookLink {
     uint64_t queued_ = 0;          // H: the highest n behind a queued Wait(done, n)
     uint64_t after_ = 0;           // the renderer's fence value of its first submission behind that Wait
     uint64_t stall_done_ = 0;
+    unsigned quiet_said_ = 0;      // the notes on a quiet helper written so far (quiet(): a few a link)
+    uint64_t quiet_n_ = 0;         // ... the hand-off the last of them is about, until it is answered (0: none)
+    void quiet(const char *what, uint64_t own_done, ULONGLONG ms);
     uint64_t first_run_ = 0;       // a first run nothing waits for, until poll sees its answer (0: none)
     ULONGLONG first_run_since_ = 0, first_run_wait_ms_ = 250;
     uint64_t used_generation_ = 0; // the last hand-off's pictures, the parts used with them so far (a bit each) ...

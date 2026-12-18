@@ -15,7 +15,7 @@ string(REPLACE "," "." XI12_VERSION_FILE "${XI12_VERSION_COMMAS}")
 string(REGEX REPLACE "\\.[0-9]+$" "" XI12_VERSION_PRODUCT "${XI12_VERSION_FILE}")
 configure_file(xiris-helper.rc.in "${CMAKE_CURRENT_BINARY_DIR}/xiris-helper.rc" @ONLY)
 # The renderer's 64-bit helper: the look role.
-add_executable(xiris-helper main.cpp look_protocol.hpp look_role.cpp look_role.hpp look_upscale.hpp look_framegen.hpp protocol.hpp
+add_executable(xiris-helper main.cpp look_protocol.hpp look_role.cpp look_role.hpp look_watch.cpp look_watch.hpp look_upscale.hpp look_framegen.hpp protocol.hpp
   "${CMAKE_CURRENT_BINARY_DIR}/xiris-helper.rc")
 target_compile_features(xiris-helper PRIVATE cxx_std_17)
 target_compile_definitions(xiris-helper PRIVATE WIN32_LEAN_AND_MEAN NOMINMAX UNICODE _UNICODE _CRT_SECURE_NO_WARNINGS)

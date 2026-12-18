@@ -10,6 +10,7 @@
 #include "look_open.hpp"
 #include "look_map_axes.hpp"
 #include "look_upscale.hpp"
+#include "look_watch.hpp"
 #ifdef XI12_NGX
 #include "look_sr.hpp"
 #include "look_rr.hpp"
@@ -204,6 +205,16 @@ enum EyePoint : unsigned { EyeSunBegin, EyeSunRays, EyeSunSoft, EyeLampRays, Eye
                            EyeNr,                                // (DLSS 5)
                            kEyePoints };
 constexpr unsigned kTimePoints = TimeEye + 2 * kEyePoints, kNoPoint = kTimePoints;
+// The points' names in the stall watch's notes (look_watch.hpp).
+const char *point_name(unsigned point) {
+    static const char *const world[] = {"job begins", "job ends", "pictures ready", "light meters begin", "light meters done", "meter rows copied",
+                                        "bodies begin", "bodies built", "frame generation"};
+    static const char *const eye[] = {"sun begins", "sun rays done", "sun edges done", "lamp rays done", "lamp edges done", "contact shading done",
+                                      "compose done", "upscaler begins", "upscaler done", "final done", "reflections traced", "reflections cleaned",
+                                      "air done", "reflections gathered", "reflections spread", "DLSS 5 done"};
+    static_assert(sizeof world / sizeof *world == TimeEye && sizeof eye / sizeof *eye == kEyePoints, "a name each");
+    return point < TimeEye ? world[point] : point < kTimePoints ? eye[(point - TimeEye) % kEyePoints] : "?";
+}
 constexpr size_t kTimeRows = 65536;   // jobs kept for look-times.csv (as the renderer's frames)
 static_assert(kTimePoints <= 255, "a point fits the order list's byte");
 constexpr uint32_t kBaseDlss = 8;   // with any mode: the base picture is DLSS's, not the game's
@@ -835,6 +846,7 @@ class Helper {
     HANDLE owner_ = nullptr, wake_ = nullptr, event_ = nullptr;
     FILE *log_ = nullptr;
     ComPtr<ID3D12Device> dev_;
+    ComPtr<IDXGIAdapter1> adapter_;   // (the stall watch asks it about video memory)
     ComPtr<ID3D12InfoQueue> info_;
     ComPtr<ID3D12CommandQueue> queue_;
     ComPtr<ID3D12Fence> fence_, inputs_, done_;
@@ -912,6 +924,20 @@ static std::wstring own_folder() {
     return path;
 }
 
+// A log's path, by helper_log's rule (at the end of this file).
+// (`stem`: the file's name without its number; empty: no folder for it.)
+static std::wstring log_path(const wchar_t *stem) {
+    wchar_t path[MAX_PATH], number[8] = L"";
+    GetEnvironmentVariableW(L"XIRIS_LOG", number, 8);
+    DWORD length = GetEnvironmentVariableW(L"XIRIS_LOG_DIR", path, MAX_PATH);
+    wchar_t *slash = length && length < MAX_PATH && path[length - 1] == L'\\' ? path + length - 1 : nullptr;
+    if (!slash) {
+        length = GetModuleFileNameW(nullptr, path, MAX_PATH);
+        slash = length && length < MAX_PATH ? wcsrchr(path, L'\\') : nullptr;
+    }
+    return slash ? std::wstring(path, slash + 1) + stem + number + L".log" : std::wstring();
+}
+
 FILE *Helper::log() {
     if (!log_)
         log_ = helper_log();
@@ -966,6 +992,7 @@ template <class Feature, class Create, class Failed> bool Helper::make_alone(Fea
     queue_->ExecuteCommandLists(1, lists);
     ring_value_[r] = ++fence_value_;
     queue_->Signal(fence_.Get(), fence_value_);
+    watch().sent(fence_value_, "a feature being made");
     timed_[r] = false;
     wait_own(fence_value_);
     return true;
@@ -1331,8 +1358,11 @@ void Helper::between_job() {
     Opened &g = *job.g;
     const unsigned r = job.r;
     ID3D12GraphicsCommandList2 *list = fg_list_[r].Get();
+    watch().step("frame generation: recording", job.n);
     fg_alloc_[r]->Reset();
     list->Reset(fg_alloc_[r].Get(), nullptr);
+    watch().begin(kRing + r);
+    watch().mark(list, kRing + r, "begins");
     const D3D12_GPU_VIRTUAL_ADDRESS skip = fg_skip_ ? fg_skip_->GetGPUVirtualAddress() : 0;
     const auto skip_to = [&](D3D12_RESOURCE_STATES from, D3D12_RESOURCE_STATES state) {
         const D3D12_RESOURCE_BARRIER t{D3D12_RESOURCE_BARRIER_TYPE_TRANSITION, D3D12_RESOURCE_BARRIER_FLAG_NONE,
@@ -1374,9 +1404,13 @@ void Helper::between_job() {
             picture = g.pq.Get();
         }
         done = true;
+        watch().mark(list, kRing + r, "pictures ready");
+        watch().step("frame generation: its maker's code", job.n);
         for (unsigned i = 0; i < job.count && done; ++i)
             done = fg_in_->evaluate(list, picture, g.motion.Get(), g.depth.Get(), made[i], job.camera, job.jitter[0], job.jitter[1],
                                     job.reset || fg_missed_, job.n, fg_skip_.Get(), job.count, i + 1);
+        watch().mark(list, kRing + r, "frames made");
+        watch().step("frame generation: recorded", job.n);
         if (picture == g.pq.Get()) {
             std::swap(pq_read.Transition.StateBefore, pq_read.Transition.StateAfter);
             list->ResourceBarrier(1, &pq_read);
@@ -1403,6 +1437,7 @@ void Helper::between_job() {
     list->EndQuery(queries_.Get(), D3D12_QUERY_TYPE_TIMESTAMP, r * time_stride_ + TimeJobEnd);
     list->ResolveQueryData(queries_.Get(), D3D12_QUERY_TYPE_TIMESTAMP, r * time_stride_, passes_ ? kTimePoints : 2, readback_.Get(),
                            r * time_stride_ * sizeof(uint64_t));
+    watch().mark(list, kRing + r, "ends");
     bool closed = SUCCEEDED(list->Close());
     if (!closed && skip) {   // NVIDIA's evaluate left the list unusable: nothing of it runs but "do not show the made frames"
         done = false;
@@ -1417,9 +1452,11 @@ void Helper::between_job() {
         done = false;
     else {
         ID3D12CommandList *lists[] = {list};
+        watch().step("frame generation: submitting", job.n);
         queue_->ExecuteCommandLists(1, lists);
         ring_value_[r] = ++fence_value_;   // (the ring slot, its timestamps and the pictures' last use wait for this list too)
         queue_->Signal(fence_.Get(), fence_value_);
+        watch().sent(fence_value_, "frame generation for hand-off", job.n, job.count, kRing + r);
         g.last_use = fence_value_;
     }
     if (!job.count)
@@ -1487,6 +1524,7 @@ HRESULT Helper::start() {
         hr = CreateDXGIFactory1(IID_PPV_ARGS(&factory));
     if (SUCCEEDED(hr))
         hr = factory->EnumAdapterByLuid(luid, IID_PPV_ARGS(&adapter));
+    adapter_ = adapter;
     step(hr, "the device");
     if (SUCCEEDED(hr))
         hr = D3D12CreateDevice(adapter.Get(), D3D_FEATURE_LEVEL_11_0, IID_PPV_ARGS(&dev_));
@@ -3903,6 +3941,7 @@ bool Helper::generations() {
     }
     if (!whole || g.number != published)
         return true;   // being rewritten: the next pass reads it
+    watch().step("opening new pictures", g.number);
     // Answer every hand-off already written first: `written` is read after `published`, so it covers every slot that
     // can name an older generation, and none can name this one before it is acknowledged. So the opening below is
     // never counted by the renderer's stall clock.
@@ -3920,6 +3959,7 @@ bool Helper::generations() {
         open_nr_programs();
 #endif
     Opened opened;
+    watch().step("opening new pictures: the pictures", g.number);
     HRESULT hr = open_generation(g, opened);
     // VR: the right eye's own set, opened the same way (its own DLSS feature); the pair is acknowledged together.
     if (SUCCEEDED(hr) && g.views == 2) {
@@ -3980,12 +4020,22 @@ void Helper::serve(uint64_t n) {
         for (Opened &o : open_)
             if (o.desc.number == slot.generation)
                 g = &o;
+    StallWatch::HandOff h{n, slot.generation, slot.scene_frame, StallWatch::now(), 0, slot.render_width, slot.render_height, 0, 0, slot.bodies, slot.lamp_count, 0, -1.f};
+    const bool asks[12] = {slot.sr != 0, slot.sun != 0, slot.sun_maps != 0, slot.sun_own != 0, slot.lamp_direct > 0, slot.shaft_strength > 0, slot.bounce != 0,
+                           slot.traced != 0, slot.water > 0, slot.between != 0, slot.mist > 0, slot.reset != 0};
+    for (unsigned b = 0; b < 12; ++b)
+        h.asks |= uint32_t(asks[b]) << b;
+#ifdef XI12_SUN
+    h.casters = scene_.instances(), h.shapes = scene_.assets();
+#endif
+    watch().step(g ? "hand-off: its work" : "hand-off: nothing to do for it", n);
     queue_->Wait(inputs_.Get(), n);
     if (g) {
         const uint32_t width = slot.render_width < g->desc.render_width ? slot.render_width : g->desc.render_width;
         const uint32_t height = slot.render_height < g->desc.render_height ? slot.render_height : g->desc.render_height;
         record(*g, &slot, width, height, true);
     }
+    watch().step("hand-off: answering", n);
     queue_->Signal(done_.Get(), n);
 #ifdef XI12_NGX
     if (fg_job_.g)
@@ -3993,6 +4043,9 @@ void Helper::serve(uint64_t n) {
 #endif
     queue_->Signal(between_done_.Get(), n);
     served_ = n;
+    h.sent = StallWatch::now();
+    watch().served(h);
+    watch().step("hand-off: served", n);
     if (times_ && n % 30 == 0)   // (after the answer is queued: the renderer's queue never waits on this)
         time_poll();
 }
@@ -4016,8 +4069,11 @@ bool Helper::record(Opened &g, const Slot *slot, uint32_t width, uint32_t height
         return false;
     collect(r);
     ID3D12GraphicsCommandList2 *list = list_[r].Get();
+    watch().step("job: recording", slot ? slot->n : 0);
     alloc_[r]->Reset();
     list->Reset(alloc_[r].Get(), pso_.Get());
+    watch().begin(r);
+    watch().mark(list, r, point_name(TimeJobBegin));
     passed_[r] = slot && slot->n % cost_every == 0 && read64(c_->cost_want);
     passes_ = times_ || passed_[r];
     list->EndQuery(queries_.Get(), D3D12_QUERY_TYPE_TIMESTAMP, r * time_stride_ + TimeJobBegin);
@@ -4062,9 +4118,11 @@ bool Helper::record(Opened &g, const Slot *slot, uint32_t width, uint32_t height
     if (slot && map_sun_pso_ && g.sun_lit && slot->sun && (!sun_pso_ || slot->sun_maps)) {
         maps_asked_ = GetTickCount64();
         const HRESULT hr = maps_.ready() ? S_OK : maps_.open(dev_.Get(), scene_);
-        if (SUCCEEDED(hr))
+        watch().step("job: shadow maps", slot->n);
+        if (SUCCEEDED(hr)) {
             job_maps_ = maps_.draw(list, *slot, r, mapping_, log());
-        else {
+            watch().mark(list, r, "shadow maps drawn");
+        } else {
             map_sun_pso_.Reset();
             map_shaft_pso_.Reset();
             InterlockedAnd(&c_->sun_features, ~LONG(SunMaps | MapShafts));
@@ -4109,6 +4167,8 @@ bool Helper::record(Opened &g, const Slot *slot, uint32_t width, uint32_t height
         std::swap(b[i].Transition.StateBefore, b[i].Transition.StateAfter);
     list->ResourceBarrier(barriers, b);
     stamp(list, r);
+    watch().mark(list, r, point_name(TimeJobEnd));
+    watch().step("job: closing its list", slot ? slot->n : 0);
     list->EndQuery(queries_.Get(), D3D12_QUERY_TYPE_TIMESTAMP, r * time_stride_ + TimeJobEnd);
     if (passes_) {   // every point not marked this job is ended too (after the job's end), so one resolve reads none unended
         bool marked[kTimePoints]{};
@@ -4157,6 +4217,7 @@ bool Helper::record(Opened &g, const Slot *slot, uint32_t width, uint32_t height
         return false;
     }
     ID3D12CommandList *lists[] = {list};
+    watch().step("job: submitting", slot ? slot->n : 0);
     queue_->ExecuteCommandLists(1, lists);
     if (sr_wanted)
         sr_missed_[0] = !sr_done;
@@ -4164,6 +4225,7 @@ bool Helper::record(Opened &g, const Slot *slot, uint32_t width, uint32_t height
         sr_missed_[1] = !right_sr_done;
     ring_value_[r] = ++fence_value_;
     queue_->Signal(fence_.Get(), fence_value_);
+    watch().sent(fence_value_, slot ? "the job of hand-off" : "a warm-up", slot ? slot->n : 0, 0, r);
     g.last_use = fence_value_;
     if (g.right)
         g.right->last_use = fence_value_;
@@ -4295,7 +4357,9 @@ void Helper::view_job(ID3D12GraphicsCommandList2 *list, Opened &g, const Slot *s
         in.jitter_x = slot->jitter[0], in.jitter_y = slot->jitter[1];
         in.reset = slot->reset != 0 || rr_missed_[v] || fresh;
         in.view = slot->view, in.projection = slot->projection;
+        watch().step("job: Ray Reconstruction's own code", slot->n);
         sr_done = rr.evaluate(list, in);
+        watch().mark(list, r, point_name(eye + EyeDlssEnd));
         std::swap(t.Transition.StateBefore, t.Transition.StateAfter);
         if (direct)
             ended(eye + EyeDlssEnd);   // (stamped after the next barrier: the right eye's first, or the job's end)
@@ -4331,7 +4395,10 @@ void Helper::view_job(ID3D12GraphicsCommandList2 *list, Opened &g, const Slot *s
         Upscaler::Inputs in{picture, g.motion.Get(), g.depth.Get(), direct ? g.result.Get() : g.sr_out.Get(), g.effects.Get(),
                             g.desc.render_width, g.desc.render_height, slot->jitter[0], slot->jitter[1],
                             slot->reset != 0 || sr_missed_[v] || fresh, slot->projection};
+        watch().step("job: the upscaler's own code", slot->n);
         sr_done = up->evaluate(list, in);
+        watch().mark(list, r, point_name(eye + EyeDlssEnd));
+        watch().step("job: after the upscaler", slot->n);
         std::swap(m.Transition.StateBefore, m.Transition.StateAfter);
         if (g.effects)
             list->ResourceBarrier(1, &m);
@@ -4364,6 +4431,7 @@ void Helper::view_job(ID3D12GraphicsCommandList2 *list, Opened &g, const Slot *s
         list->SetComputeRoot32BitConstants(0, 6, constants, 0);
         list->SetPipelineState(pso_.Get());
         list->Dispatch((out_w + 7) / 8, (out_h + 7) / 8, 1);
+        watch().mark(list, r, point_name(eye + EyeFinal));
         ended(eye + EyeFinal);   // (stamped after the next barrier: the right eye's first, or the job's end)
     }
 #ifdef XI12_NGX
@@ -4376,6 +4444,8 @@ void Helper::view_job(ID3D12GraphicsCommandList2 *list, Opened &g, const Slot *s
 // renderer stops us only once nothing is queued behind us, our jobs take microseconds, and objects still in use on our
 // queue must not be freed.
 bool Helper::wait_own(uint64_t value) {
+    if (fence_->GetCompletedValue() < value)
+        watch().step("waiting for the card to finish", value);
     while (fence_->GetCompletedValue() < value) {
         if (WaitForSingleObject(owner_, 0) == WAIT_OBJECT_0)
             return false;
@@ -4425,6 +4495,7 @@ void Helper::collect(unsigned r) {
     if (end < begin)
         return;
     const uint64_t ticks = end - begin;
+    watch().timed(time_n_[r], float(double(ticks) * 1000.0 / double(read64(c_->gpu_frequency))));
     InterlockedIncrement64(&c_->job_count);
     InterlockedAdd64(&c_->job_ticks, LONG64(ticks));
     if (ticks > read64(c_->job_ticks_max))
@@ -4460,6 +4531,8 @@ void Helper::cost_add(unsigned r) {
 
 // A per-pass timestamp where a barrier was just recorded (a pass that ended before it is stamped first, here).
 void Helper::mark(ID3D12GraphicsCommandList *list, unsigned r, unsigned point, bool barrier) {
+    watch().mark(list, r, point_name(point));
+    watch().step(point_name(point), time_n_[r]);
     if (!passes_ || time_marked_[r] >= kTimePoints)
         return;
     const unsigned pending = time_pending_;
@@ -4666,6 +4739,8 @@ int Helper::run() {
         if (GetEnvironmentVariableW(L"XI12_NGX_EARLY", early, 4) == 1 && early[0] == L'1' && !read64(c_->published) && ngx_up() && log())
             fprintf(log_, "ngx: started ahead of the first pictures\n"), fflush(log_);
     }
+    watch().start(dev_.Get(), adapter_.Get(), fence_.Get(), inputs_.Get(), done_.Get(), between_done_.Get(), c_->owner_pid,
+                  log_path(L"xiris-helper-stalls").c_str());
     const HANDLE waits[2] = {wake_, owner_};
     int code = 0;
     for (;;) {
@@ -4688,10 +4763,12 @@ int Helper::run() {
         for (const std::string &failure : scene_.failures())   // (xiris.log only counts them)
             if (log())
                 fprintf(log_, "sun: %s\n", failure.c_str()), fflush(log_);
+        watch().step("letting old bodies go");
         bodies_.retire(fence_->GetCompletedValue());
         // The shadow maps on a card with rays (on one without, they are the sun itself and stay): their video memory goes
         // once no hand-off has asked for them for a while and our queue is past their last job.
         if (sun_pso_ && maps_.ready() && GetTickCount64() - maps_asked_ >= kMapsKeepMs && fence_->GetCompletedValue() >= maps_last_use_) {
+            watch().step("letting the shadow maps go");
             maps_.close();
             if (log())
                 fprintf(log_, "sun: the shadow maps let go (not asked for in %llu s)\n", kMapsKeepMs / 1000), fflush(log_);
@@ -4700,18 +4777,22 @@ int Helper::run() {
         InterlockedExchange(&c_->sun_assets, LONG(scene_.assets()));
 #endif
         serve_written();
+        watch().step("reading finished jobs' times");
         for (unsigned r = 0; r < kRing; ++r)
             collect(r);
 #ifdef XI12_SUN
         sun_view_log();
         sun_turned_log();
 #endif
+        watch().step("letting old pictures go");
         retire();
         drain_debug();
+        watch().step("asleep");
         if (WaitForMultipleObjects(2, waits, FALSE, 100) == WAIT_OBJECT_0 + 1)
             break;   // the owner is gone
     }
     wait_own(fence_value_);   // nothing of ours still on the GPU when its objects go
+    watch().stop();
 #ifdef XI12_SUN
     maps_.close();   // (its views are the scene heap's)
     scene_.close();
@@ -4751,19 +4832,10 @@ int Helper::run() {
 // checked at each helper start: it grows across sessions, far slower than xiris.log. Left open until the process ends.
 FILE *helper_log() {
     static FILE *const log = [] {
-        wchar_t path[MAX_PATH], number[8] = L"";
-        GetEnvironmentVariableW(L"XIRIS_LOG", number, 8);
-        DWORD length = GetEnvironmentVariableW(L"XIRIS_LOG_DIR", path, MAX_PATH);
-        wchar_t *slash = length && length < MAX_PATH && path[length - 1] == L'\\' ? path + length - 1 : nullptr;
-        if (!slash) {
-            length = GetModuleFileNameW(nullptr, path, MAX_PATH);
-            slash = length && length < MAX_PATH ? wcsrchr(path, L'\\') : nullptr;
-        }
-        FILE *f = nullptr;
-        if (slash && swprintf_s(slash + 1, MAX_PATH - (slash + 1 - path), L"xiris-helper%ls.log", number) > 0)
-            f = _wfsopen(path, L"a", _SH_DENYWR);
+        const std::wstring path = log_path(L"xiris-helper");
+        FILE *f = path.empty() ? nullptr : _wfsopen(path.c_str(), L"a", _SH_DENYWR);
         if (f) {
-            trim_log(f, path);
+            trim_log(f, path.c_str());
             SYSTEMTIME t;
             GetLocalTime(&t);
             fprintf(f, "-- helper pid %lu, %04u-%02u-%02u %02u:%02u:%02u\n", GetCurrentProcessId(), t.wYear, t.wMonth, t.wDay,

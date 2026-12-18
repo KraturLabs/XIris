@@ -2265,7 +2265,8 @@ void helper_drop() {
 void helper_frame_end(const LookOptions &want) {
     LookLink &link=r_.look_link;
     if (look_.helper_serial!=helper_serial_) { helper_serial_=look_.helper_serial; helper_rearm_=true; helper_auto_tries_=0; }
-    // Stopped (it owed an answer for a second, or it ended): a new try by itself a minute later, three times at most
+    // Stopped (it owed an answer for a second, or it ended): a new try by itself two seconds later, and if that one stops
+    // too a minute after each (so a helper that cannot work does not freeze the game every few seconds), three times at most
     // since the last one asked for, so one stall of the PC does not cost the lighting for the rest of the session.
     // A helper of another XIris version refuses every start: no new try of either kind until the game restarts.
     // (Three in a row: a helper back at work for five minutes has earned its three again, or a fourth stall hours later
@@ -2275,9 +2276,10 @@ void helper_frame_end(const LookOptions &want) {
     else if (helper_auto_tries_ && GetTickCount64()-helper_ready_since_>=300000) helper_auto_tries_=0;
     if (link.state()!=LookLink::Dead) helper_dead_since_=0;
     else if (!helper_dead_since_) helper_dead_since_=GetTickCount64();
-    else if (!helper_rearm_ && helper_auto_tries_<3 && !link.other_version() && GetTickCount64()-helper_dead_since_>=60000) {
+    else if (!helper_rearm_ && helper_auto_tries_<3 && !link.other_version() && GetTickCount64()-helper_dead_since_>=(helper_auto_tries_?60000u:2000u)) {
         helper_rearm_=true; helper_dead_since_=0;
-        log("native: look helper: stopped for a minute; new try %u of 3 by itself",++helper_auto_tries_);
+        ++helper_auto_tries_;
+        log("native: look helper: stopped for %s; new try %u of 3 by itself",helper_auto_tries_==1?"two seconds":"a minute",helper_auto_tries_);
     }
     if (helper_rearm_ && !link.other_version()) {
         if (link.state()!=LookLink::Dead) {
