@@ -12,14 +12,17 @@ namespace xi12::native {
 // kLampModels[model - 1], a model alone.
 inline constexpr uint8_t kInHearth = 255;
 struct LampPlace {
-    int16_t x, y, z; uint8_t strength, model;
+    int32_t x; int16_t y, z; uint8_t strength, model;   // (x: the open sea's ships stand over 3,276.7 units out)
     bool alone() const { return model && model != kInHearth; }
 };
+#pragma warning(push)
+#pragma warning(error : 4305 4309 4838)   // (a number its field cannot hold stops the build: 72 lamps' x once wrapped round)
 inline constexpr LampPlace kLampPlaces[]{
 #define LAMP_PLACE_ROWS
 #include "lamp_places.inl"
 #undef LAMP_PLACE_ROWS
 };
+#pragma warning(pop)
 struct LampPlaceZone { int16_t zone; uint16_t first, count; };
 inline constexpr LampPlaceZone kLampPlaceZones[]{
 #define LAMP_PLACE_ZONES
