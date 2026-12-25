@@ -316,16 +316,11 @@ Path Tracing shades them itself=パストレーシングが自動で陰影を計
 
 # ---- Tab: Lamps ----
 Ray-Traced Lamps=レイトレース ランプ
-Adds realistic lighting and shadows to environmental lights such as lanterns and torches. When off, the original game lamp lighting is used, including light that passes through walls.=ランタンや松明などの環境の明かりに、写実的な光と影を加えます。オフにすると、壁を通り抜ける光も含めてゲーム本来のランプの光になります。
+Adds realistic lighting and shadows to lamps, torches, crystals and other glowing things. When off, the original game lamp lighting is used, including light that passes through walls.=ランプ、松明、クリスタルなどの光るものに、写実的な光と影を加えます。オフにすると、壁を通り抜ける光も含めてゲーム本来のランプの光になります。
 Illuminated Lanterns=内側から光るランタン
 Makes lantern glass glow evenly from within, including surfaces facing away from the light.=ランタンのガラスを、光と反対側の面も含めて内側から均一に光らせます。
-Crystal Lighting=クリスタルの光
-Allows glowing crystals, Home Points, Waypoints and similar objects to illuminate nearby surfaces in their own colors.=光るクリスタル、ホームポイント、ウェイポイントなどが、それぞれの色で近くの面を照らします。
 All Lamps in View=視界内の全ランプを点灯
 Allows up to 512 lamps within range to illuminate the scene instead of the nearest 32. Useful in areas with many lights, but may reduce performance.=近くの 32 個だけでなく、範囲内の最大 512 個のランプで照らします。明かりの多い場所で効果的ですが、パフォーマンスが低下することがあります。
-Realistic Light Sources (Trial)=リアルな光源（試験）
-Enhanced Water Rendering (Trial)=強化水面レンダリング（試験）
-Preserves the game's painted water when Original Surface Shading is reduced and extends reflection coverage, including open seas. Reflections require Water Reflections above 0%.=「元の表面陰影」を下げてもゲームに描かれた水を保ち、外海も含めて反射する範囲を広げます。反射には「水面反射」を 0% より大きくする必要があります。
 Living Sky (Trial)=生きた空（試験）
 Enhances the original sky with richer colors, sunrise and sunset glows, and cooler moonlit nights while retaining the original moon, stars and weather character. Also adjusts sunlight and moonlight colors; disabling Living Sky or XIris lighting restores the original sky.=ゲーム本来の月、星、天候の雰囲気を残しながら、より豊かな色彩、朝焼けと夕焼けの輝き、涼しげな月夜で空を引き立てます。太陽光と月光の色も調整します。「生きた空」または XIris のライティングをオフにすると、本来の空に戻ります。
 Sky Color=空の色
@@ -342,7 +337,6 @@ Distant Fog=遠景の霧
 Preserves the original fog nearby when extending draw distance, while fading distant scenery into the fog. Turn off for clearer distant views and less nearby haze.=描画距離を延ばしても近くの霧はゲーム本来のまま保ち、遠くの背景を霧に溶け込ませます。オフにすると遠景がはっきり見え、近くのかすみも薄くなります。
 Distant Lighting=遠景のライティング
 Extends shadows and global illumination across the visible scenery. When off, distant scenery loses these effects beyond roughly 350 game units, improving performance.=影と大域照明 (GI) を、見える背景全体に広げます。オフにすると、およそ 350（ゲーム内単位）より遠い背景ではこれらの効果がなくなり、パフォーマンスが向上します。
-Places lights at visible flames, adds light to lamps that the game leaves unlit, and adjusts brightness and range based on the type and size of each light source.=見える炎の位置に光を置き、ゲームでは光らないランプにも光を加え、光源の種類と大きさに応じて明るさと範囲を調整します。
 DLSS 5 (Trial)=DLSS 5（試験）
 DLSS 5 Preset=DLSS 5 プリセット
 NVIDIA's Own=NVIDIA 標準
@@ -402,7 +396,7 @@ Controls how much fine shading and surface detail the model adds. Values above 1
 DLSS 5 Faces and Skin=DLSS 5 の顔と肌
 Adjusts the added detail on faces and skin. Higher values can make the game's painted faces look rougher or darker.=顔と肌に加える細部を調整します。値を大きくすると、ゲームに描かれた顔が荒れて見えたり暗く見えたりすることがあります。
 Lamp Intensity=ランプの強度
-Adjusts the brightness of environmental lights. 100% uses the original strength, or XIris's assigned strength for most lamps when Realistic Light Sources is enabled.=環境の明かりの明るさを調整します。100% は本来の強さです。「リアルな光源」が有効なときは、ほとんどのランプで XIris が割り当てた強さになります。
+Adjusts the brightness of environmental lights. 100% is their normal strength.=環境の明かりの明るさを調整します。100% が通常の強さです。
 Lamp Range=ランプの到達距離
 Controls how far environmental lights reach. Higher values extend their illumination beyond the game's original range.=環境の明かりが届く距離を調整します。値を大きくすると、ゲーム本来の範囲より遠くまで照らします。
 Lamp Shadow Softness=ランプの影の柔らかさ
@@ -478,7 +472,7 @@ Adjusts how strongly scenery and characters reflect their surroundings. Polished
 Surface Roughness=表面の粗さ
 Controls how sharp or blurred surface reflections appear. Lower values produce mirror-like reflections; higher values make surfaces more matte. Some polished surfaces remain sharp at any value.=表面の反射の鮮明さを調整します。低いと鏡のような反射になり、高いとつや消しの表面に近づきます。一部の磨かれた面は、どの値でも鮮明なままです。
 Water Reflections=水面反射
-Adjusts reflection strength on water. Enhanced Water Rendering extends reflections to water that otherwise does not reflect, including in some zones.=水面の反射の強さを調整します。「強化水面レンダリング」を使うと、一部のエリアなど、通常は反射しない水面にも反射が広がります。
+Adjusts how strongly water reflects its surroundings. At 0%, water has no reflections.=水面が周囲を映す強さを調整します。0% では水面の反射がなくなります。
 
 # ---- Tab: Effects ----
 Volumetric Lighting=ボリューメトリックライト
@@ -673,7 +667,6 @@ Detail & Distance=ディテールと距離
 Distance=距離
 Fog & Mist=霧ともや
 Cutscenes=カットシーン
-Light Sources=光源
 Game=ゲーム
 Reset Group=グループをリセット
 Reset Page=ページをリセット

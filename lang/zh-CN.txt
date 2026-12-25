@@ -316,16 +316,11 @@ Path Tracing shades them itself=路径追踪自带角色遮蔽
 
 # ---- Tab: Lamps ----
 Ray-Traced Lamps=光追灯具
-Adds realistic lighting and shadows to environmental lights such as lanterns and torches. When off, the original game lamp lighting is used, including light that passes through walls.=为灯笼、火把等环境光源添加逼真的光照与阴影。关闭后使用游戏原版的灯光，包括会穿墙的光。
+Adds realistic lighting and shadows to lamps, torches, crystals and other glowing things. When off, the original game lamp lighting is used, including light that passes through walls.=为灯具、火把、水晶等发光物体添加逼真的光照与阴影。关闭后使用游戏原版的灯光，包括会穿墙的光。
 Illuminated Lanterns=透亮灯笼
 Makes lantern glass glow evenly from within, including surfaces facing away from the light.=让灯笼玻璃从内部均匀发亮，包括背向光源的表面。
-Crystal Lighting=水晶照明
-Allows glowing crystals, Home Points, Waypoints and similar objects to illuminate nearby surfaces in their own colors.=让发光的水晶、Home Point、Waypoint 等物体以各自的颜色照亮附近表面。
 All Lamps in View=视野内全部灯具发光
 Allows up to 512 lamps within range to illuminate the scene instead of the nearest 32. Useful in areas with many lights, but may reduce performance.=让范围内最多 512 盏灯具照亮场景，而不只是最近的 32 盏。适合灯光较多的区域，但可能降低性能。
-Realistic Light Sources (Trial)=真实光源（试验）
-Enhanced Water Rendering (Trial)=增强水面渲染（试验）
-Preserves the game's painted water when Original Surface Shading is reduced and extends reflection coverage, including open seas. Reflections require Water Reflections above 0%.=降低“原版表面明暗”时保留游戏画出的水面，并扩大反射范围，包括开阔海面。反射需要“水面实时反射”高于 0%。
 Living Sky (Trial)=生动天空（试验）
 Enhances the original sky with richer colors, sunrise and sunset glows, and cooler moonlit nights while retaining the original moon, stars and weather character. Also adjusts sunlight and moonlight colors; disabling Living Sky or XIris lighting restores the original sky.=在保留原版月亮、星星和天气氛围的同时，以更丰富的色彩、日出日落的辉光和更清冷的月夜增强原版天空。同时调整日光和月光的颜色；关闭“生动天空”或 XIris 光照即可恢复原版天空。
 Sky Color=天空颜色
@@ -342,7 +337,6 @@ Distant Fog=远景雾
 Preserves the original fog nearby when extending draw distance, while fading distant scenery into the fog. Turn off for clearer distant views and less nearby haze.=延长绘制距离时保留近处的原版雾效，并让远处场景逐渐融入雾中。关闭可让远景更清晰，近处雾霭也会减少。
 Distant Lighting=远景光照
 Extends shadows and global illumination across the visible scenery. When off, distant scenery loses these effects beyond roughly 350 game units, improving performance.=将阴影和全局光照扩展到整个可见场景。关闭后，约 350 游戏单位以外的远处场景会失去这些效果，从而提升性能。
-Places lights at visible flames, adds light to lamps that the game leaves unlit, and adjusts brightness and range based on the type and size of each light source.=将光源放在可见火焰处，为游戏未点亮的灯具添加光照，并根据每个光源的类型和大小调整亮度与范围。
 DLSS 5 (Trial)=DLSS 5（试验）
 DLSS 5 Preset=DLSS 5 预设
 NVIDIA's Own=NVIDIA 原生
@@ -402,7 +396,7 @@ Controls how much fine shading and surface detail the model adds. Values above 1
 DLSS 5 Faces and Skin=DLSS 5 面部与皮肤
 Adjusts the added detail on faces and skin. Higher values can make the game's painted faces look rougher or darker.=调整面部和皮肤上添加的细节。较高的值可能使游戏中绘制的面部显得更粗糙或更暗。
 Lamp Intensity=灯具强度
-Adjusts the brightness of environmental lights. 100% uses the original strength, or XIris's assigned strength for most lamps when Realistic Light Sources is enabled.=调整环境光源的亮度。100% 使用原始强度；启用“真实光源”时，大多数灯具使用 XIris 指定的强度。
+Adjusts the brightness of environmental lights. 100% is their normal strength.=调整环境光源的亮度。100% 为正常强度。
 Lamp Range=灯具照射范围
 Controls how far environmental lights reach. Higher values extend their illumination beyond the game's original range.=控制环境光源的照射距离。较高的值会使照明超出游戏原版范围。
 Lamp Shadow Softness=灯具阴影柔和度
@@ -478,7 +472,7 @@ Adjusts how strongly scenery and characters reflect their surroundings. Polished
 Surface Roughness=表面粗糙度
 Controls how sharp or blurred surface reflections appear. Lower values produce mirror-like reflections; higher values make surfaces more matte. Some polished surfaces remain sharp at any value.=控制表面反射的清晰或模糊程度。较低的值产生镜面般的反射；较高的值使表面更哑光。部分抛光表面在任何数值下都保持清晰。
 Water Reflections=水面实时反射
-Adjusts reflection strength on water. Enhanced Water Rendering extends reflections to water that otherwise does not reflect, including in some zones.=调整水面的反射强度。“增强水面渲染”可将反射扩展到原本不反射的水面，包括某些区域中的水面。
+Adjusts how strongly water reflects its surroundings. At 0%, water has no reflections.=调整水面反射周围景物的强度。设为 0% 时水面没有反射。
 
 # ---- Tab: Effects ----
 Volumetric Lighting=体积光 (Volumetric Lighting)
@@ -673,7 +667,6 @@ Detail & Distance=细节与距离
 Distance=距离
 Fog & Mist=雾与薄雾
 Cutscenes=过场动画
-Light Sources=光源
 Game=游戏
 Reset Group=重置本组
 Reset Page=重置本页

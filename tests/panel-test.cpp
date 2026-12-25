@@ -167,7 +167,7 @@ int main() {
         Values all;
         unsigned seen = 0;
         for (const Row &r : every(all)) {
-            if (r.key.rfind("hdr", 0) != 0 && r.key.rfind("dlss5", 0) != 0 && r.key.rfind("sky_", 0) != 0 && r.key != "lamps_flames" && r.key != "water") continue;
+            if (r.key.rfind("hdr", 0) != 0 && r.key.rfind("dlss5", 0) != 0 && r.key.rfind("sky_", 0) != 0) continue;
             if (r.key.empty() || r.check || r.kind == Kind::State || r.kind == Kind::Heading || r.kind == Kind::Button) continue;
             ++seen;
             const bool own = std::find(pc_only.begin(), pc_only.end(), r.key) != pc_only.end();
@@ -179,7 +179,7 @@ int main() {
             }
             ++checks;
         }
-        CHECK(seen >= 27);   // HDR's five, Realistic Light Sources, Enhanced Water Rendering, DLSS 5 and its nineteen
+        CHECK(seen >= 25);   // HDR's five, DLSS 5 and its nineteen
     }
     // The Diagnostics page's box: the lines of xiris.ini it takes, read as the renderer reads the file (the last of a key counts, a
     // remark is not the value), and the file's other lines kept as they are.
@@ -329,7 +329,7 @@ int main() {
         for (size_t i = 0; i + 1 < shadows.size(); ++i)
             if (shadows[i].key == "sun_soft") CHECK(shadows[i + 1].key == "sun_size" && shadows[i + 1].indent == 1);
         // Every setting in view: those once in Fine-tune folds are on their tabs.
-        CHECK(has("light", v, "sun_tilt") && has("light", v, "lamps_crystals") && has("display", v, "cutscene_speed"));
+        CHECK(has("light", v, "sun_tilt") && has("light", v, "lamps_body") && has("display", v, "cutscene_speed"));
         // Shadow maps chosen where the card has none: ray tracing runs, and its rows are there.
         Values ray_only = v;
         ray_only["sun_maps"] = "1";
@@ -420,9 +420,9 @@ int main() {
             // ... and by the name a setting had before.
             for (const auto &[old, key] : std::map<std::string, std::string>{ { "Brightness (Paper White)", "hdr_white" }, { "Sun & Moon Path Tilt", "sun_tilt" },
                      { "Sun & Moon Size", "sun_size" }, { "Baked Shading", "paint_shade" }, { "Lamp GI Intensity", "bounce_lamp_strength" }, { "lamp size", "lamp_size" },
-                     { "Crystals Give Light", "lamps_crystals" }, { "Flame-First Lamps", "lamps_flames" },
+                     { "Crystals Give Light", "lamps_own" }, { "Crystal Lighting", "lamps_own" }, { "Realistic Light Sources", "lamps_own" }, { "Flame-First Lamps", "lamps_own" },
                      { "Lanterns Glow From Within", "lamps_body" }, { "Most Effect Lights", "spell_most" }, { "Material Maps", "material_maps" },
-                     { "Water (Trial)", "water" }, { "Line Distance", "cel_fade" }, { "NVIDIA's Skin Mask", "dlss5_automask" },
+                     { "Water (Trial)", "traced_water" }, { "Enhanced Water Rendering", "traced_water" }, { "Line Distance", "cel_fade" }, { "NVIDIA's Skin Mask", "dlss5_automask" },
                      { "XIris's Mixing", "dlss5_mix" }, { "Keep XIris's Lighting", "dlss5_keep" }, { "DLSS 5 Colors", "dlss5_colors" }, { "Keep Bright Lights", "dlss5_lights" },
                      { "Compare: Left Half", "dlss5_compare" }, { "Panel Size", "panel_size" }, { "Hold Sun & Moon", "sun_stage" }, { "Hour", "sun_hour" },
                      { "Speed Up the Day", "sun_run" }, { "Minutes for a Whole Day", "sun_day_minutes" } }) {
@@ -462,11 +462,11 @@ int main() {
         // Always on now (look_always_on): no row, command or saved value for them; Character AO goes with AO, Lamps &
         // Torches in GI with Indirect Lamp Lighting at 0 %, Show Baked Shading with Original Surface Shading at 0 %.
         // So are the ones kept at their starting values (foliage shadows, covered areas, the lamp fixes, GI's speed, path
-        // tracing's sky) and the game's daylight layers (by the lighting). The Experimental tab, which held only those, now
-        // holds the trials: Realistic Light Sources, there and not on the Light tab, greyed without Ray-Traced Lamps.
+        // tracing's sky) and the game's daylight layers (by the lighting). Realistic
+        // Light Sources and Crystal Lighting go with Ray-Traced Lamps, Enhanced Water Rendering with the lighting.
         for (const char *k : { "sun_characters", "bodies_pixel", "lamps_marked", "sun_layers", "bounce_lamps", "ao_bodies",
                                "sun_cutouts", "plant_self", "sun_all", "bounce_speed", "lamps_place", "lamps_add", "lamps_single",
-                               "lamps_models", "traced_sky", "traced_dome", "sun_layers_drawn" }) {
+                               "lamps_models", "traced_sky", "traced_dome", "sun_layers_drawn", "lamps_flames", "lamps_crystals", "water" }) {
             CHECK(!remembered(k) && command(k, "1").empty());
             for (const char *page : { "light", "shadows", "surfaces", "quality", "checks", "effects" })
                 CHECK(!shows(page, v, k) && !shows(page, pt, k));
@@ -476,12 +476,8 @@ int main() {
         CHECK(!remembered("scenery_paint") && command("scenery_paint", "0") == "sun paint off");
         for (const char *page : { "light", "shadows", "surfaces", "quality", "checks", "effects" })
             CHECK(!shows(page, v, "scenery_paint") && !shows(page, pt, "scenery_paint"));
-        CHECK(has("lamps", v, "lamps_flames"));
-        {
-            Values no_lamps = v;
-            no_lamps["lamps_own"] = "0";
-            CHECK(find(every(no_lamps), "lamps_flames").off && find(every(no_lamps), "lamps_flames").needs == "Requires Ray-Traced Lamps" && command("lamps_flames", "1") == "lamps flames on");
-        }
+        // A code from before they went: read without them, the rest kept.
+        CHECK(from_code("XIris:format=3;water=0;lamps_flames=0;lamps_crystals=0;traced_water=0.5") == "format=3\ntraced_water=0.5\n");
         // DLSS 5, a trial: its switch and five dials on the Experimental tab, remembered, each with its command; never greyed
         // for the lighting (any card's rule), greyed with its reason where it cannot run, its dials greyed while it is off.
         for (const char *k : { "dlss5", "dlss5_look", "dlss5_amount", "dlss5_tone", "dlss5_detail", "dlss5_skin", "dlss5_size", "dlss5_keep",
@@ -556,8 +552,7 @@ int main() {
             n["state_dlss5_why"] = "no file", n["state_vr"] = "1";
             CHECK(find(every(n), "dlss5").off);
         }
-        CHECK(has("surfaces", v, "water") && command("water", "1") == "water on" &&
-              command("water", "0") == "water off" && remembered("water"));
+        CHECK(has("surfaces", v, "traced_water") && remembered("traced_water"));
         // The living sky, not finished: on no page; what was picked stays kept.
         for (const char *key : { "sky_living", "sky_colour", "sky_glow", "sky_sunlight", "sky_tint" })
         {
@@ -825,8 +820,8 @@ int main() {
         if (!r.key.empty()) CHECK(pinnable(r.group_id, r.head ? "*" : r.key));
     // Another character: the start values first, then theirs.
     sent.clear();
-    write(characters / L"Yuki.txt", "aniso=4\n");
-    write(characters / L"Yuki.txt.home", "display.vsync 1 vsync\nlight.sun_darkness 0 *\nlamps.lamps_crystals 0 lamps_plants\nvr.vr_dlss 1 gone vr_edge\n");
+    write(characters / L"Yuki.txt", "aniso=4\nwater=0\nlamps_flames=0\nlamps_crystals=0\n");   // (the last three: settings gone, never sent)
+    write(characters / L"Yuki.txt.home", "display.vsync 1 vsync\nlight.sun_darkness 0 *\nlamps.lamps_crystals 0 lamps_crystals lamps_flames\nlamps.lamps_body 0 lamps_plants\nvr.vr_dlss 1 gone vr_edge\n");
     CHECK(command("character Yuki") == 1);
     frame();
     CHECK(sent.size() == 2 && sent[0] == "defaults" && sent[1] == command("aniso", "4"));
@@ -865,7 +860,7 @@ int main() {
             if (!w->WasActive) continue;
             if (std::strstr(w->Name, "/light.sun_darkness")) left = w;
             if (std::strstr(w->Name, "/display.vsync")) right = w;
-            if (std::strstr(w->Name, "/lamps.lamps_crystals")) empty = w;
+            if (std::strstr(w->Name, "/lamps.lamps_crystals") || std::strstr(w->Name, "/lamps.lamps_body")) empty = w;
             if (std::strstr(w->Name, "/vr.vr_dlss")) partly = w;
         }
         CHECK(left && right && left->Pos.x < right->Pos.x);
@@ -1143,7 +1138,7 @@ int main() {
         // and the normal ones back on leaving; each change goes to the one it belongs to.
         CHECK(std::string(zone_name(103)) == "Valkurm Dunes" && std::string(zone_name(256)) == "Western Adoulin" && !zone_name(0) && !zone_name(9999));
         CHECK(zones_by_name("adoulin").size() == 2 && zones_by_name("")[0] == CAVES && zones_by_name("mog h") == std::vector<int>{ MOG_HOUSE } && zone_title(MOG_HOUSE) == "Mog House" && zones_by_name("103") == std::vector<int>{ 103 } && zones_by_name("").size() > 280);
-        for (const char *k : { "lighting", "night", "min_light", "air_fog", "lamp_strength", "water", "picture_warmth", "cel", "draw_distance", "traced_bounces",
+        for (const char *k : { "lighting", "night", "min_light", "air_fog", "lamp_strength", "traced_water", "picture_warmth", "cel", "draw_distance", "traced_bounces",
                                "dlss", "upscaler", "framegen", "framegen_by", "fps_limit", "fps_background", "world", "sharpen", "detail", "dlss5", "dlss5_preset", "cutscene_speed" }) CHECK(zoned(k));
         for (const char *k : { "preset", "look", "vsync", "hdr", "hdr_sun", "hdr_white", "vr_edge", "vr_dlss", "panel_size", "show_fps", "update_check", "headset_level", "texture_memory", "sun", "traced", "nothing", "" }) CHECK(!zoned(k));
         {

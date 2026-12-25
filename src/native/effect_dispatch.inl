@@ -57,7 +57,7 @@ static void __cdecl effect_order_dispatch(uintptr_t element) {
     ++self.effect_scope_;   // (DLSS's effects mask: an effect draws)
     const auto prior_light=self.effect_light_enter(element);   // (light from spells and abilities)
     const int32_t prior_crystal=self.effect_crystal_enter(element);   // (a glowing crystal's colour, for its light)
-    const int32_t prior_flame=self.effect_flame_enter(element);   // (a flame or lamp as the game draws it, for its light: lamps_flames)
+    const int32_t prior_flame=self.effect_flame_enter(element);   // (a flame or lamp as the game draws it, for its light)
     const uintptr_t prior_sea=self.effect_sea_enter(element);   // (the sea the game draws past the water it marks)
     const bool prior_halo=self.lamp_halo_hidden_;
     self.lamp_halo_hidden_=self.lamp_halo_card(element);   // (a lamp's glow card: its draws are dropped in prepare)

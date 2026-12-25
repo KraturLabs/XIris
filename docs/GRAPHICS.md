@@ -76,14 +76,13 @@ Choosing it with upscaling off sets Quality. The upscaler decides how its grain 
 With Ray Tracing or Path Tracing, lamps, lanterns and torches illuminate their surroundings and cast shadows instead of
 shining through walls.
 
+- Each lamp's strength follows its height and size, so a tall street lamp reaches further than a low wall lamp.
 - Lamps the game leaves without a light get one.
-- Glowing crystals can give off light in their own color. These include Home Points, Waypoints, Ethereal Ingresses and
-  Veridical Confluxes.
+- Glowing crystals give off light in their own color. These include Home Points, Waypoints, Ethereal Ingresses and
+  Veridical Confluxes. So do glowing plants, lava, magic devices, portals and glowing creatures.
 - The game's lit windows are supported too.
 - **Extended draw distance** keeps lantern flames, glows and their fixtures visible farther away, rather than disappearing
   partway across a room or street. This works in every lighting mode.
-- **Realistic Light Sources (Trial),** off at first, sets a lamp's strength by its height and lets many more things give
-  light, such as dark lamps, glowing plants and glowing creatures.
 
 ## Effect Lighting
 
@@ -139,8 +138,8 @@ XIris doesn't include material maps yet: for now, you provide your own.
 
 ## Water
 
-Water reflects its surroundings in supported areas, with Ray Tracing or Path Tracing. **Enhanced Water Rendering (Trial)**
-is a separate switch on the same page, Surfaces & Water.
+With Ray Tracing or Path Tracing, water can reflect its surroundings, open seas included. **Water Reflections**, on the
+Surfaces & Water page, sets how strongly. It starts at 0%, which is no reflections.
 
 ## Upscaling and anti-aliasing
 

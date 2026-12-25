@@ -495,17 +495,14 @@ std::vector<Row> shade(const C &c) {
 std::vector<Row> lamps(const C &c) {
     const bool off = !c.on("lamps_own"), fx_off = off || !c.on("effect_light");
     return {
-        toggle("lamps_own", "Ray-Traced Lamps", "Adds realistic lighting and shadows to environmental lights such as lanterns "
-            "and torches. When off, the original game lamp lighting is used, including light that passes through "
+        toggle("lamps_own", "Ray-Traced Lamps", "Adds realistic lighting and shadows to lamps, torches, crystals and other "
+            "glowing things. When off, the original game lamp lighting is used, including light that passes through "
             "walls."),
         toggle("lamps_body", "Illuminated Lanterns", "Makes lantern glass glow evenly from within, including surfaces facing away from the light.").indent(1).off(off),
-        toggle("lamps_crystals", "Crystal Lighting", "Allows glowing crystals, Home Points, Waypoints and similar objects to "
-            "illuminate nearby surfaces in their own colors.").indent(1).off(off),
         toggle("lamps_all", "All Lamps in View", "Allows up to 512 lamps within range to illuminate the scene instead of the "
             "nearest 32. Useful in areas with many lights, but may reduce performance.").indent(1).off(off),
-        slider("lamp_strength", "Lamp Intensity", 0, 300, PCT, 100, "Adjusts the brightness of environmental lights. 100% uses "
-            "the original strength, or XIris's assigned strength for most lamps when Realistic Light Sources is "
-            "enabled.").indent(1).off(off),
+        slider("lamp_strength", "Lamp Intensity", 0, 300, PCT, 100, "Adjusts the brightness of environmental lights. 100% is "
+            "their normal strength.").indent(1).off(off),
         slider("lamp_reach", "Lamp Range", 100, 400, PCT, 100, "Controls how far environmental lights reach. Higher values "
             "extend their illumination beyond the game's original range.").indent(1).off(off),
         slider("lamp_size", "Lamp Shadow Softness", 0, 1, "%.2f", 1, "Controls shadow softness by changing the effective size of "
@@ -569,8 +566,8 @@ std::vector<Row> traced(const C &c) {
             "Lower values produce mirror-like reflections; higher values make surfaces more matte. Some polished "
             "surfaces remain sharp at any value.")
             .indent(2).off(mirrors_off || !shine),
-        slider("traced_water", "Water Reflections", 0, 100, PCT, 100, "Adjusts reflection strength on water. Enhanced Water "
-            "Rendering extends reflections to water that otherwise does not reflect, including in some zones.").indent(1).off(mirrors_off),
+        slider("traced_water", "Water Reflections", 0, 100, PCT, 100, "Adjusts how strongly water reflects its surroundings. "
+            "At 0%, water has no reflections.").indent(1).off(mirrors_off),
     };
 }
 
@@ -581,10 +578,6 @@ std::vector<Row> experimental(const C &c) {
     const bool nr_no = c.is("state_dlss5_available", "no"), nr_off = nr_no || !c.on("dlss5");   // DLSS 5 cannot run here; its dials greyed
     const bool nr_mix_off = nr_off || !c.on("dlss5_mix");   // XIris's own mixing off: its tools greyed (they do nothing)
     return {
-        toggle("lamps_flames", "Realistic Light Sources (Trial)", "Places lights at visible flames, adds light to lamps that the game "
-            "leaves unlit, and adjusts brightness and range based on the type and size of each light source.").off(!c.on("lamps_own")).needs(f(tr("Requires %s"), tr("Ray-Traced Lamps"))).rays(),
-        toggle("water", "Enhanced Water Rendering (Trial)", "Preserves the game's painted water when Original Surface Shading is reduced and "
-            "extends reflection coverage, including open seas. Reflections require Water Reflections above 0%.").rays(),
         toggle("sky_living", "Living Sky (Trial)", "Enhances the original sky with richer colors, sunrise and sunset glows, and "
             "cooler moonlit nights while retaining the original moon, stars and weather character. Also adjusts "
             "sunlight and moonlight colors; disabling Living Sky or XIris lighting restores the original sky.").any_card(),
@@ -870,7 +863,6 @@ const std::vector<Page> &layout() {
             { "Distance", nullptr, { "draw_light" } } } },
         { "lamps", "Environmental Lighting", nullptr, {
             { "Lamps", "lamps_own", { "lamp_strength", "bounce_lamp_strength", "lamp_reach", "lamp_size", "lamps_all" } },
-            { "Light Sources", nullptr, { "lamps_crystals", "lamps_flames" } },
             { "Glows", nullptr, { "lamps_body", "halos" } },
             { "Characters", nullptr, { "traced_bodies", "glow_light" } },
             { "Distance", nullptr, { "lamps_far" } } } },
@@ -887,7 +879,7 @@ const std::vector<Page> &layout() {
         { "surfaces", "Surfaces & Water", nullptr, {
             { "Materials", nullptr, { "material_maps" } },
             { "Reflections", nullptr, { "traced_shine", ">traced_rough" } },
-            { "Water", nullptr, { "traced_water", "water" } } } },
+            { "Water", nullptr, { "traced_water" } } } },
         { "cel", "Cel Shading", "Style", {
             { "Cel Shading", "cel", { "cel_outline", "cel_width", "cel_detail", "cel_fade", "cel_shade", "cel_tones" } } } },
         { "dlss5", "DLSS 5", nullptr, {
@@ -1166,9 +1158,8 @@ namespace {
 const std::unordered_map<std::string, const char *> OLD_NAMES = {
     { "hdr_white", "Brightness (Paper White)" }, { "sun_tilt", "Sun & Moon Path Tilt" }, { "sun_size", "Sun & Moon Size" },
     { "paint_shade", "Baked Shading" }, { "bounce_lamp_strength", "Lamp GI Intensity" }, { "lamp_size", "Lamp Size" },
-    { "lamps_crystals", "Crystals Give Light" },
-    { "lamps_flames", "Flame-First Lamps (Trial)" }, { "lamps_body", "Lanterns Glow From Within" }, { "spell_most", "Most Effect Lights" },
-    { "material_maps", "Material Maps (Trial)" }, { "water", "Water (Trial)" },
+    { "lamps_own", "Realistic Light Sources (Trial)\nFlame-First Lamps (Trial)\nCrystal Lighting\nCrystals Give Light" }, { "lamps_body", "Lanterns Glow From Within" }, { "spell_most", "Most Effect Lights" },
+    { "material_maps", "Material Maps (Trial)" }, { "traced_water", "Enhanced Water Rendering (Trial)\nWater (Trial)" },
     { "cel_fade", "Line Distance" }, { "dlss5_automask", "NVIDIA's Skin Mask" }, { "dlss5_mix", "XIris's Mixing" },
     { "dlss5_keep", "Keep XIris's Lighting" }, { "dlss5_colors", "DLSS 5 Colors" }, { "dlss5_lights", "Keep Bright Lights" },
     { "dlss5_compare", "Compare: Left Half Without DLSS 5" }, { "panel_size", "Panel Size" },
@@ -1222,7 +1213,7 @@ const std::vector<std::string> &order() {
         "rock_soft", "sun_size", "sun_soft", "sun_maps", "sun_tilt", "night",
         "bounce_strength", "bounce_sky", "bounce_back", "bounce_colour", "bounce_lamp_strength",
         "cave_light", "min_light", "glow_light", "sun_bounce", "lamp_strength", "lamp_reach", "lamp_size", "lamps_far",
-        "lamps_body", "lamps_crystals", "lamps_all", "lamps_flames", "water", "sky_living", "sky_colour", "sky_glow", "sky_sunlight", "sky_tint", "draw_distance", "draw_fog", "draw_light",
+        "lamps_body", "lamps_all", "sky_living", "sky_colour", "sky_glow", "sky_sunlight", "sky_tint", "draw_distance", "draw_fog", "draw_light",
         "lamps_own", "ao_strength", "ao_radius",
         "traced_bounces", "traced_bodies", "traced_lamps", "traced_preset", "traced_shine", "traced_rough",
         "traced", "effect_light", "spell_light", "ability_light", "skill_light", "monster_light", "pet_light", "item_light",

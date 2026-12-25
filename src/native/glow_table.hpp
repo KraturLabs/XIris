@@ -1,5 +1,5 @@
 #pragma once
-// Glowing things that are no lamp (look's lamps_flames): which placed pictures of the zones' scenery are a magic device, a crystal,
+// Glowing things that are no lamp (look's lamps_own): which placed pictures of the zones' scenery are a magic device, a crystal,
 // a lit window, a glowing plant or lava, sorted by eye from photographs in the game, and the soft light each gives, in the colour and
 // at the place the game draws it.
 #include "flame_table.hpp"

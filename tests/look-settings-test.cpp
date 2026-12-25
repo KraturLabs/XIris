@@ -770,8 +770,6 @@ int main() {
                 LookOptions before = lb; CHECK(!look_apply_command(lb, bad) && lb == before);
             }
         }
-        // Crystals are lamps at the start (and windows, with no switch): said with lamps as our own lights where it differs.
-        CHECK(LookOptions{}.lamps_crystals == 1 && look_values(LookOptions{}).find("\nlamps_crystals=1\n") != npos);
         // DLSS 5, a trial: off at first and from XIris's start, tone and detail at the model's whole change (where the
         // community's tools start them), skin detail at 0 (on the game's painted faces it roughens the skin), its own skin
         // mask on, its model NVIDIA's default, one pass; it brings the helper and the motion picture, and goes with the master.
@@ -876,21 +874,6 @@ int main() {
                 LookOptions before = n; CHECK(!look_apply_command(n, bad) && n == before);
             }
         }
-        // Flame-first lamps, a trial: off at first and from XIris's start; with lamps as our own lights only.
-        CHECK(LookOptions{}.lamps_flames == 0 && look_start().lamps_flames == 0 && look_values(LookOptions{}).find("\nlamps_flames=0\n") != npos);
-        {
-            LookOptions lf = s;
-            CHECK(look_apply_command(lf, "sun on") && look_apply_command(lf, "sun own on") && look_apply_command(lf, "lamps off") &&
-                  look_apply_command(lf, "lamps flames on") && lf.lamps_flames == 1 && look_effective(lf).lamps_flames == 0);
-            CHECK(look_apply_command(lf, "lamps on") && look_effective(lf).lamps_flames == 1 &&
-                  look_describe(lf).find("every flame and lamp lit from its own picture (a trial)") != npos &&
-                  look_values(lf).find("\nlamps_flames=1\n") != npos);
-            LookOptions other = lf;
-            CHECK(look_apply_command(other, "lamps flames off") && other.lamps_flames == 0 && !(other == lf));
-            for (auto bad : {"lamps flames", "lamps flames maybe"}) {
-                LookOptions before = lf; CHECK(!look_apply_command(lf, bad) && lf == before);
-            }
-        }
         // Draw Distance: off (0) at first; typed in units, 0 to 2000 (more is refused).
         {
             LookOptions d = s;
@@ -921,30 +904,20 @@ int main() {
             for (const LookOptions &o : {dark, off}) CHECK(look_effective(o).sky_living == 0 && look_effective(o).gear_shine == 0 && look_effective(o).lamps_far == 1.f && o.lamps_far == 3.f);
             CHECK(look_apply_command(d, "sky living off") && d.sky_living == 0);
         }
-        // The game's water, a trial: off at first and from XIris's start; its command, saved value and description.
-        CHECK(LookOptions{}.water == 0 && look_start().water == 0 && look_values(LookOptions{}).find("\nwater=0\n") != npos);
+        // The game's water: always with our own light, whatever else is chosen, and off without it (Lighting Off, XIris
+        // Graphics off); no setting of it, nor of flame-first lamps and crystals as lamps (always with lamps of our own).
         {
             LookOptions w = s;
-            CHECK(look_apply_command(w, "sun on") && look_apply_command(w, "sun own on") && look_apply_command(w, "water on") &&
-                  w.water == 1 && look_values(w).find("\nwater=1\n") != npos &&
-                  look_describe(w).find("the game's water kept under its level and mirrored wherever it lies (a trial)") != npos);
-            LookOptions other = w;
-            CHECK(look_apply_command(other, "water off") && other.water == 0 && !(other == w));
-            for (auto bad : {"water", "water maybe", "water 50"}) {
+            CHECK(LookOptions{}.water == 1 && look_start().water == 1 && look_apply_command(w, "sun on") && look_apply_command(w, "sun own on") &&
+                  look_effective(w).water == 1);
+            LookOptions maps = w; maps.sun_maps = 1;
+            LookOptions hall = w; hall.water = 0;
+            LookOptions dark = w; dark.sun = 0;
+            LookOptions off = w; off.look = 0;
+            CHECK(look_effective(maps).water == 1 && look_effective(hall).water == 0 && look_effective(dark).water == 0 && look_effective(off).water == 0);
+            for (const char *gone : {"\nwater=", "\nlamps_flames=", "\nlamps_crystals="}) CHECK(look_values(w).find(gone) == npos);
+            for (auto bad : {"water", "water maybe", "water 50", "lamps flames", "lamps flames maybe", "lamps plants", "lamps crystals maybe"}) {
                 LookOptions before = w; CHECK(!look_apply_command(w, bad) && w == before);
-            }
-        }
-        {
-            LookOptions lg = s;
-            CHECK(look_apply_command(lg, "sun on") && look_apply_command(lg, "sun own on") && look_apply_command(lg, "lamps on"));
-            const auto d = look_describe(lg);
-            CHECK(d.find("crystals not") == npos);
-            CHECK(look_apply_command(lg, "lamps crystals off") && lg.lamps_crystals == 0);
-            const auto e = look_describe(lg);
-            CHECK(e.find("crystals not as lamps") != npos);
-            CHECK(look_apply_command(lg, "lamps crystals toggle") && lg.lamps_crystals == 1);
-            for (auto bad : {"lamps plants", "lamps crystals maybe"}) {
-                LookOptions before = lg; CHECK(!look_apply_command(lg, bad) && lg == before);
             }
         }
         // Every lamp in view: off at the start (the nearest 32), a switch; said only where lamps are lit at all.
@@ -1846,7 +1819,8 @@ int main() {
                                   "sun pixel off", "sun plantself 0.25", "lamps place off", "lamps add off", "lamps single off",
                                   "lamps models off", "lamps characters off", "traced sky 0.25", "traced dome off", "ao bodies on",
                                   "bounce speed 0.05", "bounce lamps off", "sun fadeheight 12", "sun horizon off", "sun tuning off",
-                                  "sun charambient off", "dlss effects off", "traced screen off", "lamps windows off", "glows on", "glows still off", "glows lamps on", "traced surfaces off"}) {
+                                  "sun charambient off", "dlss effects off", "traced screen off", "lamps windows off", "glows on", "glows still off", "glows lamps on", "traced surfaces off",
+                                  "water off", "water on", "water toggle", "lamps flames off", "lamps flames on", "lamps crystals off", "lamps crystals toggle"}) {
                 LookOptions o = from;
                 CHECK(look_apply_command(o, c) && o == from && look_values(o) == look_values(from));
             }
@@ -1864,6 +1838,7 @@ int main() {
             {"native.rt_bounce_speed", "0.05"}, {"native.rt_lamps_characters", "off"}, {"native.rt_lamps_place", "off"},
             {"native.rt_lamps_add", "off"}, {"native.rt_lamps_single", "off"}, {"native.rt_lamps_models", "off"},
             {"native.rt_traced_sky", "0.25"}, {"native.rt_traced_dome", "off"}});
+        old.insert({{"native.rt_lamps_flames", "off"}, {"native.rt_lamps_crystals", "off"}, {"native.rt_water", "off"}});
         old.insert({{"native.rt_sun_turned", "off"}, {"native.rt_sun_turned_gate", "5"}});   // (the turned faces' rule: always on)
         old.insert({{"native.rt_sun_path", "0.6"}, {"native.rt_sun_lowest", "5"}, {"native.rt_sun_hold", "on"}});   // (the path's shape: fixed)
         old.insert({{"native.eyes", "on"}, {"native.eyes_strength", "1"}, {"native.eyes_speed", "5"}});   // (eyes that adapt: gone)

@@ -444,7 +444,7 @@ struct alignas(8) Slot {
     // the light meters see no open sky (the zone's light over the whole day against the hour's: no sky there to tell the
     // hour), and [3] the open sky's share at which none of it (0: off).
     float traced_steady[4];
-    // What the water mirrors with Water (Trial) (61): `water_sun` toward the sun as the game has it (world; our own light is
+    // What the water mirrors (61): `water_sun` toward the sun as the game has it (world; our own light is
     // raised and turned, look_shape_sun) and `water_glow` the colour of the game's glow round it this frame (black: none
     // drawn), for the sun in the water, which the sky round the eye lacks: the game's bright sun is a flare laid on the
     // screen. `water_fog`: the farthest-reaching fog our scenery drew with, where it starts, ends and is whole (0: none),

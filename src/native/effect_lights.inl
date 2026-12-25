@@ -328,7 +328,7 @@ void effect_light_corners_stream(UINT first,UINT count) {
 // Each group's strength (Effect Lighting's sliders), 0 for none.
 float effect_group_dial(uint32_t group) const {
     const auto &o=look_used_;
-    if(group==EffectBodies) return o.lamps_flames ? 1.f : 0.f;   // (Realistic Light Sources' own, not Effect Lighting's)
+    if(group==EffectBodies) return o.lamps_own ? 1.f : 0.f;   // (Ray-Traced Lamps' own, not Effect Lighting's)
     if(!o.effect_light) return 0.f;
     switch(group) {
     case EffectSpells: return o.spell_light;   case EffectAbilities: return o.ability_light; case EffectSkills: return o.skill_light;
@@ -394,7 +394,7 @@ EffectLightNow effect_light_enter(uintptr_t element) {
         const uintptr_t body=s.script ? s.actors[0] : s.rides;
         const auto &r=GameTime::entity_ranges();
         const uint32_t model=body && !s.action ? effect_actor_model(body) : UINT32_MAX;
-        if(model!=UINT32_MAX && !(look_used_.lamps_crystals && crystal_model(model)) &&
+        if(model!=UINT32_MAX && !crystal_model(model) &&
            effect_body_glow(s.script!=0,s.status,s.ended,effect_actor_index(body),r.players,r.players_end,s.file,model)) {
             group=EffectBodies; who=WhoUnknown; effect_light_source_=body+effect_body_part(model,s.links>1 ? s.chain[1] : 0); effect_light_actors_[0]=body; effect_light_actors_[1]=0;
         }
@@ -408,18 +408,18 @@ void effect_light_leave(const EffectLightNow &prior) {
     effect_light_kind_=prior.kind; effect_light_source_=prior.source; effect_light_actors_[0]=prior.actors[0]; effect_light_actors_[1]=prior.actors[1];
 }
 // ... and whether it is a glowing crystal's picture (its generator a placed picture of the zone painted as a crystal),
-// while crystals give light: its flame, -1 none.
+// with lamps of our own: its flame, -1 none.
 int32_t effect_crystal_enter(uintptr_t element) {
     const int32_t prior=effect_crystal_;
     effect_crystal_=-1;
-    if(look_used_.lamps_crystals && look_used_.lamps_own && scenery_ && scenery_->registry.lamps) {
+    if(look_used_.lamps_own && scenery_ && scenery_->registry.lamps) {
         const int32_t f=LampRegistry::flame_of(effect_generator(element));
         const auto &flames=scenery_->registry.lamps->flames();
         if(f>=0 && size_t(f)<flames.size() && flames[size_t(f)].glow==GlowCrystal) effect_crystal_=f;
     }
     return prior;
 }
-// Flame-first lamps (lamps_flames, a trial): a flame or lamp of the whole game's list (LampFlame::lamp) whose picture is
+// Flame-first lamps: a flame or lamp of the whole game's list (LampFlame::lamp) whose picture is
 // being drawn (its flame; -1: none), and each such flame as the game last drew it, by its number, for this zone
 // (sun_epoch_): the frame, the colour its draws added (its texture's mean times the game's colour factors and its
 // opacity; summed over the frame's draws), the brightest of them (`now`: its strongest channel), where its draws'
@@ -436,7 +436,7 @@ int32_t effect_crystal_enter(uintptr_t element) {
 // the game has run it in view without drawing it, in seconds (a fire's pictures come in bursts); `seen_from`: the farthest from the camera it has been drawn
 // (look_lamps_frame).
 int32_t effect_flame_=-1;
-// The sea the game draws past the water it marks (Water (Trial): water_map.hpp's WaterSheets): the generator of the
+// The sea the game draws past the water it marks (our water: water_map.hpp's WaterSheets): the generator of the
 // zone's own placed picture being drawn, while it is one whose draws are still looked at (0: none), and each such
 // generator's draws looked at in its first three frames drawn (for the zone's water map's generation).
 uintptr_t effect_sea_=0;
@@ -557,7 +557,7 @@ std::unordered_map<uint32_t,FlameDrawn> flame_drawn_;
 int32_t effect_flame_enter(uintptr_t element) {
     const int32_t prior=effect_flame_;
     effect_flame_=-1;
-    if(look_used_.lamps_flames && look_used_.lamps_own && scenery_ && scenery_->registry.lamps) {
+    if(look_used_.lamps_own && scenery_ && scenery_->registry.lamps) {
         const int32_t f=LampRegistry::flame_of(effect_generator(element));
         const auto &flames=scenery_->registry.lamps->flames();
         if(f>=0 && size_t(f)<flames.size() && (flames[size_t(f)].lamp || flames[size_t(f)].glow_kind>=0)) effect_flame_=f;   // (or a glow: glow_table.hpp)

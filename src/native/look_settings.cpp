@@ -71,7 +71,7 @@ bool gone_setting(const char *verb, const char *word, const char *value) {
         {"sun", "horizon"}, {"sun", "tuning"}, {"sun", "charambient"}, {"dlss", "effects"}, {"traced", "screen"}, {"lamps", "windows"},
         {"glows", "still"}, {"glows", "lamps"}, {"lamps", "place"}, {"lamps", "add"}, {"lamps", "single"},
         {"lamps", "models"}, {"lamps", "characters"}, {"traced", "sky"}, {"traced", "dome"}, {"traced", "surfaces"}, {"ao", "bodies"},
-        {"bounce", "speed"}, {"bounce", "lamps"}};
+        {"bounce", "speed"}, {"bounce", "lamps"}, {"lamps", "flames"}, {"lamps", "crystals"}};
     for (const auto &g : gone)
         if (is(verb, g[0]) && is(word, g[1])) return true;
     return false;
@@ -309,7 +309,7 @@ bool look_apply_command(LookOptions &o, const char *line, bool rays) {
             for (unsigned i = 0; i < LookPresets && !ok; ++i)
                 if (is(word, kPresets[i].name)) ok = look_preset(next, i + 1);
         }
-        else if (is(verb, "glows")) { uint32_t unused = 0; ok = flag(word, "off", "on", unused); }   // (gone, as gone_setting's)
+        else if (is(verb, "glows") || is(verb, "water")) { uint32_t unused = 0; ok = flag(word, "off", "on", unused); }   // (gone, as gone_setting's)
         else if (is(verb, "jitter")) {   // "toggle" from big is off
             ok = flag(word, "off", "on", next.jitter);
             if (ok) next.jitter_frames = 0;
@@ -527,7 +527,6 @@ std::string look_describe(const LookOptions &o) {
     if (o.sun && o.sun_own) {
         s += o.sun_rock == RockFlat ? ", our own sun and moon light (each face by its own facing)"
                                     : ", our own sun and moon light (the game's rounded light, gone where a face turns from it)";
-        if (o.water) s += ", the game's water kept under its level and mirrored wherever it lies (a trial)";
         char text[200];
         if (o.sun_soft) {
             snprintf(text, sizeof text, ", soft shadow edges (the light %.2f degrees wide)", o.sun_size);
@@ -616,11 +615,9 @@ std::string look_describe(const LookOptions &o) {
         s += text;
     }
     if (o.sun && o.sun_own && o.lamps_own) {
-        if (o.lamps_flames) s += ", every flame and lamp lit from its own picture (a trial)";
         if (o.lamps_balls) s += ", lamp lights shown as balls (a check)";
         if (o.lamps_heat) s += ", our lights alone in false colour, labelled (a check)";
         if (o.lamps_body) s += ", lamps lighting their own lantern";
-        if (!o.lamps_crystals) s += ", crystals not as lamps";
     }
     if (o.lamps_all && ((o.sun && o.sun_own && o.lamps_own) || (o.sun_bounce && o.bounce_lamp_strength > 0.f))) s += ", every lamp in view lit";
     if (const LookOptions e = look_effective(o); e.sun && e.sun_own && !e.bounce_ours) {   // (without GI)
