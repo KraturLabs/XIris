@@ -81,6 +81,8 @@ float3 q8(float3 v) {
 // An HDR world (mask.w bit 1): the picture is float, and nothing is clipped at white or rounded to 8 bits.
 float3 stored(float3 v) { return (mask.w & 2) ? max(v, 0) : q8(v); }
 float3 top(float3 v) { return (mask.w & 2) ? max(v, 0) : saturate(v); }
+// What `stored` cuts off at white.
+float3 cut(float3 v) { return (mask.w & 2) ? 0 : max(v - 1, 0); }
 
 [numthreads(8, 8, 1)]
 void tidy(uint3 id : SV_DispatchThreadID) { tiles_out[id.xy] = 0; }
@@ -237,6 +239,7 @@ void compose(uint3 id : SV_DispatchThreadID) {
     if (id.x >= (uint)sun_step.size.x || id.y >= (uint)sun_step.size.y) return;
     const float4 c = colour[id.xy];
     float4 p = (mask.x & 1) ? lit[id.xy] : c;
+    float3 over = 0;   // the light past white so far: contact shading takes its share from that first
     if (mask.x & 2) {   // the sun's: a pixel the sun pass did not trace is the colour as it is
         const float2 here = crossed[id.xy];
         if (here.x >= 0) {
@@ -244,7 +247,9 @@ void compose(uint3 id : SV_DispatchThreadID) {
             if (edges[id.xy >> 4])
                 shadow = soften(crossed, int2(id.xy), int2(0, 1), here, sun_step).x;
             // (the share at the sun's dial, less the shadow's)
-            p.rgb = stored(c.rgb + sun_term[uint3(id.xy, 0)].rgb * (hdr.x - 1 - hdr.x * sun_step.soft.z * shadow));
+            const float3 sum = c.rgb + sun_term[uint3(id.xy, 0)].rgb * (hdr.x - 1 - hdr.x * sun_step.soft.z * shadow);
+            p.rgb = stored(sum);
+            over = cut(sum);
         } else if (hdr.y != 1 && depth[id.xy] >= 1)   // the open sky (nothing drawn there) at its dial
             p.rgb = stored(c.rgb * hdr.y);
     }
@@ -254,7 +259,9 @@ void compose(uint3 id : SV_DispatchThreadID) {
             float shadow = here.x;
             if (lamp_edges[id.xy >> 4])
                 shadow = soften(lamp_crossed, int2(id.xy), int2(0, 1), here, lamp_step).x;
-            p.rgb = stored(p.rgb + lamp_term[id.xy].rgb * (1 - lamp_step.soft.z * shadow));
+            const float3 sum = p.rgb + lamp_term[id.xy].rgb * (1 - lamp_step.soft.z * shadow);
+            p.rgb = stored(sum);
+            over += cut(sum);
         }
     }
     if (mask.x & 8) {   // contact shading's: where no ray went, the picture as it is
@@ -268,7 +275,12 @@ void compose(uint3 id : SV_DispatchThreadID) {
                 // (the surface's own light, not what an effect adds over it: a flame lost its red to it and burnt green)
                 const float3 own = (mask.x & 32) ? min(c.rgb, before[id.xy].rgb) : c.rgb;
                 const float3 other = max(own - sun_term[uint3(id.xy, 0)].rgb, 0);
-                p.rgb = stored(p.rgb - other * amount);
+                float3 left = p.rgb + over - other * amount;
+                // (Light cut off at white before this pass, an effect's or a hard lamp's, is not known here: a colour at
+                // white stays at least as strong as the others, or a fire's orange lost its red alone and turned green.)
+                if (!(mask.w & 2))
+                    left = max(left, min(max(left.r, max(left.g, left.b)), 1) * saturate(p.rgb * 20 - 19));
+                p.rgb = stored(left);
             }
         }
     }
