@@ -729,7 +729,6 @@ This place can't have settings of its own. It uses your normal settings.=此处�
 Add %s=添加 %s
 Edit=编辑
 Copy to…=复制到…
-You are here=你在这里
 Opens these settings on the usual pages.=在常用页面中打开这些设置。
 Gives another zone the same settings.=让另一个区域使用相同的设置。
 Takes the zone off the list. Its settings are no longer used there.=将该区域从列表中移除，它的设置不再生效。

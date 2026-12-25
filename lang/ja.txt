@@ -729,7 +729,6 @@ This place can't have settings of its own. It uses your normal settings.=この�
 Add %s=%s を追加
 Edit=編集
 Copy to…=コピー先…
-You are here=現在地
 Opens these settings on the usual pages.=この設定をいつものページで開きます。
 Gives another zone the same settings.=別のエリアに同じ設定をコピーします。
 Takes the zone off the list. Its settings are no longer used there.=エリアをリストから外します。専用の設定は使われなくなります。

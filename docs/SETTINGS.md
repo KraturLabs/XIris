@@ -32,8 +32,8 @@ generation, frame rates and DLSS 5 too. The Quality Preset, V-Sync, HDR, the hea
 same everywhere. Path Tracing needs upscaling: with it Off, a zone with Path Tracing uses Quality.
 While you are in a zone with settings of its own, its name stands at the top of the panel (click it to open them) and the
 names of those settings are in color: changing one there changes it for that zone, and its reset mark (↺) puts it back to
-your normal setting. You can change a zone you are not in, but you see it only once you are there. **Copy to…** gives
-another zone the same settings. Zone settings are kept for each character, in
+your normal setting. You can change a zone you are not in, but you see it only once you are there. The cards
+for where you are light up in mint. **Copy to…** gives another zone the same settings. Zone settings are kept for each character, in
 `xiris\settings\characters\<name>.txt.zones`; a settings code and Copy From leave them out, and Reset All Settings keeps them.
 
 **Caves & Indoors**, always first on that page, holds settings for every cave and indoor zone at once: the zones the game

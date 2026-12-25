@@ -1204,6 +1204,7 @@ void text_cut(const std::string &t, float from, float to, float y, ImGuiCol colo
 }
 // A row's name. A trial's "(Trial)" is an amber tag after it, so nobody takes it for a finished setting.
 constexpr ImU32 AMBER = IM_COL32(0xFF, 0xC4, 0x5C, 0xFF);
+constexpr ImU32 MINT = IM_COL32(0x7C, 0xE6, 0xC3, 0xFF);   // what is in use where the character is: the Zones page's cards, the top line
 size_t trial_at(const Row &r) {   // where the label's bracket begins (the full-width one in Japanese and Chinese); npos: no trial
     static const std::string end = "(Trial)";
     if (r.name.size() < end.size() || r.name.compare(r.name.size() - end.size(), end.size(), end)) return std::string::npos;
@@ -1700,7 +1701,9 @@ void zone_slot(float from, float to, float y) {
     ImGui::SetCursorScreenPos(ImVec2(from, y));
     const bool go = ImGui::InvisibleButton("##xiris_zone", ImVec2(wide, high));
     if (editing < 0 && ImGui::IsItemHovered()) ImGui::GetWindowDrawList()->AddRectFilled(ImVec2(from, y), ImVec2(from + wide, y + high), ImGui::GetColorU32(ImGuiCol_FrameBgHovered), style.FrameRounding);
-    text_cut(says, from + pad, from + wide - pad + 1, y, editing >= 0 ? ImGuiCol_Text : ImGuiCol_SliderGrab);
+    ImGui::PushStyleColor(ImGuiCol_Text, editing >= 0 ? ImGui::GetColorU32(ImGuiCol_Text) : MINT);
+    text_cut(says, from + pad, from + wide - pad + 1, y);
+    ImGui::PopStyleColor();
     if (editing < 0) {
         const auto caves = zones.find(CAVES);
         tell_item(says.c_str(), zone_indoors(laid) && caves != zones.end() && !caves->second.empty() ? tr("Settings kept for this place are in use, their names in color. Changing one changes it where it was set: for this zone, or for every cave and indoor zone. Point at one to see which. Click to see and change them all.") : tr("This zone has settings of its own, their names in color. Changing one changes it for this zone only. Click to see and change them all."));
@@ -1995,8 +1998,22 @@ void zones_page(const Shown &s) {
         ImGui::PushID(z);
         const int col = two ? count++ % 2 : 0;
         ImGui::SetCursorScreenPos(ImVec2(start.x + col * (width + gap), bottom[col]));
+        const bool on = here_in(z);   // (lit: in use where the character is)
+        ImGui::PushStyleColor(ImGuiCol_Border, on ? MINT : ImGui::GetColorU32(ImGuiCol_Border));
         ImGui::BeginChild("##zone", ImVec2(width, 0), ImGuiChildFlags_Borders | ImGuiChildFlags_AutoResizeY | ImGuiChildFlags_AlwaysAutoResize,
                           ImGuiWindowFlags_NoScrollbar | ImGuiWindowFlags_NoScrollWithMouse);
+        ImGui::PopStyleColor();
+        if (on) {   // (a still glow, from the border in)
+            ImDrawList *d = ImGui::GetWindowDrawList();
+            const ImVec2 a = ImGui::GetWindowPos(), b(a.x + ImGui::GetWindowWidth(), a.y + ImGui::GetWindowHeight());
+            const int steps = (std::max)(1, int(7 * scale_now));
+            ImGui::PushClipRect(ImGui::GetCurrentWindow()->ParentWindow->ClipRect.Min, ImGui::GetCurrentWindow()->ParentWindow->ClipRect.Max, false);
+            for (int k = 1; k <= steps; ++k) {
+                const float share = 1 - float(k) / float(steps + 1), in = float(k);
+                d->AddRect(ImVec2(a.x + in, a.y + in), ImVec2(b.x - in, b.y - in), (MINT & ~IM_COL32_A_MASK) | (ImU32(70 * share * share) << IM_COL32_A_SHIFT), (std::max)(0.f, 12 * scale_now - in));
+            }
+            ImGui::PopClipRect();
+        }
         const std::string edit = tr("Edit"), copy = tr("Copy to…"), remove = z == CAVES ? tr("Clear") : tr("Remove");
         const ImVec2 at = ImGui::GetCursorScreenPos();
         const float right = at.x + ImGui::GetContentRegionAvail().x, high = ImGui::GetFrameHeight();
@@ -2005,9 +2022,9 @@ void zones_page(const Shown &s) {
         const float name_end = (std::min)(name_to, at.x + ImGui::CalcTextSize(zone_title(z).c_str()).x + 1), round = 5 * scale_now;
         if (ImGui::InvisibleButton("##name", ImVec2((std::max)(1.f, name_end + round - at.x), high))) act = [z] { edit_zone(z); };
         if (ImGui::IsItemHovered()) ImGui::GetWindowDrawList()->AddRectFilled(ImVec2(at.x - round, at.y), ImVec2(name_end + round, at.y + high), ImGui::GetColorU32(ImGuiCol_FrameBgHovered), style.FrameRounding);
-        text_cut(zone_title(z), at.x, name_end, at.y, ImGuiCol_PlotLines);
-        if (const float here = name_end + 2 * style.ItemSpacing.x; here_in(z) && here < name_to)
-            text_cut(tr("You are here"), here, name_to, at.y, ImGuiCol_TextDisabled);
+        ImGui::PushStyleColor(ImGuiCol_Text, on ? MINT : ImGui::GetColorU32(ImGuiCol_PlotLines));
+        text_cut(zone_title(z), at.x, name_end, at.y);
+        ImGui::PopStyleColor();
         tell_item(zone_title(z).c_str(), tr("Opens these settings on the usual pages."));
         ImGui::SetCursorScreenPos(ImVec2(right - buttons, at.y));
         if (ImGui::Button(edit.c_str())) act = [z] { edit_zone(z); };
@@ -2051,8 +2068,11 @@ void zones_page(const Shown &s) {
                     for (const int t : to) {
                         if (t == z) continue;
                         const auto has = zones.find(t);
-                        const std::string note = t == zone ? tr("You are here") : has != zones.end() && !has->second.empty() ? tr("has settings") : "";
-                        if (ImGui::Selectable((zone_title(t) + (note.empty() ? "" : "  " + note)).c_str(), false, ImGuiSelectableFlags_NoAutoClosePopups)) {
+                        const std::string note = has != zones.end() && !has->second.empty() ? tr("has settings") : "";
+                        ImGui::PushStyleColor(ImGuiCol_Text, t == zone ? MINT : ImGui::GetColorU32(ImGuiCol_Text));
+                        const bool picked = ImGui::Selectable((zone_title(t) + (note.empty() ? "" : "  " + note)).c_str(), false, ImGuiSelectableFlags_NoAutoClosePopups);
+                        ImGui::PopStyleColor();
+                        if (picked) {
                             if (has != zones.end() && !has->second.empty()) copy_to = t;
                             else act = copy_over(t), ImGui::CloseCurrentPopup();
                         }
