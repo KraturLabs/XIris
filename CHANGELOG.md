@@ -36,16 +36,16 @@
 - **Enhanced Water Rendering is no longer a trial.** It is always on with XIris's lighting: the water painted onto the ground
   stays whatever Original Surface Shading is set to.
 - **Water Reflections** is the one setting left. Above 0 %, reflections reach the open seas too, and show the sun and moon.
+- Water should display properly in every zone now. If you find somewhere it doesn't, let me know.
 
 ### Also new
 
-- **Ambient Light** (Light & Shadow, or `/xiris ambient`) gives dark places at least a set amount of light, with every
-  lighting mode, Lighting Off and XIris Graphics off too. Windower's `game_forceambientlight` and Ashita's `/ambient` have no
-  effect on the world XIris draws.
+- **Ambient Light** (Light & Shadow, or `/xiris ambient`) gives everything in the scene a minimum amount of light, so
+  dark places are easier to see. It works with every lighting mode, Lighting Off and XIris Graphics off too.
 
 ### Fixes
 
-- **Plugins that copy the screen no longer lose the graphics card**, such as AioHud with its skillchain effect.
+- **Plugins that copy the screen no longer lose the graphics card.**
 - **Running out of memory inside XIris's work no longer ends the game.** That piece of work is left out.
 - **Play pressed again in the PlayOnline viewer** gives the game its timing and texture memory again.
 - **If XIris's lighting stops, it comes back after two seconds**, not a minute (#277).
