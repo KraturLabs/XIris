@@ -48,6 +48,7 @@ struct Row {
     std::string section;       // such a switch: the section's name, its heading where the switch cannot act
     bool aside = false;        // a line that only goes with the settings under it
     bool reset = false;        // changed from its default: the reset mark beside it
+    bool zone = false;         // the zone the panel shows has a value of its own for it (panel_zones.hpp; set by the panel)
     std::vector<std::string> resets;   // a heading: every setting of its section, for the section's reset
     std::function<void(const Set &, const Send &)> act;   // Button
 };

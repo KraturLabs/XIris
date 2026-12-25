@@ -24,6 +24,17 @@ appears when the background limits set in chat or `xiris.ini` don't match a menu
 You can set a separate drawing limit for the active window in chat or `xiris.ini`. Changing
 **Background FPS** preserves that limit. See [frame rate settings](FRAME-RATE.md) for examples, exceptions and loading behavior.
 
+**Zones** (`/xiris zones`) gives a zone its own lighting and look. **+ Add** puts the zone you are in on the list; click
+a zone to change its settings on the usual pages, and **Done** goes back. Only what you change there is used in that zone:
+everything else follows your normal settings, now and when you change those later. A zone can have its own Lighting mode and
+its own light, shadow, night, lamp, effect, fog, water, surface, cel shading and picture adjustment settings, and Draw
+Distance. The Quality Preset, upscaling, frame rates, HDR, DLSS 5 and the headset's settings are the same everywhere.
+While you are in a zone with settings of its own, its name stands at the top of the panel (click it to open them) and
+those settings are tagged **Zone**: changing one there changes it for that zone, and its reset mark (↺) puts it back to
+your normal setting. You can change a zone you are not in, but you see it only once you are there. **Copy to…** gives another zone the
+same settings. They are kept for each character, in `xiris\settings\characters\<name>.txt.zones`; a settings code and Copy
+From leave them out, and Reset All Settings keeps them.
+
 The pages are down the left side. The panel shows what can act now: a setting that needs another lighting, another card
 or a switch that is off is not there, and neither is a page with nothing to set. A feature's switch is on its heading:
 switch it on and its settings appear under it. Point at a setting and the strip at the bottom says what it does.
@@ -133,7 +144,7 @@ Ray Tracing and Path Tracing, where GI lights them. None of these has a switch.
 | Cel shading in flat mode, lamp draw distance, the motion and depth views, and the held time of day | Available | Available | Available |
 | DLSS and FSR upscaling | On supported hardware | On supported hardware | On supported hardware |
 
-The words that open the pages: `display`, `image`, `light`, `lamps`, `effects`, `sky`, `surfaces`, `cel`,
+The words that open the pages: `zones`, `display`, `image`, `light`, `lamps`, `effects`, `sky`, `surfaces`, `cel`,
 `dlss5`, `preferences`, `checks` and `vr`. The older words still find theirs: `upscaling` and `dlss` open Image Quality,
 `sun`, `shadows`, `ao`, `gi`, `quality`, `pt`, `shade` and `brightness` Light & Shadow, `diagnostics` Diagnostics.
 

@@ -1,0 +1,30 @@
+#pragma once
+// Zone settings: a zone's own values for the look, over the character's normal settings while they are in it. A zone
+// keeps only what was changed for it; everything else there follows the normal settings. Plain logic, no ImGui and no
+// Windows (tests/panel-test.cpp); the panel (panel.cpp) keeps, sends and draws them.
+#include "panel_rows.hpp"
+#include <map>
+#include <string>
+#include <unordered_map>
+#include <vector>
+
+namespace xi12::panel {
+using ZoneSettings = std::unordered_map<std::string, std::string>;   // a setting's key, or "lighting" (its three switches in one), to its value
+using Zones = std::map<int, ZoneSettings>;                           // by the zone's number
+
+const char *zone_name(int zone);       // as the game names it, in Japanese in a Japanese panel; nullptr: no such zone
+std::string zone_title(int zone);      // "Valkurm Dunes (103)"
+std::vector<int> zones_by_name(const std::string &part);   // every zone whose name (English too) or number has `part`, by name
+
+// Whether a zone can have its own value: the look and the lighting mode. Not the Quality Preset, nor what belongs to this
+// PC or its screen (upscaling, frame rates, HDR, image quality, DLSS 5, VR).
+bool zoned(const std::string &key);
+// The renderer's settings a zone's own come to, in the order they are sent.
+std::vector<std::pair<std::string, std::string>> zone_lines(const ZoneSettings &zone);
+// What of a page's rows a zone can have of its own; `here`: the character is in it, so the lines about the picture hold.
+std::vector<Row> zone_rows(const std::vector<Row> &page, bool here);
+
+// The zones file: "[103]", then that zone's key=value lines. Each part is given without its heading.
+std::string zones_text(const Zones &zones, int format);
+std::vector<std::pair<int, std::string>> zones_parts(const std::string &text, std::string &head);
+}

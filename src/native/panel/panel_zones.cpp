@@ -1,0 +1,103 @@
+#include "panel_zones.hpp"
+#include "panel_i18n.hpp"
+#include <algorithm>
+#include <cstdlib>
+#include <iterator>
+#include <set>
+
+namespace xi12::panel {
+namespace {
+struct ZoneName { int zone; const char *en, *ja; };
+constexpr ZoneName NAMES[] = {
+#include "zone_names.inl"
+};
+std::string lower(std::string s) {
+    for (char &c : s) if (c >= 'A' && c <= 'Z') c = char(c - 'A' + 'a');
+    return s;
+}
+}
+
+const char *zone_name(int zone) {
+    for (const ZoneName &n : NAMES) if (n.zone == zone) return active_lang() == Lang::Ja ? n.ja : n.en;
+    return nullptr;
+}
+std::string zone_title(int zone) {
+    const char *name = zone_name(zone);
+    return (name ? std::string(name) + " " : std::string()) + "(" + std::to_string(zone) + ")";
+}
+std::vector<int> zones_by_name(const std::string &part) {
+    const std::string want = lower(part);
+    std::vector<int> list;
+    for (const ZoneName &n : NAMES)
+        if (lower(n.en).find(want) != std::string::npos || std::string(n.ja).find(part) != std::string::npos || std::to_string(n.zone) == part)
+            list.push_back(n.zone);
+    std::stable_sort(list.begin(), list.end(), [](int a, int b) { return std::string(zone_name(a)) < zone_name(b); });
+    return list;
+}
+
+bool zoned(const std::string &key) {
+    if (key == "lighting") return true;
+    static const std::set<std::string> no = { "look", "preset", "sun", "sun_maps", "traced",   // (the last three: "lighting")
+        "world", "detail", "aniso", "sharpen", "cutscene_speed", "hdr_sun", "hdr_sky", "traced_preset", "traced_regen" };
+    return shared(key) && !no.count(key) && key.rfind("dlss5", 0) != 0;
+}
+
+std::vector<std::pair<std::string, std::string>> zone_lines(const ZoneSettings &zone) {
+    std::unordered_map<std::string, std::string> all;
+    for (const auto &[k, v] : zone)
+        if (k != "lighting") all[k] = v;
+        else for (const auto &[part, x] : lighting_keys(std::atoi(v.c_str()))) all[part] = x;
+    std::vector<std::pair<std::string, std::string>> out;
+    for (const auto &k : order()) if (const auto it = all.find(k); it != all.end()) out.emplace_back(k, it->second);
+    return out;
+}
+
+std::vector<Row> zone_rows(const std::vector<Row> &page, bool here) {
+    std::vector<Row> out;
+    for (size_t i = 0; i < page.size();) {
+        const auto title = [](const Row &r) { return r.head || r.kind == Kind::Heading; };
+        size_t end = i + 1;
+        while (end < page.size() && !title(page[end])) ++end;
+        std::vector<Row> in;
+        bool any = title(page[i]) && zoned(page[i].key);
+        for (size_t j = i + !!title(page[i]); j < end; ++j) {
+            const Row &r = page[j];
+            const bool line = r.kind == Kind::State;
+            if (line ? !r.aside && !here : !zoned(r.key)) continue;
+            any |= !line;
+            in.push_back(r);
+        }
+        if (any && title(page[i])) {
+            Row h = page[i];
+            h.resets.erase(std::remove_if(h.resets.begin(), h.resets.end(), [](const std::string &k) { return !zoned(k); }), h.resets.end());
+            out.push_back(std::move(h));
+        }
+        if (any) std::move(in.begin(), in.end(), std::back_inserter(out));
+        i = end;
+    }
+    return out;
+}
+
+std::string zones_text(const Zones &zones, int format) {
+    std::string s = "format=" + std::to_string(format) + "\n";
+    for (const auto &[zone, own] : zones) {
+        s += "[" + std::to_string(zone) + "]\n";
+        if (const auto it = own.find("lighting"); it != own.end()) s += "lighting=" + it->second + "\n";
+        for (const auto &k : order()) if (const auto it = own.find(k); it != own.end()) s += k + "=" + it->second + "\n";
+    }
+    return s;
+}
+std::vector<std::pair<int, std::string>> zones_parts(const std::string &text, std::string &head) {
+    std::vector<std::pair<int, std::string>> out;
+    head.clear();
+    for (size_t at = 0; at < text.size();) {
+        const size_t end = (std::min)(text.find('\n', at), text.size());
+        const std::string line = text.substr(at, end - at);
+        at = end + 1;
+        if (!line.empty() && line[0] == '[') out.emplace_back(std::atoi(line.c_str() + 1), std::string());
+        else (out.empty() ? head : out.back().second) += line + "\n";
+    }
+    out.erase(std::remove_if(out.begin(), out.end(), [](const auto &p) { return !zone_name(p.first); }), out.end());
+    return out;
+}
+}

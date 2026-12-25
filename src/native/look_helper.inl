@@ -1041,7 +1041,7 @@ void look_lamps_frame(bool own,bool surface) {
             }
             lights_with_flame_.clear(); added_lamps_.clear(); flame_by_.clear(); lamp_pairing_version_=UINT32_MAX;   // (worked out anew below)
         }
-        if (cave_kind_.zone>=0) lamp_zone_=cave_kind_.zone>=700 ? cave_kind_.zone-444 : cave_kind_.zone;   // (the game numbers a zone from 256 up by its file)
+        if (cave_kind_.zone>=0) lamp_zone_=zone_number(cave_kind_);
         const auto zone_places=look_used_.lamps_flames ? lamp_places_in(lamp_zone_) : LampPlaces{};
         uint32_t kinds[3]{};
         // Each lamp's power is eased over about a third of a second of real time, whatever the frame rate.
