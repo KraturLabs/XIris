@@ -1125,13 +1125,16 @@ void ask(const char *fmt, ...) {
     ImGui::PopTextWrapPos();
     va_end(args);
 }
+// The zones' own colour: the names and reset marks of a zone's settings, the zone in the top line, and on the Zones page
+// the cards in use where the character is.
+constexpr ImU32 MINT = IM_COL32(0x7C, 0xE6, 0xC3, 0xFF);
 // The reset mark: a small circling arrow. True when pressed.
 bool reset_mark(const std::string &key) {
     const float size = ImGui::GetTextLineHeight(), height = ImGui::GetFrameHeight();
     const ImVec2 at = ImGui::GetCursorScreenPos();
     const bool hit = ImGui::InvisibleButton(("##reset_" + key).c_str(), ImVec2(size, height));
     ImDrawList *draw = ImGui::GetWindowDrawList();
-    const ImU32 colour = ImGui::GetColorU32(ImGui::IsItemHovered() ? ImGuiCol_Text : ImGuiCol_SliderGrab);
+    const ImU32 colour = ImGui::IsItemHovered() ? ImGui::GetColorU32(ImGuiCol_Text) : owned(key) ? ImGui::GetColorU32(MINT) : ImGui::GetColorU32(ImGuiCol_SliderGrab);
     const ImVec2 mid(at.x + size * 0.5f, at.y + height * 0.5f);
     const float pi = 3.14159265f, radius = size * 0.3f, from = -pi * 0.5f + 0.7f, line = (std::max)(1.0f, size * 0.09f);
     draw->PathArcTo(mid, radius, from, from + pi * 1.6f, 16);
@@ -1204,7 +1207,6 @@ void text_cut(const std::string &t, float from, float to, float y, ImGuiCol colo
 }
 // A row's name. A trial's "(Trial)" is an amber tag after it, so nobody takes it for a finished setting.
 constexpr ImU32 AMBER = IM_COL32(0xFF, 0xC4, 0x5C, 0xFF);
-constexpr ImU32 MINT = IM_COL32(0x7C, 0xE6, 0xC3, 0xFF);   // what is in use where the character is: the Zones page's cards, the top line
 size_t trial_at(const Row &r) {   // where the label's bracket begins (the full-width one in Japanese and Chinese); npos: no trial
     static const std::string end = "(Trial)";
     if (r.name.size() < end.size() || r.name.compare(r.name.size() - end.size(), end.size(), end)) return std::string::npos;
@@ -1222,7 +1224,9 @@ float name_cut(const Row &r, float from, float to, float y, ImGuiCol colour = Im
         while (!name.empty() && name.back() == ' ') name.pop_back();
     }
     const float pad = 6 * scale_now, wide = tag.empty() ? 0 : ImGui::CalcTextSize(tag.c_str()).x + 2 * pad, room = to - (wide ? wide + pad : 0);
-    text_cut(name, from, room, y, r.zone ? ImGuiCol_SliderGrab : colour);
+    ImGui::PushStyleColor(ImGuiCol_Text, r.zone ? MINT : ImGui::ColorConvertFloat4ToU32(ImGui::GetStyleColorVec4(colour)));
+    text_cut(name, from, room, y);
+    ImGui::PopStyleColor();
     const float end = (std::min)(from + ImGui::CalcTextSize(name.c_str()).x, room);
     if (!wide) return end;
     ImDrawList *d = ImGui::GetWindowDrawList();
@@ -1302,7 +1306,7 @@ float reset_width(const char *label) { return ImGui::CalcTextSize(label).x + 2 *
 bool reset_button(const char *label, const std::string &id, float to, float y, const std::string &what) {
     ImGui::SetCursorScreenPos(ImVec2(to - reset_width(label), y));
     ImGui::PushStyleColor(ImGuiCol_Button, ImVec4(0, 0, 0, 0));
-    ImGui::PushStyleColor(ImGuiCol_Text, ImGui::GetStyleColorVec4(ImGuiCol_SliderGrab));
+    ImGui::PushStyleColor(ImGuiCol_Text, editing >= 0 ? MINT : ImGui::ColorConvertFloat4ToU32(ImGui::GetStyleColorVec4(ImGuiCol_SliderGrab)));   // (while a zone is edited they are its own)
     const bool hit = ImGui::Button((std::string(label) + "##" + id).c_str());
     ImGui::PopStyleColor(2);
     tell_item(label, what.c_str());
@@ -1414,7 +1418,7 @@ void row(const Row &r, const std::vector<Row> &page_rows, int where = -1, bool a
     float name_end;
     if (wrap) {
         const ImVec2 pos(at.x + in, at.y + style.FramePadding.y);
-        ImGui::GetWindowDrawList()->AddText(nullptr, 0, pos, ImGui::GetColorU32(r.zone ? ImGuiCol_SliderGrab : ImGuiCol_Text), r.label.c_str(), nullptr, label_width);
+        ImGui::GetWindowDrawList()->AddText(nullptr, 0, pos, r.zone ? ImGui::GetColorU32(MINT) : ImGui::GetColorU32(ImGuiCol_Text), r.label.c_str(), nullptr, label_width);
         name_end = pos.x + label_width;
     } else name_end = name_cut(r, at.x + in, edge - taken - space, at.y);
     if (r.kind == Kind::Toggle) {   // (its whole line)
@@ -1688,6 +1692,7 @@ void last_line() {
 void zone_slot(float from, float to, float y) {
     const ImGuiStyle &style = ImGui::GetStyle();
     const float pad = style.FramePadding.x, high = ImGui::GetFrameHeight();
+    const auto tint = [](ImU32 alpha) { return (MINT & ~IM_COL32_A_MASK) | (alpha << IM_COL32_A_SHIFT); };
     if (editing < 0 && laid < 0) return;
     const float done = editing < 0 ? 0 : reset_width(tr("Done"));
     std::string whose;
@@ -1697,11 +1702,11 @@ void zone_slot(float from, float to, float y) {
     const float wide = (std::min)(ImGui::CalcTextSize(says.c_str()).x + 2 * pad, to - from - done);
     if (wide <= 2 * pad) return;
     from += std::floor((to - from - wide - done) / 2);   // (centred in it)
-    if (editing >= 0) ImGui::GetWindowDrawList()->AddRectFilled(ImVec2(from, y), ImVec2(from + wide + done, y + high), ImGui::GetColorU32(ImGuiCol_Header), style.FrameRounding);
+    if (editing >= 0) ImGui::GetWindowDrawList()->AddRectFilled(ImVec2(from, y), ImVec2(from + wide + done, y + high), tint(0x30), style.FrameRounding);
     ImGui::SetCursorScreenPos(ImVec2(from, y));
     const bool go = ImGui::InvisibleButton("##xiris_zone", ImVec2(wide, high));
     if (editing < 0 && ImGui::IsItemHovered()) ImGui::GetWindowDrawList()->AddRectFilled(ImVec2(from, y), ImVec2(from + wide, y + high), ImGui::GetColorU32(ImGuiCol_FrameBgHovered), style.FrameRounding);
-    ImGui::PushStyleColor(ImGuiCol_Text, editing >= 0 ? ImGui::GetColorU32(ImGuiCol_Text) : MINT);
+    ImGui::PushStyleColor(ImGuiCol_Text, MINT);
     text_cut(says, from + pad, from + wide - pad + 1, y);
     ImGui::PopStyleColor();
     if (editing < 0) {
@@ -1712,7 +1717,9 @@ void zone_slot(float from, float to, float y) {
     }
     tell_item(says.c_str(), editing_says().c_str());
     ImGui::SetCursorScreenPos(ImVec2(from + wide, y));
+    for (const auto &[part, alpha] : { std::pair{ ImGuiCol_Button, 0x38u }, std::pair{ ImGuiCol_ButtonHovered, 0x60u }, std::pair{ ImGuiCol_ButtonActive, 0x80u } }) ImGui::PushStyleColor(part, tint(alpha));
     const bool finished = ImGui::Button((std::string(tr("Done")) + "##xiris_zone").c_str());
+    ImGui::PopStyleColor(3);
     tell_item(tr("Done"), tr("Back to your normal settings. Zone settings are saved as you change them."));
     if (finished) edit_zone(-1), page = ZONES;
 }
