@@ -6,8 +6,8 @@
 
 - **A zone can have its own settings.** Add the zone you are in on the new **Zones** page (`/xiris zones`), then change its
   settings on the usual pages. Only what you change is kept for it, and everything else follows your normal settings.
-- **Caves & Indoors** is one card for every cave and indoor zone at once, and **Mog House** one for every Mog House. A
-  zone's own settings go over Caves & Indoors.
+- The **Caves & Indoors** card is always there and sets the base for every cave and indoor zone. Add one of those zones to
+  adjust it further from there.
 - **Nearly everything can differ:** the lighting mode, upscaling, frame generation and frame rates too. The Quality Preset,
   V-Sync, HDR and the headset's settings cannot.
 - What belongs to a zone is mint green in the panel. Each character has their own zones.
