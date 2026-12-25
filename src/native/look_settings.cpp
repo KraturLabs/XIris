@@ -147,7 +147,6 @@ bool look_preset(LookOptions &o, unsigned preset) {
 }
 // DLSS 5's presets: tone, detail, and our broad light kept, with our own mixing on (the first LookDlss5PresetsMixed);
 // the two after them are our mixing off, where what our mixing would keep does not matter.
-static const float kDlss5Presets[LookDlss5Presets][3] = {{0.f, 0.7f, 1.f}, {0.3f, 0.7f, 0.5f}, {0.7f, 0.7f, 0.f}, {0.3f, 0.7f, 0.f}, {1.f, 1.f, 0.f}};
 bool look_dlss5_preset(LookOptions &o, unsigned preset) {
     if (preset < 1 || preset > LookDlss5Presets) return false;
     const float *p = kDlss5Presets[preset - 1];

@@ -74,8 +74,8 @@ Controls rendering of spell heat haze. 1 \= XIris's optimized method; 0 \= origi
 Controls when the lighting and upscaling helper starts. 1 \= at game launch; 0 \= when first needed.=控制光照与超分辨率辅助进程的启动时机。1 = 游戏启动时；0 = 首次需要时。
 Changes applied, but could not be saved for the next session.=更改已应用，但无法保存供下次使用。
 Changes apply immediately. Your character's saved settings will load when you log in.=更改立即生效。登录后会加载角色已保存的设置。
-Restores default settings now and for future sessions, including setting Lighting to Off. VR headset placement, language, Expanded Texture Memory, Home pins and saved troubleshooting settings are preserved.=立即恢复默认设置并在以后的游戏中保持，包括将光照设为关闭。VR 头显摆放、语言、扩展纹理内存、主页固定项和已保存的疑难排解设置会保留。
-Restore default settings? Lighting will be turned off and saved adjustments reset. VR headset placement, language, Expanded Texture Memory, Home pins and troubleshooting settings will be kept.=要恢复默认设置吗？光照将关闭，已保存的调整将被重置。VR 头显摆放、语言、扩展纹理内存、主页固定项和疑难排解设置会保留。
+Restores default settings now and for future sessions, including setting Lighting to Off. VR headset placement, language, Expanded Texture Memory, Home pins, zone settings and saved troubleshooting settings are preserved.=立即恢复默认设置并在以后的游戏中保持，包括将光照设为关闭。VR 头显摆放、语言、扩展纹理内存、主页固定项、区域设置和已保存的疑难排解设置会保留。
+Restore default settings? Lighting will be turned off and saved adjustments reset. VR headset placement, language, Expanded Texture Memory, Home pins, zone settings and troubleshooting settings will be kept.=要恢复默认设置吗？光照将关闭，已保存的调整将被重置。VR 头显摆放、语言、扩展纹理内存、主页固定项、区域设置和疑难排解设置会保留。
 Reset Everything=确认重置
 
 # ---- Tabs ----
@@ -698,6 +698,46 @@ Unpin from Home=从主页取消固定
 Pin to Home=固定到主页
 Drag groups by their titles to rearrange your Home page.=拖动分组的标题即可重新排列主页。
 Pin your favorite settings or groups to build your own Home page. Hover over a setting or group to find its pin.=固定你喜欢的设置或分组，打造自己的主页。将鼠标悬停在设置或分组上即可找到图钉。
+# ---- Zone settings ----
+Zones=区域设置
+The Quality Preset is the same in every zone.=画质预设在所有区域都相同。
+None of your pinned settings can be different in a zone.=你固定的设置都不能按区域单独设置。
+Set for %s. Your normal setting: %s=%s 专用的设置。你的常规设置：%s
+Set for %s. The Caves & Indoors setting: %s=%s 专用的设置。“洞穴与室内”的设置：%s
+Caves & Indoors=洞穴与室内
+Mog House=莫古屋
+Clear=清除
+Clear the settings of %s?=要清除 %s 的设置吗？
+Takes all of these settings off. Caves and indoor zones follow your normal settings again.=清除这里的所有设置，洞穴和室内区域会重新沿用你的常规设置。
+These are used in every cave and indoor zone unless the zone has its own. Everything else follows your normal settings.=这些设置用于所有洞穴和室内区域，除非该区域有自己的设置。其他一切沿用你的常规设置。
+Only the settings you change here are used here. Everything else follows Caves & Indoors, then your normal settings.=只有在这里更改的设置会在此处生效，其他一切先沿用“洞穴与室内”，再沿用你的常规设置。
+The starting point for every cave and indoor zone. What you change here is used in all of them instead of your normal settings. To make one zone different, add it and change it there: its own settings win, and everything else still comes from here.=所有洞穴和室内区域的基础设置。在这里更改的设置会代替你的常规设置，用于所有这些区域。如果想让某个区域与众不同，请添加该区域并在那里更改：它自己的设置优先，其他一切仍沿用这里的设置。
+Settings kept for this place are in use, their names in color. Changing one changes it where it was set: for this zone, or for every cave and indoor zone. Point at one to see which. Click to see and change them all.=正在使用为此处保存的设置，名称以彩色显示。更改某项设置会在它原来设定的地方生效：此区域，或所有洞穴和室内区域。将鼠标悬停在设置上即可查看是哪一种。点击即可查看并更改全部。
+Zone settings: %s=区域设置：%s
+This zone has settings of its own, their names in color. Changing one changes it for this zone only. Click to see and change them all.=此区域有专用的设置，名称以彩色显示。更改它们只影响此区域。点击即可查看并更改全部。
+Done=完成
+Editing: %s=正在编辑：%s
+Back to your normal settings. Zone settings are saved as you change them.=返回你的常规设置。区域设置会在更改时自动保存。
+Only the settings you change here are used in this zone. Everything else follows your normal settings.=只有在这里更改的设置会用于此区域，其他一切沿用你的常规设置。
+You are not there now, so you will not see changes until you are.=你现在不在那里，到达之后才能看到更改效果。
+%d setting=%d 项设置
+%d settings=%d 项设置
+No changes yet.=尚无更改。
+Give a zone its own settings. Only the ones you change for it are used there, and everything else follows your normal settings. For example, if you add a zone and change only Minimum Brightness, that is the only thing different while you are in it.=为某个区域使用专用的设置。只有你为它更改的设置会在那里生效，其他一切沿用你的常规设置。例如，添加一个区域后只更改“最低环境亮度”，那么在该区域内就只有这一项不同。
+Log in to add the zone you are in.=登录后即可添加你所在的区域。
+This place can't have settings of its own. It uses your normal settings.=此处不能有自己的设置，使用你的常规设置。
+Add %s=添加 %s
+Edit=编辑
+Copy to…=复制到…
+Opens these settings on the usual pages.=在常用页面中打开这些设置。
+Gives another zone the same settings.=让另一个区域使用相同的设置。
+Takes the zone off the list. Its settings are no longer used there.=将该区域从列表中移除，它的设置不再生效。
+Remove %s and its settings?=要移除 %s 及其设置吗？
+Replace the settings %s has now with those of %s?=要将 %s 现有的设置替换为 %s 的设置吗？
+Replace=替换
+Copy the settings of %s to:=将 %s 的设置复制到：
+Search zones=搜索区域
+has settings=已有设置
 # ---- Reasons a message fills in, as the renderer gives them ----
  In VR, the headset's refresh rate is used.= VR 模式下使用头显的刷新率。
 Changes the panel language for all characters on this PC. Auto (System) follows Windows. Reset All Settings preserves this preference; resetting its group or page restores Auto (System).=更改本机所有角色的面板语言。“自动（跟随系统）”跟随 Windows。“重置所有设置”会保留此偏好；重置其所在的组或页面会恢复为“自动（跟随系统）”。

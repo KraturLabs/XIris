@@ -4398,6 +4398,8 @@ namespace xi12::native
                 char name[29];
                 const uint32_t id = environment_.local_name(name);
                 xi12::panel::in_world(id, name);
+                const auto kind = environment_.zone_kind();
+                xi12::panel::in_zone(zone_is_room(kind) ? xi12::panel::MOG_HOUSE : zone_number(kind));
             }
             ImDrawData *d = xi12::panel::frame(backbuffer_->width(), backbuffer_->height(), game_time_.draw_frame());
             if (!d) return;

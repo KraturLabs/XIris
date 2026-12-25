@@ -5,6 +5,7 @@
 #include "panel/panel_i18n.hpp"
 #include "panel/panel_keys.hpp"
 #include "panel/panel_rows.hpp"
+#include "panel/panel_zones.hpp"
 #include "panel/report.hpp"
 #include "look_settings.hpp"   // (DLSS 5's tops: the sliders stop where the renderer does)
 #include "imgui.h"
@@ -54,6 +55,12 @@ extern "C" int __cdecl xi12_look_command(const char *line) {
         if (s == "preset " + preset_names[i]) renderer["sun"] = "1", renderer["lamps_far"] = preset_far[i];
     if (s == "sun on" || s == "sun off" || s == "preset off") renderer["sun"] = s == "sun on" ? "1" : "0";
     if (s == "ambient on" || s == "ambient off") renderer["ambient"] = s == "ambient on" ? "1" : "0";
+    // (the zone tests' own, there once the renderer has them; path tracing on switches upscaling on, as the renderer does)
+    const std::string was_dlss = renderer["dlss"], was_traced = renderer["traced"];
+    for (const char *k : { "night", "min_light", "sun_maps", "traced", "cel", "dlss", "framegen", "fps_background", "render_background", "dlss5_mix", "dlss5_tone", "dlss5_detail", "dlss5_keep" })
+        for (const char *x : { "0", "1", "2", "3", "30", "0.300", "0.400", "0.500", "0.700", "0.800" })
+            if (renderer.count("night") && s == xi12::panel::command(k, x)) { renderer[k] = x; break; }
+    if (renderer.count("night") && renderer["traced"] == "1" && renderer["dlss"] == "0") renderer["dlss"] = was_traced == "1" && was_dlss != "0" ? was_dlss : "2";
     return 1;
 }
 extern "C" unsigned __cdecl xi12_look_values(char *out, unsigned size) {
@@ -1131,6 +1138,195 @@ int main() {
         CHECK(read(ini) == wide_text && wide_text.size() == 4);
         std::filesystem::remove(ini);
         command("hide"), frame();
+
+        // Zone settings: a zone's own values over the normal ones while the character is in it, sent as differences alone,
+        // and the normal ones back on leaving; each change goes to the one it belongs to.
+        CHECK(std::string(zone_name(103)) == "Valkurm Dunes" && std::string(zone_name(256)) == "Western Adoulin" && !zone_name(0) && !zone_name(9999));
+        CHECK(zones_by_name("adoulin").size() == 2 && zones_by_name("")[0] == CAVES && zones_by_name("mog h") == std::vector<int>{ MOG_HOUSE } && zone_title(MOG_HOUSE) == "Mog House" && zones_by_name("103") == std::vector<int>{ 103 } && zones_by_name("").size() > 280);
+        for (const char *k : { "lighting", "night", "min_light", "air_fog", "lamp_strength", "water", "picture_warmth", "cel", "draw_distance", "traced_bounces",
+                               "dlss", "upscaler", "framegen", "framegen_by", "fps_limit", "fps_background", "world", "sharpen", "detail", "dlss5", "dlss5_preset", "cutscene_speed" }) CHECK(zoned(k));
+        for (const char *k : { "preset", "look", "vsync", "hdr", "hdr_sun", "hdr_white", "vr_edge", "vr_dlss", "panel_size", "show_fps", "update_check", "headset_level", "texture_memory", "sun", "traced", "nothing", "" }) CHECK(!zoned(k));
+        {
+            const auto before = start_values;
+            for (const auto &[k, x] : std::map<std::string, std::string>{ { "night", "0.300" }, { "min_light", "0.300" }, { "sun_maps", "0" }, { "traced", "0" }, { "cel", "0" }, { "ambient", "0" }, { "look", "1" } }) start_values[k] = x;
+            const auto mine = characters / L"Zara.txt", theirs = characters / L"Zara.txt.zones";
+            const auto is = [&](const char *k, const char *x) { return renderer[k] == x; };
+            const auto has = [&](const std::filesystem::path &file, const char *line) { return ("\n" + read(file)).find("\n" + std::string(line) + "\n") != std::string::npos; };
+            const auto go = [&](int to) { sent.clear(), in_zone(to), frame(); };
+            const std::string normal = "format=5\nmin_light=0.4\nsun=1\n";
+            write(mine, normal.c_str());
+            write(theirs, "format=5\n[103]\nlighting=3\nnight=0.8\nbogus=1\nhdr=1\npreset=1\n[9999]\nnight=1\n");
+            in_zone(102), command("character Zara"), frame();
+            CHECK(is("sun", "1") && is("traced", "0") && is("night", "0.300") && is("min_light", "0.400") && is("dlss", "0"));
+            go(103);
+            CHECK(is("traced", "1") && is("night", "0.800") && is("min_light", "0.400") && is("dlss", "2"));
+            CHECK(sent == (std::vector<std::string>{ command("night", "0.8"), command("traced", "1") }));   // (only what differs, never "defaults")
+            go(-1);   // (between zones: the last one stands)
+            CHECK(sent.empty());
+            go(0);   // (a Mog House, no zone: the normal settings)
+            CHECK(is("traced", "0") && is("night", "0.300") && is("dlss", "0") && read(mine) == normal);
+            go(103);
+            CHECK(is("traced", "1") && is("night", "0.800"));
+            go(102);
+            CHECK(is("traced", "0") && is("night", "0.300") && is("dlss", "0") && is("sun", "1") && read(mine) == normal);   // (upscaling Off again)
+            // A preset and another normal setting changed while a zone has its own: kept as the normal ones, the zone's stay on.
+            go(103), command("preset high"), command("cel on"), frame();
+            CHECK(is("traced", "1") && is("night", "0.800") && is("lamps_far", "3") && is("cel", "1") && has(mine, "preset=3") && has(mine, "cel=1") && !has(mine, "traced=1"));
+            // The zone's own lighting switched from the chat is the zone's.
+            command("pt off"), frame();
+            CHECK(is("traced", "0") && has(theirs, "lighting=2") && !has(mine, "traced=0"));
+            command("pt on"), frame();
+            CHECK(is("traced", "1") && has(theirs, "lighting=3") && !has(theirs, "bogus=1") && !has(theirs, "hdr=1"));
+            go(102);
+            CHECK(is("traced", "0") && is("lamps_far", "3") && is("dlss", "0") && is("cel", "1"));
+
+            // The Zones page: the zone here added, opened, changed; a zone elsewhere changed without a word to the renderer.
+            command("zones"), frame(), frame(), frame();
+            press("##xiris_page", "+  Add La Theine Plateau (102)##xiris_zone_add");
+            CHECK(has(theirs, "[102]") && sent.size());
+            const auto child = [&](int z, const char *name) {   // (a button on that zone's card)
+                for (ImGuiWindow *w : ImGui::GetCurrentContext()->Windows)
+                    if (w->WasActive && w->ParentWindow && std::strstr(w->Name, "##zone_") && w->ChildId == ImHashStr("##zone", 0, ImHashData(&z, sizeof z, w->ParentWindow->ID)))
+                        ImGui::ActivateItemByID(ImHashStr(name, 0, w->ID));
+                frame(), frame(), frame();
+            };
+            child(102, "Edit");
+            command("cel"), frame();   // (a page word leaves the editing: the normal settings again)
+            command("zones"), frame(), frame(), child(102, "Edit");
+            sent.clear();
+            press("/light.ambient", "Ambient Light");
+            CHECK(has(theirs, "ambient=1") && !has(mine, "ambient=1") && sent == std::vector<std::string>{ "ambient on" });
+            press("##xiris_panel", "Done##xiris_zone");
+            child(103, "Edit");
+            sent.clear();
+            press("/light.ambient", "Ambient Light");
+            CHECK(sent.empty() && read(theirs).find("[103]\nlighting=3\nambient=1\nnight=0.8\n") != std::string::npos);
+            press("##xiris_panel", "##lighting_1");
+            CHECK(sent.empty() && has(theirs, "lighting=1") && !has(mine, "sun_maps=1"));
+            press("##xiris_panel", "##reset_lighting");
+            CHECK(sent.empty() && !has(theirs, "lighting=1"));
+            press("##xiris_panel", "##lighting_2");   // (its normal value: nothing of the zone's)
+            CHECK(sent.empty() && !has(theirs, "lighting=2"));
+            const auto part = [&](int z) { std::string head; for (const auto &[n, lines] : zones_parts(read(theirs), head)) if (n == z) return lines; return std::string(); };
+            // A switch turned on and off again leaves nothing behind.
+            press("/light.ambient", "Ambient Light");
+            CHECK(part(103).find("ambient") == std::string::npos);
+            press("/light.ambient", "Ambient Light");
+            CHECK(sent.empty() && part(103).find("ambient=1") != std::string::npos);
+            press("##xiris_panel", "##lighting_3");
+            CHECK(has(theirs, "lighting=3"));
+            // In the zone, a setting it has is changed and put back there; the others are the normal ones.
+            press("##xiris_panel", "Done##xiris_zone");
+            go(103);
+            command("light"), frame(), frame(), frame();
+            press("/light.night", "##reset_night");
+            CHECK(is("night", "0.300") && !has(theirs, "night=0.8"));
+            press("/light.ambient", "Ambient Light");   // (the zone's own switch, from the normal page)
+            CHECK(is("ambient", "0") && has(theirs, "ambient=0") && !has(mine, "ambient=0"));
+            press("/light.ambient", "Ambient Light"), press("/light.ambient", "Ambient Light");   // (still the zone's while the panel is open)
+            CHECK(is("ambient", "0") && has(theirs, "ambient=0") && !has(mine, "ambient=1"));
+            command("hide"), frame(), frame();   // (shut: at its normal value it is forgotten)
+            CHECK(!has(theirs, "ambient=0") && has(theirs, "lighting=3"));
+            // Copied to the zone here: at once where that has nothing to lose (102 has: asked first).
+            command("zones"), frame(), frame(), frame();
+            child(103, "Copy to\xE2\x80\xA6");
+            const auto pick = [&](const char *name) {
+                for (ImGuiWindow *w : ImGui::GetCurrentContext()->Windows)
+                    if (w->WasActive && std::strstr(w->Name, "##zones_")) ImGui::ActivateItemByID(ImHashStr(name, 0, w->ID));
+                frame(), frame(), frame();
+            };
+            pick("West Ronfaure (100)");
+            CHECK(read(theirs).find("[100]\nlighting=3\n[102]\nambient=1\n") != std::string::npos);
+            child(103, "Copy to\xE2\x80\xA6");
+            pick("La Theine Plateau (102)  has settings");
+            CHECK(read(theirs).find("[102]\nambient=1\n") != std::string::npos);
+            press("##Popup_", "Replace");
+            CHECK(read(theirs).find("[102]\nlighting=3\n") != std::string::npos);
+            child(102, "Remove"), press("##Popup_", "Remove");
+            CHECK(!has(theirs, "[102]") && has(theirs, "[100]"));
+            // Reset All puts the normal settings back and leaves the zones theirs; another character has none of it.
+            command("preferences"), frame(), frame(), frame();
+            press("##xiris_page", "Reset All Settings"), press("##Popup_", "Reset Everything##xiris_reset");
+            CHECK(read(mine) == "format=5\n" && is("sun", "1") && is("ambient", "0") && has(theirs, "[103]"));
+            go(102);
+            CHECK(is("sun", "0"));
+            go(103), command("hide"), write(characters / L"Yves.txt", "format=5\n"), command("character Yves"), frame();
+            CHECK(is("sun", "0") && !std::filesystem::exists(characters / L"Yves.txt.zones"));
+            go(102), go(103);
+            CHECK(sent.empty());
+            // Caves & Indoors goes over the normal settings in every indoor zone and Mog House, a zone's own over both.
+            CHECK(zone_indoors(173) && zone_indoors(195) && zone_indoors(MOG_HOUSE) && !zone_indoors(33) && !zone_indoors(103) && !zone_indoors(256) && !zone_indoors(0) && !zone_indoors(CAVES));
+            write(characters / L"Quin.txt", "format=5\nsun=1\n");
+            write(characters / L"Quin.txt.zones", "format=5\n[173]\nnight=0.8\n[10001]\nlighting=3\nnight=0.5\ncel=1\n[10002]\ncel=0\n");
+            const auto quin = characters / L"Quin.txt.zones";
+            const auto of = [&](int z) { std::string head; for (const auto &[n, lines] : zones_parts(read(quin), head)) if (n == z) return lines; return std::string("none"); };
+            in_zone(102), command("character Quin"), frame();
+            CHECK(is("night", "0.300") && is("traced", "0") && is("cel", "0"));
+            go(174);   // (a cave with nothing of its own)
+            CHECK(is("night", "0.500") && is("traced", "1") && is("cel", "1") && is("dlss", "2"));
+            go(173);   // (its own over the caves')
+            CHECK(is("night", "0.800") && is("traced", "1") && is("cel", "1") && sent == std::vector<std::string>{ command("night", "0.8") });
+            go(MOG_HOUSE);
+            CHECK(is("night", "0.500") && is("cel", "0") && is("traced", "1"));
+            go(33);
+            CHECK(is("night", "0.300") && is("traced", "0") && is("cel", "0") && is("dlss", "0"));
+            // In the cave zone a change goes to the one that has it, and a reset back to the value under it.
+            go(173), command("light"), frame(), frame(), frame();
+            press("/light.night", "##reset_night");
+            CHECK(is("night", "0.500") && of(173).find("night") == std::string::npos && of(CAVES).find("night=0.5") != std::string::npos);
+            press("/light.night", "##reset_night");
+            CHECK(is("night", "0.300") && of(CAVES).find("night") == std::string::npos);
+            command("cel off"), frame();   // (Caves & Indoors', as nothing else has it here)
+            CHECK(is("cel", "0") && of(CAVES).find("cel=0") != std::string::npos && !has(characters / L"Quin.txt", "cel=0"));
+            // Changed on its card, from a cave: seen at once, but not where the zone here has its own over it.
+            command("zones"), frame(), frame(), frame(), child(CAVES, "Edit");
+            press("/light.ambient", "Ambient Light");
+            CHECK(is("ambient", "1") && of(CAVES).find("ambient=1") != std::string::npos);
+            press("##xiris_panel", "Done##xiris_zone"), child(173, "Edit");
+            press("/light.ambient", "Ambient Light");
+            CHECK(is("ambient", "0") && of(173).find("ambient=0") != std::string::npos);   // (the normal value, but not the caves')
+            press("##xiris_panel", "Done##xiris_zone"), command("light"), frame(), frame(), frame();
+            press("/light.ambient", "##reset_ambient");   // (a card's own switch, from the normal page)
+            command("zones"), frame(), frame(), frame(), child(173, "Edit");
+            CHECK(is("ambient", "1") && of(173).find("ambient") == std::string::npos);
+            press("/light.ambient", "Ambient Light");
+            press("##xiris_panel", "Done##xiris_zone"), child(CAVES, "Edit");
+            press("/light.ambient", "Ambient Light");
+            press("/light.ambient", "Ambient Light");
+            CHECK(is("ambient", "0"));
+            press("##xiris_panel", "Done##xiris_zone");
+            child(CAVES, "Clear"), press("##Popup_", "Clear");
+            CHECK(of(CAVES) == "none" && is("traced", "0") && of(173).find("ambient=0") != std::string::npos);
+            go(MOG_HOUSE), child(MOG_HOUSE, "Remove"), press("##Popup_", "Remove");
+            press("##xiris_page", "+  Add Mog House##xiris_zone_add");
+            CHECK(of(MOG_HOUSE).empty());
+            command("hide"), frame();
+            // Upscaling, frame generation, Background FPS (two settings) and DLSS 5's preset (several): the zone's, and back.
+            for (const auto &[k, x] : std::map<std::string, std::string>{ { "framegen", "0" }, { "fps_background", "0" }, { "render_background", "0" },
+                    { "dlss5_mix", "0" }, { "dlss5_tone", "1" }, { "dlss5_detail", "1" }, { "dlss5_keep", "0" } }) start_values[k] = x;
+            write(characters / L"Xan.txt", "format=5\nsun=1\n");
+            write(characters / L"Xan.txt.zones", "format=5\n[100]\nlighting=3\ndlss=0\n[103]\ndlss=3\nframegen=1\nfps_background=30\nrender_background=30\ndlss5_mix=1\ndlss5_tone=0.3\ndlss5_detail=0.7\ndlss5_keep=0.5\n[104]\ndlss=3\n");
+            in_zone(102), command("character Xan"), frame();
+            const std::map<std::string, std::string> usual = renderer;
+            go(103);
+            CHECK(is("dlss", "3") && is("framegen", "1") && is("fps_background", "30") && is("render_background", "30") && is("dlss5_mix", "1") && is("dlss5_tone", "0.300"));
+            const auto again = std::count(sent.begin(), sent.end(), command("dlss", "3"));
+            CHECK(again == 1);
+            go(104);   // (the same upscaling there: not sent again, which would start it anew)
+            CHECK(std::none_of(sent.begin(), sent.end(), [](const std::string &s) { return s.rfind("dlss ", 0) == 0; }) && is("framegen", "0") && is("dlss5_mix", "0"));
+            go(100);
+            CHECK(is("traced", "1") && is("dlss", "2"));   // (path tracing with its upscaling Off: Quality)
+            go(102);
+            CHECK(renderer == usual);
+            CHECK(dlss5_preset_keys(2).size() == 4 && dlss5_preset_keys(5).size() == 3 && dlss5_preset_keys(0).empty());
+            for (int i = 1; i <= 5; ++i) {
+                Values v = { { "dlss5_keep", "0" } };
+                for (const auto &[k, x] : dlss5_preset_keys(i)) v[k] = x;
+                CHECK(dlss5_preset_of(v) == i);
+            }
+            go(103), command("hide"), command("character Yves"), frame();
+            start_values = before, renderer = start_values;
+        }
     }
     // Keys while a text box has the keyboard, as a keyboard hook has them (bit 30: was down, 31: let go, 29: with Alt).
     {

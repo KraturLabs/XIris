@@ -74,8 +74,8 @@ Controls rendering of spell heat haze. 1 \= XIris's optimized method; 0 \= origi
 Controls when the lighting and upscaling helper starts. 1 \= at game launch; 0 \= when first needed.=ライティングとアップスケーリングのヘルパーを起動する時期を設定します。1 = ゲームの起動時、0 = 初めて必要になったとき。
 Changes applied, but could not be saved for the next session.=変更は適用されましたが、次回用に保存できませんでした。
 Changes apply immediately. Your character's saved settings will load when you log in.=変更はすぐに適用されます。ログインすると、キャラクターの保存済み設定が読み込まれます。
-Restores default settings now and for future sessions, including setting Lighting to Off. VR headset placement, language, Expanded Texture Memory, Home pins and saved troubleshooting settings are preserved.=今すぐ、そして今後も初期設定に戻します。ライティングもオフになります。VR ヘッドセットの配置、言語、テクスチャメモリの拡張、ホームの固定項目、保存済みのトラブルシューティング設定は保持されます。
-Restore default settings? Lighting will be turned off and saved adjustments reset. VR headset placement, language, Expanded Texture Memory, Home pins and troubleshooting settings will be kept.=初期設定に戻しますか？ライティングはオフになり、保存した調整はリセットされます。VR ヘッドセットの配置、言語、テクスチャメモリの拡張、ホームの固定項目、トラブルシューティング設定は保持されます。
+Restores default settings now and for future sessions, including setting Lighting to Off. VR headset placement, language, Expanded Texture Memory, Home pins, zone settings and saved troubleshooting settings are preserved.=今すぐ、そして今後も初期設定に戻します。ライティングもオフになります。VR ヘッドセットの配置、言語、テクスチャメモリの拡張、ホームの固定項目、エリア別設定、保存済みのトラブルシューティング設定は保持されます。
+Restore default settings? Lighting will be turned off and saved adjustments reset. VR headset placement, language, Expanded Texture Memory, Home pins, zone settings and troubleshooting settings will be kept.=初期設定に戻しますか？ライティングはオフになり、保存した調整はリセットされます。VR ヘッドセットの配置、言語、テクスチャメモリの拡張、ホームの固定項目、エリア別設定、トラブルシューティング設定は保持されます。
 Reset Everything=すべてリセット
 
 # ---- Tabs ----
@@ -698,6 +698,46 @@ Unpin from Home=ホームから外す
 Pin to Home=ホームに固定
 Drag groups by their titles to rearrange your Home page.=グループの見出しをドラッグして、ホームの並びを変えられます。
 Pin your favorite settings or groups to build your own Home page. Hover over a setting or group to find its pin.=お気に入りの設定やグループを固定して、自分だけのホームを作れます。設定やグループにカーソルを合わせると、ピンが表示されます。
+# ---- Zone settings ----
+Zones=エリア別設定
+The Quality Preset is the same in every zone.=品質プリセットはすべてのエリアで共通です。
+None of your pinned settings can be different in a zone.=固定した設定の中に、エリアごとに変えられるものはありません。
+Set for %s. Your normal setting: %s=%s 専用の設定です。通常の設定：%s
+Set for %s. The Caves & Indoors setting: %s=%s 専用の設定です。「洞窟・屋内」の設定：%s
+Caves & Indoors=洞窟・屋内
+Mog House=モグハウス
+Clear=クリア
+Clear the settings of %s?=%s の設定をクリアしますか？
+Takes all of these settings off. Caves and indoor zones follow your normal settings again.=ここの設定をすべて外します。洞窟や屋内のエリアは通常の設定に戻ります。
+These are used in every cave and indoor zone unless the zone has its own. Everything else follows your normal settings.=すべての洞窟・屋内エリアで使われます。エリア専用の設定があれば、そちらが優先されます。それ以外は通常の設定に従います。
+Only the settings you change here are used here. Everything else follows Caves & Indoors, then your normal settings.=ここで変更した設定だけがこの場所で使われます。それ以外は「洞窟・屋内」、次に通常の設定に従います。
+The starting point for every cave and indoor zone. What you change here is used in all of them instead of your normal settings. To make one zone different, add it and change it there: its own settings win, and everything else still comes from here.=すべての洞窟・屋内エリアの基本になる設定です。ここで変更した設定が、通常の設定の代わりにすべての洞窟・屋内エリアで使われます。特定のエリアだけ変えたいときは、そのエリアを追加して変更してください。そのエリアの設定が優先され、それ以外は引き続きここの設定が使われます。
+Settings kept for this place are in use, their names in color. Changing one changes it where it was set: for this zone, or for every cave and indoor zone. Point at one to see which. Click to see and change them all.=この場所用の設定が使われていて、名前が色付きで表示されます。変更すると、設定した先（このエリア、またはすべての洞窟・屋内エリア）に反映されます。どちらかはカーソルを合わせると表示されます。クリックすると、まとめて確認・変更できます。
+Zone settings: %s=エリア別設定：%s
+This zone has settings of its own, their names in color. Changing one changes it for this zone only. Click to see and change them all.=このエリアには専用の設定があり、名前が色付きで表示されます。変更しても、このエリアにだけ反映されます。クリックすると、まとめて確認・変更できます。
+Done=完了
+Editing: %s=編集中：%s
+Back to your normal settings. Zone settings are saved as you change them.=通常の設定に戻ります。エリア別設定は変更するたびに保存されます。
+Only the settings you change here are used in this zone. Everything else follows your normal settings.=ここで変更した設定だけがこのエリアで使われます。それ以外は通常の設定に従います。
+You are not there now, so you will not see changes until you are.=今はその場所にいないため、変更は移動するまで画面に反映されません。
+%d setting=%d 件の設定
+%d settings=%d 件の設定
+No changes yet.=まだ変更はありません。
+Give a zone its own settings. Only the ones you change for it are used there, and everything else follows your normal settings. For example, if you add a zone and change only Minimum Brightness, that is the only thing different while you are in it.=エリアごとに設定を変えられます。変更した設定だけがそのエリアで使われ、それ以外は通常の設定に従います。たとえば、エリアを追加して「最低明るさ」だけを変えると、そのエリアにいる間はそこだけが変わります。
+Log in to add the zone you are in.=ログインすると、今いるエリアを追加できます。
+This place can't have settings of its own. It uses your normal settings.=この場所には専用の設定を作れません。通常の設定が使われます。
+Add %s=%s を追加
+Edit=編集
+Copy to…=コピー先…
+Opens these settings on the usual pages.=この設定をいつものページで開きます。
+Gives another zone the same settings.=別のエリアに同じ設定をコピーします。
+Takes the zone off the list. Its settings are no longer used there.=エリアをリストから外します。専用の設定は使われなくなります。
+Remove %s and its settings?=%s とその設定を削除しますか？
+Replace the settings %s has now with those of %s?=%s の今の設定を、%s の設定に置き換えますか？
+Replace=置き換える
+Copy the settings of %s to:=%s の設定のコピー先：
+Search zones=エリアを検索
+has settings=設定あり
 # ---- Reasons a message fills in, as the renderer gives them ----
  In VR, the headset's refresh rate is used.= VR ではヘッドセットのリフレッシュレートを使用します。
 Changes the panel language for all characters on this PC. Auto (System) follows Windows. Reset All Settings preserves this preference; resetting its group or page restores Auto (System).=この PC の全キャラクターのパネル言語を変更します。「自動（システム言語）」は Windows に従います。「すべての設定をリセット」ではこの設定は保持されますが、グループまたはページをリセットすると「自動（システム言語）」に戻ります。

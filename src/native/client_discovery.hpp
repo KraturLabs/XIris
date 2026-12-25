@@ -132,6 +132,14 @@ const char *discover_zone_light_sets(ClientText text, const CelestialClockHooks 
 // zones): nothing to go by. `zone`: the zone's number, read at `number` (-1 without it).
 struct ZoneLightKind { bool known = false, blending = false, from = false, to = false; float fixed = 0, weight = 1; int zone = -1; };
 ZoneLightKind zone_light_kind(uintptr_t object, uint32_t number = 0);
+// The zone's own number (the game numbers a zone from 256 up by its file), -1 where it is not known.
+inline int zone_number(const ZoneLightKind &k) { return !k.known ? -1 : k.zone >= 700 ? k.zone - 444 : k.zone; }
+// A Mog House's room, no zone: the game numbers most of them 256 to 699 (Jeuno's 256, San d'Oria's 257 or 289, second
+// floors 615 to 618), under the zones numbered by their file, so zone_number gives a room another zone's number. The rest
+// have a number no zone goes by: Aht Urhgan's 214, and in the past Bastok's 199, Windurst's 219 and San d'Oria's 745.
+inline bool zone_is_room(const ZoneLightKind &k) {
+    return k.known && ((k.zone >= 256 && k.zone < 700) || k.zone == 199 || k.zone == 214 || k.zone == 219 || k.zone == 745);
+}
 // The zone's light through the day (ZoneLightSets::day): the records of the weather in use, in the blender's folder
 // (+0x0C), walked as the game's search walks it but read only (that search marks the folders it passes): the first
 // entry at **(folder+8), each next at **(entry+8), its kind at +0x24 (low 7 bits: 0x2F a record, 1 a folder opening, 0

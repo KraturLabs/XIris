@@ -108,6 +108,7 @@ std::string report_text(const std::string &version, const std::string &system, c
     s += std::string("Lighting: ") + (num(v, "look") ? LIGHT[std::clamp(lighting(v), 0, 3)] : "XIris Graphics off") +
          ", preset " + PRESET[preset >= 1 && preset <= 4 ? preset : 0] + "\n";
     if (const std::string zone = get("state_zone"); !zone.empty()) s += "Zone number: " + zone + "\n";
+    if (const std::string own = get("zone_settings"); !own.empty()) s += "This zone's own settings: " + own + "\n";
 
     std::vector<std::string> all;
     char ms[64];

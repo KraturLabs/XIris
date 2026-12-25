@@ -2107,6 +2107,10 @@ int main(int argc,char **argv) {
             ZoneLightKind k=zone_light_kind(uintptr_t(object)); CHECK(k.known && !k.blending && k.fixed==1.f && k.from && k.to && k.zone==-1);
             const int32_t altaieu=33; memcpy(object+0x1b4,&altaieu,4);
             CHECK(zone_light_kind(uintptr_t(object),0x1b4).zone==33 && zone_light_kind(uintptr_t(object)).zone==-1);
+            for (const auto &[raw,zone,room] : { std::tuple{103,103,false}, {255,255,false}, {256,256,true}, {292,292,true}, {618,618,true}, {199,199,true}, {214,214,true}, {219,219,true}, {745,301,true}, {700,256,false}, {742,298,false} }) {
+                ZoneLightKind at; at.known=true; at.zone=raw; CHECK(zone_number(at)==zone && zone_is_room(at)==room);   // (a Mog House's room, not Adoulin)
+            }
+            CHECK(zone_number({})==-1 && !zone_is_room({}));
             copy[0]=0x04; k=zone_light_kind(uintptr_t(object)); CHECK(k.known && !k.blending && k.fixed==0.f);   // (bit 2: a blended copy)
             put(object,0x10,blender);
             k=zone_light_kind(uintptr_t(object)); CHECK(!k.blending && k.fixed==0.f);   // a blender, nothing outgoing: settled

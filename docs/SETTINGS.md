@@ -24,6 +24,23 @@ appears when the background limits set in chat or `xiris.ini` don't match a menu
 You can set a separate drawing limit for the active window in chat or `xiris.ini`. Changing
 **Background FPS** preserves that limit. See [frame rate settings](FRAME-RATE.md) for examples, exceptions and loading behavior.
 
+**Zones** (`/xiris zones`) gives a zone its own settings. **+ Add** puts the zone you are in on the list; click a zone to
+change its settings on the usual pages, and **Done** (at the top) goes back. Only what you change there is used in that
+zone: everything else follows your normal settings, now and when you change those later. A setting put back to its normal
+value is no longer the zone's own. A zone can have its own Lighting mode and nearly every other setting, upscaling, frame
+generation, frame rates and DLSS 5 too. The Quality Preset, V-Sync, HDR, the headset's settings and the panel's own are the
+same everywhere. Path Tracing needs upscaling: with it Off, a zone with Path Tracing uses Quality.
+While you are in a zone with settings of its own, its name stands in mint at the top of the panel (click it to open them) and the
+names of those settings are in mint too: changing one there changes it for that zone, and its reset mark (↺) puts it back to
+your normal setting. You can change a zone you are not in, but you see it only once you are there. The cards
+for where you are light up in mint. **Copy to…** gives another zone the same settings. Zone settings are kept for each character, in
+`xiris\settings\characters\<name>.txt.zones`; a settings code and Copy From leave them out, and Reset All Settings keeps them.
+
+**Caves & Indoors**, always first on that page, holds settings for every cave and indoor zone at once: the zones the game
+itself lights as indoors (not Al'Taieu, which is open ground). They go over your normal settings, and a zone's own settings go
+over them, so resetting a cave zone's setting puts it back to the Caves & Indoors one where there is one. **Mog House** is one
+entry for every Mog House, both floors: add it while you are in one, or pick it in **Copy to…**; it counts as indoors.
+
 The pages are down the left side. The panel shows what can act now: a setting that needs another lighting, another card
 or a switch that is off is not there, and neither is a page with nothing to set. A feature's switch is on its heading:
 switch it on and its settings appear under it. Point at a setting and the strip at the bottom says what it does.
@@ -133,7 +150,7 @@ Ray Tracing and Path Tracing, where GI lights them. None of these has a switch.
 | Cel shading in flat mode, lamp draw distance, the motion and depth views, and the held time of day | Available | Available | Available |
 | DLSS and FSR upscaling | On supported hardware | On supported hardware | On supported hardware |
 
-The words that open the pages: `display`, `image`, `light`, `lamps`, `effects`, `sky`, `surfaces`, `cel`,
+The words that open the pages: `zones`, `display`, `image`, `light`, `lamps`, `effects`, `sky`, `surfaces`, `cel`,
 `dlss5`, `preferences`, `checks` and `vr`. The older words still find theirs: `upscaling` and `dlss` open Image Quality,
 `sun`, `shadows`, `ao`, `gi`, `quality`, `pt`, `shade` and `brightness` Light & Shadow, `diagnostics` Diagnostics.
 
