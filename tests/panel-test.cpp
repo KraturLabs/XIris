@@ -111,7 +111,7 @@ int main() {
              { "shadows", "light" }, { "quality", "light" }, { "effects", "effects" }, { "diagnostics", "checks" }, { "vr", "vr" }, { "brightness", "light" } })
         CHECK(page_of(word) >= 0 && pages()[size_t(page_of(word))].word == page);
     CHECK(page_of("nothing") == -1);
-    // Every setting that is kept for a character stands on one page, once, and each of its labels is drawn once there.
+    // Every visible per-character setting stands on one page, once, and each of its labels is drawn once there.
     {
         const Values v = { { "ready", "1" } };
         std::map<std::string, int> times;
@@ -119,11 +119,13 @@ int main() {
         for (const auto &[k, n] : times) CHECK(n == 1);
         for (const std::string &k : order()) {
             const bool top = k == "look" || k == "preset" || k == "sun" || k == "sun_maps" || k == "traced";   // (the line over the pages)
-            const bool hidden = k.rfind("sky_", 0) == 0;   // (the living sky's: not finished)
+            // The living sky is unfinished. Background FPS owns render_background, and render_fps is chat/ini only.
+            const bool hidden = k.rfind("sky_", 0) == 0 || k == "render_background" || k == "render_fps";
             if (times[k] != (top || hidden ? 0 : 1)) { std::printf("FAIL %d: %s is on %d pages\n", __LINE__, k.c_str(), times[k]); return 1; }
             ++checks;
         }
     }
+    CHECK(remembered("render_fps") && remembered("render_background") && !shared("render_fps") && !shared("render_background"));
     CHECK(local("show_fps") && remembered("show_fps") && !remembered("headset_level") && command("nothing", "1").empty());
     CHECK(headset("headset_level") && headset_line("headset_level", "1") == "level 1" && headset_actions("headset_recenter"));
     CHECK(headset("headset_zoom") && headset_line("headset_zoom", "0") == "zoom 0");
@@ -592,6 +594,46 @@ int main() {
             for (const Row &r : rows(page, with)) there |= r.kind == Kind::State && r.label.find(text) != std::string::npos;
             return there;
         };
+        // The panel pairs the background limits. No dropdown index goes into a character file or renderer command.
+        Values rates = { { "state_timing", "on" }, { "state_smooth", "53 of 53" }, { "fps_limit", "60" },
+                         { "fps_background", "15" }, { "render_fps", "20" }, { "render_background", "1" } };
+        const auto display_rows = rows("display", rates);
+        const Row bg = find(display_rows, "fps_background");
+        CHECK(find(display_rows, "fps_limit").label == "Max FPS" && bg.label == "Background FPS");
+        CHECK(!has("display", rates, "render_fps") && !has("display", rates, "render_background"));
+        CHECK(said("display", rates, "53 of 53") && bg.help.find("pause XIris Graphics") != std::string::npos);
+        CHECK(bg.none == "Custom" && bg.items.size() == 8 && !bg.reset);
+        const auto selected = [&](bool start = false) {
+            const int i = background_choice(rates, start);
+            return i < 0 ? bg.none : bg.items.at(i).label;
+        };
+        CHECK(selected() == "Multibox");
+        const std::vector<std::string> labels = { "Same as Max FPS", "5 FPS", "10 FPS", "15 FPS", "30 FPS", "60 FPS",
+                                                 "Multibox", "Multibox (Faster Response)" };
+        const int updates[] = { 0, 5, 10, 15, 30, 60, 15, 30 };
+        for (size_t i = 0; i < labels.size(); ++i) {
+            const auto pair = background_keys(int(bg.items.at(i).value));
+            CHECK(pair == (Defaults{ { "fps_background", std::to_string(updates[i]) }, { "render_background", i < 6 ? "0" : "1" } }));
+            for (const auto &[k, x] : pair) rates[k] = x;
+            CHECK(selected() == labels[i] && rates.at("render_fps") == "20");
+        }
+        rates["default_render_background"] = "0", rates["default_render_fps"] = "0";
+        CHECK(selected(true) == "30 FPS" && find(rows("display", rates), "fps_background").reset);
+        const auto keys = section(rates, "Frame Rate").resets;
+        CHECK(defaults_of(keys, rates) == (Defaults{ { "render_background", "0" } }));
+        rates.erase("default_render_background");
+        rates["default_fps_background"] = "15";
+        CHECK(selected(true) == "Multibox" && selected() == "Multibox (Faster Response)");
+        rates["render_background"] = "2";
+        CHECK(selected() == "Custom" && selected(true) == "Custom" && background_keys(background_choice(rates)).empty());
+        rates["default_render_background"] = "1";
+        CHECK(selected(true) == "Multibox" && defaults_of(keys, rates) == (Defaults{ { "fps_background", "15" }, { "render_background", "1" } }));
+        rates["fps_background"] = "22", rates["render_background"] = "0";
+        CHECK(selected() == "Custom");
+        rates["fps_background"] = "0", rates["render_background"] = "1";
+        CHECK(selected() == "Custom");
+        rates["state_timing"] = "off";
+        CHECK(said("display", rates, "timing is unavailable") && find(rows("display", rates), "fps_background").off);
         Values normals = pt, classes = v;
         normals["traced_view"] = "6", classes["material_check"] = "1";
         CHECK(said("checks", normals, "Purple = floors") && !said("checks", pt, "Purple = floors"));
@@ -632,7 +674,9 @@ int main() {
     CHECK(command("character cON") == 1);
     frame();
     CHECK(sent == (std::vector<std::string>{ "defaults", command("dlss", "3") }));
-    command("fps"), frame(), command("fps"), frame();
+    command("fps");
+    CHECK(xi12::panel::frame(1920, 1080, false) == nullptr);
+    command("fps"), frame();
     CHECK(read(characters / L"Con_.txt").find("show_fps=0") != std::string::npos && !listed(L"cON.txt") && !listed(L"Con.txt"));
     write(characters / L"Nul.txt", "dlss=1\n");
     if (listed(L"Nul.txt")) {   // (Windows 11)
@@ -834,6 +878,36 @@ int main() {
     CHECK(read(characters / L"Yuki.txt") == "format=5\naniso=4\nshow_fps=1\n" && sent.empty());
     command("fps");
     CHECK(frame() == nullptr && read(characters / L"Yuki.txt") == "format=5\naniso=4\nshow_fps=0\n");
+    // Windower forwards the text after //xiris as a panel command. All four limits
+    // use the native setting, persist separately, and never toggle the panel.
+    {
+        CHECK(command("character Robin") == 1);
+        CHECK(frame() == nullptr);
+        sent.clear();
+        const std::vector<std::string> expected = {"fps 60", "fps render 20", "fps renderbg 1", "fps background 15"};
+        for (const auto &line : expected) CHECK(command(line.c_str()) == 1);
+        CHECK(frame() == nullptr && sent == expected);
+        const auto saved_rates = read(characters / L"Robin.txt");
+        for (const char *key : {"fps_limit=60\n", "render_fps=20\n", "fps_background=15\n", "render_background=1\n"})
+            CHECK(saved_rates.find(key) != std::string::npos);
+        sent.clear();
+        for (const char *bad : {"fps background", "fps render", "fps renderbg", "fps background 4", "fps 19",
+                                "fps 1001", "fps unknown", "fps background screen", "fps renderbg -1", "fps render 1",
+                                "fps background 15 extra", "fps background 15x", "fps 0", "fps renderbg 1.2"})
+            CHECK(command(bad) == 1);
+        CHECK(frame() == nullptr && sent.empty() && read(characters / L"Robin.txt") == saved_rates);
+        command("character Yuki"), frame();
+        sent.clear();
+        command("character Robin"), frame();
+        for (const auto &line : expected) CHECK(std::find(sent.begin(), sent.end(), line) != sent.end());
+        sent.clear();
+        for (const char *line : {"fps screen", "fps render off", "fps renderbg 0", "fps background off",
+                                 "fps background 30", "fps off"}) command(line);
+        CHECK(frame() == nullptr && sent == (std::vector<std::string>{
+            "fps screen", "fps render off", "fps renderbg off", "fps background off", "fps background 30", "fps off"}));
+        command("character Yuki"), frame();
+        CHECK(read(characters / L"Yuki.txt") == "format=5\naniso=4\nshow_fps=0\n");
+    }
     // Settings from the chat (issue 80): sent as their rows send them and kept for the character, the panel left shut. A
     // tab's word alone still opens the panel on it; anything else after a setting's word is no setting.
     sent.clear();
@@ -961,6 +1035,35 @@ int main() {
             }
             frame(), frame(), frame();
         };
+        // Exercise the actual combo, including a switch between two choices with the same update limit.
+        {
+            const auto file = characters / L"Robin.txt";
+            command("character Robin"), frame();
+            command("fps render 20"), frame();
+            const auto choose = [&](const char *label) {
+                press("/display.vsync", "##fps_background");
+                press("##Combo_", label);
+                return read(file);
+            };
+            renderer["fps_background"] = "15", renderer["render_background"] = "0";
+            command("display"), frame(), frame();
+            sent.clear();
+            CHECK(choose("Multibox").find("fps_background=15\nrender_fps=20\nrender_background=1\n") != std::string::npos);
+            CHECK(sent == (std::vector<std::string>{ "fps renderbg 1" }));
+            renderer["render_background"] = "1";
+            CHECK(choose("Multibox (Faster Response)").find("fps_background=30\nrender_fps=20\nrender_background=1\n") != std::string::npos);
+            renderer["fps_background"] = "30";
+            sent.clear();
+            CHECK(choose("30 FPS").find("fps_background=30\nrender_fps=20\nrender_background=0\n") != std::string::npos);
+            CHECK(sent == (std::vector<std::string>{ "fps renderbg off" }));
+            renderer["render_background"] = "0", renderer["default_render_background"] = "1";
+            command("display"), frame(), frame();
+            sent.clear();
+            press("/display.vsync", "##reset_fps_background");
+            CHECK(sent == (std::vector<std::string>{ "fps renderbg 1" }));
+            CHECK(read(file).find("background=") == std::string::npos && read(file).find("render_fps=20\n") != std::string::npos);
+            command("character Yuki"), frame();
+        }
         CHECK(command("diagnostics") == 1);
         frame(), frame();
         ImGui::GetPlatformIO().Platform_GetClipboardTextFn = [](ImGuiContext *) { return clip.c_str(); };
@@ -1243,6 +1346,9 @@ int main() {
 
     // Multiple value scenarios so state lines, failure notices, diagnostic view keys and notes are all exercised.
     const std::vector<Values> scenarios = {
+        { { "ready", "1" }, { "fps_limit", "60" }, { "fps_background", "15" }, { "render_background", "1" } },
+        { { "ready", "1" }, { "fps_limit", "60" }, { "fps_background", "30" }, { "render_background", "5" } },
+        { { "ready", "1" }, { "fps_limit", "1" }, { "fps_background", "0" }, { "render_background", "1" } },
         { { "ready", "1" }, { "texture_memory", "1" }, { "state_texture_memory", "on" }, { "state_texture_memory_mb", "320" } },
         { { "ready", "1" }, { "texture_memory", "1" }, { "state_texture_memory", "on" }, { "state_texture_memory_mb", "192" } },
         { { "ready", "1" }, { "texture_memory", "0" }, { "state_texture_memory", "on" }, { "state_texture_memory_mb", "320" } },

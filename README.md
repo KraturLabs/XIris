@@ -57,6 +57,8 @@ Open the settings panel with `/xiris` in Ashita or `//xiris` in Windower. Switch
 
 The panel also has picture adjustment, cel shading, foreground and background FPS limits, faster cutscenes and a frame time breakdown. The panel is searchable, lets you pin your favorite settings to a Home page, and can share your look with a code. Settings are saved for each character. See [Settings](docs/SETTINGS.md) for all of them.
 
+Running several characters? In **Display → Frame Rate → Background FPS**, choose **Multibox** to keep the game updating up to 15 times a second while drawing one frame a second. **Multibox (Faster Response)** raises that to 30 updates. Both pause XIris Graphics in the background and resume it when you switch back. See [frame rate settings](docs/FRAME-RATE.md) for details.
+
 ## Requirements
 
 - Windows 10 or 11 and a Direct3D 12-compatible graphics card, or Linux with Proton ([guide](docs/LINUX.md)). Windows 10 should work, but we have not tested it ourselves.

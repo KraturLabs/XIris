@@ -72,6 +72,8 @@ const std::unordered_map<std::string, Form> &commands() {
             { "preset", cmd("preset", word(1, { "low", "medium", "high", "ultra", "off" }, "off")) },
             { "world", [](const std::string &s) { const double v = number_or(s, 100); return "world " + (v == 0 ? "game" : v == 100 ? "screen" : tostring(v)); } },
             { "fps_limit", [](const std::string &s) { const double v = number_or(s, 1); return "fps " + (v == 0 ? "off" : v == 1 ? "screen" : tostring(v)); } },
+            { "render_fps", [](const std::string &s) { const double v = number_or(s, 0); return "fps render " + (v == 0 ? "off" : tostring(v)); } },
+            { "render_background", [](const std::string &s) { const double v = number_or(s, 0); return "fps renderbg " + (v == 0 ? "off" : tostring(v)); } },
             { "fps_background", [](const std::string &s) { const double v = number_or(s, 0); return "fps background " + (v == 0 ? "off" : tostring(v)); } },
             { "cutscene_speed", [](const std::string &s) { const double v = number_or(s, 1); return "cutscene " + (v <= 1 ? "off" : tostring(v)); } },
             { "dlss", cmd("dlss", word(0, DLSS, "off")) }, { "vr_dlss", cmd("dlss vr", word(0, DLSS, "quality")) },
@@ -224,6 +226,18 @@ std::string texture_memory_line(const C &c) {
     if (got == "on" && mb && mb < 320) return f(tr("Not enough available address space to expand texture memory at startup. Current allocation: %.0f MB."), mb);
     return mb ? f(tr("Current texture memory: %.0f MB."), mb) : "";
 }
+// Only the dropdown uses the index. The two settings keep their own values in chat, in xiris.ini and on disk.
+struct BackgroundRate { int updates, frames; const char *label; };
+constexpr BackgroundRate background_rates[] = {
+    { 0, 0, "Same as Max FPS" }, { 5, 0, "5 FPS" }, { 10, 0, "10 FPS" }, { 15, 0, "15 FPS" },
+    { 30, 0, "30 FPS" }, { 60, 0, "60 FPS" }, { 15, 1, "Multibox" }, { 30, 1, "Multibox (Faster Response)" }
+};
+std::vector<Item> background_items() {
+    std::vector<Item> items;
+    for (const auto &rate : background_rates) items.push_back({ double(items.size()), rate.label });
+    return items;
+}
+
 std::vector<Row> display(const C &c) {
     const bool memory_fixed = c.is("state_texture_memory", "small") || c.is("state_texture_memory", "unavailable");
     const bool upscaled = c.num("dlss") >= 2;
@@ -238,11 +252,12 @@ std::vector<Row> display(const C &c) {
         state(timing_off ? f(tr("XIris frame timing is unavailable: %s. FPS limits and Cutscene Speed are unavailable."), c.said("state_timing_why").c_str()) : ""),
         state(c.is("state_timing", "on") && c.has("state_smooth")
             ? f(tr("Frame-rate-independent timing: %s game routines adjusted."), c.str("state_smooth", "").c_str()) : ""),
-        choice("fps_background", "Background FPS", { { 0, "Same as Max FPS" }, { 5, "5 FPS" }, { 10, "10 FPS" }, { 15, "15 FPS" }, { 30, "30 FPS" }, { 60, "60 FPS" } },
-            "Limits the frame rate when the game window is not active.").indent(1).off(timing_off),
-        toggle("show_fps", "FPS Counter", "Displays a movable FPS counter. With Frame Generation or VR Spacewarp, a second "
-            "number shows the total displayed FPS, including generated or warped frames. Toggle it with /xiris fps "
-            "(//xiris fps in Windower)."),
+        choice("fps_background", "Background FPS", background_items(),
+            "Limits FPS in inactive windows. Multibox draws one frame per second and keeps the game updating up to 15 times a second, "
+            "or 30 with Faster Response. Both pause XIris Graphics in that window until you switch back.").none("Custom").indent(1).off(timing_off),
+        toggle("show_fps", "FPS Counter", "The movable counter shows updates per second (FPS) and, when limited, pictures per second "
+            "(Render). With Frame Generation or VR Spacewarp the second number is total displayed FPS. "
+            "Toggle with /xiris fps (//xiris fps in Windower)."),
         toggle("show_times", "Frame Time Breakdown", "Shows how long each frame takes, which graphics features use the most GPU "
             "time, and what limits your frame rate. Measurements are collected only while the breakdown is visible.").indent(1).off(!c.on("show_fps")),
         choice("panel_size", "Panel Scale", { { 50, "50%" }, { 60, "60%" }, { 70, "70%" }, { 80, "80%" }, { 90, "90%" },
@@ -945,7 +960,21 @@ std::vector<std::pair<std::string, std::string>> lighting_keys(int mode) {
     default: return { { "sun_maps", "0" }, { "sun", "1" }, { "traced", "1" } };
     }
 }
+// Defaults are reported only for values that differ. A reset can change just one half of the pair.
+int background_choice(const Values &v, bool start) {
+    const auto rate = [&](const std::string &key) { return num(v, start && v.count("default_" + key) ? "default_" + key : key); };
+    const double updates = rate("fps_background"), frames = rate("render_background");
+    for (int i = 0; i < int(std::size(background_rates)); ++i)
+        if (updates == background_rates[i].updates && frames == background_rates[i].frames) return i;
+    return -1;   // Custom
+}
+std::vector<std::pair<std::string, std::string>> background_keys(int choice) {
+    if (choice < 0 || choice >= int(std::size(background_rates))) return {};
+    const auto &rate = background_rates[choice];
+    return { { "fps_background", std::to_string(rate.updates) }, { "render_background", std::to_string(rate.frames) } };
+}
 bool changed(const Values &v, const std::string &key) {
+    if (key == "fps_background" && v.count("default_render_background")) return true;
     if (key == "panel_lang") return num(v, key) != 0;
     if (local(key)) return num(v, key) != number_or(local_start(key), 0);
     return find(v, "default_" + key) != nullptr;
@@ -1084,7 +1113,10 @@ std::vector<std::vector<Row>> all_rows(const Values &v) {
             for (size_t i = first; i < page.size(); ++i) page[i].group_id = id;
             // The section's reset: every setting in it, its own switch too.
             for (size_t i = first; i < page.size(); ++i)
-                if (const Row &r = page[i]; !r.check && (remembered(r.key) || r.key == "panel_lang")) page[first].resets.push_back(r.key);
+                if (const Row &r = page[i]; !r.check && (remembered(r.key) || r.key == "panel_lang")) {
+                    page[first].resets.push_back(r.key);
+                    if (r.key == "fps_background") page[first].resets.push_back("render_background");
+                }
         }
         out.push_back(std::move(page));
     }
@@ -1185,7 +1217,7 @@ std::string command(const std::string &key, const std::string &value) {
 // after it), what shapes the sun (its cut-outs, its characters, the tuning) before the sun, what path tracing needs before
 // path tracing, DLSS last.
 const std::vector<std::string> &order() {
-    static const std::vector<std::string> list = { "look", "preset", "world", "vsync", "hdr", "hdr_white", "hdr_peak", "hdr_sun", "hdr_sky", "fps_limit", "fps_background", "cutscene_speed",
+    static const std::vector<std::string> list = { "look", "preset", "world", "vsync", "hdr", "hdr_white", "hdr_peak", "hdr_sun", "hdr_sky", "fps_limit", "fps_background", "render_fps", "render_background", "cutscene_speed",
         "detail", "aniso", "sharpen", "picture_brightness", "picture_contrast", "picture_dark", "picture_color", "picture_warmth", "ambient", "ambient_level", "cel", "cel_outline", "cel_width", "cel_detail", "cel_fade", "cel_shade", "cel_tones",
         "rock_soft", "sun_size", "sun_soft", "sun_maps", "sun_tilt", "night",
         "bounce_strength", "bounce_sky", "bounce_back", "bounce_colour", "bounce_lamp_strength",
@@ -1207,7 +1239,7 @@ bool local(const std::string &key) { return key == "show_fps" || key == "show_ti
 // What a settings code carries: the look. Left out: this PC's own (`own`: its frame rate, upscaling and VR settings, and
 // HDR's switch and two brightness values, which describe the player's screen; the two HDR look dials are shared).
 bool shared(const std::string &key) {
-    static const std::vector<std::string> own = { "vsync", "hdr", "hdr_white", "hdr_peak", "fps_limit", "fps_background", "upscaler", "dlss",
+    static const std::vector<std::string> own = { "vsync", "hdr", "hdr_white", "hdr_peak", "fps_limit", "fps_background", "render_fps", "render_background", "upscaler", "dlss",
         "vr_dlss", "vr_edge", "vr_spacewarp", "vr_ahead", "framegen_by", "framegen" };
     return remembered(key) && !local(key) && std::find(own.begin(), own.end(), key) == own.end();
 }

@@ -14,6 +14,16 @@ Drag a Home section by its title to move it. Widen the panel for two columns. Ea
 layout are kept separately from shared looks in `xiris\settings\characters\<name>.txt.home`.
 The header shows the game frame rate and average time per frame before frame generation.
 
+Under **Display → Frame Rate**, **Max FPS** sets the overall limit. **Background FPS** applies when
+you switch away or minimize the game. Choose **Multibox** for up to 15 game updates and one frame
+per second, or **Multibox (Faster Response)** for up to 30 updates and one frame per second.
+Both pause **XIris Graphics** in the background and resume it when you switch back.
+
+Choosing a number or **Same as Max FPS** restores drawing on every background update. **Custom**
+appears when the background limits set in chat or `xiris.ini` don't match a menu choice.
+You can set a separate drawing limit for the active window in chat or `xiris.ini`. Changing
+**Background FPS** preserves that limit. See [frame rate settings](FRAME-RATE.md) for examples, exceptions and loading behavior.
+
 The pages are down the left side. The panel shows what can act now: a setting that needs another lighting, another card
 or a switch that is off is not there, and neither is a page with nothing to set. A feature's switch is on its heading:
 switch it on and its settings appear under it. Point at a setting and the strip at the bottom says what it does.
@@ -37,7 +47,12 @@ character, as a click in the panel is, and reaches only the game it is typed in:
 
 | Command | Setting |
 | --- | --- |
-| `/xiris off`, `/xiris on` (or `/xiris graphics off`, `on`) | XIris Graphics. Off shows the game's own picture: everything XIris adds waits, except V-Sync, Max FPS, Background FPS, Cutscene Speed and Ambient Light |
+| `/xiris fps` | Toggle the FPS counter |
+| `/xiris fps 60` | Max FPS. Accepts `20` to `1000`, `screen` or `off` |
+| `/xiris fps render 30` | Frames per second while active. Accepts `5` to `1000` or `off` |
+| `/xiris fps background 15` | Background game updates per second. Accepts `5` to `1000` or `off` |
+| `/xiris fps renderbg 1` | Background frames per second. Accepts `1` to `1000` or `off` |
+| `/xiris off`, `/xiris on` (or `/xiris graphics off`, `on`) | XIris Graphics. Off shows the game's own picture: everything XIris adds waits, except V-Sync, Max FPS, Background FPS, drawing limits, Cutscene Speed and Ambient Light |
 | `/xiris preset off`, `low`, `medium`, `high`, `ultra` | Quality Preset. `off` sets Lighting to Off (the game's own lighting); the preset picked before stays under it |
 | `/xiris pt off`, `/xiris pt on` | Lighting: `on` picks Path Tracing, `off` goes back to Ray Tracing. Where path tracing cannot run, the panel's top says what it needs |
 | `/xiris cel off`, `/xiris cel on` | Cel Shading |
@@ -149,7 +164,13 @@ XIris needs no settings file. For problem solving, a text file `xiris.ini` besid
 | `native.hdr_peak` | `0` (default: the screen's own), or 200 to 10000 | HDR's Peak Brightness in nits: the most XIris lighting's highlights reach. |
 | `native.hdr_sun` | `1` to `3` (default `1.5`) | HDR's Sunlight Brightness: sunlit and moonlit surfaces at this many times the game's light, shadows as they are (`1`: as the game draws it). With XIris lighting. |
 | `native.hdr_sky` | `1` to `3` (default `1.5`) | HDR's Sky Brightness: the open sky at this many times the game's (`1`: as the game draws it). With XIris lighting. |
-| `native.fps_limit` | `screen` (default), `off`, or 20 to 1000 | The frame limit from the first frame. |
+| `native.fps_limit` | `screen` (default), `off`, or 20 to 1000 | Max FPS from the first frame. This ceiling also applies in the background. |
+| `native.fps_background` | `off` (default) or 5 to 1000 | Additional update limit when inactive. See [loading exceptions](FRAME-RATE.md) when background rendering is limited. |
+| `native.render_fps` | `off` (default) or 5 to 1000 | Active frames per second. With `off`, every update draws a frame. |
+| `native.render_background` | `off` (default) or 1 to 1000 | Background frames per second. With `off`, every update draws a frame. |
+| `native.render_skip_ui` | 1 (default) or 0 | On skipped pictures, suppress draws and clears to a confirmed intermediate UI composition surface. Set to 0 to disable. |
+| `native.render_skip_scene` | 1 (default) or 0 | On skipped pictures, ask the game to omit 3D scene drawing once XIris has identified the world picture. Set to 0 to disable. |
+| `native.render_skip_models` | 1 (default) or 0 | On skipped pictures, omit the game's skeletal mesh drawing and vertex skinning. Set to 0 to disable. |
 | `native.nvidia_dir` | a folder | Where `nvngx_dlss.dll` (and `nvngx_dlssd.dll`, `nvngx_dlssg.dll`) is, when it is not beside `xiris-helper.exe`. |
 | `native.upscaler` | `auto` (default), `dlss`, `fsr` | Which upscaler runs the upscaling modes. AMD's files are always beside `xiris-helper.exe`. |
 | `native.framegen_by` | `auto` (default), `dlss`, `fsr` | Who makes frame generation's frames: NVIDIA's, or AMD's FSR (2x, on any card). |
