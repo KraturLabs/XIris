@@ -35,7 +35,8 @@ int command(const char *words);
 // character not seen before gets their saved settings here, with no add-on; a name an add-on gave for them goes first.
 void in_world(uint32_t id, const char *name);
 // The number of the zone they are in, the same way: its own settings go over theirs there. Below 0 (between zones) the
-// last one stands; 0, or a number no zone has (a Mog House), is a place with the normal settings.
+// last one stands; 0, or a number no zone has, is a place with the normal settings. MOG_HOUSE: any Mog House, either floor.
+constexpr int MOG_HOUSE = 10002;
 void in_zone(int number);
 // A character has logged in and what they saved has been sent to the renderer: from then the look in use is a
 // player's (before the first login it is XIris's start look).

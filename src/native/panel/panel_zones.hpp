@@ -2,6 +2,7 @@
 // Zone settings: a zone's own values for the look, over the character's normal settings while they are in it. A zone
 // keeps only what was changed for it; everything else there follows the normal settings. Plain logic, no ImGui and no
 // Windows (tests/panel-test.cpp); the panel (panel.cpp) keeps, sends and draws them.
+#include "panel.hpp"
 #include "panel_rows.hpp"
 #include <map>
 #include <string>
@@ -12,9 +13,14 @@ namespace xi12::panel {
 using ZoneSettings = std::unordered_map<std::string, std::string>;   // a setting's key, or "lighting" (its three switches in one), to its value
 using Zones = std::map<int, ZoneSettings>;                           // by the zone's number
 
+// Two entries are no one zone: Caves & Indoors, whose settings go under those of every indoor zone, and the Mog House
+// (MOG_HOUSE, panel.hpp), one for all of them.
+constexpr int CAVES = 10001;
+bool zone_indoors(int zone);           // the game itself lights it as indoors (its zone files), or it is a Mog House
+
 const char *zone_name(int zone);       // as the game names it, in Japanese in a Japanese panel; nullptr: no such zone
-std::string zone_title(int zone);      // "Valkurm Dunes (103)"
-std::vector<int> zones_by_name(const std::string &part);   // every zone whose name (English too) or number has `part`, by name
+std::string zone_title(int zone);      // "Valkurm Dunes (103)"; "Mog House"
+std::vector<int> zones_by_name(const std::string &part);   // every zone whose name (English too) or number has `part`, by name; the two above first
 
 // Whether a zone can have its own value: every setting of the picture and its speed, and the lighting mode. Not the
 // Quality Preset, the screen's (V-Sync, HDR), the headset's, nor the panel's own.

@@ -14,18 +14,31 @@ struct ZoneName { int zone; const char *en, *ja; };
 constexpr ZoneName NAMES[] = {
 #include "zone_names.inl"
 };
+// Every zone whose own files light it with a fixed light in place of the sun and moon (in one weather at least), but
+// Al'Taieu (33) and Reisenjima Sanctorium (293), which are open ground.
+constexpr int INDOORS[] = {
+    9, 10, 11, 12, 13, 14, 16, 17, 18, 19, 20, 21, 22, 23, 26, 27, 28, 32, 34, 35, 36, 37, 38, 62,
+    63, 64, 68, 69, 72, 73, 74, 75, 76, 77, 78, 86, 93, 129, 131, 133, 143, 144, 148, 150, 152, 153, 154, 155,
+    157, 158, 159, 160, 162, 163, 164, 166, 167, 168, 169, 170, 171, 172, 173, 174, 175, 176, 177, 178, 179, 180, 181, 182,
+    183, 184, 189, 192, 193, 194, 195, 196, 197, 200, 201, 202, 203, 204, 207, 208, 209, 211, 212, 213, 222, 242, 251, 255,
+    258, 259, 268, 269, 270, 271, 272, 273, 274, 275, 276, 277, 279, 281, 283, 284, 290, 298 };
 std::string lower(std::string s) {
     for (char &c : s) if (c >= 'A' && c <= 'Z') c = char(c - 'A' + 'a');
     return s;
 }
 }
 
+bool zone_indoors(int zone) { return zone == MOG_HOUSE || std::find(std::begin(INDOORS), std::end(INDOORS), zone) != std::end(INDOORS); }
+
 const char *zone_name(int zone) {
+    if (zone == CAVES) return tr("Caves & Indoors");
+    if (zone == MOG_HOUSE) return tr("Mog House");
     for (const ZoneName &n : NAMES) if (n.zone == zone) return active_lang() == Lang::Ja ? n.ja : n.en;
     return nullptr;
 }
 std::string zone_title(int zone) {
     const char *name = zone_name(zone);
+    if (zone == CAVES || zone == MOG_HOUSE) return name;
     return (name ? std::string(name) + " " : std::string()) + "(" + std::to_string(zone) + ")";
 }
 std::vector<int> zones_by_name(const std::string &part) {
@@ -35,6 +48,9 @@ std::vector<int> zones_by_name(const std::string &part) {
         if (lower(n.en).find(want) != std::string::npos || std::string(n.ja).find(part) != std::string::npos || std::to_string(n.zone) == part)
             list.push_back(n.zone);
     std::stable_sort(list.begin(), list.end(), [](int a, int b) { return std::string(zone_name(a)) < zone_name(b); });
+    int first = 0;
+    for (const auto &[z, en] : { std::pair{ CAVES, "Caves & Indoors" }, std::pair{ MOG_HOUSE, "Mog House" } })
+        if (lower(en).find(want) != std::string::npos || lower(zone_name(z)).find(want) != std::string::npos) list.insert(list.begin() + first++, z);
     return list;
 }
 
@@ -107,6 +123,7 @@ std::vector<Row> zone_rows(const std::vector<Row> &page, bool here) {
 std::string zones_text(const Zones &zones, int format) {
     std::string s = "format=" + std::to_string(format) + "\n";
     for (const auto &[zone, own] : zones) {
+        if (zone == CAVES && own.empty()) continue;   // (always on the list: nothing to keep)
         s += "[" + std::to_string(zone) + "]\n";
         if (const auto it = own.find("lighting"); it != own.end()) s += "lighting=" + it->second + "\n";
         for (const auto &k : order()) if (const auto it = own.find(k); it != own.end()) s += k + "=" + it->second + "\n";

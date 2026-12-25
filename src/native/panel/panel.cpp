@@ -61,9 +61,9 @@ Saved saved;
 // Zone settings. `values` is what the panel shows: the renderer's own values (`live`), or those another zone would have.
 Zones zones;
 Values live;
-int zone = -1;             // the zone the character is in (in_zone; -1: not known yet, 0: a place that is no zone, as a Mog House)
+int zone = -1;             // the zone the character is in (in_zone; -1: not known yet, 0: a place that is no zone)
 int looked = -1;           // the zone whose settings were last looked for
-int laid = -1;             // the zone whose settings are over the normal ones in the renderer (-1: none)
+int laid = -1;             // the zone whose settings (layers) are over the normal ones in the renderer (-1: none)
 Saved under;               // ... and the normal value of each setting they cover
 std::string preset_under;  // ... and the Quality Preset the normal settings make
 int editing = -1;          // the zone the panel changes (-1: the normal settings)
@@ -144,19 +144,40 @@ std::string normal(const std::string &key) {
     const auto it = live.find(key);
     return it == live.end() ? std::string() : it->second;
 }
+// What goes over the normal settings in a zone, in order: Caves & Indoors where it is indoors, then the zone's own.
+std::vector<int> layers(int z) { return z != CAVES && zone_indoors(z) ? std::vector<int>{ CAVES, z } : std::vector<int>{ z }; }
+bool among(int layer, int z) { const auto all = layers(z); return std::find(all.begin(), all.end(), layer) != all.end(); }
+ZoneSettings merged(int z) {   // ... in one
+    ZoneSettings all;
+    for (const int layer : layers(z))
+        if (const auto own = zones.find(layer); own != zones.end()) for (const auto &[k, x] : own->second) all[k] = x;
+    return all;
+}
+// The value a zone's own setting stands over, and goes back to: Caves & Indoors' where that has one, else the normal one.
+bool over_caves(const std::string &key, int z) {
+    const auto caves = zones.find(CAVES);
+    if (z == CAVES || !zone_indoors(z) || caves == zones.end()) return false;
+    const auto keys = covers(key);
+    return std::any_of(keys.begin(), keys.end(), [&](const std::string &k) { return caves->second.count(k) > 0; });
+}
+std::string base(const std::string &key, int z) {
+    if (z != CAVES && zone_indoors(z))
+        if (const auto caves = zones.find(CAVES); caves != zones.end()) if (const auto it = caves->second.find(key); it != caves->second.end()) return it->second;
+    return normal(key);
+}
 // Path tracing cannot run without upscaling: the renderer switches it on (look_apply_command), so it is on here too.
 void needs_upscaling(Values &v) {
     if (num(v, "traced") != 0 && v.count("dlss") && num(v, "dlss") == 0 && (!v.count("state_rt") || v.at("state_rt") != "maps")) v["dlss"] = "2";
 }
 // What the panel shows: the normal settings with this zone's over them (the renderer's own values), or those of the zone
-// being edited. A zone's own setting has its normal value as its default, so the reset marks lead back to that.
+// being edited. A zone's own setting has the value under it (base) as its default, so the reset marks lead back to that.
 void show_values() {
     Values v = live;
     if (const int z = editing >= 0 ? editing : laid; z >= 0) {
-        const auto own = zones.find(z);
+        const ZoneSettings all = merged(z);
         if (z != laid) {
             for (const auto &[k, x] : under) v[k] = x;
-            if (own != zones.end()) for (const auto &[k, x] : zone_lines(own->second)) v[k] = x;
+            for (const auto &[k, x] : zone_lines(all)) v[k] = x;
             needs_upscaling(v);
             v["dlss5_preset"] = text(dlss5_preset_of(v));
         }
@@ -164,17 +185,19 @@ void show_values() {
             for (auto it = v.begin(); it != v.end();) it = it->first.compare(0, 8, "default_") ? std::next(it) : v.erase(it);
         else {
             v["preset"] = preset_under;
-            std::string all;   // (for a report)
-            if (own != zones.end()) for (const auto &[k, x] : own->second) all += (all.empty() ? "" : ", ") + k + "=" + x;
-            v["zone_settings"] = all;
+            std::string list;   // (for a report)
+            for (const auto &[k, x] : all) list += (list.empty() ? "" : ", ") + k + "=" + x;
+            v["zone_settings"] = list;
             if (const auto d = v.find("default_dlss"), u = under.find("dlss"); d != v.end() && u != under.end() && same(d->second, u->second)) v.erase(d);   // (path tracing's own Quality)
         }
-        if (own != zones.end()) {
-            for (const auto &[k, x] : own->second) v["default_" + k] = normal(k);
+        for (const int layer : editing >= 0 ? std::vector<int>{ z } : layers(z)) {
+            const auto own = zones.find(layer);
+            if (own == zones.end()) continue;
+            for (const auto &[k, x] : own->second) v["default_" + k] = base(k, layer);
             const auto preset = covers("dlss5_preset");
             if (std::any_of(preset.begin(), preset.end(), [&](const std::string &k) { return own->second.count(k); })) {
                 Values n;
-                for (const std::string &k : preset) n[k] = normal(k);
+                for (const std::string &k : preset) n[k] = base(k, layer);
                 v["default_dlss5_preset"] = text(dlss5_preset_of(n));
             }
         }
@@ -362,24 +385,24 @@ void lift() {   // the zone's settings taken off
 }
 void lay() {   // this zone's over the normal ones, in place of the last zone's
     looked = zone;
-    const auto own = zones.find(zone);
-    if (own == zones.end() || own->second.empty()) { lift(); return; }
+    const ZoneSettings own = merged(zone);
+    if (own.empty()) { lift(); return; }
     read_live();
     if (laid < 0) preset_under = live["preset"];
     const Values usual = normal_values();
     Values to = usual;
-    for (const auto &[k, v] : zone_lines(own->second)) to[k] = v;
+    for (const auto &[k, v] : zone_lines(own)) to[k] = v;
     needs_upscaling(to);
     move_to(to);
     laid = zone, under.clear();
     for (const auto &k : order())
-        if (const auto a = usual.find(k), b = std::as_const(to).find(k); a != usual.end() && (own->second.count(k) || !same(a->second, b->second))) under[k] = a->second;
+        if (const auto a = usual.find(k), b = std::as_const(to).find(k); a != usual.end() && (own.count(k) || !same(a->second, b->second))) under[k] = a->second;
     read_values();
 }
 // The renderer is about to go back to its start values: nothing of the zone's is in it then (looked for again).
 void unlaid() { under.clear(), laid = looked = -1; }
-// The zone whose value a change to this setting is (-1: the normal settings): the one being edited; else the one here,
-// where it has a value of its own for it.
+// Whose value a change to this setting is (-1: the normal settings'): the zone's being edited; else the one here's, or
+// Caves & Indoors', whichever has a value of its own for it, the zone first.
 bool has_own(const ZoneSettings &own, const std::string &key) {
     const auto keys = covers(key);
     return std::any_of(keys.begin(), keys.end(), [&](const std::string &k) { return own.count(k) > 0; });
@@ -387,27 +410,28 @@ bool has_own(const ZoneSettings &own, const std::string &key) {
 int owner(const std::string &key) {
     if (!zoned(key)) return -1;
     if (editing >= 0) return editing;
-    const auto own = zones.find(laid);
-    return own != zones.end() && has_own(own->second, key) ? laid : -1;
+    int by = -1;
+    if (laid >= 0) for (const int layer : layers(laid)) if (const auto own = zones.find(layer); own != zones.end() && has_own(own->second, key)) by = layer;
+    return by;
 }
 bool owned(const std::string &key) {   // it has a value of its own, in the zone the panel shows
     const auto own = zones.find(owner(key));
     return own != zones.end() && has_own(own->second, key);
 }
 using Lines = std::vector<std::pair<std::string, std::string>>;
-// `keep` false: a slider still being dragged. One put back to its normal value is no longer the zone's own. On the normal
+// `keep` false: a slider still being dragged. One put back to the value under it (base) is no longer the zone's own. On the normal
 // pages only once the panel shuts: until then the next change is still the zone's, not one to the normal settings.
 void set_zone(int z, const Lines &lines, bool keep) {
     ZoneSettings &own = zones[z];
-    const bool here_now = z == zone && z == looked;
+    const bool here_now = zone >= 0 && zone == looked && among(z, zone);
     for (const auto &[k, v] : lines) {
         own[k] = v;
-        if (here_now && !keep) {
+        if (here_now && !keep && (z == zone || !zones.count(zone) || !zones[zone].count(k))) {   // (seen, unless the zone here has its own over it)
             if (laid < 0) laid = zone, preset_under = live["preset"];
             if (const auto it = live.find(k); it != live.end()) under.emplace(k, it->second);
             put(k, v);
         }
-        if (!keep || !same(v, normal(k))) continue;
+        if (!keep || !same(v, base(k, z))) continue;
         if (editing >= 0) own.erase(k);
         else if (open) levelled.emplace(z, k);
     }
@@ -421,7 +445,7 @@ void forget_in_zone(int z, const std::vector<std::string> &keys) {   // those fo
     bool any = false;
     for (const std::string &key : keys) for (const std::string &k : covers(key)) any |= own->second.erase(k) > 0;
     if (!any) return;
-    if (z == laid) lay();
+    if (laid >= 0 && among(z, laid)) lay();
     show_values();
     write_zones();
 }
@@ -429,7 +453,7 @@ void forget_levelled() {
     const auto all = std::move(levelled);
     levelled.clear();
     for (const auto &[z, k] : all)
-        if (const auto own = zones.find(z); own != zones.end() && own->second.count(k) && same(own->second[k], normal(k))) forget_in_zone(z, { k });
+        if (const auto own = zones.find(z); own != zones.end() && own->second.count(k) && same(own->second[k], base(k, z))) forget_in_zone(z, { k });
 }
 void change_zones() {   // a zone added, removed or copied over
     if (zone >= 0 && looked == zone) lay();
@@ -440,8 +464,10 @@ void tell(const std::string &title, const std::string &text);
 std::string say(const char *fmt, ...);
 bool pinned();
 std::string editing_says() {
-    return editing == zone ? tr("Only the settings you change here are used in this zone. Everything else follows your normal settings.")
-                           : tr("You are not in this zone, so you will not see changes until you go there.");
+    if (editing == CAVES) return tr("These are used in every cave and indoor zone, Mog Houses included, unless the zone has its own. Everything else follows your normal settings.");
+    if (editing != zone) return tr("You are not there now, so you will not see changes until you are.");
+    if (zone_indoors(zone)) return tr("Only the settings you change here are used here. Everything else follows Caves & Indoors, then your normal settings.");
+    return tr("Only the settings you change here are used in this zone. Everything else follows your normal settings.");
 }
 void edit_zone(int z) {   // (-1: the normal settings again)
     forget_levelled();
@@ -457,9 +483,10 @@ struct Normally {
     static inline int depth = 0;
     bool on;
     explicit Normally(const std::string &key) {
-        const auto own = zones.find(laid);
-        on = !depth && own != zones.end() && (key == "preset" ||
-            ((own->second.count("lighting") || own->second.count("dlss")) && (key == "lighting" || key == "sun" || key == "sun_maps" || key == "traced" || key == "dlss")));
+        if (depth || laid < 0) { on = false; return; }
+        const ZoneSettings own = merged(laid);
+        on = (key == "preset" ||
+            ((own.count("lighting") || own.count("dlss")) && (key == "lighting" || key == "sun" || key == "sun_maps" || key == "traced" || key == "dlss")));
         if (on) ++depth, lift();
     }
     ~Normally() { if (on) --depth, lay(); }
@@ -1075,7 +1102,11 @@ std::string say(const char *fmt, ...) {
     return s;
 }
 std::string named(int z) { const char *name = zone_name(z); return name ? name : zone_title(z); }
-std::string zone_note(const Row &r) { return say(tr("Set for %s. Your normal setting: %s"), named(owner(r.key)).c_str(), start_shown(r).c_str()); }
+std::string zone_note(const Row &r) {
+    const int z = owner(r.key);
+    return say(over_caves(r.key, z) ? tr("Set for %s. The Caves & Indoors setting: %s") : tr("Set for %s. Your normal setting: %s"), named(z).c_str(), start_shown(r).c_str());
+}
+bool here_in(int z) { return zone >= 0 && among(z, zone); }
 // What the renderer says the game itself lacks, in the panel's language: whole, or around the program's name.
 std::string notice_said(const std::string &s) {
     const std::string fmt = "The game is limited to 2 GB of address space: %s is not Large Address Aware. This can cause zones to fail to load. See the XIris README for instructions to enable 4 GB support.";
@@ -1142,7 +1173,7 @@ const Shown &pages_now() {   // (once a frame, before any row is drawn: a row dr
             for (const Item &it : r.items) s.list = (std::max)(s.list, width(it.label));
             if (r.kind == Kind::Slider) r.number_width = (std::max)(width(shown(r, text(r.lo / r.scale))), width(shown(r, text(r.hi / r.scale))));
         }
-        if (editing >= 0) rows = zone_rows(rows, editing == zone);
+        if (editing >= 0) rows = zone_rows(rows, here_in(editing));
         for (Row &r : rows) {
             r.zone = !r.key.empty() && owned(r.key);
             if (editing < 0)   // (a reset of several is the normal settings')
@@ -1653,16 +1684,22 @@ void zone_slot(float from, float to, float y) {
     const float pad = style.FramePadding.x, high = ImGui::GetFrameHeight();
     if (editing < 0 && laid < 0) return;
     const float done = editing < 0 ? 0 : reset_width(tr("Done"));
-    const std::string says = editing < 0 ? say(tr("Zone settings: %s"), named(laid).c_str()) : say(tr("Editing: %s"), zone_title(editing).c_str());
+    std::string whose;
+    int top = laid;   // (the click opens the zone's own, else Caves & Indoors')
+    if (editing < 0) for (const int layer : layers(laid)) if (const auto own = zones.find(layer); own != zones.end() && !own->second.empty()) whose += (whose.empty() ? "" : " + ") + named(layer), top = layer;
+    const std::string says = editing < 0 ? say(tr("Zone settings: %s"), whose.c_str()) : say(tr("Editing: %s"), zone_title(editing).c_str());
     const float wide = (std::min)(ImGui::CalcTextSize(says.c_str()).x + 2 * pad, to - from - done);
     if (wide <= 2 * pad) return;
+    from += std::floor((to - from - wide - done) / 2);   // (centred in it)
     if (editing >= 0) ImGui::GetWindowDrawList()->AddRectFilled(ImVec2(from, y), ImVec2(from + wide + done, y + high), ImGui::GetColorU32(ImGuiCol_Header), style.FrameRounding);
     ImGui::SetCursorScreenPos(ImVec2(from, y));
     const bool go = ImGui::InvisibleButton("##xiris_zone", ImVec2(wide, high));
-    text_cut(says, from + pad, from + wide - pad + 1, y, editing >= 0 || ImGui::IsItemHovered() ? ImGuiCol_Text : ImGuiCol_SliderGrab);
+    if (editing < 0 && ImGui::IsItemHovered()) ImGui::GetWindowDrawList()->AddRectFilled(ImVec2(from, y), ImVec2(from + wide, y + high), ImGui::GetColorU32(ImGuiCol_FrameBgHovered), style.FrameRounding);
+    text_cut(says, from + pad, from + wide - pad + 1, y, editing >= 0 ? ImGuiCol_Text : ImGuiCol_SliderGrab);
     if (editing < 0) {
-        tell_item(says.c_str(), tr("This zone has settings of its own, their names in color. Changing one changes it for this zone only. Click to see and change them all."));
-        if (go) edit_zone(laid);
+        const auto caves = zones.find(CAVES);
+        tell_item(says.c_str(), zone_indoors(laid) && caves != zones.end() && !caves->second.empty() ? tr("Settings kept for this place are in use, their names in color. Changing one changes it where it was set: for this zone, or for every cave and indoor zone. Point at one to see which. Click to see and change them all.") : tr("This zone has settings of its own, their names in color. Changing one changes it for this zone only. Click to see and change them all."));
+        if (go) edit_zone(top);
         return;
     }
     tell_item(says.c_str(), editing_says().c_str());
@@ -1682,6 +1719,7 @@ void top_line() {
     ImVec2 at = ImGui::GetCursorScreenPos();
     const float right = at.x + ImGui::GetContentRegionAvail().x;
     ImGui::PushFont(nullptr, style.FontSizeBase * 1.15f);
+    ImGui::SetCursorScreenPos(ImVec2(at.x, at.y + std::floor((high - ImGui::GetTextLineHeight()) / 2)));   // (everything on this line has one middle)
     ImGui::TextUnformatted("XIris");
     ImGui::PopFont();
     ImGui::SameLine();
@@ -1690,6 +1728,7 @@ void top_line() {
     draw_switch(num(values, "look") != 0, ImGui::IsItemHovered());
     tell_item(look.label.c_str(), look.help.c_str());
     ImGui::SameLine();
+    ImGui::SetCursorScreenPos(ImVec2(ImGui::GetCursorScreenPos().x, at.y + style.FramePadding.y));
     ImGui::TextDisabled("%s    %s", this_version().c_str(), header_rate);
     // (the room of a longer rate, so what follows stands still)
     const float left = (std::max)(ImGui::GetItemRectMax().x, ImGui::GetItemRectMin().x + ImGui::CalcTextSize((this_version() + "    000 FPS    000.0 ms").c_str()).x) + style.ItemSpacing.x;
@@ -1745,7 +1784,7 @@ void top_line() {
     list(preset, whole ? num(values, "preset") : std::atof((laid >= 0 ? preset_under : live["preset"]).c_str()));
     ImGui::EndDisabled();
     tell_item(preset.label.c_str(), whole ? preset.help.c_str() : tr("The Quality Preset is the same in every zone."));
-    if (whole || editing == zone) for (const Row &r : top) if (r.kind == Kind::State) dim_line(r.label);
+    if (whole || here_in(editing)) for (const Row &r : top) if (r.kind == Kind::State) dim_line(r.label);
 }
 
 // The pages down the left side, under the search. A page nothing on it can act now is left out (the one shown stays).
@@ -1896,7 +1935,7 @@ void cards(const Shown &s, bool on_home) {
 }
 
 // The Zones page: the zone here to add, and each zone with settings of its own: what it changes, and what to do with it.
-std::string zone_says(const Shown &s, const ZoneSettings &own) {
+std::string zone_says(const Shown &s, int z, const ZoneSettings &own) {
     std::vector<const Row *> rows_of;
     const std::vector<Row> top = rows("top", values);
     for (const Row &r : top) if (r.key == "lighting") rows_of.push_back(&r);
@@ -1909,13 +1948,13 @@ std::string zone_says(const Shown &s, const ZoneSettings &own) {
         if (r->key == "dlss5_preset" || !has_own(own, r->key)) continue;   // (its settings are listed)
         if (r->key == "fps_background") {
             Values v;
-            for (const std::string &k : covers(r->key)) v[k] = own.count(k) ? own.at(k) : normal(k), rest.erase(k);
+            for (const std::string &k : covers(r->key)) v[k] = own.count(k) ? own.at(k) : base(k, z), rest.erase(k);
             const int choice = background_choice(v);
             add(r->label + " " + (choice < 0 ? r->none : shown(*r, text(choice))));
         } else add(r->label + " " + shown(*r, own.at(r->key))), rest.erase(r->key);
     }
     for (const auto &k : order()) if (const auto it = rest.find(k); it != rest.end()) add(k + " " + it->second);   // (one with no row: from the chat)
-    if (own.empty()) return tr("No changes yet: this zone follows your normal settings.");
+    if (own.empty()) return z == CAVES ? tr("Used in every cave and indoor zone, Mog Houses included. A zone's own settings go over these. No changes yet.") : tr("No changes yet.");
     return say(count == 1 ? tr("%d setting") : tr("%d settings"), count) + ": " + list;
 }
 void zones_page(const Shown &s) {
@@ -1929,8 +1968,9 @@ void zones_page(const Shown &s) {
     else if (!zones.count(zone) && ImGui::Button(say("+  %s##xiris_zone_add", say(tr("Add %s"), zone_title(zone).c_str()).c_str()).c_str())) { zones[zone]; change_zones(); return; }
     ImGui::Spacing();
     std::vector<int> list;
-    for (const auto &z : zones) list.push_back(z.first);
+    for (const auto &z : zones) if (z.first != CAVES) list.push_back(z.first);
     std::sort(list.begin(), list.end(), [](int a, int b) { return (a == zone) != (b == zone) ? a == zone : named(a) < named(b); });
+    list.insert(list.begin(), CAVES);   // (always there)
     static int copy_to = -1;         // the zone picked in Copy To, waiting for a yes
     static char find[64] = "";
     std::function<void()> act;       // (done after the list is drawn: it may change it)
@@ -1938,37 +1978,42 @@ void zones_page(const Shown &s) {
     ImGui::PushStyleVar(ImGuiStyleVar_ChildRounding, 12 * scale_now);
     ImGui::PushStyleVar(ImGuiStyleVar_WindowPadding, ImVec2(12 * scale_now, 6 * scale_now));
     for (const int z : list) {
-        const ZoneSettings &own = zones[z];
+        const auto found = zones.find(z);
+        const ZoneSettings own = found == zones.end() ? ZoneSettings() : found->second;
         ImGui::PushID(z);
         ImGui::BeginChild("##zone", ImVec2(0, 0), ImGuiChildFlags_Borders | ImGuiChildFlags_AutoResizeY | ImGuiChildFlags_AlwaysAutoResize,
                           ImGuiWindowFlags_NoScrollbar | ImGuiWindowFlags_NoScrollWithMouse);
-        const std::string edit = tr("Edit"), copy = tr("Copy to…"), remove = tr("Remove");
+        const std::string edit = tr("Edit"), copy = tr("Copy to…"), remove = z == CAVES ? tr("Clear") : tr("Remove");
         const ImVec2 at = ImGui::GetCursorScreenPos();
         const float right = at.x + ImGui::GetContentRegionAvail().x, high = ImGui::GetFrameHeight();
         const float buttons = reset_width(edit.c_str()) + reset_width(copy.c_str()) + reset_width(remove.c_str()) + 2 * style.ItemSpacing.x;
         const float name_to = right - buttons - style.ItemSpacing.x;
-        if (ImGui::InvisibleButton("##name", ImVec2((std::max)(1.f, name_to - at.x), high))) act = [z] { edit_zone(z); };
-        text_cut(zone_title(z), at.x, name_to, at.y, ImGui::IsItemHovered() ? ImGuiCol_SliderGrab : ImGuiCol_PlotLines);
-        if (const float here = at.x + ImGui::CalcTextSize(zone_title(z).c_str()).x + 2 * style.ItemSpacing.x; z == zone && here < name_to)
+        const float name_end = (std::min)(name_to, at.x + ImGui::CalcTextSize(zone_title(z).c_str()).x + 1), round = 5 * scale_now;
+        if (ImGui::InvisibleButton("##name", ImVec2((std::max)(1.f, name_end + round - at.x), high))) act = [z] { edit_zone(z); };
+        if (ImGui::IsItemHovered()) ImGui::GetWindowDrawList()->AddRectFilled(ImVec2(at.x - round, at.y), ImVec2(name_end + round, at.y + high), ImGui::GetColorU32(ImGuiCol_FrameBgHovered), style.FrameRounding);
+        text_cut(zone_title(z), at.x, name_end, at.y, ImGuiCol_PlotLines);
+        if (const float here = name_end + 2 * style.ItemSpacing.x; here_in(z) && here < name_to)
             text_cut(tr("You are here"), here, name_to, at.y, ImGuiCol_TextDisabled);
-        tell_item(zone_title(z).c_str(), tr("Opens this zone's settings."));
+        tell_item(zone_title(z).c_str(), tr("Opens these settings on the usual pages."));
         ImGui::SetCursorScreenPos(ImVec2(right - buttons, at.y));
         if (ImGui::Button(edit.c_str())) act = [z] { edit_zone(z); };
-        tell_item(edit.c_str(), tr("Opens this zone's settings."));
+        tell_item(edit.c_str(), tr("Opens these settings on the usual pages."));
         ImGui::SameLine();
         ImGui::BeginDisabled(own.empty());
         if (ImGui::Button(copy.c_str())) copy_to = -1, find[0] = 0, ImGui::OpenPopup("##copy");
         ImGui::EndDisabled();
         tell_item(copy.c_str(), tr("Gives another zone the same settings."));
         ImGui::SameLine();
+        ImGui::BeginDisabled(z == CAVES && own.empty());
         if (ImGui::Button(remove.c_str())) {
             if (own.empty()) act = [z] { zones.erase(z); change_zones(); };
             else ImGui::OpenPopup("##remove");
         }
-        tell_item(remove.c_str(), tr("Takes the zone off the list. It follows your normal settings again."));
-        dim_line(zone_says(s, own));
+        ImGui::EndDisabled();
+        tell_item(remove.c_str(), z == CAVES ? tr("Takes all of these settings off. Caves and indoor zones follow your normal settings again.") : tr("Takes the zone off the list. Its settings are no longer used there."));
+        dim_line(zone_says(s, z, own));
         if (ImGui::BeginPopup("##remove")) {
-            ask(tr("Remove %s and its settings?"), zone_title(z).c_str());
+            ask(z == CAVES ? tr("Clear the settings of %s?") : tr("Remove %s and its settings?"), zone_title(z).c_str());
             if (ImGui::Button(remove.c_str())) act = [z] { zones.erase(z); change_zones(); }, ImGui::CloseCurrentPopup();
             ImGui::SameLine();
             if (ImGui::Button(tr("Cancel"))) ImGui::CloseCurrentPopup();
@@ -1986,7 +2031,7 @@ void zones_page(const Shown &s) {
                 ImGui::SetNextItemWidth(ImGui::GetFontSize() * 24);
                 ImGui::InputTextWithHint("##find", tr("Search zones"), find, sizeof find, follow_game_keyboard() ? 0 : ImGuiInputTextFlags_ReadOnly);
                 if (ImGui::BeginChild("##zones", ImVec2(ImGui::GetFontSize() * 24, high * 10))) {
-                    std::vector<int> to = zones_by_name(find);
+                    std::vector<int> to = zones_by_name(find);   // (Caves & Indoors and the Mog House first)
                     if (const auto it = std::find(to.begin(), to.end(), zone); it != to.end()) std::rotate(to.begin(), it, it + 1);   // (the zone here first)
                     for (const int t : to) {
                         if (t == z) continue;
@@ -2289,7 +2334,7 @@ ImDrawData *frame(unsigned width, unsigned height, bool draw) {
     apply_saved(now);
     if (applied && !character.empty() && zone >= 0 && zone != looked) {
         lay();
-        if (laid >= 0) xi12::log("native: panel: zone %d has %u settings of its own", zone, unsigned(zones[zone].size()));
+        if (laid >= 0) xi12::log("native: panel: zone %d has %u settings of its own", zone, unsigned(merged(zone).size()));
     }
     if (!open && !levelled.empty()) forget_levelled();
     if (!open && editing >= 0) editing = -1, show_values();

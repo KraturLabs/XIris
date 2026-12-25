@@ -1142,7 +1142,7 @@ int main() {
         // Zone settings: a zone's own values over the normal ones while the character is in it, sent as differences alone,
         // and the normal ones back on leaving; each change goes to the one it belongs to.
         CHECK(std::string(zone_name(103)) == "Valkurm Dunes" && std::string(zone_name(256)) == "Western Adoulin" && !zone_name(0) && !zone_name(9999));
-        CHECK(zones_by_name("adoulin").size() == 2 && zones_by_name("103") == std::vector<int>{ 103 } && zones_by_name("").size() > 280);
+        CHECK(zones_by_name("adoulin").size() == 2 && zones_by_name("")[0] == CAVES && zones_by_name("mog h") == std::vector<int>{ MOG_HOUSE } && zone_title(MOG_HOUSE) == "Mog House" && zones_by_name("103") == std::vector<int>{ 103 } && zones_by_name("").size() > 280);
         for (const char *k : { "lighting", "night", "min_light", "air_fog", "lamp_strength", "water", "picture_warmth", "cel", "draw_distance", "traced_bounces",
                                "dlss", "upscaler", "framegen", "framegen_by", "fps_limit", "fps_background", "world", "sharpen", "detail", "dlss5", "dlss5_preset", "cutscene_speed" }) CHECK(zoned(k));
         for (const char *k : { "preset", "look", "vsync", "hdr", "hdr_sun", "hdr_white", "vr_edge", "vr_dlss", "panel_size", "show_fps", "update_check", "headset_level", "texture_memory", "sun", "traced", "nothing", "" }) CHECK(!zoned(k));
@@ -1254,6 +1254,51 @@ int main() {
             CHECK(is("sun", "0") && !std::filesystem::exists(characters / L"Yves.txt.zones"));
             go(102), go(103);
             CHECK(sent.empty());
+            // Caves & Indoors goes over the normal settings in every indoor zone and Mog House, a zone's own over both.
+            CHECK(zone_indoors(173) && zone_indoors(195) && zone_indoors(MOG_HOUSE) && !zone_indoors(33) && !zone_indoors(103) && !zone_indoors(256) && !zone_indoors(0) && !zone_indoors(CAVES));
+            write(characters / L"Quin.txt", "format=5\nsun=1\n");
+            write(characters / L"Quin.txt.zones", "format=5\n[173]\nnight=0.8\n[10001]\nlighting=3\nnight=0.5\ncel=1\n[10002]\ncel=0\n");
+            const auto quin = characters / L"Quin.txt.zones";
+            const auto of = [&](int z) { std::string head; for (const auto &[n, lines] : zones_parts(read(quin), head)) if (n == z) return lines; return std::string("none"); };
+            in_zone(102), command("character Quin"), frame();
+            CHECK(is("night", "0.300") && is("traced", "0") && is("cel", "0"));
+            go(174);   // (a cave with nothing of its own)
+            CHECK(is("night", "0.500") && is("traced", "1") && is("cel", "1") && is("dlss", "2"));
+            go(173);   // (its own over the caves')
+            CHECK(is("night", "0.800") && is("traced", "1") && is("cel", "1") && sent == std::vector<std::string>{ command("night", "0.8") });
+            go(MOG_HOUSE);
+            CHECK(is("night", "0.500") && is("cel", "0") && is("traced", "1"));
+            go(33);
+            CHECK(is("night", "0.300") && is("traced", "0") && is("cel", "0") && is("dlss", "0"));
+            // In the cave zone a change goes to the one that has it, and a reset back to the value under it.
+            go(173), command("light"), frame(), frame(), frame();
+            press("/light.night", "##reset_night");
+            CHECK(is("night", "0.500") && of(173).find("night") == std::string::npos && of(CAVES).find("night=0.5") != std::string::npos);
+            press("/light.night", "##reset_night");
+            CHECK(is("night", "0.300") && of(CAVES).find("night") == std::string::npos);
+            command("cel off"), frame();   // (Caves & Indoors', as nothing else has it here)
+            CHECK(is("cel", "0") && of(CAVES).find("cel=0") != std::string::npos && !has(characters / L"Quin.txt", "cel=0"));
+            // Changed on its card, from a cave: seen at once, but not where the zone here has its own over it.
+            command("zones"), frame(), frame(), frame(), child(CAVES, "Edit");
+            press("/light.ambient", "Ambient Light");
+            CHECK(is("ambient", "1") && of(CAVES).find("ambient=1") != std::string::npos);
+            press("##xiris_panel", "Done##xiris_zone"), child(173, "Edit");
+            press("/light.ambient", "Ambient Light");
+            CHECK(is("ambient", "0") && of(173).find("ambient=0") != std::string::npos);   // (the normal value, but not the caves')
+            press("/light.ambient", "Ambient Light");
+            CHECK(is("ambient", "1") && of(173).find("ambient") == std::string::npos);
+            press("/light.ambient", "Ambient Light");
+            press("##xiris_panel", "Done##xiris_zone"), child(CAVES, "Edit");
+            press("/light.ambient", "Ambient Light");
+            press("/light.ambient", "Ambient Light");
+            CHECK(is("ambient", "0"));
+            press("##xiris_panel", "Done##xiris_zone");
+            child(CAVES, "Clear"), press("##Popup_", "Clear");
+            CHECK(of(CAVES) == "none" && is("traced", "0") && of(173).find("ambient=0") != std::string::npos);
+            go(MOG_HOUSE), child(MOG_HOUSE, "Remove"), press("##Popup_", "Remove");
+            press("##xiris_page", "+  Add Mog House##xiris_zone_add");
+            CHECK(of(MOG_HOUSE).empty());
+            command("hide"), frame();
             // Upscaling, frame generation, Background FPS (two settings) and DLSS 5's preset (several): the zone's, and back.
             for (const auto &[k, x] : std::map<std::string, std::string>{ { "framegen", "0" }, { "fps_background", "0" }, { "render_background", "0" },
                     { "dlss5_mix", "0" }, { "dlss5_tone", "1" }, { "dlss5_detail", "1" }, { "dlss5_keep", "0" } }) start_values[k] = x;
