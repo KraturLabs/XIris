@@ -1285,7 +1285,9 @@ int main() {
             press("##xiris_panel", "Done##xiris_zone"), child(173, "Edit");
             press("/light.ambient", "Ambient Light");
             CHECK(is("ambient", "0") && of(173).find("ambient=0") != std::string::npos);   // (the normal value, but not the caves')
-            press("/light.ambient", "Ambient Light");
+            press("##xiris_panel", "Done##xiris_zone"), command("light"), frame(), frame(), frame();
+            press("/light.ambient", "##reset_ambient");   // (a card's own switch, from the normal page)
+            command("zones"), frame(), frame(), frame(), child(173, "Edit");
             CHECK(is("ambient", "1") && of(173).find("ambient") == std::string::npos);
             press("/light.ambient", "Ambient Light");
             press("##xiris_panel", "Done##xiris_zone"), child(CAVES, "Edit");

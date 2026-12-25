@@ -464,7 +464,7 @@ void tell(const std::string &title, const std::string &text);
 std::string say(const char *fmt, ...);
 bool pinned();
 std::string editing_says() {
-    if (editing == CAVES) return tr("These are used in every cave and indoor zone, Mog Houses included, unless the zone has its own. Everything else follows your normal settings.");
+    if (editing == CAVES) return tr("These are used in every cave and indoor zone unless the zone has its own. Everything else follows your normal settings.");
     if (editing != zone) return tr("You are not there now, so you will not see changes until you are.");
     if (zone_indoors(zone)) return tr("Only the settings you change here are used here. Everything else follows Caves & Indoors, then your normal settings.");
     return tr("Only the settings you change here are used in this zone. Everything else follows your normal settings.");
@@ -1372,6 +1372,11 @@ void row(const Row &r, const std::vector<Row> &page_rows, int where = -1, bool a
         }
         pin(r, end, at.y, true, ImGui::IsWindowHovered(ImGuiHoveredFlags_AllowWhenBlockedByActiveItem));
         if (!changes.empty() && reset_button(tr("Reset Group"), "group_" + r.label, to, at.y, changes)) reset(r.resets);
+        if (r.head && r.zone && r.reset && !r.off && editing < 0) {   // (Reset Group leaves what a zone has: its own way back)
+            ImGui::SetCursorScreenPos(ImVec2(at.x + wide - mark, at.y));
+            if (reset_mark(r.key)) to_default(r.key);
+            tell_item(r.label.c_str(), (r.help + "\n" + zone_note(r)).c_str());
+        }
         if (alone && r.note.empty()) { go_to(ImVec2(at.x, at.y + high)); return; }   // (no space under it: centred in its card)
         go_to(next);
         rule();
@@ -1954,7 +1959,7 @@ std::string zone_says(const Shown &s, int z, const ZoneSettings &own) {
         } else add(r->label + " " + shown(*r, own.at(r->key))), rest.erase(r->key);
     }
     for (const auto &k : order()) if (const auto it = rest.find(k); it != rest.end()) add(k + " " + it->second);   // (one with no row: from the chat)
-    if (own.empty()) return z == CAVES ? tr("Used in every cave and indoor zone, Mog Houses included. A zone's own settings go over these. No changes yet.") : tr("No changes yet.");
+    if (own.empty()) return tr("No changes yet.");
     return say(count == 1 ? tr("%d setting") : tr("%d settings"), count) + ": " + list;
 }
 void zones_page(const Shown &s) {
@@ -1973,6 +1978,13 @@ void zones_page(const Shown &s) {
     list.insert(list.begin(), CAVES);   // (always there)
     static int copy_to = -1;         // the zone picked in Copy To, waiting for a yes
     static char find[64] = "";
+    // (two columns of cards where there is room, as on the other pages: cards)
+    const ImVec2 start = ImGui::GetCursorScreenPos();
+    const float gap = 12 * scale_now, room = ImGui::GetContentRegionAvail().x;
+    const bool two = room >= ImGui::GetFontSize() * 42;
+    const float width = two ? (room - gap) / 2 : room;
+    float bottom[2]{ start.y, start.y };
+    int count = 0;
     std::function<void()> act;       // (done after the list is drawn: it may change it)
     ImGui::PushStyleColor(ImGuiCol_ChildBg, IM_COL32(21,25,48,255));
     ImGui::PushStyleVar(ImGuiStyleVar_ChildRounding, 12 * scale_now);
@@ -1981,7 +1993,9 @@ void zones_page(const Shown &s) {
         const auto found = zones.find(z);
         const ZoneSettings own = found == zones.end() ? ZoneSettings() : found->second;
         ImGui::PushID(z);
-        ImGui::BeginChild("##zone", ImVec2(0, 0), ImGuiChildFlags_Borders | ImGuiChildFlags_AutoResizeY | ImGuiChildFlags_AlwaysAutoResize,
+        const int col = two ? count++ % 2 : 0;
+        ImGui::SetCursorScreenPos(ImVec2(start.x + col * (width + gap), bottom[col]));
+        ImGui::BeginChild("##zone", ImVec2(width, 0), ImGuiChildFlags_Borders | ImGuiChildFlags_AutoResizeY | ImGuiChildFlags_AlwaysAutoResize,
                           ImGuiWindowFlags_NoScrollbar | ImGuiWindowFlags_NoScrollWithMouse);
         const std::string edit = tr("Edit"), copy = tr("Copy to…"), remove = z == CAVES ? tr("Clear") : tr("Remove");
         const ImVec2 at = ImGui::GetCursorScreenPos();
@@ -2011,6 +2025,7 @@ void zones_page(const Shown &s) {
         }
         ImGui::EndDisabled();
         tell_item(remove.c_str(), z == CAVES ? tr("Takes all of these settings off. Caves and indoor zones follow your normal settings again.") : tr("Takes the zone off the list. Its settings are no longer used there."));
+        if (z == CAVES) dim_line(tr("The starting point for every cave and indoor zone. What you change here is used in all of them instead of your normal settings. To make one zone different, add it and change it there: its own settings win, and everything else still comes from here.")), ImGui::Spacing();
         dim_line(zone_says(s, z, own));
         if (ImGui::BeginPopup("##remove")) {
             ask(z == CAVES ? tr("Clear the settings of %s?") : tr("Remove %s and its settings?"), zone_title(z).c_str());
@@ -2048,10 +2063,13 @@ void zones_page(const Shown &s) {
             ImGui::EndPopup();
         }
         ImGui::EndChild();
+        bottom[col] = ImGui::GetItemRectMax().y + gap;
         ImGui::PopID();
     }
     ImGui::PopStyleVar(2);
     ImGui::PopStyleColor();
+    ImGui::SetCursorScreenPos(ImVec2(start.x, (std::max)(bottom[0], bottom[1])));
+    ImGui::Dummy(ImVec2(0, 0));
     if (act) act();
 }
 
