@@ -294,7 +294,7 @@ struct SceneRegistry {
     SceneViewLayout view_layout{};
     SceneViewGrid view_grid{};
     // The zone's water from above (water_map.hpp), made with each collision snapshot while something reads it
-    // (water_wanted: Device sets it with Water (Trial)); its generation tells a new one. Wanted in the middle of a zone,
+    // (water_wanted: Device's water_map_wanted); its generation tells a new one. Wanted in the middle of a zone,
     // the snapshot is taken again for it at the next begin (its water faces are kept only as the map); no longer wanted,
     // the map goes. In a large zone it is tens of megabytes and tens of milliseconds to make.
     WaterMap water_map{}; uint64_t water_generation=0;

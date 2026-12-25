@@ -4604,7 +4604,7 @@ int wmain(int argc, wchar_t **argv) {
         link.poll();   // the helper's debug-layer count, if any
         link.stop();
         DWORD code = 99;
-        check(process && WaitForSingleObject(process, 2000) == WAIT_OBJECT_0 && GetExitCodeProcess(process, &code) && code == 0,
+        check(process && WaitForSingleObject(process, 15000) == WAIT_OBJECT_0 && GetExitCodeProcess(process, &code) && code == 0,   // (seconds under other games' load)
               "stop: the helper exits with code 0");
         if (process)
             CloseHandle(process);

@@ -447,8 +447,8 @@ std::unordered_set<uint64_t> lamp_kinds_;                // the kinds that are a
 std::vector<uint8_t> flame_by_;
 std::vector<const LampLight *> lights_with_flame_;
 std::vector<AddedLamp> added_lamps_;
-std::vector<uint32_t> crystal_lamps_;   // glowing crystals of a kind the game lights none of: a light of their own (lamps_crystals)
-// Flame-first lamps (lamps_flames, a trial beside the rules above). The lamps of the whole game's list (LampFlame::lamp):
+std::vector<uint32_t> crystal_lamps_;   // glowing crystals of a kind the game lights none of: a light of their own
+// Flame-first lamps (with lamps_own, before the rules above). The lamps of the whole game's list (LampFlame::lamp):
 // each the listed flames within 2 units of its first (a sheet before a flat picture: the flame before its glow), worked
 // out anew when the flames change; and per flame of the zone, whatever it shows, the lamp whose first flame stands
 // within 2 units of it (-1: none), so that the rules above give way to a lamp lit this way. A lamp is lit so once the
@@ -527,12 +527,12 @@ struct PieceLamp { uint64_t piece=0; uint32_t twin=0; DirectX::XMFLOAT3 at{}; ch
 std::vector<PieceLamp> piece_lamps_;
 uint64_t piece_lamps_inputs_=UINT64_MAX;   // (what they were worked out from: the scene's full pass, the flames, the lights)
 std::unordered_map<uint64_t,float> piece_lamp_power_;   // each one's power (by its piece's key), eased
-// Lamps that are a model alone (lamp_places.hpp's with a model; lamps_flames), each with the scene piece that is it. `light`: the light
+// Lamps that are a model alone (lamp_places.hpp's with a model), each with the scene piece that is it. `light`: the light
 // of the game's whose hours it keeps outdoors (looked up anew in turn), 0xFFFFFFFF none.
 struct ModelAlone { const LampPlace *place=nullptr; uint64_t piece=0; DirectX::XMFLOAT3 at{}; uint32_t light=UINT32_MAX; bool looked_up=false; float power=0; };
 std::vector<ModelAlone> models_alone_;
 uint64_t models_alone_passes_=UINT64_MAX; int models_alone_zone_=-1;
-// Glowing things that are no lamp (glow_table.hpp; lamps_flames): one light each, by one of its pictures (its number in the zone's list)
+// Glowing things that are no lamp (glow_table.hpp): one light each, by one of its pictures (its number in the zone's list)
 // as the game last drew it (flame_drawn_; none before it has),
 // while no other light stands there (`covered`, looked at in turn).
 struct GlowLit { uint32_t flame=0; int kind=0; bool looked_up=false,covered=false; float power=0,colour[3]{}; };
@@ -1042,7 +1042,7 @@ void look_lamps_frame(bool own,bool surface) {
             lights_with_flame_.clear(); added_lamps_.clear(); flame_by_.clear(); lamp_pairing_version_=UINT32_MAX;   // (worked out anew below)
         }
         if (cave_kind_.zone>=0) lamp_zone_=zone_number(cave_kind_);
-        const auto zone_places=look_used_.lamps_flames ? lamp_places_in(lamp_zone_) : LampPlaces{};
+        const auto zone_places=look_used_.lamps_own ? lamp_places_in(lamp_zone_) : LampPlaces{};
         uint32_t kinds[3]{};
         // Each lamp's power is eased over about a third of a second of real time, whatever the frame rate.
         LARGE_INTEGER now,rate;
@@ -1166,15 +1166,10 @@ void look_lamps_frame(bool own,bool surface) {
                 }
             });
             // (A light that moves, a ship's, asks for this at most twice a second.)
-            // Which glowing things are lamps (lamps_crystals; a lit window always, a plant or mushroom never: the soft glows
+            // Which glowing things are lamps (a crystal and a lit window always, a plant or mushroom never: the soft glows
             // below are theirs): a flame painted as one that is not gives no light of ours and takes none of the game's.
-            const uint32_t crystals=look_used_.lamps_crystals;
-            const auto lights_up=[crystals](const LampFlame &f) { return f.glow!=GlowPlant && (f.glow!=GlowCrystal || crystals); };
-            static uint32_t crystals_was=UINT32_MAX;
-            const bool glows_changed=crystals_was!=crystals;
-            if (glows_changed) lamp_kinds_.clear();   // (a kind once a light source's stays one: not across this switch)
-            crystals_was=crystals;
-            if (new_light || glows_changed || lamp_pairing_version_!=registry->flames_version() || flame_by_.size()!=flames.size() ||
+            const auto lights_up=[](const LampFlame &f) { return f.glow!=GlowPlant; };
+            if (new_light || lamp_pairing_version_!=registry->flames_version() || flame_by_.size()!=flames.size() ||
                 (light_moved && r_.frame>=lamp_pairing_frame_+30)) {
                 lamp_pairing_version_=registry->flames_version(); lamp_pairing_frame_=r_.frame;
                 const size_t n=flames.size();
@@ -1233,7 +1228,7 @@ void look_lamps_frame(bool own,bool surface) {
                         (z.flame<0 || size_t(z.flame)>=n || d2(flames[size_t(z.flame)].at,flames[a.flame].at)<=kSame)) return true;
                     return false;
                 }),added_lamps_.end());
-                // Glowing crystals (lamps_crystals) whose kind has no light of the game's by any of them, so no twin to
+                // Glowing crystals whose kind has no light of the game's by any of them, so no twin to
                 // borrow from: one light each (a crystal's pictures within 2 units are one crystal). Not those that look
                 // wrong lit, chosen by eye in each zone: by what they show, and where a kind of that name lights well
                 // elsewhere, also their generator's folder. Cermet Headstones and their like (lig1; ligh in zcry), Pso'Xja's
@@ -1247,7 +1242,7 @@ void look_lamps_frame(bool own,bool surface) {
                     return false;
                 };
                 crystal_lamps_.clear();
-                if (crystals) for (size_t i=0;i<n;++i) {
+                for (size_t i=0;i<n;++i) {
                     if (flames[i].glow!=GlowCrystal || (flame_by_[i]&4) || no_own_light(flames[i])) continue;
                     bool taken=false;
                     for (const uint32_t c:crystal_lamps_) if (d2(flames[c].at,flames[i].at)<=kSame) { taken=true; break; }
@@ -1366,13 +1361,13 @@ void look_lamps_frame(bool own,bool surface) {
                 }
                 return l.scheduled ? &light->second : nullptr;
             };
-            // Flame-first lamps (lamps_flames): this frame's, each with its light, and which lamps they are.
+            // Flame-first lamps: this frame's, each with its light, and which lamps they are.
             // (`glow`: its largest painted glow as drawn, which its light is held to, lamp_cap; `held`: it was)
             struct FlameLit { uint32_t lamp; float size,share,reach,power,took_reach,took_power; bool on,took,twin; float glow; bool held; };
             static thread_local std::vector<FlameLit> flame_lit;
             flame_lit.clear();
             uint32_t flame_off=0;   // (pictures in view the game runs and does not draw)
-            if (look_used_.lamps_flames) {
+            if (look_used_.lamps_own) {
                 const auto flame_kind=[&](const LampFlame &f) { return kind_of(f)^(uint64_t(f.folder)*0x9e3779b97f4a7c15ull); };
                 // The small still pieces of the scene, each as its box in the world, and a lamp's light placed by them (see FlameLamp).
                 struct SmallPiece { DirectX::XMFLOAT3 lo,hi; };
@@ -1627,7 +1622,7 @@ void look_lamps_frame(bool own,bool surface) {
                 const LampLight &t=twin->second;
                 float raw=t.full*share_of(t),reach=t.light.Range;
                 if (!(reach>0) || !std::isfinite(raw) || !(t.colour[0]+t.colour[1]+t.colour[2]>0)) continue;
-                if (look_used_.lamps_flames && t.flame>=0 && size_t(t.flame)<flame_lamp_of_.size() && flame_lamp_of_[size_t(t.flame)]>=0)   // (its twin's lamp by its place)
+                if (look_used_.lamps_own && t.flame>=0 && size_t(t.flame)<flame_lamp_of_.size() && flame_lamp_of_[size_t(t.flame)]>=0)   // (its twin's lamp by its place)
                     if (const FlameLamp &lamp=flame_lamps_[size_t(flame_lamp_of_[size_t(t.flame)])]; lamp.table_power>0) {
                         raw=lamp.table_power*share_of(t)*t.level/(std::max)(t.colour[0],(std::max)(t.colour[1],t.colour[2])); reach=lamp.table_reach;
                     }
@@ -1643,10 +1638,10 @@ void look_lamps_frame(bool own,bool surface) {
             // the colour of the game's lights at the zone's other crystals where it has any (a Cloister's arena crystals:
             // its element's), else its kind's as the game draws it (crystal_kind_colours_; pale blue until one is drawn).
             float zone_crystals[3]{};
-            if (look_used_.lamps_crystals && !crystal_lamps_.empty()) for (const LampLight *z:lights_with_flame_)
+            if (!crystal_lamps_.empty()) for (const LampLight *z:lights_with_flame_)
                 if (size_t(z->flame)<flames.size() && flames[size_t(z->flame)].glow==GlowCrystal) for (int i=0;i<3;++i) zone_crystals[i]+=z->colour[i];
             const float zone_most=(std::max)(zone_crystals[0],(std::max)(zone_crystals[1],zone_crystals[2]));
-            if (look_used_.lamps_crystals) for (const uint32_t c:crystal_lamps_) {
+            for (const uint32_t c:crystal_lamps_) {
                 if (size_t(c)>=flames.size()) continue;
                 const LampFlame &f=flames[c];
                 if (f.switched && !f.ran) continue;
@@ -1743,7 +1738,7 @@ void look_lamps_frame(bool own,bool surface) {
                 // (one that is off and has no light of the game's: not lit)
                 flame_lit.erase(std::remove_if(flame_lit.begin(),flame_lit.end(),[](const FlameLit &l) { return !l.took && !l.twin && !l.on; }),flame_lit.end());
             }
-            if (look_used_.lamps_flames) {
+            if (look_used_.lamps_own) {
                 flame_lamps_least_=(std::min)(flame_lamps_least_,uint32_t(flame_lit.size())); flame_lamps_most_=(std::max)(flame_lamps_most_,uint32_t(flame_lit.size()));
                 flame_lamps_took_most_=(std::max)(flame_lamps_took_most_,flame_took); flame_off_most_=(std::max)(flame_off_most_,flame_off);
             }
@@ -1792,7 +1787,7 @@ void look_lamps_frame(bool own,bool surface) {
                         !ours ? ((flame_by_[i]&14)==4 ? " (a lamp of ours stands within 2 units)" : "") :
                         f.switched && !f.ran ? ", the server switches it and it has not been seen lit" : ", GIVEN A LIGHT",ran);
                 }
-                for (const FlameLit &l:flame_lit) {   // (lamps_flames: each lamp lit from its own picture)
+                for (const FlameLit &l:flame_lit) {   // (each lamp lit from its own picture)
                     const FlameLamp &lamp=flame_lamps_[l.lamp];
                     const LampFlame &f=flames[lamp.first];
                     const float away=sqrtf(d2(f.at,light_centre_));
@@ -1837,7 +1832,7 @@ void look_lamps_frame(bool own,bool surface) {
                             lamp.at.x,lamp.at.y,lamp.at.z,lamp.width);
                 }
                 // (... and each lamp of the list within 40 units that is not lit this way, picture by picture: what the game drew of it)
-                if (look_used_.lamps_flames) for (size_t k=0;k<flame_lamps_.size();++k) {
+                if (look_used_.lamps_own) for (size_t k=0;k<flame_lamps_.size();++k) {
                     const FlameLamp &lamp=flame_lamps_[k];
                     const float away=sqrtf(d2(flames[lamp.first].at,light_centre_));
                     bool lit=false;
@@ -1867,7 +1862,7 @@ void look_lamps_frame(bool own,bool surface) {
                 }
             }
         }
-        // Lamps that are a model alone (lamps_flames): a lantern, a candle or a crystal in the zone's files with no picture at it,
+        // Lamps that are a model alone: a lantern, a candle or a crystal in the zone's files with no picture at it,
         // by its place in the list (lamp_places.hpp), while a still piece of that name stands there and shows. A light in the list
         // for one already (the game's, or its lit copy's twin's) is that lamp's and keeps its colour; else it has its own. Lit all
         // day under a cave's fixed light; elsewhere as the game's nearest light within 60 units, or by night.
@@ -1946,7 +1941,7 @@ void look_lamps_frame(bool own,bool surface) {
             }
             // Glowing things that are no lamp (glow_table.hpp), where nothing else lights the place: a soft light in their colour.
             static const std::vector<LampFlame> no_flames;
-            const auto &flames=look_used_.lamps_flames && registry ? registry->flames() : no_flames;
+            const auto &flames=look_used_.lamps_own && registry ? registry->flames() : no_flames;
             if (glows_flames_!=flames.size() || (registry && glows_version_!=registry->flames_version())) {
                 glows_flames_=flames.size(); if (registry) glows_version_=registry->flames_version();
                 std::vector<GlowLit> was; was.swap(glows_lit_);
@@ -1970,7 +1965,7 @@ void look_lamps_frame(bool own,bool surface) {
             }
             const size_t others=nearest.size();
             // (the game's own lights at lava, and copies' given one, held down: lava_share)
-            if (look_used_.lamps_flames) for (Near &e:nearest) {
+            if (look_used_.lamps_own) for (Near &e:nearest) {
                 if (strcmp(e.what,"game light") && strcmp(e.what,"added lamp")) continue;
                 bool lava=lamp_zone_==kLavaZone;
                 for (size_t g=0;g<glows_lit_.size() && !lava;++g) {
@@ -2006,7 +2001,7 @@ void look_lamps_frame(bool own,bool surface) {
                     g.looked_up=true; g.covered=false;
                     for (size_t e=0;e<others && !g.covered;++e) g.covered=d2(nearest[e].point,own)<apart*apart;
                 }
-                const bool on=!g.covered && (!f.switched || f.ran) && (look_used_.lamps_crystals || strcmp(glow.name,"crystal"));
+                const bool on=!g.covered && (!f.switched || f.ran);
                 g.power+=((on ? glow.power*(glow.night ? night : 1.f) : 0.f)-g.power)*ease;
                 if (!(g.power>0.01f)) continue;
                 float out_x,out_z; window_out(lamp_zone_,f.at.x,f.at.y,f.at.z,out_x,out_z);   // (0 for all but a window)
@@ -2047,7 +2042,7 @@ void look_lamps_frame(bool own,bool surface) {
                 e.kind=i->second.seen ? 1 : 0;
             }
         }
-        // Crystal NPCs (lamps_crystals), by their look's model (the server's, the same on every client): Home Points (51;
+        // Crystal NPCs, by their look's model (the server's, the same on every client): Home Points (51;
         // also the beastmen strongholds' Huge Crystals), Ethereal Ingresses (2492), Waypoints (2420) and Veridical
         // Confluxes (2402, 2321). Each lights from its crystal's middle, `middle` units above its place (+y is down), as a
         // light `width` units across, the crystal's size, so its own body never blocks it (the shaders' lamp_stop), in
@@ -2055,7 +2050,7 @@ void look_lamps_frame(bool own,bool surface) {
         // Ingress is a white swirl; a Waypoint is a small gold frame whose essence, a blue glow at its lower tip, floats
         // 0.7 up (by noon and by night 0 red, 0.42 green to 1 blue over what is around it; a little red added, as it
         // looks); a Conflux's pink core glows between its two halves, 2 up; the [S] zones' Confluxes glow violet.)
-        if (look_used_.lamps_crystals) for (const auto &[key,o]:scenery_->registry.actor_objects) {
+        for (const auto &[key,o]:scenery_->registry.actor_objects) {
             if (!o || o->hidden || o->entity_id<0x1000000) continue;   // (an NPC's server id: never a player)
             const CrystalModel *m=crystal_model(o->model);
             if (!m) continue;
@@ -2501,7 +2496,8 @@ void helper_drop() {
 void helper_frame_end(const LookOptions &want) {
     LookLink &link=r_.look_link;
     if (look_.helper_serial!=helper_serial_) { helper_serial_=look_.helper_serial; helper_rearm_=true; helper_auto_tries_=0; }
-    // Stopped (it owed an answer for a second, or it ended): a new try by itself a minute later, three times at most
+    // Stopped (it owed an answer for a second, or it ended): a new try by itself two seconds later, and if that one stops
+    // too a minute after each (so a helper that cannot work does not freeze the game every few seconds), three times at most
     // since the last one asked for, so one stall of the PC does not cost the lighting for the rest of the session.
     // A helper of another XIris version refuses every start: no new try of either kind until the game restarts.
     // (Three in a row: a helper back at work for five minutes has earned its three again, or a fourth stall hours later
@@ -2511,9 +2507,10 @@ void helper_frame_end(const LookOptions &want) {
     else if (helper_auto_tries_ && GetTickCount64()-helper_ready_since_>=300000) helper_auto_tries_=0;
     if (link.state()!=LookLink::Dead) helper_dead_since_=0;
     else if (!helper_dead_since_) helper_dead_since_=GetTickCount64();
-    else if (!helper_rearm_ && helper_auto_tries_<3 && !link.other_version() && GetTickCount64()-helper_dead_since_>=60000) {
+    else if (!helper_rearm_ && helper_auto_tries_<3 && !link.other_version() && GetTickCount64()-helper_dead_since_>=(helper_auto_tries_ ? 60000u : 2000u)) {
         helper_rearm_=true; helper_dead_since_=0;
-        log("native: look helper: stopped for a minute; new try %u of 3 by itself",++helper_auto_tries_);
+        ++helper_auto_tries_;
+        log("native: look helper: stopped for %s; new try %u of 3 by itself",helper_auto_tries_==1 ? "two seconds" : "a minute",helper_auto_tries_);
     }
     if (helper_rearm_ && !link.other_version()) {
         if (link.state()!=LookLink::Dead) {
@@ -2782,7 +2779,7 @@ void helper_slot_fill(look::Slot &slot,UINT w,UINT h,const float (&jitter)[2],bo
     }
     slot.halos=look_used_.halos; slot.between=0; slot.nr=0;   // halos round lamps and torches (frame generation: the flat hand-off's own)
     slot.hdr_sun=look_used_.hdr_sun; slot.hdr_sky=look_used_.hdr_sky;   // an HDR world's dials (the helper reads them only in one)
-    // What the water mirrors with Water (Trial): the sun where the game has it, in the colour of its glow (as the living sky
+    // What the water mirrors: the sun where the game has it, in the colour of its glow (as the living sky
     // turns it, where that is on), and the haze over what is mirrored.
     if (float toward[3]; look_used_.water && environment_.sun_toward(toward)) {
         memcpy(slot.water_sun,toward,sizeof toward);
@@ -2994,7 +2991,7 @@ void effects_mask_pass() {
 // game's own, into the six faces round the eye, so a mirror ray meets the sky as the game drew it whichever way it goes
 // (look_bounce.hlsl's truth_sky_shown). Before, it met the picture's own sky pixel where the picture had one and an
 // estimate elsewhere, and the two did not match: blocks and streaks in the water at night. The faces are cleared at the
-// frame's first sky draw. Only with path tracing and Water (Trial). True: the draw is done.
+// frame's first sky draw. Only with path tracing and our water. True: the draw is done.
 uint64_t sky_cube_frame_=UINT64_MAX, sky_turn_frame_=UINT64_MAX, sky_rtv_generation_=0;
 UINT sky_rtv_[6]{UINT_MAX,UINT_MAX,UINT_MAX,UINT_MAX,UINT_MAX,UINT_MAX};
 SceneryTarget sky_faces_[6];
@@ -4169,7 +4166,7 @@ bool look_sun_frame(const SceneRegistry &scene,const DirectX::XMFLOAT3 &eye,cons
             if (flame_lamps_least_!=UINT32_MAX) {
                 size_t drawn=0,sized=0;
                 for (const auto &[id,d]:flame_drawn_) { ++drawn; sized+=d.size>0; }
-                log("native: lamps you see: flame-first (a trial): %zu lamps of the whole game's list here; since the last line, in a frame %u to %u "
+                log("native: lamps you see: flame-first: %zu lamps of the whole game's list here; since the last line, in a frame %u to %u "
                     "of them were lit at their flame, at most %u with the game's own light moved there; the game has drawn %zu of their "
                     "pictures in this zone, %zu with a size read from the draw; at most %u pictures in view were run and not drawn (off)",
                     flame_lamps_.size(),flame_lamps_least_,flame_lamps_most_,flame_lamps_took_most_,drawn,sized,flame_off_most_);

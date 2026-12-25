@@ -371,7 +371,7 @@ RtAssets::SunStats RtAssets::publish_sun(const SceneRegistry &scene, RtService &
         const SceneObject &o = *c.object;
         auto &record = frame->placements[frame->count++];
         record = {};
-        // (bit 1: water does not mirror what the view leaves out; asked only while Water (Trial) reads it)
+        // (bit 1: water does not mirror what the view leaves out; asked only while our water reads it)
         record.flags = (o.reverse_cull ? 1u : 0u) | (scene.water_wanted && !scene.view_admits(o, list, eye) ? 2u : 0u);
         record.asset_serial = shared->serial;
         record.pose = c.pose;

@@ -1,5 +1,64 @@
 # Changes
 
+## 1.0.20
+
+### Settings for each zone
+
+- **A zone can have its own settings.** Add the zone you are in on the new **Zones** page (`/xiris zones`), then change its
+  settings on the usual pages. Only what you change is kept for it, and everything else follows your normal settings.
+- The **Caves & Indoors** card is always there and sets the base for every cave and indoor zone. Add one of those zones to
+  adjust it further from there.
+- **Nearly everything can differ:** the lighting mode, upscaling, frame generation and frame rates too. The Quality Preset,
+  V-Sync, HDR and the headset's settings cannot.
+- What belongs to a zone is mint green in the panel. Each character has their own zones.
+
+### Multiboxing
+
+- **Two new Background FPS choices.** **Multibox** keeps a game in the background updating up to 15 times a second while it
+  draws one picture a second, and **Multibox (Faster Response)** up to 30 times (#351). XIris Graphics pauses in that window
+  until you switch back to it. By Imoq and bpellin; [the frame rate guide](docs/FRAME-RATE.md) has the details.
+- **Up to 18 games sharing a folder each keep their own log**, in place of nine. By Imoq (#345).
+
+### Lamps
+
+- **Realistic Light Sources is no longer a trial.** It is how Ray-Traced Lamps light now, with no switch of its own: each
+  lamp's strength follows its height and size, dark lamps are lit, and glowing plants, lava, portals and creatures light what
+  is around them. If you play with Ray-Traced Lamps on and never tried the trial, your towns and dungeons will look different.
+- Mamook's torches shine about as far and as bright as the game has them.
+- **Light Halos only where there is a light to see.** Glowing balls no longer hang in the air in Tavnazian Safehold or Kuftal
+  Tunnel.
+- Far lamps' halos no longer blink on and off as the camera turns.
+- A weapon's glow no longer throws its light across the screen when the camera brushes past the character.
+- 72 lamps of the open sea's ships light their own place.
+
+### Water
+
+- **Enhanced Water Rendering is no longer a trial.** It is always on with XIris's lighting: the water painted onto the ground
+  stays whatever Original Surface Shading is set to.
+- **Water Reflections** is the one setting left. Above 0 %, reflections reach the open seas too, and show the sun and moon.
+- Water should display properly in every zone now. If you find somewhere it doesn't, let me know.
+
+### Also new
+
+- **Ambient Light** (Light & Shadow, or `/xiris ambient`) gives everything in the scene a minimum amount of light, so
+  dark places are easier to see. It works with every lighting mode, Lighting Off and XIris Graphics off too.
+
+### Fixes
+
+- **Plugins that copy the screen no longer lose the graphics card.**
+- **Running out of memory inside XIris's work no longer ends the game.** That piece of work is left out.
+- **Play pressed again in the PlayOnline viewer** gives the game its timing and texture memory again.
+- **If XIris's lighting stops, it comes back after two seconds**, not a minute (#277).
+- **XIris Graphics off is the game's own picture:** Maximum LOD and HDR now wait until it is on again.
+- The airships in Sealion's Den have their masts again.
+
+### Settings that are gone
+
+Old saved settings, settings codes and commands that name these still work and skip them.
+
+- **Realistic Light Sources** and **Crystal Lighting:** always on with Ray-Traced Lamps.
+- **Enhanced Water Rendering:** always on with XIris's lighting.
+
 ## 1.0.19
 
 ### Faster

@@ -1,5 +1,5 @@
 #pragma once
-// Flame-first lamps (look's lamps_flames, a trial): which placed pictures of the zones' scenery are a flame or a lamp,
+// Flame-first lamps (look's lamps_own): which placed pictures of the zones' scenery are a flame or a lamp,
 // the light the game gives each kind where it lights it, and the light a lamp gives by the size its picture is drawn at.
 #include <algorithm>
 #include <cmath>

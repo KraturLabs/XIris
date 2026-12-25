@@ -1734,8 +1734,12 @@ namespace xi12::native
             fprintf(f,"]}");
         }
 #endif
+        // The zone's water map: with any lighting of ours, by what is chosen and not by what this frame uses, so a window
+        // left and come back to (its look paused meanwhile) does not read the zone again. None in the Hall of the Gods
+        // (look_frame.inl).
+        bool water_map_wanted() const { return look_.sun && environment_.zone_kind().zone!=251; }
         void begin_scene_actor_snapshot(const ZoneLight &light) {
-            if (scenery_) { scenery_->registry.invisible_body = invisible_body_enabled(); scenery_->registry.water_wanted = look_used_.water != 0; }
+            if (scenery_) { scenery_->registry.invisible_body = invisible_body_enabled(); scenery_->registry.water_wanted = water_map_wanted(); }
             if (scenery_ && scenery_->registry.schedule_actor_pose && scenery_->snapshot_frame != r_.frame) {
                 auto &registry = scenery_->registry;
                 registry.actor_eye_consumer = stereo_.mode != 0;
@@ -2719,7 +2723,7 @@ namespace xi12::native
 		}
 		void prepare_owned_snapshot(const ZoneLight &light) {
 			auto &s=*scenery_; if(!s.enabled) return;
-            s.registry.invisible_body = invisible_body_enabled(); s.registry.water_wanted = look_used_.water != 0;   // (the zone's water map: only while Water (Trial) reads it)
+            s.registry.invisible_body = invisible_body_enabled(); s.registry.water_wanted = water_map_wanted();
             if(s.material_frame!=r_.frame) {
                 D3D12_SAMPLER_DESC samplers[2]; sampler_desc(0,samplers[0]); sampler_desc(1,samplers[1]);
                 s.color.material_state(samplers);s.material_frame=r_.frame;
@@ -5137,7 +5141,7 @@ namespace xi12::native
 			if (effect_crystal_ >= 0 && !independent_view_target_ && !ui_count_ && rt_->img == world_picture_)
 				effect_crystal_note(primitive_count);   // (a glowing crystal's colour, for its light: look_helper.inl)
 			if (effect_flame_ >= 0 && !independent_view_target_ && !ui_count_ && rt_->img == world_picture_)
-				effect_flame_note();   // (a flame or lamp as the game draws it, for its light: lamps_flames)
+				effect_flame_note();   // (a flame or lamp as the game draws it, for its light)
 			if (effect_sea_ && !independent_view_target_ && !ui_count_ && rt_->img == world_picture_)
 				effect_sea_note(type, primitive_count);   // (the sea the game draws past the water it marks: effect_lights.inl)
 			if (effect_sea_hidden_) return false;   // (one the game hides at this distance: looked at, not drawn)

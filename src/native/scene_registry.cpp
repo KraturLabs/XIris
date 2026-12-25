@@ -911,7 +911,7 @@ void SceneRegistry::begin(const ZoneLight *light, uint64_t current_frame) {
                      water_map.origin_z,water_map.taken,water_map.stacked);
         }
         const bool water_due=view_ready && water_wanted && !water_read;
-        if(water_due) refresh_reason="Water (Trial) switched on: the zone's water is read";
+        if(water_due) refresh_reason="XIris's lighting switched on: the zone's water is read";
         if(!view_distance_only && (!view_ready || water_due || !scene_view_refresh(owner,view_layout,view_grid,&refresh_reason))) {
             if(view_ready && refresh_reason) log("native: M1 view snapshot refresh epoch=%llu reason=%s",epoch,refresh_reason);
             LARGE_INTEGER view_started; QueryPerformanceCounter(&view_started);
@@ -933,7 +933,7 @@ void SceneRegistry::begin(const ZoneLight *light, uint64_t current_frame) {
             } catch(const std::system_error &) { log("native: water: no thread to make the zone's water map on: none this zone"); }
             if(view_ready && !view_distance_only) {
                 if(!view_grid.water_known) log("native: water: the zone's water is not read (the collision objects are not laid out as the zone file's); the game's own stays");
-                else if(!water_read && water_faces) log("native: water: %zu water faces in this zone; their map is made with Water (Trial) on",water_faces);
+                else if(!water_read && water_faces) log("native: water: %zu water faces in this zone; their map is made with XIris's lighting on",water_faces);
                 else if(!water_faces) log("native: water: 0 water faces in this zone, no map");
             }
             view_grid.water.clear(); view_grid.water.shrink_to_fit();

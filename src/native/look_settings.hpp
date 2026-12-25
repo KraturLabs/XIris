@@ -153,6 +153,11 @@ struct LookOptions {
     // the helper puts each lamp's light back per pixel where a ray reaches; `lamp_strength` scales it (0 to 3), and
     // `lamp_reach` how far it carries (1: the game's reach; to 4: the same light near the lamp, fading out that many
     // times farther; the meters then take the same reach). Off is the game's lamp light as before.
+    // Each lamp is flame-first: every flame and lamp of the whole game's list (flame_table.hpp) gives a light from its own
+    // picture once the game has drawn it in this zone: at the flame's place, its colour and its share of full strength as
+    // the game draws it, its reach and power by its drawn size (lamp_of_size). A light the game hangs within 4 units of it
+    // gives way to it. One not drawn yet takes the game's light by it, unless the model that holds it names its kind
+    // (lamp_kinds.inl): that one is lit from the start, by its schedule. Crystals and lit windows are lamps too.
     uint32_t lamps_own = 0;
     float lamp_strength = 1.f, lamp_reach = 1.f;
     // `lamp_size`: a lamp's width in units (0 to 1; 0: a point, hard shadow edges): the edge of a lamp's shadow softens
@@ -164,19 +169,13 @@ struct LookOptions {
     // what it is, its reach and its strength. `lamps_all`: every lamp whose light comes within 300 units of the
     // character is lit (up to 512), in the picture and the light meters alike; off, the 32 nearest (as before).
     uint32_t lamps_balls = 0, lamps_heat = 0, lamps_all = 0;
-    // Flame-first lamps, a trial beside the rules above (with lamps as our own lights): every flame and lamp of the whole
-    // game's list (flame_table.hpp) gives a light from its own picture once the game has drawn it in this zone: at the
-    // flame's place, its colour and its share of full strength as the game draws it, its reach and power by its drawn
-    // size (lamp_of_size). A light the game hangs within 4 units of it gives way to it. One not drawn yet stays as above,
-    // unless the model that holds it names its kind (lamp_kinds.inl): that one is lit from the start, by its schedule.
-    uint32_t lamps_flames = 0;
-    // The game's water, a trial (with our own light): where the game marks water (the zone's water map, water_map.hpp:
-    // what characters wade and splash by), the colours the game paints under the water's level stay whatever Baked
+    // The game's water, with our own light, always (no setting: look_effective switches it off with that light): where the
+    // game marks water (the zone's water map, water_map.hpp: what characters wade and splash by), the colours the game paints under the water's level stay whatever Baked
     // Shading says (they are the game's water in Windurst and 79 other zones), and path tracing's water mirror lies on
     // all such water, the sea the game draws as a moving sheet included, and shows what the view does: no land the game
-    // leaves out of it, the sky as drawn with its moon, and a soft sun (look_bounce.hlsl's water_sky). Off: the water
-    // mirror on the game's water planes only, as before.
-    uint32_t water = 0;
+    // leaves out of it, the sky as drawn with its moon, and a soft sun (look_bounce.hlsl's water_sky). (0 in the Hall of
+    // the Gods: look_frame.inl.)
+    uint32_t water = 1;
     // The living sky, a trial: the game's sky drawn livelier, steered by its own colours this hour and weather, in every
     // zone with a sky (special skies too): the dome's colours lifted (`sky_colour`, 1 the trial's own amount), the low
     // sun's glow along the horizon and on the clouds' sun side and twilight's pink band opposite it (`sky_glow`; none
@@ -204,11 +203,6 @@ struct LookOptions {
     // How many times farther away the zone's lamps stay in sight (a lamp's flame, glow and crystal: the effects the zone's
     // data file places, and the scenery piece they hang in), 1 to 5; 1: the game's (25 to 55 units for most lamps).
     float lamps_far = 3.f;
-    // Crystals as lamps (with lamps as our own lights; lit windows always are): a kind of placed picture painted as a
-    // crystal (LampGlow, by its textures' names) takes the game's light near it
-    // and gives lamps of its kind a light only while this is on. Off, it looks as the game draws it and a light the
-    // game hung by it stays where the game has it.
-    uint32_t lamps_crystals = 1;
     // Where the light meters see no open sky (a closed-in room, hall or cave in a zone lit by the sun or moon: the
     // Metalworks' lifts, the Eldieme Necropolis), with bounce light: the game's light kept as it gives it, its ambient and
     // the zone's light at cave_light, nothing traced, no meters' light, our lamps on top
@@ -283,8 +277,7 @@ struct LookOptions {
     float traced_shine = 0.f, traced_rough = 0.35f;
     // Water that mirrors, with path tracing or ray tracing (there with bounce light and lamps as our own lights): the sky,
     // the shore and the buildings, more the flatter you look across it.
-    // The water itself stays the game's. Without Water (Trial), only where a zone's scenery holds the game's own water planes (models named
-    // "water...": Bastok Markets); where the water is the game's effect alone (Windurst Waters) there is no mirror yet.
+    // The water itself stays the game's (`water`).
     // 0 none (the start), to 1.
     float traced_water = 0.f;
     // Material maps (material_maps.hpp, Vana Client-compatible material pack read from `native.material_pack`): with our own light,
@@ -503,7 +496,6 @@ inline constexpr LookSetting kLookSettings[] = {
     look_switch("lamps_balls", "lamps balls", "native.rt_lamps_balls", &LookOptions::lamps_balls),
     look_switch("lamps_heat", "lamps heat", "native.rt_lamps_heat", &LookOptions::lamps_heat),
     look_switch("lamps_all", "lamps all", "native.rt_lamps_all", &LookOptions::lamps_all),
-    look_switch("lamps_crystals", "lamps crystals", "native.rt_lamps_crystals", &LookOptions::lamps_crystals),
     look_switch("lamps_body", "lamps body", "native.rt_lamps_body", &LookOptions::lamps_body),
     look_switch("lamps_enclosed", "lamps enclosed", "native.rt_lamps_enclosed", &LookOptions::lamps_enclosed),
     look_switch("bounce_ours", "bounce ours", "native.rt_bounce_ours", &LookOptions::bounce_ours),
@@ -573,8 +565,6 @@ inline constexpr LookSetting kLookSettings[] = {
     look_switch("sun_run", "sun run", nullptr, &LookOptions::sun_run),
     look_number("sun_day_minutes", "sun daylength", nullptr, &LookOptions::sun_day_minutes, 0.25f, 10),
     look_switch("sun_maps", "sun maps", "native.rt_sun_maps", &LookOptions::sun_maps).own(),   // (a new try of the helper)
-    look_switch("lamps_flames", "lamps flames", "native.rt_lamps_flames", &LookOptions::lamps_flames),
-    look_switch("water", "water", "native.rt_water", &LookOptions::water),
     look_switch("sky_living", "sky living", "native.sky_living", &LookOptions::sky_living),
     look_number("sky_colour", "sky colour", "native.sky_colour", &LookOptions::sky_colour, 0, 2),
     look_number("sky_glow", "sky glow", "native.sky_glow", &LookOptions::sky_glow, 0, 2),
@@ -616,7 +606,7 @@ inline bool look_same_picture(const LookOptions &a, const LookOptions &b) {
 }
 inline bool LookOptions::operator==(const LookOptions &o) const {
     // (Not the revision, a statistics request, a new try of the helper, or sun_cutouts: not a setting.)
-    if (!look_same_picture(*this, o) || jitter_frames != o.jitter_frames || dlss_last != o.dlss_last) return false;
+    if (!look_same_picture(*this, o) || jitter_frames != o.jitter_frames || dlss_last != o.dlss_last || water != o.water) return false;
     for (const LookSetting &s : kLookSettings)
         if (s.u ? this->*s.u != o.*s.u : s.f && this->*s.f != o.*s.f) return false;
     return true;
@@ -783,6 +773,7 @@ inline LookOptions look_effective(const LookOptions &o) {
     // kept: a frame whose own light cannot run falls back to today's sun, rule included; the helper skips the rule in a
     // frame our own light draws.)
     if (!e.sun_own) {
+        e.water = 0;        // our water is laid on our own light's surfaces
         e.sun_rock = RockRound;
         e.rock_soft = 0.f;
         e.sun_darkness = e.sun_characters_shade = 0.f;   // the tuning tab's sliders work on our own light
@@ -796,7 +787,7 @@ inline LookOptions look_effective(const LookOptions &o) {
         if (e.view == ViewSunOnly || e.view == ViewNoSun) e.view = ViewPicture;
     } else e.sun_strength = 1.f;   // with our own light, Shadow darkness sets the shade (strength would split it in two)
     if (e.sun_rock == RockFlat) e.rock_soft = 0.f;   // flat lights each face by its own facing: no cut to soften
-    if (!e.lamps_own) e.lamps_balls = e.lamps_heat = e.lamps_flames = 0;   // they shape and show our own lamp light
+    if (!e.lamps_own) e.lamps_balls = e.lamps_heat = 0;   // they shape and show our own lamp light
     if (!e.lamps_own) e.lamps_body = 0;
     if (!e.sun_bounce && ((e.view >= ViewBounce && e.view <= ViewBounceRays) || e.view == ViewTruth)) e.view = ViewPicture;   // nothing to show
     if (!e.sun || !e.sun_own || !e.sun_bounce) e.lamps_enclosed = e.bounce_ours = 0;   // (the meters tell where no sky is seen)
