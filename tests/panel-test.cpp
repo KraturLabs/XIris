@@ -1160,8 +1160,12 @@ int main() {
             go(103);
             CHECK(is("traced", "1") && is("night", "0.800") && is("min_light", "0.400") && is("dlss", "2"));
             CHECK(sent == (std::vector<std::string>{ command("night", "0.8"), command("traced", "1") }));   // (only what differs, never "defaults")
-            go(-1), go(0), go(103);   // (between zones: the last one stands)
+            go(-1);   // (between zones: the last one stands)
             CHECK(sent.empty());
+            go(0);   // (a Mog House, no zone: the normal settings)
+            CHECK(is("traced", "0") && is("night", "0.300") && is("dlss", "0") && read(mine) == normal);
+            go(103);
+            CHECK(is("traced", "1") && is("night", "0.800"));
             go(102);
             CHECK(is("traced", "0") && is("night", "0.300") && is("dlss", "0") && is("sun", "1") && read(mine) == normal);   // (upscaling Off again)
             // A preset and another normal setting changed while a zone has its own: kept as the normal ones, the zone's stay on.

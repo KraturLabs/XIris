@@ -32,7 +32,7 @@ Distance. The Quality Preset, upscaling, frame rates, HDR, DLSS 5 and the headse
 While you are in a zone with settings of its own, its name stands at the top of the panel (click it to open them) and
 those settings are tagged **Zone**: changing one there changes it for that zone, and its reset mark (↺) puts it back to
 your normal setting. You can change a zone you are not in, but you see it only once you are there. **Copy to…** gives another zone the
-same settings. They are kept for each character, in `xiris\settings\characters\<name>.txt.zones`; a settings code and Copy
+same settings. A Mog House always uses your normal settings. Zone settings are kept for each character, in `xiris\settings\characters\<name>.txt.zones`; a settings code and Copy
 From leave them out, and Reset All Settings keeps them.
 
 The pages are down the left side. The panel shows what can act now: a setting that needs another lighting, another card

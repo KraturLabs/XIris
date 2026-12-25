@@ -60,7 +60,7 @@ Saved saved;
 // Zone settings. `values` is what the panel shows: the renderer's own values (`live`), or those another zone would have.
 Zones zones;
 Values live;
-int zone = -1;             // the zone the character is in (in_zone; -1: not known yet)
+int zone = -1;             // the zone the character is in (in_zone; -1: not known yet, 0: a place that is no zone, as a Mog House)
 int looked = -1;           // the zone whose settings were last looked for
 int laid = -1;             // the zone whose settings are over the normal ones in the renderer (-1: none)
 Saved under;               // ... and the normal value of each setting they cover
@@ -1850,8 +1850,8 @@ void zones_page(const Shown &s) {
     ImGui::Spacing();
     const bool known = zone >= 0 && !character.empty();
     if (!known) dim_line(tr("Log in to add the zone you are in."));
-    else if (zones.count(zone)) dim_line(say(tr("You are in %s, which is in the list."), zone_title(zone).c_str()));
-    else if (ImGui::Button(say("+  %s##xiris_zone_add", say(tr("Add %s"), zone_title(zone).c_str()).c_str()).c_str())) { zones[zone]; change_zones(); return; }
+    else if (!zone) dim_line(tr("This place can't have settings of its own. It uses your normal settings."));
+    else if (!zones.count(zone) && ImGui::Button(say("+  %s##xiris_zone_add", say(tr("Add %s"), zone_title(zone).c_str()).c_str()).c_str())) { zones[zone]; change_zones(); return; }
     ImGui::Spacing();
     std::vector<int> list;
     for (const auto &z : zones) list.push_back(z.first);
@@ -1873,7 +1873,9 @@ void zones_page(const Shown &s) {
         const float buttons = reset_width(edit.c_str()) + reset_width(copy.c_str()) + reset_width(remove.c_str()) + 2 * style.ItemSpacing.x;
         const float name_to = right - buttons - style.ItemSpacing.x;
         if (ImGui::InvisibleButton("##name", ImVec2((std::max)(1.f, name_to - at.x), high))) act = [z] { edit_zone(z); };
-        text_cut(zone_title(z) + (z == zone ? std::string("  ") + tr("You are here") : std::string()), at.x, name_to, at.y, ImGui::IsItemHovered() ? ImGuiCol_SliderGrab : ImGuiCol_PlotLines);
+        text_cut(zone_title(z), at.x, name_to, at.y, ImGui::IsItemHovered() ? ImGuiCol_SliderGrab : ImGuiCol_PlotLines);
+        if (const float here = at.x + ImGui::CalcTextSize(zone_title(z).c_str()).x + 2 * style.ItemSpacing.x; z == zone && here < name_to)
+            text_cut(tr("You are here"), here, name_to, at.y, ImGuiCol_TextDisabled);
         tell_item(zone_title(z).c_str(), tr("Opens this zone's settings."));
         ImGui::SetCursorScreenPos(ImVec2(right - buttons, at.y));
         if (ImGui::Button(edit.c_str())) act = [z] { edit_zone(z); };
@@ -2203,7 +2205,7 @@ void in_world(uint32_t id, const char *name) {
     seen = id, told_early = false;
 }
 
-void in_zone(int number) { if (zone_name(number)) zone = number; }   // (none known, or between zones: the last one stands)
+void in_zone(int number) { if (number >= 0) zone = zone_name(number) ? number : 0; }   // (between zones: the last one stands)
 
 ImDrawData *frame(unsigned width, unsigned height, bool draw) {
     std::vector<std::string> now_queue;
