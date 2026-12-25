@@ -606,7 +606,7 @@ inline bool look_same_picture(const LookOptions &a, const LookOptions &b) {
 }
 inline bool LookOptions::operator==(const LookOptions &o) const {
     // (Not the revision, a statistics request, a new try of the helper, or sun_cutouts: not a setting.)
-    if (!look_same_picture(*this, o) || jitter_frames != o.jitter_frames || dlss_last != o.dlss_last) return false;
+    if (!look_same_picture(*this, o) || jitter_frames != o.jitter_frames || dlss_last != o.dlss_last || water != o.water) return false;
     for (const LookSetting &s : kLookSettings)
         if (s.u ? this->*s.u != o.*s.u : s.f && this->*s.f != o.*s.f) return false;
     return true;
