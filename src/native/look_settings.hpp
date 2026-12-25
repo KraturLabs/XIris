@@ -952,6 +952,7 @@ inline const char *look_dlss5_refusal(unsigned code) {
 // starts them), 5 full (both at 1, where the community's tools start them: the start). look_dlss5_preset sets one
 // (false: no such preset); look_dlss5_preset_of: the one the options match, 0 when none (custom).
 constexpr unsigned LookDlss5Presets = 5, LookDlss5PresetsMixed = 3;
+inline constexpr float kDlss5Presets[LookDlss5Presets][3] = {{0.f, 0.7f, 1.f}, {0.3f, 0.7f, 0.5f}, {0.7f, 0.7f, 0.f}, {0.3f, 0.7f, 0.f}, {1.f, 1.f, 0.f}};   // tone, detail, keep
 bool look_dlss5_preset(LookOptions &o, unsigned preset);
 unsigned look_dlss5_preset_of(const LookOptions &o);
 // look_preset_of: the preset the options match, also while the sun is off (what it comes back with), 0 when none (custom).

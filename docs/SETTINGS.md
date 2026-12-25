@@ -24,16 +24,17 @@ appears when the background limits set in chat or `xiris.ini` don't match a menu
 You can set a separate drawing limit for the active window in chat or `xiris.ini`. Changing
 **Background FPS** preserves that limit. See [frame rate settings](FRAME-RATE.md) for examples, exceptions and loading behavior.
 
-**Zones** (`/xiris zones`) gives a zone its own lighting and look. **+ Add** puts the zone you are in on the list; click
-a zone to change its settings on the usual pages, and **Done** goes back. Only what you change there is used in that zone:
-everything else follows your normal settings, now and when you change those later. A zone can have its own Lighting mode and
-its own light, shadow, night, lamp, effect, fog, water, surface, cel shading and picture adjustment settings, and Draw
-Distance. The Quality Preset, upscaling, frame rates, HDR, DLSS 5 and the headset's settings are the same everywhere.
-While you are in a zone with settings of its own, its name stands at the top of the panel (click it to open them) and
-those settings are tagged **Zone**: changing one there changes it for that zone, and its reset mark (↺) puts it back to
-your normal setting. You can change a zone you are not in, but you see it only once you are there. **Copy to…** gives another zone the
-same settings. A Mog House always uses your normal settings. Zone settings are kept for each character, in `xiris\settings\characters\<name>.txt.zones`; a settings code and Copy
-From leave them out, and Reset All Settings keeps them.
+**Zones** (`/xiris zones`) gives a zone its own settings. **+ Add** puts the zone you are in on the list; click a zone to
+change its settings on the usual pages, and **Done** (at the top) goes back. Only what you change there is used in that
+zone: everything else follows your normal settings, now and when you change those later. A setting put back to its normal
+value is no longer the zone's own. A zone can have its own Lighting mode and nearly every other setting, upscaling, frame
+generation, frame rates and DLSS 5 too. The Quality Preset, V-Sync, HDR, the headset's settings and the panel's own are the
+same everywhere. Path Tracing needs upscaling: with it Off, a zone with Path Tracing uses Quality.
+While you are in a zone with settings of its own, its name stands at the top of the panel (click it to open them) and the
+names of those settings are in color: changing one there changes it for that zone, and its reset mark (↺) puts it back to
+your normal setting. You can change a zone you are not in, but you see it only once you are there. **Copy to…** gives
+another zone the same settings. A Mog House always uses your normal settings. Zone settings are kept for each character, in
+`xiris\settings\characters\<name>.txt.zones`; a settings code and Copy From leave them out, and Reset All Settings keeps them.
 
 The pages are down the left side. The panel shows what can act now: a setting that needs another lighting, another card
 or a switch that is off is not there, and neither is a page with nothing to set. A feature's switch is on its heading:

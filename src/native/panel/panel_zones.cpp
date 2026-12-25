@@ -1,6 +1,9 @@
 #include "panel_zones.hpp"
 #include "panel_i18n.hpp"
+#include "../look_settings.hpp"
 #include <algorithm>
+#include <cmath>
+#include <cstdio>
 #include <cstdlib>
 #include <iterator>
 #include <set>
@@ -37,9 +40,32 @@ std::vector<int> zones_by_name(const std::string &part) {
 
 bool zoned(const std::string &key) {
     if (key == "lighting") return true;
-    static const std::set<std::string> no = { "look", "preset", "sun", "sun_maps", "traced",   // (the last three: "lighting")
-        "world", "detail", "aniso", "sharpen", "cutscene_speed", "hdr_sun", "hdr_sky", "traced_preset", "traced_regen" };
-    return shared(key) && !no.count(key) && key.rfind("dlss5", 0) != 0;
+    static const std::set<std::string> no = { "look", "preset", "sun", "sun_maps", "traced", "vsync" };   // (sun, sun_maps, traced: "lighting")
+    return remembered(key) && !local(key) && !no.count(key) && key.rfind("hdr", 0) != 0 && key.rfind("vr_", 0) != 0;
+}
+std::vector<std::string> covers(const std::string &key) {
+    if (key == "dlss5_preset") return { "dlss5_mix", "dlss5_tone", "dlss5_detail", "dlss5_keep" };
+    if (key == "fps_background") return { "fps_background", "render_background" };
+    return { key };
+}
+std::vector<std::pair<std::string, std::string>> dlss5_preset_keys(int preset) {
+    if (preset < 1 || preset > int(native::LookDlss5Presets)) return {};
+    const auto text = [](float n) { char s[16]; snprintf(s, sizeof s, "%.6g", n); return std::string(s); };
+    const float *p = native::kDlss5Presets[preset - 1];
+    const bool mix = preset <= int(native::LookDlss5PresetsMixed);
+    std::vector<std::pair<std::string, std::string>> out = { { "dlss5_mix", mix ? "1" : "0" }, { "dlss5_tone", text(p[0]) }, { "dlss5_detail", text(p[1]) } };
+    if (mix) out.emplace_back("dlss5_keep", text(p[2]));
+    return out;
+}
+int dlss5_preset_of(const Values &v) {
+    for (int i = 1; i <= int(native::LookDlss5Presets); ++i) {
+        const auto keys = dlss5_preset_keys(i);
+        if (std::all_of(keys.begin(), keys.end(), [&](const auto &k) {
+                const auto it = v.find(k.first);
+                return it != v.end() && std::abs(std::atof(it->second.c_str()) - std::atof(k.second.c_str())) < 0.001;
+            })) return i;
+    }
+    return 0;
 }
 
 std::vector<std::pair<std::string, std::string>> zone_lines(const ZoneSettings &zone) {

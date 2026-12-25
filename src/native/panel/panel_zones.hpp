@@ -16,9 +16,14 @@ const char *zone_name(int zone);       // as the game names it, in Japanese in a
 std::string zone_title(int zone);      // "Valkurm Dunes (103)"
 std::vector<int> zones_by_name(const std::string &part);   // every zone whose name (English too) or number has `part`, by name
 
-// Whether a zone can have its own value: the look and the lighting mode. Not the Quality Preset, nor what belongs to this
-// PC or its screen (upscaling, frame rates, HDR, image quality, DLSS 5, VR).
+// Whether a zone can have its own value: every setting of the picture and its speed, and the lighting mode. Not the
+// Quality Preset, the screen's (V-Sync, HDR), the headset's, nor the panel's own.
 bool zoned(const std::string &key);
+// The settings a zone keeps for a row: itself, but for a row that sets several (Background FPS, DLSS 5's preset).
+std::vector<std::string> covers(const std::string &key);
+// What a pick of DLSS 5's preset sets, and the preset those values make (0: none, custom).
+std::vector<std::pair<std::string, std::string>> dlss5_preset_keys(int preset);
+int dlss5_preset_of(const Values &v);
 // The renderer's settings a zone's own come to, in the order they are sent.
 std::vector<std::pair<std::string, std::string>> zone_lines(const ZoneSettings &zone);
 // What of a page's rows a zone can have of its own; `here`: the character is in it, so the lines about the picture hold.
