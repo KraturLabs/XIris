@@ -542,18 +542,27 @@ void meters(uint3 group : SV_GroupID, uint thread : SV_GroupIndex) {
         if (!fresh) light = lerp(held.rgb, light, tune.x);
         light_out[light_square + px] = float4(light, open);
     }
-    if (measure)   // How far it sees toward each of this thread's four texels: the rays near that direction, on average.
-        for (uint j = 0; j < 4; ++j) {
-            const uint2 px = uint2((thread * 4 + j) & 15, (thread * 4 + j) >> 4);
-            const float3 n = square_way(px, BOUNCE_REACH_TILE);
-            float3 sum = 0;   // weight, distance, distance squared
-            for (uint r = 0; r < RAYS; ++r) {
-                float w = max(dot(n, g_way[r]), 0);
-                w *= w, w *= w, w *= w, w *= w;   // the 16th power: a cone of about 17 degrees
-                sum += w * float3(1, g_far[r], g_far[r] * g_far[r]);
-            }
-            reach_out[reach_square + px] = sum.x <= 0 ? float2(0, 0) : sum.yz / sum.x;
+    if (measure) {
+        // Four neighbouring texels share each ray's direction and distance. Keep the sums in ray order.
+        const uint2 px = uint2((thread & 3) * 4, thread >> 2);
+        float3 n[4];
+        [unroll] for (uint k = 0; k < 4; ++k)
+            n[k] = square_way(px + uint2(k, 0), BOUNCE_REACH_TILE);
+        float4 total = 0, distance = 0, squared = 0;
+        for (uint r = 0; r < RAYS; ++r) {
+            float4 w;
+            [unroll] for (uint k = 0; k < 4; ++k)
+                w[k] = max(dot(n[k], g_way[r]), 0);
+            w *= w, w *= w, w *= w, w *= w;   // the 16th power gives a cone of about 17 degrees
+            const float4 weighted = w * g_far[r];
+            total += w;
+            distance += weighted;
+            squared += weighted * g_far[r];   // Keep the original rounding by applying the weight first.
         }
+        [unroll] for (uint k = 0; k < 4; ++k)
+            reach_out[reach_square + px + uint2(k, 0)] =
+                total[k] <= 0 ? float2(0, 0) : float2(distance[k], squared[k]) / total[k];
+    }
 }
 
 [numthreads(8, 8, 1)]
