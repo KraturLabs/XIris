@@ -376,7 +376,6 @@ void air_steps(const Slot &slot, const SunJob &j, const SoftJob &sj, ComposeStep
 // kBounceSettle jobs in all.
 constexpr uint32_t kBounceTurns = 8, kBounceSettle = 32;
 constexpr uint32_t kBounceMeters = bounce_meters;
-constexpr uint32_t kBounceLayers = bounce_count[0][2];   // the finest grid's z layers: a job's dispatch is that grid's size
 static_assert(bounce_count[0][2] % bounce_arrivals == 0 && bounce_count[1][2] % bounce_arrivals == 0 && bounce_count[2][2] % bounce_arrivals == 0 &&
               bounce_count[3][2] % bounce_arrivals == 0 && bounce_count[4][2] % bounce_arrivals == 0 &&
               bounce_arrivals % kBounceTurns == 0 && kBounceSettle == kBounceTurns * 4 && kBounceRays % 64 == 0,
@@ -2940,7 +2939,7 @@ bool Helper::bounce_pass(ID3D12GraphicsCommandList2 *list, const Slot &slot, uns
     if (tlas) {
         list->SetPipelineState(bounce_pso_.Get());
         list->SetComputeRootUnorderedAccessView(3, bounce_spots_->GetGPUVirtualAddress());
-        list->Dispatch(bounce_count[0][0] * bounce_count[0][1], kBounceLayers / step, grids);
+        list->Dispatch(bounce_row_squares, bounce_rows_before(grids) / step, 1);
         for (uint32_t t = first_layer % kBounceTurns; t < kBounceTurns; t += step)
             std::memcpy(bounce_first_[t], slot.bounce_first, sizeof bounce_first_[0]);
         if (arriving) {

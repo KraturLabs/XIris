@@ -399,13 +399,18 @@ groupshared float g_direction[64][7];   // the game's light: direction by bright
 groupshared float2 g_sky[64];       // ... and its rising rays' open sky and their weight (measured meters only)
 [numthreads(64, 1, 1)]
 void meters(uint3 group : SV_GroupID, uint thread : SV_GroupIndex) {
-    // One dispatch for every grid at the finest grid's size: a coarser grid's group past its own size has nothing to do.
-    const int g = group.z;
+    // Dispatch only the rows of squares being lit. Each grid contributes its row count divided by the
+    // layer stride (rows.y). The first grid has four rows per z layer, all the others one.
+    const uint row = group.y * rows.y;
+    const int g = row < kBounceRowBase[1] ? 0 : 1 + (row - kBounceRowBase[1]) / kBounceCount[1].z;
     const int3 count = kBounceCount[g];
-    const int3 place = int3(group.x % uint(count.x), group.x / uint(count.x), rows.x + group.y * rows.y);
-    if (group.x >= uint(count.x * count.y) || place.z >= count.z)
-        return;
-    const uint2 square = bounce_place(place, g);
+    const uint fine_rows = kBounceCount[0].x * kBounceCount[0].y / BOUNCE_ROW_SQUARES;
+    const uint sub = g == 0 ? group.y % fine_rows : 0;
+    const uint number = sub * BOUNCE_ROW_SQUARES + group.x;
+    const uint z = rows.x + (g == 0 ? group.y / fine_rows * rows.y : row % kBounceCount[1].z);
+    const int3 place = int3(number % uint(count.x), number / uint(count.x), z);
+    const uint2 square = uint2(group.x, g == 0 ? z * fine_rows + sub : row + rows.x);
+    const uint meter = square.y * BOUNCE_ROW_SQUARES + square.x;
     const uint2 light_square = square * BOUNCE_LIGHT_TILE;
     const uint2 reach_square = square * BOUNCE_REACH_TILE;
     // The world cell this place holds now: the one within the grid that wraps to it.
@@ -413,9 +418,6 @@ void meters(uint3 group : SV_GroupID, uint thread : SV_GroupIndex) {
     const int3 cell = first + ((place - first) & (count - 1));
     const float spacing = bounce_grid[0].w * float(1u << (2u * uint(g)));   // (bounce_step 4; bounce_grid[g].w is 0 until the grid may be read)
     const float3 at = bounce_meter(cell, spacing);
-    uint meter = uint(place.z * count.x * count.y) + group.x;   // after the finer grids' meters (bounce_meters_before)
-    for (int k = 0; k < g; ++k)
-        meter += uint(kBounceCount[k].x * kBounceCount[k].y * kBounceCount[k].z);
     const bool fresh = (rows.w & 1) || any(cell < before[g].xyz) || any(cell >= before[g].xyz + count);
     const bool settling = (rows.w & 8) && ((uint(place.z) / rows.y) & 3) == ((rows.w >> 4) & 3);
     const bool measure = fresh || settling || ((uint(cell.x + cell.y * 7 + cell.z * 13) + rows.z) & 15) == 0;
