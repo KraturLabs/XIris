@@ -2959,7 +2959,7 @@ void helper_slot_fill(look::Slot &slot,UINT w,UINT h,const float (&jitter)[2],bo
     slot.traced=look_used_.traced && look_used_.view!=ViewClosed && helper_tex_.before!=nullptr ? 1u : 0u;
     slot.paint_out=slot.sun_own ? 1.f-look_used_.paint_shade : 0.f;   // (the rays read the painted colours as the picture draws them)
     slot.traced_flags=(helper_tex_.before!=nullptr && effects_before_frame_==r_.frame ? uint32_t(look::TracedBefore) : 0u) |
-                      uint32_t(look::TracedScreen) |
+                      uint32_t(look::TracedScreen | look::TracedSampleSun) |
                       (look_used_.water && slot.sun_own ? uint32_t(look::TracedWaterDepth) : 0u) |   // (our scenery writes it: scenery_renderer.cpp)
                       (sky_cube_frame_==r_.frame ? uint32_t(look::TracedSkyRound) : 0u) |   // (the sky drawn round the eye: sky_cube_draws)
                       (bounce_ff_frame_==r_.frame && bounce_ff_.closed[0]>0 && bounce_ff_.closed[0]<=0.5f ?   // (closed-in places, where drawn so)
@@ -4378,7 +4378,7 @@ bool look_sun_frame(const SceneRegistry &scene,const DirectX::XMFLOAT3 &eye,cons
             "over the limit (at most %u, in %u of the %u frames since the last line), %u without their shape yet, %u cut-out models "
             "waiting for their textures, %u models whose shape could not be sent; choosing them took %.3f ms on average, %.3f ms at "
             "most; light (%.3f %.3f %.3f), the helper traces %u with %u shapes built (%ld failed so far), %llu frames traced so far; "
-            "%.0f rays a pass, %.2f cut-out candidates a ray",static_cast<unsigned long long>(r_.frame),s.sent,
+            "%.0f rays a sampled pass, %.2f cut-out candidates a ray",static_cast<unsigned long long>(r_.frame),s.sent,
             static_cast<unsigned long long>(scene.frame),s.opaque,s.cutouts,s.sent_cutouts,s.overflow,sun_overflow_most_,
             sun_overflow_frames_,sun_publish_frames_,s.missing,s.waiting,s.refused,
             sun_publish_frames_ ? sun_publish_ms_/sun_publish_frames_ : 0.0,sun_publish_most_,d.x,d.y,d.z,casters,assets,failures,
@@ -4512,7 +4512,7 @@ bool look_sun_frame(const SceneRegistry &scene,const DirectX::XMFLOAT3 &eye,cons
                 "for theirs, %llu with no room in the pool; %llu new triangle lists (%llu triangles), %llu pose copies (%.1f MB), "
                 "%llu bodies' blocks given up for nearer ones; the pool %.1f of %u MB in use, %zu bodies' records; %.3f ms a frame "
                 "on the render thread on average, %.3f ms at most; the helper: %llu builds, %.3f ms of GPU time each on average "
-                "(%.3f ms the longest so far), %llu bodies' rays, the last build %u bodies and %u triangles",
+                "(%.3f ms the longest so far), %llu bodies' rays in sampled passes, the last build %u bodies and %u triangles",
                 b.frames ? double(l.cast)/double(b.frames) : 0.0,static_cast<unsigned long long>(b.frames),
                 static_cast<unsigned long long>(l.left[SunBodyLedger::LeftCap]),kSunBodyCap,
                 static_cast<unsigned long long>(b.stale),static_cast<unsigned long long>(b.reposed),

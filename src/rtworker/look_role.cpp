@@ -753,7 +753,7 @@ class Helper {
     // for collect().
     ComPtr<ID3D12Resource> sun_counts_, sun_counts_back_;
     const uint32_t *sun_counted_ = nullptr;   // sun_counts_back_, mapped
-    uint8_t sun_traced_[kRing]{};             // the eyes whose sun pass the ring slot's job ran (bit 0 left or flat, 1 right)
+    uint8_t sun_traced_[kRing]{};             // the eyes whose sun counts this job copied (bit 0 left or flat, 1 right)
     bool sun_viewed_[kRing]{};                // ... in the check view (its classes counted too)
     bool sun_ruled_[kRing]{};                 // ... with the turned faces' rule on (its counts too)
     uint64_t sun_view_seen_[1 + sun_classes]{};   // the check view's passes and classes at the last log line
@@ -2064,27 +2064,30 @@ bool Helper::sun_pass(ID3D12GraphicsCommandList2 *list, Opened &g, const Slot &s
     // every ray pass runs back to back, each into its own pictures (they read the same depth and surfaces, and fill the
     // card's idle time), and the filters after them.
     const bool split = lamps && (!lamp_soft || lamp_block_.more[0]);
+    // The log needs representative ray counts. Always count the check views, and sample both eyes together.
+    const bool count = !(slot.traced_flags & TracedSampleSun) || maps || slot.sun_view || slot.n % 16 == 1;
     D3D12_RESOURCE_BARRIER b[6]{};
-    ID3D12Resource *res[6] = {g.sun_term.Get(), g.sun_depth.Get(), g.sun_lit.Get(), sun_counts_.Get(), g.sun_surface.Get(), g.sun_lamps.Get()};
-    const unsigned pictures = lamps ? 6 : 5;
-    const D3D12_RESOURCE_STATES before[6] = {D3D12_RESOURCE_STATE_COMMON, D3D12_RESOURCE_STATE_COMMON,
-                                             D3D12_RESOURCE_STATE_NON_PIXEL_SHADER_RESOURCE, D3D12_RESOURCE_STATE_COPY_DEST,
-                                             D3D12_RESOURCE_STATE_COMMON, D3D12_RESOURCE_STATE_COMMON};
-    const D3D12_RESOURCE_STATES during[6] = {D3D12_RESOURCE_STATE_NON_PIXEL_SHADER_RESOURCE, D3D12_RESOURCE_STATE_NON_PIXEL_SHADER_RESOURCE,
-                                             D3D12_RESOURCE_STATE_UNORDERED_ACCESS, D3D12_RESOURCE_STATE_UNORDERED_ACCESS,
-                                             D3D12_RESOURCE_STATE_NON_PIXEL_SHADER_RESOURCE, D3D12_RESOURCE_STATE_NON_PIXEL_SHADER_RESOURCE};
-    for (unsigned i = 0; i < 6; ++i)
-        b[i] = transition(res[i], before[i], during[i]);
-    D3D12_RESOURCE_BARRIER counts = transition(res[3], D3D12_RESOURCE_STATE_COMMON, D3D12_RESOURCE_STATE_COPY_DEST);
-    list->ResourceBarrier(1, &counts);
+    unsigned pictures = 0;
+    b[pictures++] = transition(g.sun_term.Get(), D3D12_RESOURCE_STATE_COMMON, kRead);
+    b[pictures++] = transition(g.sun_depth.Get(), D3D12_RESOURCE_STATE_COMMON, kRead);
+    b[pictures++] = transition(g.sun_lit.Get(), kRead, kWrite);
+    b[pictures++] = transition(g.sun_surface.Get(), D3D12_RESOURCE_STATE_COMMON, kRead);
+    if (lamps)
+        b[pictures++] = transition(g.sun_lamps.Get(), D3D12_RESOURCE_STATE_COMMON, kRead);
+    if (count) {
+        turn(list, sun_counts_.Get(), D3D12_RESOURCE_STATE_COMMON, D3D12_RESOURCE_STATE_COPY_DEST);
+        b[pictures++] = transition(sun_counts_.Get(), D3D12_RESOURCE_STATE_COPY_DEST, kWrite);
+    }
     // The sun's span from here (VR's right eye: the left eye's final stamped first): with the tiles' clears and every
     // ray pass but split lamps'.
     mark(list, r, eye + EyeSunBegin);
     const D3D12_GPU_VIRTUAL_ADDRESS at = sun_counts_->GetGPUVirtualAddress() + counts_at;
-    D3D12_WRITEBUFFERIMMEDIATE_PARAMETER zero[kSunCounts / 4];
-    for (UINT i = 0; i < kSunCounts / 4; ++i)
-        zero[i] = {at + 4 * i, 0};
-    list->WriteBufferImmediate(UINT(counted / 4), zero, nullptr);
+    if (count) {
+        D3D12_WRITEBUFFERIMMEDIATE_PARAMETER zero[kSunCounts / 4];
+        for (UINT i = 0; i < kSunCounts / 4; ++i)
+            zero[i] = {at + 4 * i, 0};
+        list->WriteBufferImmediate(UINT(counted / 4), zero, nullptr);
+    }
     list->ResourceBarrier(pictures, b);
     ID3D12DescriptorHeap *heaps[] = {scene_.heap()};
     const D3D12_GPU_DESCRIPTOR_HANDLE start = scene_.heap()->GetGPUDescriptorHandleForHeapStart();
@@ -2171,7 +2174,10 @@ bool Helper::sun_pass(ID3D12GraphicsCommandList2 *list, Opened &g, const Slot &s
         turn(list, g.shaft_raw.Get(), kRead, kWrite);
     // The ray passes, back to back: the sun's (into the picture without soft edges), the lamps' (unless they write the
     // picture), contact shading's one short ray a pixel, light shafts' walks through the air.
+    const float ao_range = j.gate[2];
+    j.gate[2] = count ? 1.f : 0.f;   // only the sun program reads this as a switch
     sun_root(kSunTable);
+    j.gate[2] = ao_range;
     list->SetPipelineState(sun_program);
     list->Dispatch(rays_x, rays_y, 1);
     if (lamps && !split)
@@ -2269,16 +2275,17 @@ bool Helper::sun_pass(ID3D12GraphicsCommandList2 *list, Opened &g, const Slot &s
         compose(last);
         ended(eye + EyeCompose);
     }
-    for (unsigned i = 0; i < 6; ++i) {
-        b[i].Transition.StateBefore = during[i];
-        b[i].Transition.StateAfter = i != 3 ? before[i] : D3D12_RESOURCE_STATE_COPY_SOURCE;
-    }
+    for (unsigned i = 0; i < pictures; ++i)
+        std::swap(b[i].Transition.StateBefore, b[i].Transition.StateAfter);
+    if (count)
+        b[pictures - 1].Transition.StateAfter = D3D12_RESOURCE_STATE_COPY_SOURCE;
     list->ResourceBarrier(pictures, b);
     stamp(list, r);
-    list->CopyBufferRegion(sun_counts_back_.Get(), counts_at, sun_counts_.Get(), counts_at, counted);
-    counts.Transition.StateBefore = D3D12_RESOURCE_STATE_COPY_SOURCE;
-    counts.Transition.StateAfter = D3D12_RESOURCE_STATE_COMMON;
-    list->ResourceBarrier(1, &counts);
+    if (count) {
+        list->CopyBufferRegion(sun_counts_back_.Get(), counts_at, sun_counts_.Get(), counts_at, counted);
+        turn(list, sun_counts_.Get(), D3D12_RESOURCE_STATE_COPY_SOURCE, D3D12_RESOURCE_STATE_COMMON);
+        sun_traced_[r] |= uint8_t(1u << (g.view & 1));
+    }
     return true;
 }
 
@@ -4291,6 +4298,7 @@ bool Helper::record(Opened &g, const Slot *slot, uint32_t width, uint32_t height
     const auto meters = std::make_tuple(bounce_epoch_, bounce_spacing_, bounce_lit_, bounce_wiped_, bounce_new_, bounce_arrived_, bounce_turn_,
                                         bounce_casters_, bounce_settle_);   // (put back for a retry below)
     bounce_done = slot && slot->bounce && bounce_pass(list, *slot, r);
+    sun_traced_[r] = 0;   // each eye sets its bit only when it copies fresh counts
 #endif
     bool sr_wanted = false, sr_done = false, viewed = false, sun_done = false;
 #ifdef XI12_NGX
@@ -4337,6 +4345,7 @@ bool Helper::record(Opened &g, const Slot *slot, uint32_t width, uint32_t height
     if (const HRESULT closed = list->Close(); FAILED(closed)) {
 #ifdef XI12_SUN
         bodies_.forget_build();
+        sun_traced_[r] = 0;   // the list never copied its counts
         maps_.readable(maps_readable);   // (the spoiled list's shadow maps were never drawn)
 #endif
 #ifdef XI12_NGX
@@ -4396,7 +4405,6 @@ bool Helper::record(Opened &g, const Slot *slot, uint32_t width, uint32_t height
             viewed_before_[1] = right_viewed;
     }
 #ifdef XI12_SUN
-    sun_traced_[r] = uint8_t((sun_done ? 1 : 0) | (right_sun_done ? 2 : 0));
     sun_viewed_[r] = (viewed || right_viewed) && slot->sun_view == 1;   // the check view's classes (not the other views)
     sun_ruled_[r] = (sun_done || right_sun_done) && !slot->sun_own && slot->sun_turned > 0.f;
 #endif
@@ -4837,7 +4845,7 @@ void Helper::sun_turned_log() {
     sun_turned_seen_[0] = passes;
     sun_turned_at_ = now;
     if (log())
-        fprintf(log_, "sun turned: hand-off %llu: %.0f passes with the turned faces' rule on since the last line (gate %.2f "
+        fprintf(log_, "sun turned: hand-off %llu: %.0f sampled passes with the turned faces' rule on since the last line (gate %.2f "
                 "units); a pass's pixels: %.0f turned from the light taken into a shadow (a blocker at the gate or beyond); "
                 "%.0f facing it by under 0.1 (at full weight near the camera), %.0f of them shadowed\n",
                 static_cast<unsigned long long>(served_), n, double(sun_gate_), per[0], per[1], per[2]),

@@ -242,6 +242,7 @@ enum : uint32_t { TracedBefore = 1,      // the generation's "before" picture is
                                           // says how deep under the zone's water our scenery lies there, 0 for dry, as
                                           // the root of its 64th; the water's mirror (Slot::water) lies on it
                   TracedSkyRound = 64,    // (48) the generation's "sky" holds the sky the game drew this frame, every way
+                  TracedSampleSun = 128, // (68) sample the ordinary sun pass's ray statistics once in 16 hand-offs
                   TracedClosedShift = 16 };
 enum : uint32_t { TracedBounce = 0,      // the dial on light that reaches a pixel by a bounce (bounce light's strength)
                   TracedBounces,         // 1: the first bounce ends in the light meters; 2, 3: that many bounces traced through
@@ -486,7 +487,7 @@ struct alignas(8) Control {
     volatile LONG64 acknowledged;        // the generation the helper has opened and warmed up (helper)
     volatile LONG64 written;             // the last n written to a slot (renderer)
     volatile LONG64 job_count, job_ticks, job_ticks_max, gpu_frequency;   // the helper's own GPU time per job (helper)
-    // The sun passes counted so far, their rays and the alpha-tested candidates those rays met (helper; running totals,
+    // The sun passes counted so far (sampled with TracedSampleSun), their rays and the alpha-tested candidates those rays met (helper; running totals,
     // a reader takes the difference over its own window; passes is written last).
     volatile LONG64 sun_passes, sun_rays, sun_candidates;
     // (helper; running totals as above): the bodies' rays (a second query where the scenery's met nothing), and the

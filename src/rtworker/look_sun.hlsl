@@ -94,6 +94,7 @@ cbuffer job : register(b0) {
     uint4 casters;           // the scenery's structure is at t0 (x), the bodies' at t5 (y); a slot without its own holds the other's;
                              // z: the view, 0 the picture, 1 the sun check view, and with our own light 2 sun only, 3 no sun;
                              // w: our own sun and moon light
+    // In the sun program gate.z enables the log's ray counters.
     // (gate.z, gate.w: contact shading's reach in units, and the view distance it stops at; gate.x there: 1 where the
     // characters wrote their lamp surface, with its normal, this frame. Its `occlusion` program only.)
     float4 gate;             // x: the turned faces' rule, its gate in units (0 off; 0.25 to 20); y: soft edges (with our
@@ -635,26 +636,28 @@ float2 sun_pixel(uint2 xy) {
             view_class = t < 0 ? 7 : t < 2 ? 8 : t < 20 ? 9 : 10;
         }
     }
-    // The pass's counts, summed over the wave: one atomic each (the candidates' carry by hand, for 64 bits).
-    const uint wave_rays = WaveActiveSum(rays), wave_candidates = WaveActiveSum(candidates), wave_body_rays = WaveActiveSum(body_rays);
-    if (wave_rays && WaveIsFirstLane()) {
-        counts.InterlockedAdd(0, wave_rays);
-        uint before;
-        counts.InterlockedAdd(4, wave_candidates, before);
-        if (before + wave_candidates < before)
-            counts.InterlockedAdd(8, 1);
-        if (wave_body_rays)
-            counts.InterlockedAdd(12, wave_body_rays);
-    }
-    if (gate.x > 0) {   // what the rule changed (the faces it shadowed), and the band facing the light by under 0.1
-        const uint wave_turned = WaveActiveCountBits(turned && hit), wave_partial = WaveActiveCountBits(partial),
-                   wave_partial_hit = WaveActiveCountBits(partial && hit);
-        if (wave_partial && WaveIsFirstLane()) {
-            counts.InterlockedAdd(20, wave_partial);
-            counts.InterlockedAdd(24, wave_partial_hit);
+    [branch] if (gate.z > 0) {   // sample the ray counts for the log
+        // The pass's counts, summed over the wave: one atomic each (the candidates' carry by hand, for 64 bits).
+        const uint wave_rays = WaveActiveSum(rays), wave_candidates = WaveActiveSum(candidates), wave_body_rays = WaveActiveSum(body_rays);
+        if (wave_rays && WaveIsFirstLane()) {
+            counts.InterlockedAdd(0, wave_rays);
+            uint before;
+            counts.InterlockedAdd(4, wave_candidates, before);
+            if (before + wave_candidates < before)
+                counts.InterlockedAdd(8, 1);
+            if (wave_body_rays)
+                counts.InterlockedAdd(12, wave_body_rays);
         }
-        if (wave_turned && WaveIsFirstLane())
-            counts.InterlockedAdd(16, wave_turned);
+        if (gate.x > 0) {   // what the rule changed (the faces it shadowed), and the band facing the light by under 0.1
+            const uint wave_turned = WaveActiveCountBits(turned && hit), wave_partial = WaveActiveCountBits(partial),
+                       wave_partial_hit = WaveActiveCountBits(partial && hit);
+            if (wave_partial && WaveIsFirstLane()) {
+                counts.InterlockedAdd(20, wave_partial);
+                counts.InterlockedAdd(24, wave_partial_hit);
+            }
+            if (wave_turned && WaveIsFirstLane())
+                counts.InterlockedAdd(16, wave_turned);
+        }
     }
     if (casters.z == 1) {   // the check view: the class's colour at the pixel's own brightness (so shapes stay readable), counted
         const float3 own = colour[id.xy].rgb;

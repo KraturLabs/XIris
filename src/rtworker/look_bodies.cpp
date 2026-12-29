@@ -123,7 +123,7 @@ D3D12_GPU_VIRTUAL_ADDRESS LookBodies::build(ID3D12GraphicsCommandList4 *list, co
         const double ms = timed && frequency > 0 ? double(ticks - logged_ticks_) * 1000.0 / frequency / double(timed) : 0;
         fprintf(log, "sun: bodies: %llu jobs with the sun and a pool so far; the last %u: %llu with bodies, %.1f bodies and %.0f triangles a "
                      "build on average, %.3f ms of GPU time a build (the bottom and top structures; %.3f ms the longest so far), "
-                     "%llu bodies' rays, %llu bodies left out (outside the pool or no triangles); pool %llu\n",
+                     "%llu bodies' rays in sampled passes, %llu bodies left out (outside the pool or no triangles); pool %llu\n",
                 static_cast<unsigned long long>(jobs_), kLogJobs, static_cast<unsigned long long>(recorded_),
                 recorded_ ? double(recorded_bodies_) / double(recorded_) : 0.0,
                 recorded_ ? double(recorded_triangles_) / double(recorded_) : 0.0, ms, max_ms,
