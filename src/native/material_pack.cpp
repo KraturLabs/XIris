@@ -132,6 +132,7 @@ bool MaterialFile::read(const std::vector<uint8_t> &b) {
         return false;
     normal = b.data() + 20;
     rough_metal = normal + chain;
+    grain = b.size() == 24 + 3 * chain && !std::memcmp(b.data() + b.size() - 4, "GRN1", 4) ? rough_metal + chain : nullptr;
     return true;
 }
 

@@ -48,10 +48,12 @@ MaterialLabel material_label(uint64_t identity, const char (&model)[17]);
 
 // maps/<first two hex digits>/<16 hex digits>.vmat: "VMAT", version 1, width, height, levels, then the normal map's BC5
 // levels (x, y; DirectX: green toward +v), then the roughness / metal map's. Both sides a multiple of 4, the last level
-// at least 4 texels a side.
+// at least 4 texels a side. Optional third BC5 chain of that size followed by "GRN1": ground detail
+// sampled in world space. Packs with roughness keep using their second texture for the finish.
 struct MaterialFile {
     uint32_t width = 0, height = 0, levels = 0;
     const uint8_t *normal = nullptr, *rough_metal = nullptr;   // into the file's bytes
+    const uint8_t *grain = nullptr;
     size_t chain = 0;                                          // the bytes of each map's levels
     bool read(const std::vector<uint8_t> &file);
     static size_t level_bytes(uint32_t w, uint32_t h) { return size_t((w + 3) / 4) * ((h + 3) / 4) * 16; }
@@ -151,7 +153,7 @@ class MaterialMaps {
     // reader has read are put on the GPU once a frame, as far as the frame's budget goes (material_publish); maps no
     // frame has needed for about a minute are let go, with the maps on or off.
     void begin(Renderer &r, bool active);
-    // `image`'s maps: its two views (normal, roughness / metal; the null view for a pack with no roughness). Found by the picture's bytes, else by `identity` (the
+    // `image`'s maps: normal and finish (for a pack without roughness, grain or the null view). Found by the picture's bytes, else by `identity` (the
     // texture's name as the game holds it; 0: unknown) in the names file. With `may_read` (before the pass's draws), a map
     // not on the GPU yet is asked of the reader at its first use, and is there a frame or two later. False: none (no pack,
     // a texture the pack does not know, its picture still being written, or not read yet).
@@ -163,7 +165,7 @@ class MaterialMaps {
 
   private:
     struct Map {
-        ID3D12Resource *res[2]{};   // (no roughness / metal map for a pack with none)
+        ID3D12Resource *res[2]{};   // normal and optional finish or grain
         unsigned srv[2]{~0u, ~0u};
         uint64_t used_ms = 0, used_pass = 0;   // when a draw last needed it (material_unused)
     };

@@ -40,7 +40,7 @@ cbuffer Object : register(b0) {
  float4 least;      // bounce light: the least light anywhere, a colour (minimum brightness; 0 none), meters or not
  float4 steady;     // ... held steady where no sky is seen (look_steady): each colour's factor there; w the open sky's edge (0: off)
  float4 maps;       // material maps (material_maps.hpp): x their tilt's strength on this draw (0: none; below 0, the
-                    // pack's normals alone, its pack.ini saying it has no roughness: the finish as without maps); y the check view:
+                    // pack's normals alone, its pack.ini saying it has no roughness: the finish as without maps); y -1: ground grain, or check view:
                     // 1 maps, 2 missing from pack, 3 + class for labelled scenery (class 0 unassigned). z: its label's
                     // roughness byte plus 256 times its kind (0: no label); w: its finish grid's tile (minus: clamped).
  float4 water;      // the zone's water (water_map.hpp): x, y the world x and z of the map's first square's corner; z 1: the
@@ -344,7 +344,8 @@ OwnOut ps_sun_own(OwnVertex o) {
  // checkerboard), and never past 72 degrees. Empty views (no maps) give none. A bump piece (material.x) takes them at
  // 100 % at least: below that its own bump map fades into them (below).
  const float3 dp1=ddx(o.at.xyz),dp2=ddy(o.at.xyz); const float2 du1=ddx(o.v.uv),du2=ddy(o.v.uv);
- float2 tilt=(mat_normal.Sample(sampler0,o.v.uv).rg-mat_normal.SampleLevel(sampler0,o.v.uv,16).rg)*2*(material.x>.5 ? max(abs(maps.x),1) : abs(maps.x));
+ const float strength=material.x>.5 ? max(abs(maps.x),1) : abs(maps.x);
+ float2 tilt=(mat_normal.Sample(sampler0,o.v.uv).rg-mat_normal.SampleLevel(sampler0,o.v.uv,16).rg)*2*strength;
  if(dot(tilt,tilt)>.9025) tilt*=.95*rsqrt(dot(tilt,tilt));
  float map_rough=0;
  [branch] if(maps.x>0) map_rough=mat_rm.SampleGrad(sampler0,o.v.uv,du1,du2).r;
@@ -420,6 +421,22 @@ OwnOut ps_sun_own(OwnVertex o) {
   const float2 dx=du1*float2(w,h),dy=du2*float2(w,h);
   fn=bend(n,tilt,dp1,dp2,dx,dy);
   rn=bend(sn,tilt,dp1,dp2,dx,dy);
+)" R"(
+  // The same piece of sand can face many ways and meet dozens of different neighbours. Keep its
+  // rock and ripple shapes on the artwork, but let the fine grain cross the joins in world space.
+  [branch] if(maps.y<0) {
+   const float2 ground=mul(float4(o.at.xyz,1),view_to_world).xz;
+   const float2 gx=mul(dp1,(float3x3)view_to_world).xz,gy=mul(dp2,(float3x3)view_to_world).xz;
+   // Two different repeats, the second turned so that the pattern is less recognisable.
+   const float2x2 spin=float2x2(.6,-.8,.8,.6);
+   float2 a=mat_rm.SampleGrad(sampler0,frac(ground/15.7),gx/15.7,gy/15.7).rg*2-1;
+   float2 b=mat_rm.SampleGrad(sampler0,frac(mul(spin,ground)/9.1),mul(spin,gx)/9.1,mul(spin,gy)/9.1).rg*2-1;
+   float2 g=(a*.77+mul(b,spin)*.58)*strength;
+   float3 slope=mul(float3(g.x,0,g.y),(float3x3)world_to_view);
+   slope*=smoothstep(.55,.9,-mul(sn,(float3x3)view_to_world).y);
+   fn=normalize(fn+slope);
+   rn=normalize(rn+slope);
+  }
  }
  // A bump piece: the game's own bump map bends the smooth normal on the game's tangent frame, so our light (the meters,
  // lamps, bounces and grain remover) keeps the relief the game's own light, which ours replaces, drew. With our maps
@@ -1134,7 +1151,10 @@ bool SceneryRenderer::render(const SceneRegistry &scene,const SceneryTarget &tar
             tile=material_grid_tile(static_cast<Texture8 *>(s.texture.Get())->img);
         if(cut && !material_grid_has_metal(tile)) tile=0;
         if(tile) textures[3]=r_->srv_cpu.at(material_grids_.srv);
-        const XMFLOAT4 surface_maps={mapped ? (materials_.roughness() ? material_strength_ : -material_strength_) : 0.f,material_check_ && labels && !pack && !cut ? 3.f+s.label.kind : check,
+        // The finish grid takes priority. With roughness disabled, a second map view is the pack's grain.
+        const bool grain=pack && !pack_finish && !tile && map_views[1].ptr!=r_->null_srv_2d.ptr;
+        const float check_view=material_check_ && labels && !pack && !cut ? 3.f+s.label.kind : check;
+        const XMFLOAT4 surface_maps={mapped ? (materials_.roughness() ? material_strength_ : -material_strength_) : 0.f,grain && !material_check_ ? -1.f : check_view,
                 labels ? float(s.label.roughness+256u*s.label.kind) : 0.f,float(o.alpha_mode==2 ? -tile : tile)};
         if(!o.area_input || !o.area_input->ready) {complete=false;continue;}
         // Consecutive surfaces of a placement share the transforms and lighting.

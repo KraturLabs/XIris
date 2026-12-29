@@ -311,7 +311,8 @@ bool MaterialMaps::upload(Renderer &r, const MaterialFile &mat, Map &out) {
     UINT rows[16];
     UINT64 row_bytes[16], total = 0;
     r.dev->GetCopyableFootprints(&desc, 0, mat.levels, 0, foot, rows, row_bytes, &total);
-    for (unsigned i = 0; i < (roughness_ ? 2u : 1u); ++i) {   // (a pack with no roughness: its filler chain stays on disk)
+    const auto *second = roughness_ ? mat.rough_metal : mat.grain;
+    for (unsigned i = 0; i < (second ? 2u : 1u); ++i) {
         if (FAILED(r.dev->CreateCommittedResource(&heap, D3D12_HEAP_FLAG_NONE, &desc, D3D12_RESOURCE_STATE_COPY_DEST, nullptr,
                                                   IID_PPV_ARGS(&out.res[i])))) {
             drop(r, out);
@@ -323,7 +324,7 @@ bool MaterialMaps::upload(Renderer &r, const MaterialFile &mat, Map &out) {
             return false;
         }
         r.ensure_open();   // (a large piece from a full ring ended the list: the copies go in a new one)
-        const uint8_t *src = i ? mat.rough_metal : mat.normal;
+        const uint8_t *src = i ? second : mat.normal;
         for (uint32_t l = 0; l < mat.levels; ++l) {
             const size_t line = size_t(((mat.width >> l) + 3) / 4) * 16;
             for (UINT y = 0; y < rows[l]; ++y)
