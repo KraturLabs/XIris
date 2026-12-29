@@ -91,7 +91,7 @@ cbuffer job : register(b0) {
     float4 jitter;           // the shift the world draws took (render pixels, x right, y down), the strength (0 to 1), the
                              // texture levels' bias
     float4 light;            // toward the light (world, unit); w: an HDR world's dials (sun_dial, sky_dial)
-    uint4 casters;           // the scenery's structure is at t0 (x), the bodies' at t5 (y); a slot without its own holds the other's;
+    uint4 casters;           // the scenery's structure is at t0 (x; from its bit 8 rounded rock's dial, 0 to 255), the bodies' at t5 (y); a slot without its own holds the other's;
                              // z: the view, 0 the picture, 1 the sun check view, and with our own light 2 sun only, 3 no sun;
                              // w: our own sun and moon light
     // (gate.z, gate.w: contact shading's reach in units, and the view distance it stops at; gate.x there: 1 where the
@@ -395,6 +395,59 @@ bool beyond(RayDesc ray, float footprint, uint2 px, inout uint candidates, inout
     }
     return hit;
 }
+// The dial of rounded rock (Slot::sun_round), beside the scenery's bit.
+float round_dial() { return (casters.x >> 8) / 255.0; }
+// Our own light's ray where rock is rounded: how much of the light is kept off, 0 to 1. A solid face met from its front
+// lets the share through that its smooth shape does (rounded_past); behind one, or from a turned face's far side (`away`),
+// the ray is inside the rock and the backs it meets are its way out. Cut-outs, fades and bodies as nearest(). `distance`:
+// to the first that took any light.
+float round_shadow(RayDesc ray, bool away, float footprint, uint2 px, inout uint candidates, inout uint body_rays, out float distance, float body_gap) {
+    const float fade = dither(px, jitter.xy) * 255, start = ray.TMin, dial = round_dial();
+    float left = 1;
+    bool inside = away;
+    distance = 0;
+    for (uint pass = 0; pass <= kRoundPasses && left > 0; ++pass) {
+        RayQuery<RAY_FLAG_SKIP_PROCEDURAL_PRIMITIVES> q;
+        q.TraceRayInline(scene, RAY_FLAG_NONE, PICTURE_RAYS, ray);
+        while (q.Proceed())
+            if (q.CandidateType() == CANDIDATE_NON_OPAQUE_TRIANGLE) {
+                ++candidates;
+                if (q.CandidateInstanceContributionToHitGroupIndex() > fade &&
+                    casts(q.CandidateInstanceID(), q.CandidateGeometryIndex(), q.CandidatePrimitiveIndex(),
+                          q.CandidateTriangleBarycentrics(), footprint * length(q.CandidateObjectRayDirection())))
+                    q.CommitNonOpaqueTriangleHit();
+            }
+        if (q.CommittedStatus() != COMMITTED_TRIANGLE_HIT)
+            break;
+        float past = 0;
+        if (pass < kRoundPasses && q.CommittedInstanceContributionToHitGroupIndex() == 0) {
+            if (!q.CommittedTriangleFrontFace())
+                past = inside ? 1 : 0;
+            else if (q.CommittedInstanceID() != 0xFFFFFF) {
+                past = rounded_past(shapes[NonUniformResourceIndex(q.CommittedInstanceID())], q.CommittedGeometryIndex(),
+                                    q.CommittedPrimitiveIndex(), q.CommittedTriangleBarycentrics(), q.CommittedObjectToWorld4x3(), ray.Direction, dial);
+                inside = true;
+            }
+        }
+        if (past < 1 && left == 1) distance = q.CommittedRayT();
+        left *= past;
+        ray.TMin = q.CommittedRayT() + 1e-3;
+    }
+    if (casters.y && left > 0) {
+        body_rays = 1;
+        ray.TMin = max(start, body_gap);
+        RayQuery<RAY_FLAG_SKIP_PROCEDURAL_PRIMITIVES> b;
+        b.TraceRayInline(bodies, RAY_FLAG_NONE, 0xFF, ray);
+        while (b.Proceed())
+            if (b.CandidateType() == CANDIDATE_NON_OPAQUE_TRIANGLE && fades.Load(b.CandidateGeometryIndex() * 4) > fade)
+                b.CommitNonOpaqueTriangleHit();
+        if (b.CommittedStatus() == COMMITTED_TRIANGLE_HIT) {
+            left = 0;
+            distance = b.CommittedRayT();
+        }
+    }
+    return 1 - left;
+}
 // The same ray to its NEAREST blocker (soft edges): the scenery's closest hit by the same cut-out and fade rules, then a
 // body nearer than that. `distance`: how far it is.
 // `body_gap`: as blocked()'s. `cutouts`: false, solid scenery only (contact shading: a blade or leaf is a card read
@@ -514,6 +567,12 @@ float2 sun_pixel(uint2 xy) {
                 hit = map_shadow(ray.Origin, footprint, distance, true, map_spread());
                 if (soft) shaded = float2(hit, distance);
             } else
+#else
+            if (!marked && casters.x && round_dial() > 0) {
+                float distance;
+                hit = round_shadow(ray, away, footprint, id.xy, candidates, body_rays, distance, gap);
+                if (soft) shaded = float2(hit, distance);
+            } else
 #endif
             if (away) {
                 float distance;
@@ -526,11 +585,14 @@ float2 sun_pixel(uint2 xy) {
             } else
                 hit = blocked(ray, footprint, id.xy, candidates, body_rays, gap);
 #ifndef SHADOW_MAPS
-            if (hit == 0 && any(real) && casters.x) {   // lit by the raised light: is the real one behind the land?
+            if (hit < 1 && any(real) && casters.x) {   // lit by the raised light: is the real one behind the land?
                 float distance;
                 if (land_hides(scene, marked ? world_point(px) : ray.Origin, land_way(real), distance)) {
-                    hit = land_share(real);
-                    if (soft) shaded = float2(hit, kLandWide * distance);
+                    const float share = land_share(real);
+                    if (share > hit) {
+                        hit = share;
+                        if (soft) shaded = float2(hit, kLandWide * distance);
+                    }
                 }
             }
 #endif

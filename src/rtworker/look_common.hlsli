@@ -58,6 +58,31 @@ float3 point_at(int2 px, float w) {
     return mul(float4(p, 1), inverse_view).xyz;
 }
 #ifndef SHADOW_MAPS
+// Rounded rock, seen by a ray toward the sun or moon. Our scenery lights a face turned a little from the light by its
+// smooth normal (scenery_renderer.cpp's `cut`), so the same face must not stand in the light's way as a flat one: it
+// threw a hard straight-edged shadow over the faces beside it. The cut by true face `n` and smooth normal `sn`:
+float round_cut(float3 n, float3 sn, float bend, float3 l, float dial) {
+    return lerp(dot(n, l), dot(sn, l), dial * bend);
+}
+// ... and the share of the light that passes the solid face a ray going `way` meets from its front, at `bary` on triangle
+// `primitive_index` of part `part` of the shape whose record starts `b` (rt::Record; vertices: place, normal, at 48 the bend). `to_world`:
+// the instance's matrix.
+float rounded_past(ByteAddressBuffer b, uint part, uint primitive_index, float2 bary, float4x3 to_world, float3 way, float dial) {
+    const uint4 r = b.Load4(part * 32);
+    const uint3 v = r.x + b.Load3(r.y + primitive_index * 12) * r.z;
+    const float3 p0 = asfloat(b.Load3(v.x)), p1 = asfloat(b.Load3(v.y)), p2 = asfloat(b.Load3(v.z));
+    const float3x3 turn = (float3x3)to_world;
+    float3 n = cross(mul(p1 - p0, turn), mul(p2 - p0, turn));
+    float3 sn = mul(asfloat(b.Load3(v.x + 12)) * (1 - bary.x - bary.y) + asfloat(b.Load3(v.y + 12)) * bary.x +
+                    asfloat(b.Load3(v.z + 12)) * bary.y, turn);
+    if (!(dot(n, n) > 0) || !(dot(sn, sn) > 0)) return 0;
+    n = normalize(n), sn = normalize(sn);
+    if (dot(n, way) > 0) n = -n;     // the side the ray came to
+    if (dot(sn, n) < 0) return 0;
+    const float bend = dot(asfloat(uint3(b.Load(v.x + 48), b.Load(v.y + 48), b.Load(v.z + 48))), float3(1 - bary.x - bary.y, bary.x, bary.y));
+    return smoothstep(0, 0.15, round_cut(n, sn, bend, way, dial));
+}
+static const uint kRoundPasses = 8;   // the faces of its own rock a ray may pass; more: blocked
 // Land hides the low sun and moon (Slot::sun_real). Our light never comes from lower than 20 degrees, so shadows keep a
 // sensible length; what stands behind a ridge was then lit by a sun that had set behind it. A second ray goes toward the REAL
 // sun or moon (`real`: its way's x and z; 0: none asked), from kLandLift units above the point: whatever stands lower than
