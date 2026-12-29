@@ -1,4 +1,5 @@
 #include "owned_actor_assets.hpp"
+#include "scenery_assets.hpp"
 #include "interaction_proxy.hpp"
 #include "../scene/recipes.hpp"
 #include "../scene/animation_input.hpp"
@@ -165,6 +166,18 @@ std::shared_ptr<OwnedActorAssets> capture_owned_actor_assets(uint32_t model, uin
     // Only a guard against a damaged part list: an offline sweep of every model file finds up to
     // 22 parts for a player in the largest pieces and 26 in one NPC model file. Nothing downstream is sized by it.
     constexpr size_t most_parts = 64;
+    const auto bind = [](void *context, uint32_t address, uint32_t record) -> uint64_t {
+        auto &textures = *static_cast<std::vector<Microsoft::WRL::ComPtr<IDirect3DBaseTexture8>> *>(context);
+        auto *texture = reinterpret_cast<IDirect3DBaseTexture8 *>(address);
+        if (std::none_of(textures.begin(), textures.end(), [=](const auto &t) { return t.Get() == texture; })) {
+            textures.emplace_back(texture);
+            if (texture->GetType() == D3DRTYPE_TEXTURE) {
+                auto &image = static_cast<Texture8 *>(texture)->img;
+                if (!image.character_identity) image.character_identity = scenery_texture_identity(record);
+            }
+        }
+        return address;
+    };
     auto assets = std::make_shared<OwnedActorAssets>();
     float light_gain = 1.f;
     uint64_t carried_texture = 0; // the game keeps the last texture it set across parts (see resolve_recipes)
@@ -180,12 +193,6 @@ std::shared_ptr<OwnedActorAssets> capture_owned_actor_assets(uint32_t model, uin
             auto &part = assets->parts.emplace_back();
             if (const char *why = capture_owned_cloth_part(part, raw, node, ordinary_declaration))
                 return refuse(why, (read<uint8_t>(raw + 0x34) & 1) != 0);   // (mirrored cloth is never taken)
-            const auto bind = [](void *context, uint32_t address) -> uint64_t {
-                auto &textures = *static_cast<std::vector<Microsoft::WRL::ComPtr<IDirect3DBaseTexture8>> *>(context);
-                auto *texture = reinterpret_cast<IDirect3DBaseTexture8 *>(address);
-                if (std::none_of(textures.begin(), textures.end(), [=](const auto &t) { return t.Get() == texture; })) textures.emplace_back(texture);
-                return address;
-            };
             part.recipes = resolve_recipes(raw, textures, 0, bind, &part.textures, 0, true, default_factor, light_gain, true, nullptr, nullptr, &carried_texture);
             if (part.recipes.empty()) return refuse("cloth mesh: material recipe unsupported or texture not uploaded yet");
             ++assets->cloth_parts;
@@ -207,12 +214,6 @@ std::shared_ptr<OwnedActorAssets> capture_owned_actor_assets(uint32_t model, uin
         part.reflective = read<uint8_t>(buffer + 0x69) != 0;
         part.uv = read<IDirect3DVertexBuffer8 *>(buffer + 0x4c);
         part.indices = read<IDirect3DIndexBuffer8 *>(buffer + 0x40);
-        const auto bind = [](void *context, uint32_t address) -> uint64_t {
-            auto &textures = *static_cast<std::vector<Microsoft::WRL::ComPtr<IDirect3DBaseTexture8>> *>(context);
-            auto *texture = reinterpret_cast<IDirect3DBaseTexture8 *>(address);
-            if (std::none_of(textures.begin(), textures.end(), [=](const auto &t) { return t.Get() == texture; })) textures.emplace_back(texture);
-            return address;
-        };
         const char *recipe_cause = "mesh has no drawable triangles"; uint32_t recipe_detail = 0;
         part.recipes = resolve_recipes(raw, textures, 0, bind, &part.textures, 0, true, default_factor, light_gain, false, &recipe_cause, &recipe_detail, &carried_texture);
         if (part.recipes.empty()) {

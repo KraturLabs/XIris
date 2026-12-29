@@ -962,9 +962,9 @@ float3 truth_seen(float3 from, float3 way, inout uint rng, out float far, float 
     }
     return c;
 }
-// Character textures carry their material kind alone. Keep their own finishes, including polished
-// metal on gear. Scenery gets its roughness from material_maps.cpp or the player's pack.
-static const uint kCharacterRough[16] = {0, 107, 142, 16, 211, 223, 178, 235, 235, 197, 20, 32, 18, 0, 0, 0};
+// The same labels as scenery, then polished weapons, leather and faces (skin and hair).
+// Plate and blades need a broader highlight than a mirror. Most blades have just two flat faces.
+static const uint kCharacterRough[16] = {0, 107, 142, 81, 211, 223, 178, 235, 235, 197, 20, 32, 18, 60, 126, 180};
 // Water over the point `p` as the eye at `eye` sees it (the water's mirror, water_set.y): the eye above one of the frame's
 // pieces of the water's surface, the point at that level or under it (the plane itself, the bed, a wader's legs), and
 // the line between them through the piece's box. `at`: where that line meets the water's level. (+y is down.)
@@ -1030,7 +1030,7 @@ struct Look {
     float map_rough;         // its material's or its maps' roughness (0: none)
     uint finish;             // 0 unknown, 1 labelled, 2 metal, 3 custom finish
     float metal_mix;         // fractional metal on a custom finish
-    float gear;              // a character's: its gear's shine (0 to 1)
+    float gear;              // strength of a character's polished metal, in the game's units
     float3 card;             // a tree's or a fence's own card: its plane
     bool wet, own_water, sea;
     float3 at;
@@ -1117,8 +1117,10 @@ void truth_look(uint2 px, out Look s) {
             s.gear = (l.y & 15) * (4 / 255.0);
             // Where the game marks no shine, take the finish from the texture's material (pipeline.cpp).
             const uint kind = (l.y >> 16) & 15;
+            // An unmarked blade gets the finish of one marked at 100 (recorded at half strength).
+            if (kind == 13 && s.gear == 0) s.gear = 50 / 255.0;
             s.finish = s.gear > 0 || kind == 3 ? 2 : kind ? 1 : 0;
-            s.map_rough = kCharacterRough[s.gear > 0 ? 3 : kind] / 255.0;
+            s.map_rough = kCharacterRough[s.gear > 0 ? 13 : kind] / 255.0;
         }
     } else {        // our scenery's: its exact point and true face
         const uint2 v = view_surface[uint3(px, 0)];
@@ -1182,6 +1184,7 @@ float3 truth_sunlit(uint2 px, Look s, float pixel, inout uint rng) {
 // tracing's `mirrors` alike): the share of its light its mirror takes (0: none), how rough that mirror is, what it lies
 // on, and a metal's colour on what it sees.
 struct Shine {
+    float sheen;   // broad highlight on armor and weapons, 0 for the usual scenery glint
     float share;
     float rough;
     float3 n;      // the mirror's normal
@@ -1213,12 +1216,22 @@ Shine truth_shine_at(Look s, float3 toward) {
         h.rough += max(0.56 - h.rough, 0) * smoothstep(0.001, 0.042, 1 + s.n.y) * matte;
     const float metal = s.finish == 2 ? 1 : s.metal_mix;
     const float facing = lerp(0.25 + 0.25 * metal, 1, level);
-    const float gloss = s.gear > 0 ? 2.4 * s.gear : lerp(lerp(0.68, 0.265, matte), 0.86, metal) * (1 - h.rough);
+    const bool gear = s.character && s.finish == 2;
+    float gloss;
+    h.sheen = 0;
+    if (gear) {
+        // Leave room for highlights painted onto pale plate. All three channels must be bright so gold keeps its glint.
+        const float paint = smoothstep(0.38, 0.58, min(s.own.r, min(s.own.g, s.own.b)));
+        h.sheen = (s.gear > 0 ? 1.55 : 0.73) * (1 - 0.98 * paint);
+        gloss = (s.gear > 0 ? 0.35 + 2.8 * s.gear : 0.63) * (1 - 0.35 * paint);
+    } else {
+        gloss = lerp(lerp(0.68, 0.265, matte), 0.86, metal) * (1 - h.rough);
+    }
     const float shine = s.finish && !traced_job.y ? traced_dials.z * facing * gloss : 0;
     const bool shiny = shine > 0.004 && !s.wet;   // (under half a step of 8 bits at a grazing look: no ray; water has its own)
     // The tint on brass, copper and iron includes painted shadows. Using the full shading here as well as
     // on the base almost erased the reflection on dark iron.
-    h.tint = shiny && metal > 0 ? lerp(1, sqrt(saturate(s.own)), metal) : 1;
+    h.tint = shiny && metal > 0 ? lerp(1, sqrt(saturate(s.own)), gear ? 0.78 : metal) : 1;
     // A grazing look's rise toward a full mirror, capped by the roughness (as Lagarde's Fresnel with roughness): a rough
     // board's tiny faces turn every way, so it stays near its straight-down share; a polished one keeps the whole rise.
     h.share = shiny ? saturate(shine * lerp(0.25, max(1 - h.rough, 0.25), pow(1 - saturate(dot(h.n, toward)), 5))) : 0;
@@ -1235,7 +1248,14 @@ float3 truth_glint(Shine h, float3 v, float3 l, float3 colour, float radius) {
     // Roll off a bright highlight as it fills the pixel. Limiting each channel at 8 flattened it to white.
     const float top = max(colour.r, max(colour.g, colour.b));
     const float light = a2 * vis * nl;
-    return colour * (light / (dd * dd + light * top * (0.0625 + h.share)));
+    float peak = light / (dd * dd + light * top * (0.0625 + h.share));
+    if (h.sheen > 0) {
+        // A flat blade catches the narrow peak for only an instant. Spread part of the
+        // highlight across the turn, rolling it off before the painted detail washes out.
+        const float wide = h.sheen * pow(nh, 8) * saturate(3 * nl);
+        peak = 0.25 * saturate(h.sheen) * peak + wide / (1 + 1.45 * top * h.share * wide);
+    }
+    return colour * peak;
 }
 // A fixture's light can be much brighter than its painted glass. Reuse the mirror ray's hit distance
 // to hide the highlight behind nearer objects. Allow for the fitting itself, as the lamp shadows do.
@@ -1256,7 +1276,7 @@ float3 truth_lamp_glints(float3 p, Shine h, float3 toward, float far) {
         const float3 colour = lamp_gives(i, gap, d2, reach, 1, false) * lamp_dial(i);
         light += truth_glint(h, toward, to / gap, colour, clamp(0.25 * lamp_width(i) / gap, 0.03, 0.5));
     }
-    return 0.45 * light;
+    return h.sheen > 0 ? 1.15 * light : 0.45 * light;
 }
 // What a shiny pixel's mirror (truth_shine_at's `h`) sees along the view's reflection, spread by its roughness, with the
 // sun's or moon's glint where the light reaches the pixel (`sunlit`), in a metal's colour. `closed`: its hit unlit.

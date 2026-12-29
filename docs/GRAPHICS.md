@@ -117,6 +117,12 @@ Turn on **Surface Reflections** under **Surfaces & Water** with Path Tracing or 
 Each material sets its own sharpness and strength. Stone picks up a soft sheen, sand stays mostly matte, and polished gear
 shows sharper reflections tinted by the metal's color. Scenery with no known material stays matte.
 
+Blades, shields and metal armor catch the sun, moon and nearby lamps as you turn. XIris uses the game's
+shine markings where available. On other parts, built-in materials can distinguish a polished edge from
+a wrapped grip or a wooden stock. This works with the game's original textures. For repainted gear,
+XIris can also use a pack's link to the original texture or the game's texture name when it identifies
+a single finish.
+
 **Reflection Strength** starts at **100%**, the recommended setting. Adjust it from 10% to 200% to taste. XIris remembers
 your strength when you switch Surface Reflections off. [Water Reflections](#water) has its own control.
 

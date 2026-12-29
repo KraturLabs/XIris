@@ -88,7 +88,7 @@ std::vector<RecipeDraw> resolve_recipes(uint32_t raw, uint32_t manager, uint64_t
                 }
                 auto native=ptr(object+0x40);if(!native)native=ptr(object+0x44);
                 if(!native)return refuse("texture not uploaded yet");
-                texture=bind(context,native);
+                texture=bind(context,native,object);
                 offset+=18;break;
             }
             case 1:

@@ -135,8 +135,8 @@ int material_grid_tile(Image &image);
 // then (scenery_renderer.cpp's ps_sun_cut marks its metal alone).
 bool material_grid_has_metal(int tile);
 // A character's picture (gear, a face, an NPC, a monster: a body draw's texture): its material by its content, from
-// the same label tables (their entries keyed by a picture's content key, besides scenery's by model and identity) and
-// the finish grids, once per picture. 0: none known; else the grid's one-based tile (0: none) times 16, plus the kind.
+// the same label tables and finish grids, once per picture. Repaints can use the original picture by its identity.
+// 0: none known, else the grid's one-based tile (0: none) times 16, plus the kind.
 uint32_t material_character(Image &image);
 void prepare_material_grids(Image &atlas, Device *device);
 class Renderer;
