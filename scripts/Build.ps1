@@ -40,7 +40,7 @@ if ($Tests) {
     $out += "build\renderer-tests\$Config"
     Build-Project 'tests\sm1test' 'sm1test' 'Win32' @() @('sm1test')   # the shader translator's own test
 }
-Build-Project 'src\rtworker' 'helper' 'x64' @() @('xiris-helper')
+Build-Project 'src\rtworker' 'helper' 'x64' @() (@('xiris-helper') + @(if ($Tests) { 'slow-start-tests' }))
 foreach ($folder in $out) {
     foreach ($labels in 'material-labels.bin','material-labels-NextHD.bin') {
         Copy-Item -LiteralPath (Join-Path $repo "src/native/$labels") -Destination (Join-Path $repo $folder) -Force

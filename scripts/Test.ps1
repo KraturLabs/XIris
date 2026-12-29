@@ -20,6 +20,7 @@ $tests = @(
     @{ Name = 'plugin outlines'; Run = "$bin\actor-outlines-tests.exe" },
     @{ Name = 'frame times'; Run = "$bin\native-frame-times-tests.exe" },
     @{ Name = 'crash record'; Run = "$bin\crash-record-tests.exe" },
+    @{ Name = 'slow start'; Run = (Join-Path $repo 'build\helper\RelWithDebInfo\slow-start-tests.exe') },
     @{ Name = 'log size limit'; Run = "$bin\log-trim-tests.exe" },
     @{ Name = 'game x87 precision'; Run = "$bin\game-fpu-tests.exe" },
     @{ Name = 'file layout'; Run = "$bin\file-layout-tests.exe" },
