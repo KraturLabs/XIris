@@ -133,7 +133,7 @@ std::string materials_said(const std::string &s) {
     if (std::sscanf(s.c_str(), "Active: %u textures with maps (%u matched by name), %u without", &known, &named, &without) != 3) return s;
     std::string out = f(tr("Active: %u textures with maps (%u matched by name), %u without"), known, named, without);
     for (const char *part : { " (no name mapping file for HD packs)", " (some maps could not be loaded)",
-                              "; using XIris roughness values because the pack has none" })
+                              "; using XIris roughness values because the pack has none", "; includes custom surface finishes" })
         if (s.find(part) != std::string::npos) out += tr(part);
     return out;
 }

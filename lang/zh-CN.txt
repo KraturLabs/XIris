@@ -784,4 +784,5 @@ Active: %u textures with maps (%u matched by name), %u without=运行中：有�
  (no name mapping file for HD packs)=（没有高清纹理包的名称映射文件）
  (some maps could not be loaded)=（部分贴图无法加载）
 ; using XIris roughness values because the pack has none=；材质包不含粗糙度，使用 XIris 的粗糙度值
+; includes custom surface finishes=；包含自定义表面材质
 The game is limited to 2 GB of address space: %s is not Large Address Aware. This can cause zones to fail to load. See the XIris README for instructions to enable 4 GB support.=游戏的地址空间限制为 2 GB：%s 不支持大地址感知 (Large Address Aware)。这可能导致区域加载失败。启用 4 GB 支持的方法请参阅 XIris 的 README。

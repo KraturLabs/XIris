@@ -52,7 +52,7 @@ const std::wstring &material_pack_dir() {
 
 // One table for the process. The DLL is pinned by crash_record::install before device setup.
 // The pool callback owns no device or scene data, so releasing a device never waits for the disk.
-static MaterialIndex labels;
+static MaterialIndex labels, grid_sources;
 static std::atomic<bool> labels_loaded{false};
 static bool labels_ready = false;   // only the game thread uses the table after publishing it
 static double label_read_ms;
@@ -65,11 +65,16 @@ static void CALLBACK read_labels(PTP_CALLBACK_INSTANCE, void *) {
         // The download's xiris folder, then beside d3d8.dll for builds and older installs.
         const bool loaded = material_read_file(dir + L"\\xiris\\material-labels.bin", bytes) ||
                             material_read_file(dir + L"\\material-labels.bin", bytes);
-        label_read_ms = std::chrono::duration<double, std::milli>(std::chrono::steady_clock::now() - start).count();
         if (loaded)
             labels.read(bytes, "XMLB");
+        // A pack can identify the original picture for an upscale. Keep the same finish
+        // at every Material Maps strength, even when the writer only supplied normals.
+        if (material_read_file(material_pack_dir() + L"\\xiris-grids.bin", bytes))
+            grid_sources.read(bytes, "XMGR");
+        label_read_ms = std::chrono::duration<double, std::milli>(std::chrono::steady_clock::now() - start).count();
     } catch (const std::bad_alloc &) {
         labels = {};
+        grid_sources = {};
     }
     labels_loaded.store(true, std::memory_order_release);
 }
@@ -86,6 +91,8 @@ bool publish_material_labels() {
     if (labels_ready || !labels_loaded.load(std::memory_order_acquire)) return false;
     labels_ready = true;
     log("native: %zu surface material labels read_ms=%.2f", labels.content.size(), label_read_ms);
+    if (!grid_sources.content.empty())
+        log("native: %zu replacement textures linked to original material grids", grid_sources.content.size());
     return !labels.content.empty();
 }
 
@@ -120,16 +127,21 @@ uint32_t material_character(Image &image) {
     return uint32_t(image.material_picture);
 }
 
+static int grid_tile(uint64_t key) {
+    const auto found = std::lower_bound(std::begin(grids), std::end(grids), key,
+        [](const Grid &grid, uint64_t k) { return grid.content_key < k; });
+    return found != std::end(grids) && found->content_key == key ? int(found - std::begin(grids)) + 1 : 0;
+}
+
 int material_grid_tile(Image &image) {
     if (image.material_grid >= 0) return image.material_grid;
-    if (image.any_dirty || image.shadow.empty() || image.faces != 1) return 0;
-    uint64_t key;
+    if (!labels_ready || image.any_dirty || image.shadow.empty() || image.faces != 1) return 0;
+    uint64_t key, original;
     image.material_grid = 0;
     if (image_key(image, key)) {
-        const auto found = std::lower_bound(std::begin(grids), std::end(grids), key,
-            [](const Grid &grid, uint64_t k) { return grid.content_key < k; });
-        if (found != std::end(grids) && found->content_key == key)
-            image.material_grid = int(found - std::begin(grids)) + 1;
+        image.material_grid = grid_tile(key);
+        if (!image.material_grid && grid_sources.find(key, original))
+            image.material_grid = grid_tile(original);
     }
     return image.material_grid;
 }
@@ -173,8 +185,8 @@ void MaterialMaps::open(Renderer &r, const std::wstring &dir) {
     }
     log("native: material maps: %zu textures indexed in %s", index_.content.size(), narrow(dir.substr(dir.find_last_of(L"\\/") + 1)).c_str());
     roughness_ = !material_read_file(dir + L"\\pack.ini", file) || material_pack_roughness(file);
-    if (!roughness_)
-        log("native: material maps: pack.ini says roughness = none: the pack's normals alone, our own roughness kept");
+    if (material_read_file(dir + L"\\xiris-finishes.bin", file) && finishes_.read(file, "XMFI"))
+        log("native: material maps: %zu textures with individual channel selections", finishes_.content.size());
     if (material_read_file(dir + L"\\xiris-names.bin", file) && names_.read(file, "XMNM"))
         log("native: material maps: %zu texture names (for HD packs' textures)", names_.content.size());
     else
@@ -189,7 +201,7 @@ std::string MaterialMaps::state() const {
     char s[256];
     snprintf(s, sizeof s, "Active: %u textures with maps (%u matched by name), %u without%s%s%s", known_, by_name_, unknown_,
              names_.content.empty() ? " (no name mapping file for HD packs)" : "", failed_ ? " (some maps could not be loaded)" : "",
-             roughness_ ? "" : "; using XIris roughness values because the pack has none");
+             finishes_.content.empty() ? (roughness_ ? "" : "; using XIris roughness values because the pack has none") : "; includes custom surface finishes");
     return s;
 }
 
@@ -220,6 +232,10 @@ void MaterialMaps::begin(Renderer &r, bool active) {
             if (!failed_++)
                 log("native: material maps: %s missing or unreadable (textures that need it draw without)", narrow(material_path(dir_, got.key)).c_str());
         } else if (!maps_.count(got.key)) {
+            uint64_t selection;
+            m.channels = roughness_ ? Roughness : 0;
+            if (finishes_.find(got.key, selection) && selection <= 7)
+                m.channels = unsigned(selection);
             if (!upload(r, mat, m)) {
                 // (A file larger than the upload ring may never fit: that one is not tried again.)
                 if (got.file.size() > r.upload_most())
@@ -252,7 +268,7 @@ void MaterialMaps::begin(Renderer &r, bool active) {
             ++it;
 }
 
-bool MaterialMaps::prepare(Renderer &r, Image &image, D3D12_CPU_DESCRIPTOR_HANDLE (&views)[2], bool may_read, uint64_t identity) {
+bool MaterialMaps::prepare(Renderer &r, Image &image, uint64_t identity, Views *views) {
     if (!ready() || image.material_state == 1)
         return false;
     if (image.material_state == 0) {
@@ -280,13 +296,18 @@ bool MaterialMaps::prepare(Renderer &r, Image &image, D3D12_CPU_DESCRIPTOR_HANDL
     if (found == maps_.end()) {
         if (bad_.count(image.material_map))
             image.material_state = 1;   // (the pack's file is missing, broken or too large: drawn without)
-        else if (may_read && !retry_.waits(image.material_map, now_) && asked_.insert(image.material_map).second)
+        else if (!views && !retry_.waits(image.material_map, now_) && asked_.insert(image.material_map).second)
             reader_.ask(image.material_map, material_path(dir_, image.material_map));
         return false;
     }
     found->second.used_ms = now_, found->second.used_pass = pass_;
-    views[0] = r.srv_cpu.at(found->second.srv[0]);
-    views[1] = found->second.res[1] ? r.srv_cpu.at(found->second.srv[1]) : r.null_srv_2d;
+    if (views) {
+        const auto &m = found->second;
+        views->normal = r.srv_cpu.at(m.srv[0]);
+        views->finish = m.res[1] ? r.srv_cpu.at(m.srv[1]) : r.null_srv_2d;
+        views->grain = m.res[2] ? r.srv_cpu.at(m.srv[2]) : r.null_srv_2d;
+        views->channels = m.channels;
+    }
     return true;
 }
 
@@ -305,7 +326,10 @@ bool MaterialMaps::upload(Renderer &r, const MaterialFile &mat, Map &out) {
     UINT rows[16];
     UINT64 row_bytes[16], total = 0;
     r.dev->GetCopyableFootprints(&desc, 0, mat.levels, 0, foot, rows, row_bytes, &total);
-    for (unsigned i = 0; i < (roughness_ ? 2u : 1u); ++i) {   // (a pack with no roughness: its filler chain stays on disk)
+    const uint8_t *layers[] = {mat.normal, (out.channels & (Roughness | Metallic)) ? mat.rough_metal : nullptr, mat.grain};
+    for (unsigned i = 0; i < std::size(layers); ++i) {
+        const uint8_t *src = layers[i];
+        if (!src) continue;
         if (FAILED(r.dev->CreateCommittedResource(&heap, D3D12_HEAP_FLAG_NONE, &desc, D3D12_RESOURCE_STATE_COPY_DEST, nullptr,
                                                   IID_PPV_ARGS(&out.res[i])))) {
             drop(r, out);
@@ -317,7 +341,6 @@ bool MaterialMaps::upload(Renderer &r, const MaterialFile &mat, Map &out) {
             return false;
         }
         r.ensure_open();   // (a large piece from a full ring ended the list: the copies go in a new one)
-        const uint8_t *src = i ? mat.rough_metal : mat.normal;
         for (uint32_t l = 0; l < mat.levels; ++l) {
             const size_t line = size_t(((mat.width >> l) + 3) / 4) * 16;
             for (UINT y = 0; y < rows[l]; ++y)
@@ -351,7 +374,7 @@ bool MaterialMaps::upload(Renderer &r, const MaterialFile &mat, Map &out) {
 }
 
 void MaterialMaps::drop(Renderer &r, Map &m) {
-    for (unsigned i = 0; i < 2; ++i) {
+    for (unsigned i = 0; i < std::size(m.res); ++i) {
         if (m.srv[i] != ~0u)
             r.srv_cpu.release(m.srv[i]);
         r.release_later(m.res[i]);
@@ -372,6 +395,7 @@ void MaterialMaps::close(Renderer &r) {
     maps_.clear();
     index_ = {};
     names_ = {};
+    finishes_ = {};
     tried_ = false, roughness_ = true;
     known_ = by_name_ = unknown_ = failed_ = logged_ = 0;
 }

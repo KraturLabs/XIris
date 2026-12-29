@@ -1028,7 +1028,8 @@ struct Look {
     float3 own, n, p, face;  // its own colour, smooth normal, point and true face
     float lift;              // how far its rays start off it
     float map_rough;         // its material's or its maps' roughness (0: none)
-    uint finish;             // its material's kind (0 unknown, 1 labelled, 2 metal, 3 labelled with pack roughness)
+    uint finish;             // 0 unknown, 1 labelled, 2 metal, 3 custom finish
+    float metal_mix;         // fractional metal on a custom finish
     float gear;              // a character's: its gear's shine (0 to 1)
     float3 card;             // a tree's or a fence's own card: its plane
     bool wet, own_water, sea;
@@ -1128,6 +1129,7 @@ void truth_look(uint2 px, out Look s) {
         const uint b = (v.y & 15) | ((v.y >> 12) & 0xF0);   // (in the true face's lowest bits: scenery_renderer.cpp)
         s.map_rough = (b & 63) / 63.0;
         s.finish = b >> 6;
+        if (s.finish == 3) s.metal_mix = (((v.y >> 4) & 3) | ((v.y >> 18) & 12)) / 15.0;
     }
     // A surface with no colour of its own (not our scenery's) is the game's to show, unless it lies at the water's level
     // or under it (truth_water: the boxes of the game's untextured water planes), where it takes the water's mirror.
@@ -1209,14 +1211,14 @@ Shine truth_shine_at(Look s, float3 toward) {
     // metal, characters and a pack's explicit roughness alone.
     if (scenery)
         h.rough += max(0.56 - h.rough, 0) * smoothstep(0.001, 0.042, 1 + s.n.y) * matte;
-    const bool metal = s.finish == 2;
-    const float facing = lerp(metal ? 0.5 : 0.25, 1, level);
-    const float gloss = s.gear > 0 ? 2.4 * s.gear : (metal ? 0.86 : lerp(0.68, 0.265, matte)) * (1 - h.rough);
+    const float metal = s.finish == 2 ? 1 : s.metal_mix;
+    const float facing = lerp(0.25 + 0.25 * metal, 1, level);
+    const float gloss = s.gear > 0 ? 2.4 * s.gear : lerp(lerp(0.68, 0.265, matte), 0.86, metal) * (1 - h.rough);
     const float shine = s.finish && !traced_job.y ? traced_dials.z * facing * gloss : 0;
     const bool shiny = shine > 0.004 && !s.wet;   // (under half a step of 8 bits at a grazing look: no ray; water has its own)
     // The tint on brass, copper and iron includes painted shadows. Using the full shading here as well as
     // on the base almost erased the reflection on dark iron.
-    h.tint = shiny && metal ? sqrt(saturate(s.own)) : 1;
+    h.tint = shiny && metal > 0 ? lerp(1, sqrt(saturate(s.own)), metal) : 1;
     // A grazing look's rise toward a full mirror, capped by the roughness (as Lagarde's Fresnel with roughness): a rough
     // board's tiny faces turn every way, so it stays near its straight-down share; a polished one keeps the whole rise.
     h.share = shiny ? saturate(shine * lerp(0.25, max(1 - h.rough, 0.25), pow(1 - saturate(dot(h.n, toward)), 5))) : 0;
