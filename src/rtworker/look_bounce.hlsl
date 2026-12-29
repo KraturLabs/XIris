@@ -1188,22 +1188,26 @@ struct Shine {
 };
 Shine truth_shine_at(Look s, float3 toward) {
     Shine h;
+    // Roughness sets the spread, including the blended cells of mixed textures and a pack's own maps.
+    h.rough = max(s.map_rough, 0.05);
+    const float matte = smoothstep(0.18, 0.32, h.rough);
+    const bool scenery = s.finish == 1 && !s.character;
     // Turn a metal cut-out's card to the eye. Elsewhere, ease a tilted normal toward the face. A deck's
     // boards share normals with their sides and would reflect the low sky at their edges. Snapping to the
     // face past 25 degrees also flattened the steep sides of cobbles, drawing bright rings around them.
+    // A polished floor keeps its relief in diffuse light. Let it bend the reflection about a third as
+    // much, so a reflected lamp holds together across the tiny bumps of a tile.
+    const float polish = scenery ? 2 * (1 - matte) * saturate(-s.n.y) : 0;
     const bool card_metal = s.finish && any(s.card != 0);
     h.n = card_metal ? (dot(s.card, toward) < 0 ? -s.card : s.card)
-                     : normalize(s.n + s.face * (10 * (1 - dot(s.n, s.face))));
+                     : normalize(s.n + s.face * (10 * (1 - dot(s.n, s.face)) + polish));
     h.face = card_metal ? h.n : s.face;
-    // Roughness sets the spread directly, including the blended cells of mixed textures and a pack's own maps.
     // Looking straight at a floor, stone returns about 4% and worn metal 15%. Walls get less than floors.
     // A character's gear keeps the game's relative strength where the game supplies one.
-    h.rough = max(s.map_rough, 0.05);
-    const float matte = smoothstep(0.18, 0.32, h.rough);
     const float level = s.character ? 1 : smoothstep(0.70, 0.94, -h.n.y);
     // On uneven paving, spread the glint on the sides of the stones. Leave polished finishes,
     // metal, characters and a pack's explicit roughness alone.
-    if (s.finish == 1 && !s.character)
+    if (scenery)
         h.rough += max(0.56 - h.rough, 0) * smoothstep(0.001, 0.042, 1 + s.n.y) * matte;
     const bool metal = s.finish == 2;
     const float facing = lerp(metal ? 0.5 : 0.25, 1, level);

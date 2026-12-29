@@ -25,7 +25,7 @@ constexpr Grid grids[] = {
 // sheen. Polished floors use the ceramic label. Scenery metal has a broader highlight than shiny gear.
 // Keep the metal cut-outs in look_bounce.hlsl at the same roughness as solid metal.
 // Unknown, stone, wood, metal, sand, soil, snow, fabric, paper, vegetation, ice, ceramic, water.
-static constexpr uint8_t roughness[] = {0, 97, 142, 77, 211, 223, 178, 235, 235, 197, 20, 32, 18};
+static constexpr uint8_t roughness[] = {0, 97, 142, 77, 211, 223, 178, 235, 235, 197, 20, 48, 18};
 // The grids lie in columns of 512 (32 cells a side each; scenery_renderer.cpp's ps_sun_own finds grid t at column
 // t / 512, row t % 512): Direct3D 12's 16384 a side holds 512 columns of them.
 constexpr UINT kGridColumn = 512;
