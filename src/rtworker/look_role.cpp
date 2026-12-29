@@ -4,6 +4,7 @@
 // Slow first-time work (opening, checking, compiling, one warm-up dispatch) happens before a generation is
 // acknowledged, so the renderer's stall clock never counts it.
 #include "look_role.hpp"
+#include <algorithm>
 #include "../front/log_trim.hpp"
 #include "look_protocol.hpp"
 #include "look_relay.hpp"
@@ -253,7 +254,7 @@ struct BounceJob {
     float steady[4];                    // ... held steady in closed-in places (Slot::traced_steady; w 0: off)
     uint32_t traced[4];                 // path tracing: the bounces traced before the meters are read, a check view, the dial
                                         // on characters' light (a float's bits), lamps picked a pixel
-    float traced_dials[4];              // contact shading's strength and reach on the light from all round; surface shine and its roughness
+    float traced_dials[4];              // contact shading's strength and reach on the light from all round; surface shine
     float traced_more[4];               // x: the sun's shadows' reach (Slot::sun_reach; 0: no limit); the areas' fog colours (bits)
     float sky_ring[16][4];              // the game's sky by height: each ring's colour over the dome's mean; w: its elevation, 0 to 1
     float water_box[16][4];             // the water's surface: each piece's box on the ground; water_height: their
@@ -2860,7 +2861,7 @@ bool Helper::bounce_pass(ID3D12GraphicsCommandList2 *list, const Slot &slot, uns
     // (path tracing sets its own dial).
     j.tune[3] = slot.paint_out > 0.f ? (slot.paint_out < 1.f ? slot.paint_out : 1.f) : 0.f;
     j.truth[0] = slot.fog_colour;   // the sky's haze without a dome (truth_sky: the meters' rays and path tracing's)
-    j.truth[3] = (slot.traced_flags & 0xFFFF0000u) | (slot.traced_flags & TracedSurfaces ? 128u : 0u);   // (closed-in places' edge; bit 7: shine by the surface)
+    j.truth[3] = slot.traced_flags & 0xFFFF0000u;   // closed-in places' edge
     // The game's own sky by height (the dome's rings): each ring's colour over the dome's mean colour as a level floor
     // takes it (weighed by the cosine), so the sky's light by direction leaves a level floor's light exactly as one
     // colour gave it; bits 2 to 6: how many rings (under 2: none).
@@ -2915,11 +2916,7 @@ bool Helper::bounce_pass(ID3D12GraphicsCommandList2 *list, const Slot &slot, uns
     j.traced_dials[1] = slot.ao_radius >= 0.25f && slot.ao_radius <= 4.f ? slot.ao_radius : 1.5f;
     memcpy(&j.traced_more[1], slot.traced_fog, sizeof slot.traced_fog);   // (each area's fog colour, as bits)
     j.traced_more[0] = slot.sun_reach > 0.f ? slot.sun_reach : 0.f;
-    {   // surface shine and its roughness (path tracing's dials; the true picture shows them too)
-        const float shine = slot.traced_set[TracedShine], rough = slot.traced_set[TracedRough];
-        j.traced_dials[2] = shine > 0.f ? (shine < 1.f ? shine : 1.f) : 0.f;
-        j.traced_dials[3] = rough >= 0.05f && rough <= 1.f ? rough : 0.35f;
-    }
+    j.traced_dials[2] = std::clamp(slot.traced_set[TracedShine], 0.f, 2.f);
     if (water_mirror(slot)) {   // water's mirror: on the pieces, on our own water
         const uint32_t count = slot.water_count < 16 ? slot.water_count : 16;
         std::memcpy(j.water_box, slot.water_box, sizeof j.water_box);

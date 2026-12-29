@@ -280,12 +280,9 @@ struct LookOptions {
     // Ray Reconstruction's model (0 NVIDIA's default, 1 D, 2 E, 3 F). E at first: NVIDIA's default (F) drops about half of
     // the night's small stars, whole patches of sky at a time, where E keeps them, with the same grain.
     uint32_t traced_lamps = 1, traced_preset = 2;
-    // ... surface shine: our scenery mirrors what is around it, by `traced_shine` (0: matte, as the game draws it; to 1:
-    // a quarter looking straight at a surface, all of it at a grazing look), spread by `traced_rough` (0.05 a mirror to 1).
-    // One dial for all scenery; each surface takes it by its material (the material labels: how much and how sharp by its
-    // kind, metal in its own colour, none where its material is not known), a floor whole, a wall a quarter; never by its
-    // colour.
-    float traced_shine = 0.f, traced_rough = 0.35f;
+    // Surface reflections. Each material sets its own strength and spread. The switch leaves the multiplier alone.
+    uint32_t traced_shine = 0;
+    float traced_strength = 1.f;
     // Water that mirrors, with path tracing or ray tracing (there with bounce light and lamps as our own lights): the sky,
     // the shore and the buildings, more the flatter you look across it.
     // The water itself stays the game's (`water`).
@@ -535,8 +532,8 @@ inline constexpr LookSetting kLookSettings[] = {
     look_number("weapon_light", "lamps weapons", "native.rt_weapon_light", &LookOptions::weapon_light, 0, 3),
     look_number("emote_light", "lamps emotes", "native.rt_emote_light", &LookOptions::emote_light, 0, 3),
     look_number("spell_most", "lamps spellmost", "native.rt_spell_most", &LookOptions::spell_most, 64, 512),
-    look_number("traced_shine", "traced shine", "native.rt_traced_shine", &LookOptions::traced_shine, 0, 1),
-    look_number("traced_rough", "traced rough", "native.rt_traced_rough", &LookOptions::traced_rough, 0.05f, 1),
+    look_switch("traced_shine", "traced shine", "native.rt_traced_shine", &LookOptions::traced_shine),
+    look_number("traced_strength", "traced strength", "native.rt_traced_strength", &LookOptions::traced_strength, 0.1f, 2),
     look_number("paint_shade", "sun paintshade", "native.rt_paint_shade", &LookOptions::paint_shade, 0, 1),
     look_number("air_fog", "shafts fog", "native.air_fog", &LookOptions::air_fog, 0, 1),
     look_switch("gear_shine", "sun gearshine", "native.gear_shine", &LookOptions::gear_shine),

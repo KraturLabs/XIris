@@ -133,7 +133,7 @@ std::string materials_said(const std::string &s) {
     if (std::sscanf(s.c_str(), "Active: %u textures with maps (%u matched by name), %u without", &known, &named, &without) != 3) return s;
     std::string out = f(tr("Active: %u textures with maps (%u matched by name), %u without"), known, named, without);
     for (const char *part : { " (no name mapping file for HD packs)", " (some maps could not be loaded)",
-                              "; using XIris roughness values because the pack has none" })
+                              "; using XIris roughness values because the pack has none", "; includes custom surface finishes" })
         if (s.find(part) != std::string::npos) out += tr(part);
     return out;
 }
@@ -553,7 +553,7 @@ std::vector<Row> lamps(const C &c) {
 }
 
 std::vector<Row> traced(const C &c) {
-    const bool off = !c.on("traced"), shine = c.num("traced_shine") > 0;
+    const bool off = !c.on("traced");
     // (reflections run with ray tracing too, there on bounce light: look_helper.inl's look_rt_mirrors)
     const bool rays = c.mode == 2, mirrors_off = rays ? !c.on("sun_bounce") : off;
     const Upscaler u = upscaler_of(c);
@@ -574,12 +574,11 @@ std::vector<Row> traced(const C &c) {
             "that hardware.").indent(1).off(off || !u.fsr),
         state(c.on("traced") && u.fsr && c.on("traced_regen") && c.is("state_regen", "unavailable")
             ? "AMD Ray Regeneration is unavailable. Using XIris's built-in noise reduction." : ""),
-        slider("traced_shine", "Reflection Strength", 0, 100, PCT, 100, "Adjusts how strongly scenery and characters reflect "
-            "their surroundings. Polished surfaces reflect more than wood, soil or cloth.").indent(1).off(mirrors_off),
-        slider("traced_rough", "Surface Roughness", 5, 100, PCT, 100, "Controls how sharp or blurred surface reflections appear. "
-            "Lower values produce mirror-like reflections; higher values make surfaces more matte. Some polished "
-            "surfaces remain sharp at any value.")
-            .indent(2).off(mirrors_off || !shine),
+        toggle("traced_shine", "Surface Reflections", "Reflects the surroundings on scenery and equipment. "
+            "Each material sets the strength and sharpness of its reflections.").off(mirrors_off),
+        slider("traced_strength", "Reflection Strength", 10, 200, PCT, 100, "At 100%, each material uses its recommended strength. "
+            "Lower or raise it to make reflections fainter or stronger. Water has its own setting.")
+            .indent(1).off(mirrors_off || !c.on("traced_shine")),
         slider("traced_water", "Water Reflections", 0, 100, PCT, 100, "Adjusts how strongly water reflects its surroundings. "
             "At 0%, water has no reflections.").indent(1).off(mirrors_off),
     };
@@ -781,7 +780,7 @@ std::vector<Row> checks(const C &c) {
             "Blue is weakest, red strongest and gray indicates no light; nearby lights are labeled with their type, "
             "range and strength.").check().rays(),
         toggle("material_check", "Material Map Coverage", "Shows material assignments and material-pack coverage. With "
-            "Reflection Strength above 0%, colors identify materials and bright green marks active pack "
+            "Surface Reflections on, colors identify materials and bright green marks active pack "
             "maps. Otherwise, green marks textures with pack maps and red marks textures without them.").check(),
         state(c.on("material_check") ? "Material view: gray = unassigned; blue-gray = stone; brown = wood; cyan = metal; gold = "
             "sand; dark brown = soil; white = snow; purple = fabric; beige = paper; green = plants; light blue = "
@@ -900,7 +899,7 @@ const std::vector<Page> &layout() {
             { "Fog & Mist", nullptr, { "mist", "air_fog", "draw_fog" } } } },
         { "surfaces", "Surfaces & Water", nullptr, {
             { "Materials", nullptr, { "material_maps" } },
-            { "Reflections", nullptr, { "traced_shine", ">traced_rough" } },
+            { "Surface Reflections", "traced_shine", { "traced_strength" } },
             { "Water", nullptr, { "traced_water" } } } },
         { "cel", "Cel Shading", "Style", {
             { "Cel Shading", "cel", { "cel_outline", "cel_width", "cel_detail", "cel_fade", "cel_shade", "cel_tones" } } } },
@@ -1050,7 +1049,7 @@ std::vector<std::vector<Row>> all_rows(const Values &v) {
         const bool look = r.key.rfind("sky_", 0) == 0 || r.key == "lamps_far" || r.key == "draw_light";   // (any card, but Lighting Off has the game's own)
         const bool graphics_off = c.is("look", "0") && (lighting_own || needs_own || look || hdr || from == "effects" || r.key == "detail");
         const bool away = from == "vr" && !c.vr, rays = needs_rays(r, from);
-        const bool reflections = r.key == "traced_shine" || r.key == "traced_rough" ||
+        const bool reflections = r.key == "traced_shine" || r.key == "traced_strength" ||
                                  r.key == "traced_water";
         const bool needs_pt = from == "traced" && !reflections && mode != 3;
         const bool no_lighting = !chosen && ((lighting_own && !r.any_card) || air || look);
@@ -1184,7 +1183,8 @@ const std::unordered_map<std::string, const char *> OLD_NAMES = {
     { "hdr_white", "Brightness (Paper White)" }, { "sun_tilt", "Sun & Moon Path Tilt" }, { "sun_size", "Sun & Moon Size" },
     { "paint_shade", "Baked Shading" }, { "bounce_lamp_strength", "Lamp GI Intensity" }, { "lamp_size", "Lamp Size" },
     { "lamps_own", "Ray-Traced Lamps\nRealistic Light Sources (Trial)\nFlame-First Lamps (Trial)\nCrystal Lighting\nCrystals Give Light" }, { "lamps_body", "Lanterns Glow From Within" }, { "spell_most", "Most Effect Lights" },
-    { "material_maps", "Material Maps (Trial)" }, { "traced_water", "Enhanced Water Rendering (Trial)\nWater (Trial)" },
+    { "material_maps", "Material Maps (Trial)" }, { "traced_shine", "Surface Roughness\nReflections by Surface" },
+    { "traced_water", "Enhanced Water Rendering (Trial)\nWater (Trial)" },
     { "cel_fade", "Line Distance" }, { "dlss5_automask", "NVIDIA's Skin Mask" }, { "dlss5_mix", "XIris's Mixing" },
     { "dlss5_keep", "Keep XIris's Lighting" }, { "dlss5_colors", "DLSS 5 Colors" }, { "dlss5_lights", "Keep Bright Lights" },
     { "dlss5_compare", "Compare: Left Half Without DLSS 5" }, { "panel_size", "Panel Size" },
@@ -1240,7 +1240,7 @@ const std::vector<std::string> &order() {
         "cave_light", "min_light", "glow_light", "sun_bounce", "lamp_strength", "lamp_reach", "lamp_size", "lamps_far",
         "lamps_dark", "lamps_body", "lamps_all", "sky_living", "sky_colour", "sky_glow", "sky_sunlight", "sky_tint", "draw_distance", "draw_fog", "draw_light",
         "lamps_own", "ao_strength", "ao_radius",
-        "traced_bounces", "traced_bodies", "traced_lamps", "traced_preset", "traced_shine", "traced_rough",
+        "traced_bounces", "traced_bodies", "traced_lamps", "traced_preset", "traced_shine", "traced_strength",
         "traced", "effect_light", "spell_light", "ability_light", "skill_light", "monster_light", "pet_light", "item_light",
         "craft_light", "weapon_light", "emote_light", "effect_mine", "effect_players", "effect_others", "spell_reach", "spell_most", "paint_shade", "air_fog", "streaks", "halos", "mist",
         "traced_water", "traced_regen", "material_maps", "ao", "shaft_strength",

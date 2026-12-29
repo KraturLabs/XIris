@@ -76,7 +76,7 @@ bool gone_setting(const char *verb, const char *word, const char *value) {
         {"sun", "horizon"}, {"sun", "tuning"}, {"sun", "charambient"}, {"dlss", "effects"}, {"traced", "screen"}, {"lamps", "windows"},
         {"glows", "still"}, {"glows", "lamps"}, {"lamps", "place"}, {"lamps", "add"}, {"lamps", "single"},
         {"lamps", "models"}, {"lamps", "characters"}, {"traced", "sky"}, {"traced", "dome"}, {"traced", "surfaces"}, {"ao", "bodies"},
-        {"bounce", "speed"}, {"bounce", "lamps"}, {"lamps", "flames"}, {"lamps", "crystals"}};
+        {"bounce", "speed"}, {"bounce", "lamps"}, {"lamps", "flames"}, {"lamps", "crystals"}, {"traced", "rough"}};
     for (const auto &g : gone)
         if (is(verb, g[0]) && is(word, g[1])) return true;
     return false;
@@ -86,6 +86,13 @@ bool number(const char *text, float lo, float hi, float &out) {
     const float v = std::strtof(text, &end);
     if (!*text || *end || !(v >= lo && v <= hi)) return false;
     out = v;
+    return true;
+}
+// Like older saved profiles, old ini values and commands used zero for off and any positive strength for on.
+bool old_shine(const char *text, uint32_t &on) {
+    float v;
+    if (!number(text, 0, 1, v)) return false;
+    on = v > 0;
     return true;
 }
 // A setting's number (kLookSettings), in its range; one marked `capped` takes a value above its top as the top.
@@ -213,6 +220,7 @@ void look_read_ini(LookOptions &o, const std::function<std::string(const char *k
         if (text.empty()) continue;
         if (k.off && is(k.off, "off")) {   // on or off, or a number, 0 off and anything else on (as the renderer's other keys)
             int v = 0;
+            if (k.u == &LookOptions::traced_shine && old_shine(text.c_str(), o.traced_shine)) continue;
             if (layout::number_in(text, v)) o.*k.u = v != 0;
             else bad(k.ini, text, "off or on, 0 or 1");
         } else if (k.off) {   // two words of its own
@@ -308,6 +316,7 @@ bool look_apply_command(LookOptions &o, const char *line, bool rays) {
     if (row) {
         const char *arg = n == 2 ? word : count;
         ok = row->off ? flag(arg, row->off, row->on, next.*row->u) : setting_number(arg, *row, next.*row->f);
+        if (!ok && row->u == &LookOptions::traced_shine) ok = old_shine(arg, next.traced_shine);
     } else if (n == 1) {
         ok = is(verb, "status") || flag(verb, "off", "on", next.look);   // "on", "off", "toggle" switch the master
     } else if (n == 2) {

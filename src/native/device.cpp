@@ -1475,9 +1475,9 @@ namespace xi12::native
 			memcpy(ordinary_stage, tss_[1], sizeof ordinary_stage);
 			const auto ordinary_alpha_arg = tss_[0][D3DTSS_ALPHAARG2];
 			float light_gain = -1.f;
-			// Each picture's material (material_maps.hpp's material_character) for path tracing's Reflections by Surface,
+			// Each picture's material (material_maps.hpp's material_character) for Surface Reflections,
 			// with the scenery's finish grids, made ready before any pass binds them (prepare).
-			const bool materials = (look_traced_wanted() || look_rt_mirrors()) && look_used_.traced_shine > 0;
+			const bool materials = look_surface_reflections();
 			char_grids_ = materials && scenery_ ? scenery_->color.material_grids() : nullptr;
 			for (const auto &part : parts)
 			{
@@ -2963,8 +2963,7 @@ namespace xi12::native
 			if(draw_flat && !look_in_eyes() && look_sun_frame(s.registry,eye,light,color,sun_targets))
 			{
 				s.color.rock_soft(look_used_.rock_soft); s.color.night(night_ambient_,night_moon_,sun_tint_,sky_tint_);
-				s.color.material_maps(look_used_.material_maps,material_pack_dir(),look_used_.material_check!=0,
-				    (look_traced_wanted() || look_rt_mirrors()) && look_used_.traced_shine>0);
+				s.color.material_maps(look_used_.material_maps,material_pack_dir(),look_used_.material_check!=0,look_surface_reflections());
 				s.color.sun_targets(sun_targets,true,look_used_.view==ViewSunOnly,look_used_.sun_rock==RockFlat,look_used_.sun_darkness,
 					look_used_.game_light!=0,1.f-look_used_.paint_shade,sun_all_on_,sun_fixed_kept_,
 					sun_fixed_kept_ ? look_used_.cave_light : 1.f,sun_areas_);
