@@ -35,7 +35,7 @@ struct MaterialIndex {
     bool find(uint64_t content_key, uint64_t &map_key) const;
     bool find_surface(uint64_t identity, const char (&model)[17], uint64_t &kind) const;
 };
-// pack.ini beside index.bin (optional): `key = value` lines; lines starting with `;` or `#`, and unknown keys, ignored.
+// Default for maps without an XMFI entry. pack.ini beside index.bin (optional): `key = value` lines; lines starting with `;` or `#`, and unknown keys, ignored.
 // `roughness = none`: the pack's roughness channel is only filler (Texture Foundry writes a flat 0.42 there for XIris
 // 1.0.14 and older), so its textures keep our own finish from the grid or the label, as at Material Maps 0 %,
 // and take the pack's normals alone. False for that line; true without one, or with any other
@@ -50,7 +50,7 @@ MaterialLabel material_label(uint64_t identity, const char (&model)[17]);
 // maps/<first two hex digits>/<16 hex digits>.vmat: "VMAT", version 1, width, height, levels, then the normal map's BC5
 // levels (x, y; DirectX: green toward +v), then the roughness / metal map's. Both sides a multiple of 4, the last level
 // at least 4 texels a side. Optional third BC5 chain of that size followed by "GRN1": ground detail
-// sampled in world space. Packs with roughness keep using their second texture for the finish.
+// sampled in world space, independent of authored roughness or metal.
 struct MaterialFile {
     uint32_t width = 0, height = 0, levels = 0;
     const uint8_t *normal = nullptr, *rough_metal = nullptr;   // into the file's bytes
@@ -147,18 +147,21 @@ class MaterialMaps {
     // without a pack is not looked at again.
     void open(Renderer &r, const std::wstring &dir);
     bool ready() const { return !index_.content.empty(); }
-    bool roughness() const { return roughness_; }   // false: its pack.ini says it has none (material_pack_roughness)
+    // xiris-finishes.bin (XMFI) maps a VMAT key to the channels the author supplied.
+    // A finish without a normal uses the game's relief instead of the VMAT's flat placeholder.
+    enum Channels : unsigned { Roughness = 1, Metallic = 2, NoNormal = 4 };
     // What the panel shows: the pack's state, and the textures drawn with maps so far.
     std::string state() const;
     // At the start of every colour pass, where a submission is safe (`active`: the pass draws with maps): the maps the
     // reader has read are put on the GPU once a frame, as far as the frame's budget goes (material_publish); maps no
     // frame has needed for about a minute are let go, with the maps on or off.
     void begin(Renderer &r, bool active);
-    // `image`'s maps: normal and finish (for a pack without roughness, grain or the null view). Found by the picture's bytes, else by `identity` (the
-    // texture's name as the game holds it; 0: unknown) in the names file. With `may_read` (before the pass's draws), a map
-    // not on the GPU yet is asked of the reader at its first use, and is there a frame or two later. False: none (no pack,
-    // a texture the pack does not know, its picture still being written, or not read yet).
-    bool prepare(Renderer &r, Image &image, D3D12_CPU_DESCRIPTOR_HANDLE (&views)[2], bool may_read, uint64_t identity);
+    struct Views {
+        D3D12_CPU_DESCRIPTOR_HANDLE normal, finish, grain;
+        unsigned channels;
+    };
+    // Before the pass, queue missing maps. At draw time, return the resident views without starting reads.
+    bool prepare(Renderer &r, Image &image, uint64_t identity, Views *views = nullptr);
     uint64_t spent() const { return spent_; }   // the bytes put on the GPU by this pass's begin
     // The frame's draws of our own light (for the log): all, the game's bump pieces, cut-outs, those without a texture.
     void census(unsigned draws, unsigned bump, unsigned cut, unsigned plain) { census_[0] = draws, census_[1] = bump, census_[2] = cut, census_[3] = plain; }
@@ -166,13 +169,14 @@ class MaterialMaps {
 
   private:
     struct Map {
-        ID3D12Resource *res[2]{};   // normal and optional finish or grain
-        unsigned srv[2]{~0u, ~0u};
+        ID3D12Resource *res[3]{};   // normal, optional finish and optional ground grain
+        unsigned channels = 0;
+        unsigned srv[3]{~0u, ~0u, ~0u};
         uint64_t used_ms = 0, used_pass = 0;   // when a draw last needed it (material_unused)
     };
     bool upload(Renderer &r, const MaterialFile &mat, Map &out);
     void drop(Renderer &r, Map &m);
-    MaterialIndex index_, names_;
+    MaterialIndex index_, names_, finishes_;
     std::wstring dir_;
     bool tried_ = false, roughness_ = true;
     uint64_t open_again_ = 0;   // (ms) the index could not be read for a reason that may pass: tried again then (0: no)

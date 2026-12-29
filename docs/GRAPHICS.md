@@ -142,7 +142,18 @@ To go back to the game's own textures, restore `material-labels.bin` from the do
 You can use **Surface Reflections** without a material pack. If you install a pack separately, **Material Detail**
 controls how strongly its normal maps affect the lighting, even with reflections off.
 
-A pack can also supply its own roughness. Packs that set `roughness = none` in `pack.ini` keep XIris's material finishes.
+With **Surface Reflections** on and **Material Detail** above 0%, a compatible pack can supply roughness, metallic
+or both for individual opaque scenery textures. For example, a custom roughness map controls how sharp the reflection
+is while XIris still knows which parts of the texture are metal. An imported metallic map can mark painted areas as
+nonmetal. Bright pixels mean rougher or more metallic respectively. Set Material Detail to 0% to compare with XIris's
+built-in finishes. Reflection Strength still scales the result.
+
+For pack authors, the optional `xiris-finishes.bin` sits beside `index.bin`. It uses the same little-endian layout
+with magic `XMFI`, a 32-bit count, then pairs of 64-bit VMAT key and 64-bit flags sorted by key. Add 1 for roughness
+(red), 2 for metallic (green), and 4 when the normal is a placeholder. Entries replace the pack default for that
+texture. Unlisted textures use the pack's roughness unless `pack.ini` says `roughness = none`. Metallic always
+requires an explicit entry. Leave filler channels off. A repaint with the original layout can also supply
+`xiris-grids.bin` (`XMGR`, the same layout mapping new texture keys to original texture keys).
 
 ## Water
 

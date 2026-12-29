@@ -39,10 +39,9 @@ cbuffer Object : register(b0) {
                     // game's light is kept there (the indoor dial), w: the check view's open sky edge (0: off)
  float4 least;      // bounce light: the least light anywhere, a colour (minimum brightness; 0 none), meters or not
  float4 steady;     // ... held steady where no sky is seen (look_steady): each colour's factor there; w the open sky's edge (0: off)
- float4 maps;       // material maps (material_maps.hpp): x their tilt's strength on this draw (0: none; below 0, the
-                    // pack's normals alone, its pack.ini saying it has no roughness: the finish as without maps); y -1: ground grain, or check view:
-                    // 1 maps, 2 missing from pack, 3 + class for labelled scenery (class 0 unassigned). z: its label's
-                    // roughness byte plus 256 times its kind (0: no label); w: its finish grid's tile (minus: clamped).
+ float4 maps;       // x: normal strength. y: -1 grain, 1/2 maps/missing, 3 + material class for the check view.
+                    // z: roughness byte, class in bits 8..11, authored roughness/metal in bits 12/13.
+                    // w: finish grid tile (negative for clamped artwork).
  float4 water;      // the zone's water (water_map.hpp): x, y the world x and z of the map's first square's corner; z 1: the
                     // map is there on this draw; w 1: a solid piece's own colour carries its depth under the water
  float4 water_size; // ... x, y the map's squares each way; z 1: the game's own picture of the water's surface (a sea drawn
@@ -51,7 +50,7 @@ cbuffer Object : register(b0) {
  float4 layer;      // the frame's seed (x) for a ground layer's second draw
 };
 Texture2D base_map : register(t0); Texture2D normal_map : register(t1);
-Texture2D mat_normal : register(t2); Texture2D mat_rm : register(t3);   // the material maps (empty views without)
+Texture2D mat_normal : register(t2); Texture2D mat_rm : register(t3); Texture2D mat_grain : register(t4);   // the material maps (empty views without)
 SamplerState sampler0 : register(s0); SamplerState sampler1 : register(s1);
 )" R"(
 // Bounce light: the helper's light meters, and how they are read (the same
@@ -351,12 +350,13 @@ OwnOut ps_sun_own(OwnVertex o) {
  // checkerboard), and never past 72 degrees. Empty views (no maps) give none. A bump piece (material.x) takes them at
  // 100 % at least: below that its own bump map fades into them (below).
  const float3 dp1=ddx(o.at.xyz),dp2=ddy(o.at.xyz); const float2 du1=ddx(o.v.uv),du2=ddy(o.v.uv);
- const float strength=material.x>.5 ? max(abs(maps.x),1) : abs(maps.x);
+ const float strength=material.x>.5 ? max(maps.x,1) : maps.x;
  float2 tilt=(mat_normal.Sample(sampler0,o.v.uv).rg-mat_normal.SampleLevel(sampler0,o.v.uv,16).rg)*2*strength;
  if(dot(tilt,tilt)>.9025) tilt*=.95*rsqrt(dot(tilt,tilt));
- float map_rough=0;
- [branch] if(maps.x>0) map_rough=mat_rm.SampleGrad(sampler0,o.v.uv,du1,du2).r;
- uint kind=uint(maps.z)>>8;
+ const uint channels=uint(maps.z)>>12;
+ float2 authored=0;
+ [branch] if(channels) authored=mat_rm.SampleGrad(sampler0,o.v.uv,du1,du2).rg;
+ uint kind=(uint(maps.z)>>8)&15;
  float2 finish_mix=float2(float(uint(maps.z)&255)/255,kind==1 ? 1 : 0);
  [branch] if(maps.w!=0) {
   // The base texture wraps, except for clamped scenery. The matching cell's kind stays hard (the check view); its
@@ -369,7 +369,7 @@ OwnOut ps_sun_own(OwnVertex o) {
   const float2 f=uv*32-.5,w=f-floor(f);
   int2 lo=int2(floor(f)),hi=lo+1;
   if(maps.w<0) { lo=clamp(lo,0,31); hi=clamp(hi,0,31); } else { lo&=31; hi&=31; }
-  const float2 base=finish_mix.x>0 ? finish_mix : float2(1,0);
+  const float2 base=finish_mix.x>0 ? finish_mix : float2(authored.g>=.5/15 ? 77./255 : 1,0);
   lo+=int2(left,top); hi+=int2(left,top);
   finish_mix=lerp(lerp(grid_finish(lo,base),grid_finish(int2(hi.x,lo.y),base),w.x),
                   lerp(grid_finish(int2(lo.x,hi.y),base),grid_finish(hi,base),w.x),w.y);
@@ -435,8 +435,8 @@ OwnOut ps_sun_own(OwnVertex o) {
    const float2 gx=mul(dp1,(float3x3)view_to_world).xz,gy=mul(dp2,(float3x3)view_to_world).xz;
    // Two different repeats, the second turned so that the pattern is less recognisable.
    const float2x2 spin=float2x2(.6,-.8,.8,.6);
-   float2 a=mat_rm.SampleGrad(sampler0,frac(ground/15.7),gx/15.7,gy/15.7).rg*2-1;
-   float2 b=mat_rm.SampleGrad(sampler0,frac(mul(spin,ground)/9.1),mul(spin,gx)/9.1,mul(spin,gy)/9.1).rg*2-1;
+   float2 a=mat_grain.SampleGrad(sampler0,frac(ground/15.7),gx/15.7,gy/15.7).rg*2-1;
+   float2 b=mat_grain.SampleGrad(sampler0,frac(mul(spin,ground)/9.1),mul(spin,gx)/9.1,mul(spin,gy)/9.1).rg*2-1;
    float2 g=(a*.77+mul(b,spin)*.58)*strength;
    // The placement's world_to_view also turns and scales the piece. Turn the grain
    // by the camera alone, using the transpose of the view-to-world rotation.
@@ -458,7 +458,7 @@ OwnOut ps_sun_own(OwnVertex o) {
   if(dot(g,g)>1e-12) game_rn=normalize(g);
  }
  if(bump && !mapped) rn=game_rn;
- const float fade=min(abs(maps.x),1);
+ const float fade=min(maps.x,1);
  const float fndl=dot(fn,own.xyz),relief=mapped && !bump ? min(saturate(dot(rn,own.xyz))/max(dot(sn,own.xyz),.05),2) : 1;
  // A bump piece (the game's kind 3: much of the zones' ground and walls) with our maps takes them in place of the game's
  // own bump map from 100 % (as Vana Client does; below, faded in over it), as a normal in the game's tangent frame: on
@@ -514,19 +514,27 @@ OwnOut ps_sun_own(OwnVertex o) {
  // ... and its finish for path tracing's shine, in the lowest 4 bits of each half of the true face (a 2 048th of its
  // range: every reader may ignore it; look_bounce.hlsl's truth_pixel reads it). Its low 6 bits: the roughness of the
  // material maps, the finish grid or the label (1 to 63 in 63rds; 0: none); its top 2: the material's kind
- // as the shine takes it (0 unknown, 1 labelled, 2 metal, 3 labelled with pack roughness). A texture with a grid is
+ // as the shine takes it (0 unknown, 1 labelled, 2 metal, 3 custom finish). A texture with a grid is
  // known throughout: its unassigned cells are matte by their roughness, which fades softly into their neighbours.
  // Paving and rough hillsides share a label. Grade by the game's smooth slope before the bumps are added.
  // Using the plane of each triangle drew bright diagonal edges across the ground in South Gustaberg.
- if(maps.x>0) finish_mix.x=map_rough;
+ const bool custom_rough=(channels&1)!=0;
+ if(custom_rough) finish_mix.x=authored.r;
  else if(finish_mix.y>0) {
   const float up=-mul(float4(sn,0),view_to_world).y;
   finish_mix.x+=.47*finish_mix.y*(1-smoothstep(.966,.999,up));
  }
- const uint rough=max(uint(finish_mix.x*255+.5),maps.x>0 ? 1u : 0u);
- const uint type=kind==3 ? 2u : !kind && maps.w==0 ? 0u : maps.x>0 ? 3u : 1u;
- const uint finish=(rough ? max((rough*63+127)/255,1u) : 0u)|(type<<6);
- r.surface=uint2(asuint(o.at.w),(oct16(n)&0xFFF0FFF0u)|(finish&15)|((finish>>4)<<16));
+ // The green channel is independent of roughness. Without a known material, give painted metal
+ // the same finish as scenery metal and leave unpainted areas matte.
+ const uint metal=(channels&2) ? uint(authored.g*15+.5) : (kind==3 ? 15u : 0u);
+ if(!custom_rough && metal && finish_mix.x==0) finish_mix.x=77./255;
+ const uint rough=(uint(finish_mix.x*255+.5)*63+127)/255;
+ const uint type=metal==15 ? 2u : custom_rough || metal ? 3u : kind || maps.w!=0 ? 1u : 0u;
+ const uint finish=(type ? max(rough,1u) : 0u)|(type<<6);
+ // Only the custom finish uses two more low bits of each face component for fractional metal.
+ uint face=oct16(n)&0xFFF0FFF0u;
+ if(type==3) face=(face&0xFFC0FFC0u)|((metal&3)<<4)|((metal>>2)<<20);
+ r.surface=uint2(asuint(o.at.w),face|(finish&15)|((finish>>4)<<16));
  // Lamps and torches as our own lights (written only where the lamp surface is a target): what the helper lights this
  // pixel by: the surface's own colour (its texture times its painted colour, half of what a light of 1 shows), the
  // fog's share, and the piece's smooth normal turned to the side the camera sees (sn), bent by the material maps or the
@@ -638,7 +646,7 @@ bool SceneryRenderer::pipeline() {
     if (pipeline_attempted_) return false;
     pipeline_attempted_ = true;
     // (the base map, the game's bump map, and the material maps' two)
-    D3D12_DESCRIPTOR_RANGE textures{D3D12_DESCRIPTOR_RANGE_TYPE_SRV,4,0,0,0}, sampler{D3D12_DESCRIPTOR_RANGE_TYPE_SAMPLER,2,0,0,0};
+    D3D12_DESCRIPTOR_RANGE textures{D3D12_DESCRIPTOR_RANGE_TYPE_SRV,5,0,0,0}, sampler{D3D12_DESCRIPTOR_RANGE_TYPE_SAMPLER,2,0,0,0};
     D3D12_DESCRIPTOR_RANGE bounce_pictures{D3D12_DESCRIPTOR_RANGE_TYPE_SRV,6,36,0,0};   // light, water and finish grids
     D3D12_ROOT_PARAMETER parameters[4]{};
     parameters[0].ParameterType=D3D12_ROOT_PARAMETER_TYPE_CBV;
@@ -1050,12 +1058,11 @@ bool SceneryRenderer::render(const SceneRegistry &scene,const SceneryTarget &tar
     const auto mappable=[](const SceneObject &o,const ScenerySurface &s) { return s.texture && o.alpha_mode!=1; };
     if(materials_.ready()) materials_.begin(*r_,maps);
     if(maps) {
-        D3D12_CPU_DESCRIPTOR_HANDLE views[2];
         unsigned bump=0,cut=0,plain=0;
         for(const auto &d:opaque) {
             const auto &s=d.asset->surfaces[d.surface];
             bump+=s.bump; cut+=d.object->alpha_mode==1; plain+=!s.texture;
-            if(mappable(*d.object,s)) materials_.prepare(*r_,static_cast<Texture8 *>(s.texture.Get())->img,views,true,s.texture_identity);
+            if(mappable(*d.object,s)) materials_.prepare(*r_,static_cast<Texture8 *>(s.texture.Get())->img,s.texture_identity);
         }
         materials_.census(unsigned(opaque.size()),bump,cut,plain);
         if(materials_.spent()) r_->reserve_upload(32ull<<20);
@@ -1121,7 +1128,7 @@ bool SceneryRenderer::render(const SceneRegistry &scene,const SceneryTarget &tar
     ID3D12PipelineState *bound_pso=nullptr;
     // Distant scenery repeats the same textures thousands of times. The copied descriptors
     // live for this command list. Reuse them within this view, checking all four on a hit.
-    struct Table { D3D12_CPU_DESCRIPTOR_HANDLE views[4]; D3D12_GPU_DESCRIPTOR_HANDLE gpu; };
+    struct Table { D3D12_CPU_DESCRIPTOR_HANDLE views[5]; D3D12_GPU_DESCRIPTOR_HANDLE gpu; };
     Table tables[256]{};
     D3D12_GPU_DESCRIPTOR_HANDLE bound_table{};
     int bound_sampler=-1;
@@ -1136,7 +1143,7 @@ bool SceneryRenderer::render(const SceneRegistry &scene,const SceneryTarget &tar
         // The transport drawer sets the opaque bias once for all its parts (discover_rigid_model).
         const auto bias=*reinterpret_cast<const DWORD *>(scene.scenery_layout.bias[!rigid && s.blend?1:0]) & 31;
         auto *pso=state(target.color,target.depth,s,o.reverse_cull,bias,rigid,o.alpha_mode!=1); if(!pso) {complete=false;continue;}
-        D3D12_CPU_DESCRIPTOR_HANDLE textures[4]{r_->null_srv_2d,r_->null_srv_2d,r_->null_srv_2d,r_->null_srv_2d};
+        D3D12_CPU_DESCRIPTOR_HANDLE textures[5]{r_->null_srv_2d,r_->null_srv_2d,r_->null_srv_2d,r_->null_srv_2d,r_->null_srv_2d};
         bool ready=true; unsigned slot=0;
         for(auto *t:{s.texture.Get(),s.normal_map.Get()}) {
             if(t) {
@@ -1149,28 +1156,27 @@ bool SceneryRenderer::render(const SceneRegistry &scene,const SceneryTarget &tar
         }
         if(!ready) {complete=false;continue;}
         // (its maps as read above; none is read here, mid-pass)
-        D3D12_CPU_DESCRIPTOR_HANDLE map_views[2];
-        const bool mapped=maps && mappable(o,s) && materials_.prepare(*r_,static_cast<Texture8 *>(s.texture.Get())->img,map_views,false,s.texture_identity);
-        if(mapped) { textures[2]=map_views[0]; textures[3]=map_views[1]; }
+        MaterialMaps::Views views{};
+        const bool mapped=maps && mappable(o,s) && materials_.prepare(*r_,static_cast<Texture8 *>(s.texture.Get())->img,s.texture_identity,&views);
+        if(mapped) { textures[2]=views.normal; textures[3]=views.finish; textures[4]=views.grain; }
         // (the check: 1 green, maps; 2 red, the pack has none for this texture; 0 not looked up)
         const float check=!material_check_ || !maps || !mappable(o,s) ? 0.f : mapped ? 1.f :
                           static_cast<Texture8 *>(s.texture.Get())->img.material_state==1 ? 2.f : 0.f;
         // (a cut-out's too: ps_sun_cut marks its metal, by its label or by its grid where the grid has metal)
         const bool cut=o.alpha_mode==1 && s.texture;
         const bool labels=material_labels_ && (mappable(o,s) || cut) && !(s.blend && rigid) && !s.water && !s.water_sheet;
-        // In the class view 3 means unassigned, 4 and up select the class colour.
-        // A contributing pack retains its roughness and its existing green check; the label still gives the kind. One
-        // whose pack.ini says it has no roughness gives its normals alone (maps.x below 0): the finish stays ours, as at 0 %.
-        const bool pack=mapped && material_strength_>0,pack_finish=pack && materials_.roughness();
+        // Even a custom roughness map can need the grid's metal, and vice versa.
+        const bool pack=mapped && material_strength_>0;
+        const unsigned finish=pack && labels ? views.channels & (MaterialMaps::Roughness | MaterialMaps::Metallic) : 0;
         int tile=0;
-        if(labels && !pack_finish && grids)
+        if(labels && grids && finish!=3)
             tile=material_grid_tile(static_cast<Texture8 *>(s.texture.Get())->img);
         if(cut && !material_grid_has_metal(tile)) tile=0;
-        // With roughness disabled, a second map view is the pack's grain.
-        const bool grain=pack && !pack_finish && map_views[1].ptr!=r_->null_srv_2d.ptr;
+        const bool grain=pack && views.grain.ptr!=r_->null_srv_2d.ptr;
         const float check_view=material_check_ && labels && !pack && !cut ? 3.f+s.label.kind : check;
-        const XMFLOAT4 surface_maps={mapped ? (materials_.roughness() ? material_strength_ : -material_strength_) : 0.f,grain && !material_check_ ? -1.f : check_view,
-                labels ? float(s.label.roughness+256u*s.label.kind) : 0.f,float(o.alpha_mode==2 ? -tile : tile)};
+        const XMFLOAT4 surface_maps={pack && !(views.channels & MaterialMaps::NoNormal) ? material_strength_ : 0.f,
+                grain && !material_check_ ? -1.f : check_view,
+                labels ? float(s.label.roughness+256u*s.label.kind+(finish<<12)) : 0.f,float(o.alpha_mode==2 ? -tile : tile)};
         if(!o.area_input || !o.area_input->ready) {complete=false;continue;}
         // Consecutive surfaces of a placement share the transforms and lighting.
         // Check the surface inputs to those calculations here. Materials can vary independently.
@@ -1394,7 +1400,7 @@ bool SceneryRenderer::render(const SceneRegistry &scene,const SceneryTarget &tar
         auto &table=tables[(textures[0].ptr>>5)&255];
         if(memcmp(table.views,textures,sizeof textures)!=0) {
             memcpy(table.views,textures,sizeof textures);
-            table.gpu=r_->gpu_srv_table(textures,4);
+            table.gpu=r_->gpu_srv_table(textures,5);
         }
         if(table.gpu.ptr!=bound_table.ptr) {
             r_->list->SetGraphicsRootDescriptorTable(1,table.gpu);

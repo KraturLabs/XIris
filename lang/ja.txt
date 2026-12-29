@@ -784,4 +784,5 @@ Active: %u textures with maps (%u matched by name), %u without=稼働中：マ�
  (no name mapping file for HD packs)=（HD パック用の名前対応ファイルなし）
  (some maps could not be loaded)=（一部のマップを読み込めませんでした）
 ; using XIris roughness values because the pack has none=。パックに粗さがないため XIris の粗さの値を使用中
+; includes custom surface finishes=。カスタムの表面仕上げを含む
 The game is limited to 2 GB of address space: %s is not Large Address Aware. This can cause zones to fail to load. See the XIris README for instructions to enable 4 GB support.=ゲームのアドレス空間が 2 GB に制限されています：%s が Large Address Aware ではありません。エリアの読み込みに失敗することがあります。4 GB 対応を有効にする方法は XIris の README を参照してください。
