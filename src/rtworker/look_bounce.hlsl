@@ -395,8 +395,7 @@ groupshared float3 g_light[RAYS];   // each ray's light, its direction, and its 
 groupshared float3 g_way[RAYS];
 groupshared float g_far[RAYS];
 groupshared uint g_backs[64];       // the back faces each thread's rays met
-groupshared float4 g_aim[64];       // ... the game's directional light on what they met: the way toward it by its
-groupshared float4 g_shine[64];     // brightness, and its colour (summed; w: how many they met)
+groupshared float g_direction[64][7];   // the game's light: direction by brightness, colour and number of hits
 groupshared float2 g_sky[64];       // ... and its rising rays' open sky and their weight (measured meters only)
 [numthreads(64, 1, 1)]
 void meters(uint3 group : SV_GroupID, uint thread : SV_GroupIndex) {
@@ -421,41 +420,72 @@ void meters(uint3 group : SV_GroupID, uint thread : SV_GroupIndex) {
     const bool settling = (rows.w & 8) && ((uint(place.z) / rows.y) & 3) == ((rows.w >> 4) & 3);
     const bool measure = fresh || settling || ((uint(cell.x + cell.y * 7 + cell.z * 13) + rows.z) & 15) == 0;
     const float cap = 2.6 * spacing;   // the reach picture's longest distance: a little over the farthest point a meter is asked about
+    // Find out whether the meter is buried before lighting its spots. The hits still have to be kept for the
+    // next turn, including the game's light when its share is zero now (weather can blend it back in).
+    uint2 hits[RAYS / 64], fills_here[RAYS / 64];
     uint backs = 0;
     float2 sky_seen = 0;
-    float3 aim = 0, shine = 0;
-    float met_count = 0;
+    [unroll]   // Keep each thread's two hits in registers across the group decision.
     for (uint k = 0; k < RAYS / 64; ++k) {
         const uint r = thread * (RAYS / 64) + k;
         const float3 way = ray_way(r);
         uint2 spot;
-        uint2 fill;
-        float sight = 4000;   // (read only when measured: the reach picture is written then)
         if (measure) {
             const Spot s = nearest(at, way, 4000);
             spot = pack(s);
-            fill = s.fill;
-            sight = s.sight;
+            fills_here[k] = s.fill;
             spots[meter * RAYS + r] = spot;
-            spot_fills[meter * RAYS + r] = fill;
+            spot_fills[meter * RAYS + r] = s.fill;
+            g_far[r] = min(s.back ? 0.2 * s.sight : s.sight, cap);
             const float rising = saturate(-way.y);   // (up is -y)
             sky_seen += float2(s.sight >= 4000 ? rising : 0, rising);   // nothing solid that way: open sky, past any leaves
         } else {
             spot = spots[meter * RAYS + r];
-            fill = spot_fills[meter * RAYS + r];
+            fills_here[k] = tune.y > 0 ? spot_fills[meter * RAYS + r] : uint2(0, 0);
         }
+        hits[k] = spot;
+        g_way[r] = way;
+        if ((spot.x >> 31) && asfloat(spot.x & 0x7FFFFFFF) < cap) ++backs;
+    }
+    g_backs[thread] = backs;
+    g_sky[thread] = sky_seen;
+    GroupMemoryBarrierWithGroupSync();
+    // Each wave shares the 64 entries among its active lanes. Counts and sky weights (multiples of 1 / RAYS)
+    // add exactly in any order, so every wave in the group makes the same decision.
+    const uint lane = WavePrefixCountBits(true), lanes = WaveActiveCountBits(true);
+    uint back = 0;
+    float2 sky_all = 0;
+    for (uint i = lane; i < 64; i += lanes) {
+        back += g_backs[i];
+        if (measure) sky_all += g_sky[i];
+    }
+    back = WaveActiveSum(back);
+    if (measure) sky_all = WaveActiveSum(sky_all);
+    if (back * 4 > RAYS) {
+        // A newly buried meter still fades to black. Its old reach must disappear on the measuring turn.
+        const uint2 px = light_square + uint2(thread & 7, thread >> 3);
+        const float4 held = bounce_light[px];
+        light_out[px] = float4(fresh ? 0 : lerp(held.rgb, 0, tune.x), measure ? 0 : held.a);
+        if (measure)
+            for (uint j = 0; j < 4; ++j)
+                reach_out[reach_square + uint2((thread * 4 + j) & 15, (thread * 4 + j) >> 4)] = 0;
+        return;
+    }
+    float3 aim = 0, shine = 0;
+    float met_count = 0;
+    [unroll]
+    for (uint k = 0; k < RAYS / 64; ++k) {
+        const uint r = thread * (RAYS / 64) + k;
+        const uint2 spot = hits[k], fill = fills_here[k];
+        const float3 way = g_way[r];
         const float t = asfloat(spot.x & 0x7FFFFFFF);
         float3 light = 0;
-        float far = min(sight, cap);
         if ((spot.x & 0x7FFFFFFF) == 0x7F800000)
             light = truth_sky(way);
-        else if (spot.x >> 31) {   // a back face: no light, and a short sight (so the meter is not trusted through it)
-            far = min(0.2 * sight, cap);
-            if (t < cap) ++backs;   // (counted toward "inside a wall" only this near: a town seen from outside is all backs)
-        } else {
+        else if (!(spot.x >> 31)) {   // a back face brings no light
             light = spot_light(at + way * t, bounce_unoct(float2(spot.y & 255, (spot.y >> 8) & 255) / 255 * 2 - 1),
                                float3((spot.y >> 16) & 31, (spot.y >> 21) & 63, spot.y >> 27) / float3(31, 63, 31), t, fill);
-            if (fill.y) {   // the game's directional light on what it met
+            if (tune.y > 0 && fill.y) {   // the game's directional light on what it met
                 const float3 c = float3((fill.y >> 16) & 31, (fill.y >> 21) & 63, fill.y >> 27) / float3(31, 63, 31) * 2;
                 aim += dot(c, float3(0.299, 0.587, 0.114)) * bounce_unoct(float2(fill.y & 255, (fill.y >> 8) & 255) / 255 * 2 - 1);
                 shine += c;
@@ -463,20 +493,31 @@ void meters(uint3 group : SV_GroupID, uint thread : SV_GroupIndex) {
             met_count += 1;
         }
         g_light[r] = light;
-        g_way[r] = way;
-        g_far[r] = far;
     }
-    g_backs[thread] = backs;
-    g_sky[thread] = sky_seen;
-    g_aim[thread] = float4(aim, 0);
-    g_shine[thread] = float4(shine, met_count);
+    if (tune.y > 0) {
+        g_direction[thread][0] = aim.x;
+        g_direction[thread][1] = aim.y;
+        g_direction[thread][2] = aim.z;
+        g_direction[thread][3] = shine.x;
+        g_direction[thread][4] = shine.y;
+        g_direction[thread][5] = shine.z;
+        g_direction[thread][6] = met_count;
+    }
     GroupMemoryBarrierWithGroupSync();
-    uint back = 0;
-    float2 sky_all = 0;
-    float4 aim_all = 0, shine_all = 0;
-    for (uint i = 0; i < 64; ++i)
-        back += g_backs[i], sky_all += g_sky[i], aim_all += g_aim[i], shine_all += g_shine[i];
-    const bool buried = back * 4 > RAYS;
+    float3 aim_all = 0;
+    float4 shine_all = 0;
+    if (tune.y > 0) {
+        // One thread per component keeps the original order of the floating-point additions.
+        if (thread < 7) {
+            float sum = 0;
+            for (uint i = 0; i < 64; ++i)
+                sum += g_direction[i][thread];
+            g_direction[0][thread] = sum;
+        }
+        GroupMemoryBarrierWithGroupSync();
+        aim_all = float3(g_direction[0][0], g_direction[0][1], g_direction[0][2]);
+        shine_all = float4(g_direction[0][3], g_direction[0][4], g_direction[0][5], g_direction[0][6]);
+    }
     {   // The meter's light toward this thread's texel: the rays' light, each by how squarely it arrives (4 / RAYS: the
         // sphere's area over the rays, over pi), blended with what the meter held.
         const uint2 px = uint2(thread & 7, thread >> 3);
@@ -484,18 +525,18 @@ void meters(uint3 group : SV_GroupID, uint thread : SV_GroupIndex) {
         float3 sum = 0;
         for (uint r = 0; r < RAYS; ++r)
             sum += g_light[r] * max(dot(n, g_way[r]), 0);
-        float3 light = buried ? 0 : sum * (4.0 / RAYS);
+        float3 light = sum * (4.0 / RAYS);
         const float4 held = bounce_light[light_square + px];
         // The open sky it sees: measured now, or as it was (a fresh meter is always measured).
-        const float open = !measure ? held.a : buried ? 0 : sky_all.x / max(sky_all.y, 1e-6);
+        const float open = !measure ? held.a : sky_all.x / max(sky_all.y, 1e-6);
         // The game's light made ours, its directional part: where the meter sees no open sky (fading to none at tune.z's
         // share of it), the game's directional light on the pieces its rays met (their colours on average, the way
         // toward them by brightness) arrives from its own way, this texel taking it by how squarely it faces that way,
         // as the game lights a surface by it: a floor under a light from above takes all of it, a wall or a character's
         // back none (from all round, it lit them with the whole room: the Metalworks' lift car 78 against the game's 48).
-        if (!buried && tune.y > 0 && shine_all.w > 0 && dot(aim_all.xyz, aim_all.xyz) > 0)
+        if (tune.y > 0 && shine_all.w > 0 && dot(aim_all, aim_all) > 0)
             light += tune.y * max(1 - smoothstep(0, tune.z, open), cave.x) * shine_all.rgb / shine_all.w *
-                     max(dot(n, normalize(aim_all.xyz)), 0);
+                     max(dot(n, normalize(aim_all)), 0);
         if (!fresh) light = lerp(held.rgb, light, tune.x);
         light_out[light_square + px] = float4(light, open);
     }
@@ -509,7 +550,7 @@ void meters(uint3 group : SV_GroupID, uint thread : SV_GroupIndex) {
                 w *= w, w *= w, w *= w, w *= w;   // the 16th power: a cone of about 17 degrees
                 sum += w * float3(1, g_far[r], g_far[r] * g_far[r]);
             }
-            reach_out[reach_square + px] = buried || sum.x <= 0 ? float2(0, 0) : sum.yz / sum.x;
+            reach_out[reach_square + px] = sum.x <= 0 ? float2(0, 0) : sum.yz / sum.x;
         }
 }
 
