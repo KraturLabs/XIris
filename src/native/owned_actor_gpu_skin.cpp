@@ -40,9 +40,14 @@ bool OwnedActorGpuSkin::init(Renderer &renderer) {
     D3D12_ROOT_SIGNATURE_DESC desc{};desc.NumParameters=5;desc.pParameters=params;
     if(FAILED(D3D12SerializeRootSignature(&desc,D3D_ROOT_SIGNATURE_VERSION_1,&signature,nullptr)) ||
         FAILED(r_->dev->CreateRootSignature(0,signature->GetBufferPointer(),signature->GetBufferSize(),IID_PPV_ARGS(&root_))))return false;
-    D3D12_COMPUTE_PIPELINE_STATE_DESC pipeline{};pipeline.pRootSignature=root_.Get();pipeline.CS={kGpuSkinCs,sizeof kGpuSkinCs};
-    if(FAILED(r_->dev->CreateComputePipelineState(&pipeline,IID_PPV_ARGS(&pipeline_))))return false;
+    if(!make_pipeline())return false;
     log("native: owned GPU skin enabled (packed FP64 body deformation; CPU cloth unchanged)");return true;
+}
+bool OwnedActorGpuSkin::make_pipeline() {
+    D3D12_COMPUTE_PIPELINE_STATE_DESC pipeline{};pipeline.pRootSignature=root_.Get();
+    pipeline.CS=shader_program(*r_,"owned_actor_gpu_skin","main","cs_5_0",kGpuSkinCs,D3DCOMPILE_ENABLE_STRICTNESS);
+    if(SUCCEEDED(r_->dev->CreateComputePipelineState(&pipeline,IID_PPV_ARGS(&pipeline_))))return true;
+    return shader_refused(*r_,"owned_actor_gpu_skin") && make_pipeline();
 }
 bool OwnedActorGpuSkin::upload_mesh(OwnedActorAssets &assets) {
     auto mesh=std::make_shared<OwnedActorGpuMesh>();mesh->renderer=r_;mesh->ranges.resize(assets.parts.size());

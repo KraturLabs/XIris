@@ -28,6 +28,7 @@ public:
               const GlowCopy *copies, unsigned count, uint8_t alpha);
     // `body` alone, where it is solid, into `target` (a picture of the view's format and size): no ring, nothing blended.
     void solid(D3D12_CPU_DESCRIPTOR_HANDLE target, DXGI_FORMAT format, UINT width, UINT height, D3D12_CPU_DESCRIPTOR_HANDLE body);
+    void reload_shaders();   // (shader_reload.cpp: made again as they are asked for)
 private:
     struct Constants;
     ID3D12PipelineState *pipeline(const char *entry, DXGI_FORMAT format, bool term);

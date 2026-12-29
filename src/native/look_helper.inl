@@ -4040,7 +4040,7 @@ std::string look_values_state(const LookOptions &want) const {
         // first (a zone that loads late would start a new scene), and a game with 2 GB of address space (issue 26).
         "state_zone_notice="+(scenery_ && scenery_->registry.empty_zone_since && GetTickCount64()-scenery_->registry.empty_zone_since>=5000 ?
             "The zone could not load, likely due to insufficient game memory. Only characters will be visible until you restart "
-                "the game. See xiris.log and the XIris README for details." : "")+"\n"+
+                "the game. See xiris.log and the XIris README for details." : reload_notice())+"\n"+
         "state_memory_notice="+memory_notice_+"\n"+
         // (Expanded Texture Memory: whether it runs, why not, and the size the game has)
         "texture_memory="+(!strcmp(texture_memory::state(),"on") || !strcmp(texture_memory::state(),"other") ? "1" : "0")+"\n"+

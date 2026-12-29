@@ -240,6 +240,9 @@ cbuffer VSCommon : register(b3) {
 		}
 		pack_ = CreateFileW(path.c_str(), FILE_APPEND_DATA, share, nullptr, OPEN_ALWAYS, FILE_ATTRIBUTE_NORMAL, nullptr);
 		log("native: shader cache %ls: %zu shaders loaded%s", path.substr(path.find_last_of(L"\\/") + 1).c_str(), disk_.size(), clean ? "" : " (damaged tail dropped, file rewritten)");
+#ifdef XI12_SHADER_RELOAD
+		live.start();
+#endif
 		return d3dcompile_ != nullptr;
 	}
 
@@ -252,6 +255,11 @@ cbuffer VSCommon : register(b3) {
 			if (b.second) b.second->Release();
 		blobs_.clear();
 		disk_.clear();
+#ifdef XI12_SHADER_RELOAD
+		live_blobs_.clear();
+		live_users_.clear();
+		live_kept_.clear();
+#endif
 		dxc_.Reset();
 		stream_device_.Reset();
 		if (pack_ != INVALID_HANDLE_VALUE)
@@ -315,8 +323,15 @@ cbuffer VSCommon : register(b3) {
 		return hr;
 	}
 
-	ID3DBlob *Pipeline::compile(const std::string &src, const char *entry, const char *target, const wchar_t *dxil_target, UINT flags)
+	ID3DBlob *Pipeline::compile(const std::string &src, const char *entry, const char *target, const char *name, const wchar_t *dxil_target, UINT flags)
 	{
+#ifdef XI12_SHADER_RELOAD
+		if (live.on())
+			if (ID3DBlob *b = compile_live(src, entry, target, dxil_target, flags, name))
+				return b;
+#else
+		(void)name;
+#endif
 		uint64_t h = fnv1a(src.data(), src.size());
 		h = fnv1a(entry, strlen(entry), h);
 		h = fnv1a(target, strlen(target), h);
@@ -1023,10 +1038,20 @@ cbuffer VSCommon : register(b3) {
 			return nullptr;
 
 		short_of_memory_ = false;
+		const bool sky = (k.ff_vs & FFVS_SKY) != 0, sunlit = (k.ff_vs & FFVS_SUN_TERM) != 0;
 		ID3DBlob *vsb = compile(vs ? vs_wrapper(k, vs) : ff_vs_source(k, decl), "vs_main",
-			k.stereo ? "vs_6_1" : "vs_5_0", k.stereo ? L"vs_6_1" : nullptr);
+			k.stereo ? "vs_6_1" : "vs_5_0", vs ? "program_vs_" : sky ? "sky_vs_" : sunlit ? "sunlit_vs_" : "fixed_vs_", k.stereo ? L"vs_6_1" : nullptr);
+#ifdef XI12_SHADER_RELOAD
+		const std::string vs_file = live_file_;
+#endif
 		ID3DBlob *psb = compile(ps ? ps_wrapper(k, ps) : ff_ps_source(k), "ps_main",
-			k.stereo ? "ps_6_1" : "ps_5_0", k.stereo ? L"ps_6_1" : nullptr);
+			k.stereo ? "ps_6_1" : "ps_5_0", ps ? "program_ps_" : sky ? "sky_ps_" : sunlit ? "sunlit_ps_" : "fixed_ps_", k.stereo ? L"ps_6_1" : nullptr);
+#ifdef XI12_SHADER_RELOAD
+		const std::string ps_file = live_file_;
+		if (live.on())
+			for (const std::string *file : { &vs_file, &ps_file })
+				live_users_[*file].push_back(k);
+#endif
 		if (!vsb || !psb)
 		{
 			if (short_of_memory_)
@@ -1144,6 +1169,10 @@ cbuffer VSCommon : register(b3) {
 		QueryPerformanceCounter(&t1);
 		QueryPerformanceFrequency(&qf);
 		pso_ms += 1000.0 * static_cast<double>(t1.QuadPart - t0.QuadPart) / static_cast<double>(qf.QuadPart);
+#ifdef XI12_SHADER_RELOAD
+		if (FAILED(hr) && (int(shader_refused(*r_, vs_file.c_str())) | int(shader_refused(*r_, ps_file.c_str()))))
+			return get(k, decl, vs, ps);   // (with the text before)
+#endif
 		if (FAILED(hr))
 		{
 			static int logged = 0;

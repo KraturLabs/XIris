@@ -1137,6 +1137,7 @@ namespace xi12::native
 				r_.frame_times->poll(r_.frame);
 				r_.frame_times->start(r_.stats_readback_waits, r_.stats_readback_us);
 			}
+			reload_shaders();   // (a developer's build only: shader_reload.cpp)
 			return D3D_OK;
 		}
 
@@ -1146,6 +1147,7 @@ namespace xi12::native
 		uint64_t device_test(const char *what, unsigned value) {
 			const auto is = [what](const char *name) { return !strcmp(what, name); };
 			if (is("frame")) return r_.frame;
+			if (is("passes")) return test_passes(value != 0);   // (shader_reload.inl)
 			if (is("pictures")) return pictures_;
 			if (is("skipped")) return skipped_pictures_;
 			if (is("previous_picture")) return previous_picture_;
@@ -2718,6 +2720,7 @@ namespace xi12::native
 #include "look_helper.inl"
 #include "effect_lights.inl"
 #include "look_eyes.inl"
+#include "shader_reload.inl"
 		static void __fastcall state_pass(uintptr_t renderer,void *) {
 			scene_state_passes.fetch_add(1,std::memory_order_release);
 			reinterpret_cast<void(__thiscall *)(uintptr_t)>(state_pass_routine)(renderer);

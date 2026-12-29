@@ -3,6 +3,7 @@
 
 #include "native.hpp"
 #include "material_maps.hpp"   // (MaterialRetry)
+#include "shader_reload.hpp"
 #include <d3dcompiler.h>
 #include <dxcapi.h>
 #include <wrl/client.h>
@@ -140,8 +141,15 @@ namespace xi12::native
 		uint64_t compiled = 0, from_disk = 0;
 		// A shader through the cache pack (xiris\cache\shader-cache.bin): compiled once per install, not once per
 		// session. Null when it fails (logged). The blob stays the cache's. Our own passes' too, by Renderer::shaders.
-		ID3DBlob *compile(const std::string &src, const char *entry, const char *target, const wchar_t *dxil_target = nullptr,
+		// `name`: its file's for the live reload (shader_reload.cpp), which alone reads it.
+		ID3DBlob *compile(const std::string &src, const char *entry, const char *target, const char *name, const wchar_t *dxil_target = nullptr,
 			UINT flags = D3DCOMPILE_OPTIMIZATION_LEVEL2);
+#ifdef XI12_SHADER_RELOAD
+		ShaderReload live;
+		ID3DBlob *compile_live(const std::string &src, const char *entry, const char *target, const wchar_t *dxil_target, UINT flags, const char *name);
+		void reload(const std::string &file);
+		void keep(ID3D12PipelineState *old) { live_kept_.emplace_back().Attach(old); }   // until the device goes (another thread may draw with it)
+#endif
 	private:
 		Renderer *r_ = nullptr;
 		// By the whole key, hashed four bytes a step (fnv1a's 128 byte steps of 64-bit multiplies were most of a lookup)
@@ -164,6 +172,12 @@ namespace xi12::native
 		Microsoft::WRL::ComPtr<ID3D12Device2> stream_device_;
 		std::unordered_map<uint64_t, std::vector<uint8_t>> disk_;   // the file's shaders not asked for yet
 		HANDLE pack_ = INVALID_HANDLE_VALUE;   // appended only: games started from one folder share the cache
+#ifdef XI12_SHADER_RELOAD
+		std::string live_file_;   // the file of the last shader asked for
+		std::unordered_map<uint64_t, Microsoft::WRL::ComPtr<ID3DBlob>> live_blobs_;   // by the text, entry point and target
+		std::unordered_map<std::string, std::vector<DrawKey>> live_users_;            // the game's draws each file is in
+		std::vector<Microsoft::WRL::ComPtr<ID3D12PipelineState>> live_kept_;
+#endif
 	};
 
 	uint64_t fnv1a(const void *data, size_t n, uint64_t h = 1469598103934665603ull);

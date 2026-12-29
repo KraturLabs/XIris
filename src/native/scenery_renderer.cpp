@@ -665,7 +665,7 @@ bool SceneryRenderer::pipeline() {
 #endif
     // Through the shader cache: compiled on the render thread they held a zone's first frame for half a second, every session.
     const auto compile=[&](const std::string &text,const char *entry,const char *target,ComPtr<ID3DBlob> &out) {
-        out=r_->shaders->compile(text,entry,target,nullptr,D3DCOMPILE_OPTIMIZATION_LEVEL3); return out!=nullptr;   // (failures logged there)
+        out=r_->shaders->compile(text,entry,target,"scenery",nullptr,D3DCOMPILE_OPTIMIZATION_LEVEL3); return out!=nullptr;   // (failures logged there)
     };
     ComPtr<ID3DBlob> blob,error;
     if (FAILED(D3D12SerializeRootSignature(&desc,D3D_ROOT_SIGNATURE_VERSION_1,&blob,&error)) ||
@@ -686,6 +686,14 @@ bool SceneryRenderer::pipeline() {
         cut_ps_.Reset();
     }
     return SUCCEEDED(r_->dev->CreateRootSignature(0,blob->GetBufferPointer(),blob->GetBufferSize(),IID_PPV_ARGS(&root_)));
+}
+void SceneryRenderer::reload_shaders() {
+    if(!root_) { pipeline_attempted_=false; return; }
+    for(auto &[key,p]:pipelines_) r_->release_later(p.Detach());
+    pipelines_.clear();
+    const auto root=root_;   // (kept: a list may have it bound)
+    root_.Reset(); pipeline_attempted_=false; pipeline();
+    root_=root;
 }
 ID3D12PipelineState *SceneryRenderer::state(DXGI_FORMAT color,DXGI_FORMAT depth,const ScenerySurface &surface,bool reverse_cull,unsigned bias,bool rigid,bool ours,bool layer) {
     const unsigned cull=surface.two_sided ? D3D12_CULL_MODE_NONE : reverse_cull ? D3D12_CULL_MODE_FRONT : D3D12_CULL_MODE_BACK;
@@ -758,9 +766,11 @@ ID3D12PipelineState *SceneryRenderer::state(DXGI_FORMAT color,DXGI_FORMAT depth,
     }
     ComPtr<ID3D12PipelineState> result;
     // A failure is kept as well, and said once: every draw with this key would ask for it again, every frame.
-    if(const HRESULT built=r_->dev->CreateGraphicsPipelineState(&p,IID_PPV_ARGS(&result));FAILED(built))
+    if(const HRESULT built=r_->dev->CreateGraphicsPipelineState(&p,IID_PPV_ARGS(&result));FAILED(built)) {
+        if(shader_refused(*r_,"scenery")) { reload_shaders(); return state(color,depth,surface,reverse_cull,bias,rigid,ours,layer); }
         log("native: scenery: a pipeline could not be built (error 0x%08x, key 0x%llx): the draws that need it are left out, and it is not tried again",
             unsigned(built),static_cast<unsigned long long>(key));
+    }
     return pipelines_.emplace(key,std::move(result)).first->second.Get();
 }
 const SceneryRenderer::AssetBuffers *SceneryRenderer::upload(const std::shared_ptr<SceneryAsset> &asset) {
