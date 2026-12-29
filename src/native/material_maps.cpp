@@ -52,7 +52,7 @@ const std::wstring &material_pack_dir() {
 
 // One table for the process. The DLL is pinned by crash_record::install before device setup.
 // The pool callback owns no device or scene data, so releasing a device never waits for the disk.
-static MaterialIndex labels;
+static MaterialIndex labels, grid_sources;
 static std::atomic<bool> labels_loaded{false};
 static bool labels_ready = false;   // only the game thread uses the table after publishing it
 static double label_read_ms;
@@ -65,11 +65,16 @@ static void CALLBACK read_labels(PTP_CALLBACK_INSTANCE, void *) {
         // The download's xiris folder, then beside d3d8.dll for builds and older installs.
         const bool loaded = material_read_file(dir + L"\\xiris\\material-labels.bin", bytes) ||
                             material_read_file(dir + L"\\material-labels.bin", bytes);
-        label_read_ms = std::chrono::duration<double, std::milli>(std::chrono::steady_clock::now() - start).count();
         if (loaded)
             labels.read(bytes, "XMLB");
+        // A pack can identify the original picture for an upscale. Keep the same finish
+        // at every Material Maps strength, even when the writer only supplied normals.
+        if (material_read_file(material_pack_dir() + L"\\xiris-grids.bin", bytes))
+            grid_sources.read(bytes, "XMGR");
+        label_read_ms = std::chrono::duration<double, std::milli>(std::chrono::steady_clock::now() - start).count();
     } catch (const std::bad_alloc &) {
         labels = {};
+        grid_sources = {};
     }
     labels_loaded.store(true, std::memory_order_release);
 }
@@ -86,6 +91,8 @@ bool publish_material_labels() {
     if (labels_ready || !labels_loaded.load(std::memory_order_acquire)) return false;
     labels_ready = true;
     log("native: %zu surface material labels read_ms=%.2f", labels.content.size(), label_read_ms);
+    if (!grid_sources.content.empty())
+        log("native: %zu replacement textures linked to original material grids", grid_sources.content.size());
     return !labels.content.empty();
 }
 
@@ -120,16 +127,21 @@ uint32_t material_character(Image &image) {
     return uint32_t(image.material_picture);
 }
 
+static int grid_tile(uint64_t key) {
+    const auto found = std::lower_bound(std::begin(grids), std::end(grids), key,
+        [](const Grid &grid, uint64_t k) { return grid.content_key < k; });
+    return found != std::end(grids) && found->content_key == key ? int(found - std::begin(grids)) + 1 : 0;
+}
+
 int material_grid_tile(Image &image) {
     if (image.material_grid >= 0) return image.material_grid;
-    if (image.any_dirty || image.shadow.empty() || image.faces != 1) return 0;
-    uint64_t key;
+    if (!labels_ready || image.any_dirty || image.shadow.empty() || image.faces != 1) return 0;
+    uint64_t key, original;
     image.material_grid = 0;
     if (image_key(image, key)) {
-        const auto found = std::lower_bound(std::begin(grids), std::end(grids), key,
-            [](const Grid &grid, uint64_t k) { return grid.content_key < k; });
-        if (found != std::end(grids) && found->content_key == key)
-            image.material_grid = int(found - std::begin(grids)) + 1;
+        image.material_grid = grid_tile(key);
+        if (!image.material_grid && grid_sources.find(key, original))
+            image.material_grid = grid_tile(original);
     }
     return image.material_grid;
 }
@@ -305,7 +317,8 @@ bool MaterialMaps::upload(Renderer &r, const MaterialFile &mat, Map &out) {
     UINT rows[16];
     UINT64 row_bytes[16], total = 0;
     r.dev->GetCopyableFootprints(&desc, 0, mat.levels, 0, foot, rows, row_bytes, &total);
-    for (unsigned i = 0; i < (roughness_ ? 2u : 1u); ++i) {   // (a pack with no roughness: its filler chain stays on disk)
+    const auto *second = roughness_ ? mat.rough_metal : mat.grain;
+    for (unsigned i = 0; i < (second ? 2u : 1u); ++i) {
         if (FAILED(r.dev->CreateCommittedResource(&heap, D3D12_HEAP_FLAG_NONE, &desc, D3D12_RESOURCE_STATE_COPY_DEST, nullptr,
                                                   IID_PPV_ARGS(&out.res[i])))) {
             drop(r, out);
@@ -317,7 +330,7 @@ bool MaterialMaps::upload(Renderer &r, const MaterialFile &mat, Map &out) {
             return false;
         }
         r.ensure_open();   // (a large piece from a full ring ended the list: the copies go in a new one)
-        const uint8_t *src = i ? mat.rough_metal : mat.normal;
+        const uint8_t *src = i ? second : mat.normal;
         for (uint32_t l = 0; l < mat.levels; ++l) {
             const size_t line = size_t(((mat.width >> l) + 3) / 4) * 16;
             for (UINT y = 0; y < rows[l]; ++y)
