@@ -977,14 +977,15 @@ float3 truth_glint(float3 n, float3 v, float rough) {
     const float vis = 0.5 / (nl * sqrt(nv * nv * (1 - a2) + a2) + nv * sqrt(nl * nl * (1 - a2) + a2));
     return min(sun_colour.rgb * (a2 / (dd * dd)) * vis * nl, 8);   // (pi D V n.l, the sun's colour being its light over pi)
 }
+// Character textures carry their material kind alone. Keep their own finishes, including polished
+// metal on gear. Scenery gets its roughness from material_maps.cpp or the player's pack.
+static const uint kCharacterRough[16] = {0, 107, 215, 34, 224, 230, 179, 235, 235, 204, 48, 82, 18, 0, 0, 0};
+
 // Which surfaces mirror, and how much of the shine dial each takes (true_job.w's bit 7; else every surface alike): by
 // its material, never its colour. `kind`: its finish's kind (scenery_renderer.cpp: 0 not known, 1 known, 2 metal); its
 // roughness then says how much and how sharp (truth_pixel's gloss: fabric and paper hardly any). Scenery with no
 // material known is matte. A floor takes the dial whole (level within about 30 degrees), a wall a quarter of it.
 // `face`: its true face (world).
-// A character's material's roughness by its kind (material_maps.cpp's table: a character's picture carries its kind
-// alone); 13 to 15 none.
-static const uint kCharacterRough[16] = {0, 107, 215, 34, 224, 230, 179, 235, 235, 204, 48, 82, 18, 0, 0, 0};
 float truth_shine(float3 face, uint kind) {
     if (!(true_job.w & 128)) return 1;
     return kind ? lerp(0.25, 1, smoothstep(0.5, 0.87, -face.y)) : 0;   // (+y is down)
@@ -1132,15 +1133,14 @@ void truth_look(uint2 px, out Look s) {
             // normal's bit 2) mirrors as metal, at metal's roughness; every other cut-out stays matte.
             if ((l.y >> 2) & 1) {
                 s.finish = 2;
-                s.map_rough = kCharacterRough[3] / 255.0;
+                s.map_rough = 0.5;   // worn metal, as on solid scenery (material_maps.cpp)
             }
         }
         // A character's shiny gear (plate, helmets: pipeline.cpp writes the strength the game adds its reflection picture
         // by in the lowest bits of its normal) is metal: our light cancels the game's picture, so it mirrors instead.
         if (character) {
             s.gear = (l.y & 15) * (4 / 255.0);
-            // Its picture's material (pipeline.cpp; 0: none known), where the game marks no shine: its kind's roughness
-            // (material_maps.cpp's table), metal as metal.
+            // Where the game marks no shine, take the finish from the texture's material (pipeline.cpp).
             const uint kind = (l.y >> 16) & 15;
             s.finish = s.gear > 0 || kind == 3 ? 2 : kind ? 1 : 0;
             if (!(s.gear > 0) && kind) s.map_rough = kCharacterRough[kind] / 255.0;
@@ -1223,12 +1223,9 @@ Shine truth_shine_at(Look s, float3 toward) {
     h.n = card_metal ? (dot(s.card, toward) < 0 ? -s.card : s.card)
                      : normalize(lerp(s.n, s.face, 1 - smoothstep(0.906, 0.966, dot(s.n, s.face))));   // (25 and 15 degrees)
     h.face = card_metal ? h.n : s.face;
-    // With a roughness of its own (its material's, or the material maps' texel), the dial is the roughness of the pack's
-    // typical texel (0.42, its median) and the surface's own makes it blurrier or sharper, and a smoother surface mirrors
-    // more than a rougher one (as much as the dial at the median, none at 1): worn stone against its cracks. By surface, a
-    // smooth one (metal, ice, ceramic, a character's shiny gear as metal: under stone's 0.42, fading in from 0.40 to
-    // 0.33) takes the dial at most at 15 %, so it stays sharp however blurred the rest: metal at the sharpest (0.05), ice
-    // 0.07, ceramic 0.11.
+    // The Surface Roughness dial sets the spread for a typical pack texel (0.42). Rougher materials
+    // reflect less as well. For polished finishes (gear, ice and ceramic) the dial stops at 15%,
+    // easing back to the full range from 0.33 to 0.40. Dry stone and worn metal follow the dial.
     h.rough = clamp(traced_dials.w, 0.05, 1);
     float gloss = 1;
     const bool by_surface = (true_job.w & 128) != 0;

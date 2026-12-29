@@ -18,13 +18,11 @@ struct Grid {
 constexpr Grid grids[] = {
 #include "material_grids.inc"
 };
-// Each kind's roughness on the pack's scale, which path tracing's shine reads for how sharp and how strong it is
-// (look_bounce.hlsl: 0.42, the pack's typical texel, takes the dial whole): stone, the commonest kind, at 0.42; metal,
-// ice and ceramic sharper; wood (bare planks) about a quarter of the dial, near what real wood mirrors (at three fifths
-// the sky it showed outshone a dark deck's own colour in shade: lavender decks, Windurst Waters); snow about half;
-// leaves and grass a waxy third; sand and soil, dry and crumbly, a fifth; fabric and paper a faint sheen. Scenery with
-// no kind is matte (the shine's rule by surface). (look_bounce.hlsl's kCharacterRough is the same table.)
-static constexpr uint8_t roughness[] = {0, 107, 215, 34, 224, 230, 179, 235, 235, 204, 48, 82, 18};
+// Scenery roughness sets both the spread and the strength of a reflection. Dry stone takes a faint
+// sheen. Polished floors use the ceramic label. Scenery metal has a broader highlight than shiny gear.
+// Keep the metal cut-outs in look_bounce.hlsl at the same roughness as solid metal.
+// Unknown, stone, wood, metal, sand, soil, snow, fabric, paper, vegetation, ice, ceramic, water.
+static constexpr uint8_t roughness[] = {0, 209, 215, 128, 224, 230, 179, 235, 235, 204, 48, 82, 18};
 // The grids lie in columns of 512 (32 cells a side each; scenery_renderer.cpp's ps_sun_own finds grid t at column
 // t / 512, row t % 512): Direct3D 12's 16384 a side holds 512 columns of them.
 constexpr UINT kGridColumn = 512;
@@ -90,8 +88,6 @@ bool publish_material_labels() {
 
 MaterialLabel material_label(uint64_t identity, const char (&model)[17]) {
     if (!identity || !labels_ready) return {};
-    // Unknown, stone, wood, metal, sand, soil, snow, fabric, paper, vegetation.
-    // Ice, ceramic and water imagery follow vegetation.
     uint64_t kind;
     if (!labels.find_surface(identity, model, kind) || kind >= sizeof roughness) return {};
     return {uint8_t(kind), roughness[kind]};
