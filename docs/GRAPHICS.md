@@ -52,6 +52,7 @@ bouncing between surfaces is estimated.
 - **Ambient occlusion (AO):** subtle shading where surfaces meet, such as corners, underneath objects and around character
   equipment.
 - **Lamps:** see [Environmental lighting](#environmental-lighting).
+- With GI on, you can enable [Surface Reflections](#reflections-and-materials) and [Water Reflections](#water) independently.
 
 It needs a card with DirectX Raytracing Tier 1.1: GeForce RTX 20 series, Radeon RX 6000 series, Intel Arc, or newer.
 
@@ -112,16 +113,19 @@ works in sunlit zones. These need a lighting mode other than Off.
 
 ## Reflections and materials
 
-With Path Tracing and its surface reflections on:
+Turn on **Surface Reflections** under **Surfaces & Water** with Path Tracing or with Ray Tracing and Global Illumination.
+Each material sets its own sharpness and strength. Stone picks up a soft sheen, sand stays mostly matte, and polished gear
+shows sharper reflections tinted by the metal's color. Scenery with no known material stays matte.
 
-- **Shiny gear:** armor and helmets that the game makes shiny mirror their surroundings, tinted by the metal's own color.
-  Reflection Strength sets how much. Other clothing stays matte.
-- **Scenery:** XIris uses a built-in material table for the opaque scenery it knows. The game's original bump maps still
-  provide surface detail. Scenery the table does not name stays matte.
+**Reflection Strength** starts at **100%**, the recommended setting. Adjust it from 10% to 200% to taste. XIris remembers
+your strength when you switch Surface Reflections off. [Water Reflections](#water) has its own control.
+
+Surface Reflections starts off for new players. If your old Reflection Strength was above zero, reflections stay on
+at the new 100% with automatic roughness.
 
 Some textures mix several materials. For the ones we have reviewed, a built-in 32 × 32 grid gives each part its own
-finish. XIris matches the grid to the loaded artwork, including supported NextHD repaints. Cells without an assignment
-stay matte.
+finish. XIris matches the grid to the loaded artwork, including supported NextHD repaints. An unassigned cell uses
+the texture's own material if known. Otherwise it stays matte.
 
 ### NextHD textures
 
@@ -135,11 +139,10 @@ To go back to the game's own textures, restore `material-labels.bin` from the do
 
 ### Material maps
 
-Normal and roughness maps give surfaces such as stone, sand and wood more detail in how they respond to light and
-reflections. They work with enhanced lighting, with or without path tracing. A material pack that has its own roughness
-uses that instead of the table's.
+You can use **Surface Reflections** without a material pack. If you install a pack separately, **Material Detail**
+controls how strongly its normal maps affect the lighting, even with reflections off.
 
-XIris doesn't include material maps yet: for now, you provide your own.
+A pack can also supply its own roughness. Packs that set `roughness = none` in `pack.ini` keep XIris's material finishes.
 
 ## Water
 
