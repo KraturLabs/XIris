@@ -416,7 +416,7 @@ OwnOut ps_sun_own(OwnVertex o) {
  // (the Metalworks' grain).
  // Only where the piece bends gently (SceneryVertex::bend): round a square corner, a wall's smooth normals lean far from
  // it, and a town wall turned from the sun was lit. As look_common.hlsli's round_cut.
- const float cut=lerp(ndl,dot(sn,own.xyz),receives ? own_color.w*o.tangent.w : 0);
+ const float cut=lerp(ndl,dot(sn,own.xyz),receives ? own_color.w*abs(o.tangent.w) : 0);
  // The material maps' relief in our sun or moon: flat, the true face bent by the map lit as the true face is; round, the
  // game's rounded light by how much more or less the bent smooth normal faces the light (0 to twice). `rn` also goes to
  // the lamp surface, so path tracing's lamps, bounces, mirrors and grain remover take the relief. None: as before.

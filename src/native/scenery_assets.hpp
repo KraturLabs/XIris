@@ -62,7 +62,7 @@ struct SceneryVertex {
     uint32_t color;
     DirectX::XMFLOAT2 uv;
     DirectX::XMFLOAT3 tangent;
-    float bend = 0;   // how far the model is rounded here (scenery_bends): 1 rock and gentle bends, 0 a square corner
+    float bend = 0;   // how far the model is rounded here (scenery_bends): 1 gentle bends, 0 a square corner; below 0 the same of a built model, which casts as it stands
 };
 static_assert(sizeof(SceneryVertex) == 52 && offsetof(SceneryVertex, bend) == 48);
 struct ScenerySurface {

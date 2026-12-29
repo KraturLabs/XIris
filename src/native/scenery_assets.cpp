@@ -103,8 +103,16 @@ void scenery_bends(std::vector<ScenerySurface> &surfaces) {
     const auto step = [](float low, float high, float v) { v = std::clamp((v - low) / (high - low), 0.f, 1.f); return v * v * (3 - 2 * v); };
     const float built = whole > 0 ? step(0.1f, 0.3f, float(flat / whole)) : 1.f;
     const float low = 0.3f + 0.44f * built, high = 0.55f + 0.35f * built;
+    // (barrels and pots have no flat faces either, but no cliff is under 15 units across)
+    float least[3] = {FLT_MAX, FLT_MAX, FLT_MAX}, most[3] = {-FLT_MAX, -FLT_MAX, -FLT_MAX};
+    for (const auto &s : surfaces)
+        for (const auto &v : s.vertices) {
+            const float p[3] = {v.position.x, v.position.y, v.position.z};
+            for (int k = 0; k < 3; ++k) least[k] = (std::min)(least[k], p[k]), most[k] = (std::max)(most[k], p[k]);
+        }
+    const bool rock = built < 0.5f && (std::max)((std::max)(most[0] - least[0], most[1] - least[1]), most[2] - least[2]) >= 15.f;
     for (auto &s : surfaces)
-        for (auto &v : s.vertices) v.bend = step(low, high, v.bend);
+        for (auto &v : s.vertices) v.bend = rock ? step(low, high, v.bend) : -step(low, high, v.bend);
 }
 bool scenery_visible(const CasterBounds &b, const DirectX::XMFLOAT4X4 &m) {
     // Adapted from Vana render/cull.rs + zone.wgsl (MIT; see THIRD_PARTY_NOTICES.md).

@@ -80,6 +80,7 @@ float rounded_past(ByteAddressBuffer b, uint part, uint primitive_index, float2 
     if (dot(n, way) > 0) n = -n;     // the side the ray came to
     if (dot(sn, n) < 0) return 0;
     const float bend = dot(asfloat(uint3(b.Load(v.x + 48), b.Load(v.y + 48), b.Load(v.z + 48))), float3(1 - bary.x - bary.y, bary.x, bary.y));
+    if (bend <= 0) return 0;   // a built model casts as it stands: past a round moulding, slivers of sun lay on shaded barrels (Bastok Markets)
     return smoothstep(0, 0.15, round_cut(n, sn, bend, way, dial));
 }
 // ... and of that, by how far the ray then went inside the rock to a way out: a bulge, not a hill (the sun came through the
