@@ -180,6 +180,7 @@ struct SunBodyPool::Sink {
         r.list->CopyBufferRegion(pool.pool_.Get(), at, up.res, up.offset, bytes);
         std::swap(b.Transition.StateBefore, b.Transition.StateAfter);
         r.list->ResourceBarrier(1, &b);
+        ++pool.lists_;
         mirror::mark(pool.rows_, mirror::row_texels * 4, at, bytes);
         return true;
     }
@@ -231,6 +232,7 @@ void SunBodyPool::frame(Renderer &r, LookLink &link, OwnedActorRenderer &actors,
         copies_.clear();
         Sink sink{*this, r, slot};
         ledger_.frame(picture + 1, ins_, sink);   // (frame numbers from 1: a new record holds 0)
+        slot.body_lists = lists_;
         // The positions copies, on the open list (after any submission the uploads made): the pool and each skin output
         // ready for them, and back.
         if (!copies_.empty()) {

@@ -4321,6 +4321,7 @@ bool Helper::record(Opened &g, const Slot *slot, uint32_t width, uint32_t height
                            r * time_stride_ * sizeof(uint64_t));
     if (const HRESULT closed = list->Close(); FAILED(closed)) {
 #ifdef XI12_SUN
+        bodies_.forget_build();
         maps_.readable(maps_readable);   // (the spoiled list's shadow maps were never drawn)
 #endif
 #ifdef XI12_NGX
