@@ -659,7 +659,11 @@ void load_home() {
         Favourite card;
         if (!(in >> card.id >> card.column) || unsigned(card.column) > 1) continue;
         for (std::string k; in >> k;) {
-            if (k == "traced_shine") k = "traced_strength";   // the old strength pin, now under the switch
+            // The old strength slider also turned reflections on. Keep the switch with the slider on Home.
+            if (card.id == "surfaces.traced_shine" && (k == "traced_shine" || k == "traced_rough")) {
+                card.keys = {"*"};
+                break;
+            }
             if (pinnable(card.id, k)) card.keys.push_back(k);
         }
         if (!card.keys.empty()) home.push_back(std::move(card));
