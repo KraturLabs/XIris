@@ -52,6 +52,7 @@ bouncing between surfaces is estimated.
 - **Ambient occlusion (AO):** subtle shading where surfaces meet, such as corners, underneath objects and around character
   equipment.
 - **Lamps:** see [Environmental lighting](#environmental-lighting).
+- With GI on, you can enable [Surface Reflections](#reflections-and-materials) and [Water Reflections](#water) independently.
 
 It needs a card with DirectX Raytracing Tier 1.1: GeForce RTX 20 series, Radeon RX 6000 series, Intel Arc, or newer.
 
@@ -138,11 +139,10 @@ To go back to the game's own textures, restore `material-labels.bin` from the do
 
 ### Material maps
 
-Normal and roughness maps give surfaces such as stone, sand and wood more detail in how they respond to light and
-reflections. They work with enhanced lighting, with or without path tracing. A material pack that has its own roughness
-uses that instead of the table's.
+You can use **Surface Reflections** without a material pack. If you install a pack separately, **Material Detail**
+controls how strongly its normal maps affect the lighting, even with reflections off.
 
-XIris doesn't include material maps yet: for now, you provide your own.
+A pack can also supply its own roughness. Packs that set `roughness = none` in `pack.ini` keep XIris's material finishes.
 
 ## Water
 
