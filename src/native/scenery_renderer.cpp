@@ -301,7 +301,7 @@ OwnVertex vs_own(Input i) {
  return o;
 }
 )" XI12_HLSL_OCT16 R"(// Material maps (material_maps.hpp): `base` tilted by the map (`tilt`: its x and y, DirectX's way, green toward +v) on a
-// frame made from the screen slopes of the point (dp1, dp2) and of its uv (du1, du2): the game's meshes carry no tangents
+// frame made from the screen slopes of the point (dp1, dp2) and of its map coordinates in texels (du1, du2)
 // (Vana Client's zone.wgsl surface()). The frame's sign from the slopes' own turn against `base`, so it holds whichever
 // way a face is wound or turned. No tilt: `base`.
 float3 bend(float3 base,float2 tilt,float3 dp1,float3 dp2,float2 du1,float2 du2) {
@@ -412,8 +412,15 @@ OwnOut ps_sun_own(OwnVertex o) {
  // game's rounded light by how much more or less the bent smooth normal faces the light (0 to twice). `rn` also goes to
  // the lamp surface, so path tracing's lamps, bounces, mirrors and grain remover take the relief. None: as before.
  const bool mapped=maps.x!=0;
- const float3 fn=mapped ? bend(n,tilt,dp1,dp2,du1,du2) : n;
- float3 rn=mapped ? bend(sn,tilt,dp1,dp2,du1,du2) : sn;
+ float3 fn=n,rn=sn;
+ [branch] if(mapped) {
+  // A one-texel step must count equally in both directions. Normalized UVs alone weaken the long
+  // axis of a rectangular map, so neighboring tiles light differently when the game turns one.
+  uint w,h; mat_normal.GetDimensions(w,h);
+  const float2 dx=du1*float2(w,h),dy=du2*float2(w,h);
+  fn=bend(n,tilt,dp1,dp2,dx,dy);
+  rn=bend(sn,tilt,dp1,dp2,dx,dy);
+ }
  // A bump piece: the game's own bump map bends the smooth normal on the game's tangent frame, so our light (the meters,
  // lamps, bounces and grain remover) keeps the relief the game's own light, which ours replaces, drew. With our maps
  // below 100 % it fades into theirs (`fade`, their share): Material Maps 1 % shows the game's relief as 0 % does, where
