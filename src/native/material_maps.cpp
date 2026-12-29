@@ -8,12 +8,15 @@
 #include <cstdio>
 #include <cstring>
 #include <cwchar>
+#include <string_view>
 
 namespace xi12::native {
 namespace {
 struct Grid {
     uint64_t content_key;
     char cells[1025];   // rows of material IDs, in native texture order
+    // Known at build time. The first cut-out used to scan every grid even with reflections off.
+    bool metal = std::string_view(cells, 1024).find('3') != std::string_view::npos;
 };
 constexpr Grid grids[] = {
 #include "material_grids.inc"
@@ -22,7 +25,7 @@ constexpr Grid grids[] = {
 // sheen. Polished floors use the ceramic label. Scenery metal has a broader highlight than shiny gear.
 // Keep the metal cut-outs in look_bounce.hlsl at the same roughness as solid metal.
 // Unknown, stone, wood, metal, sand, soil, snow, fabric, paper, vegetation, ice, ceramic, water.
-static constexpr uint8_t roughness[] = {0, 209, 215, 128, 224, 230, 179, 235, 235, 204, 48, 82, 18};
+static constexpr uint8_t roughness[] = {0, 97, 142, 77, 211, 223, 178, 235, 235, 197, 20, 32, 18};
 // The grids lie in columns of 512 (32 cells a side each; scenery_renderer.cpp's ps_sun_own finds grid t at column
 // t / 512, row t % 512): Direct3D 12's 16384 a side holds 512 columns of them.
 constexpr UINT kGridColumn = 512;
@@ -132,12 +135,7 @@ int material_grid_tile(Image &image) {
 }
 
 bool material_grid_has_metal(int tile) {
-    static const auto metal = [] {   // (once for all grids)
-        std::vector<bool> v;
-        for (const Grid &grid : grids) v.push_back(std::memchr(grid.cells, '0' + 3, 1024) != nullptr);
-        return v;
-    }();
-    return tile > 0 && size_t(tile) <= metal.size() && metal[size_t(tile) - 1];
+    return tile > 0 && size_t(tile) <= std::size(grids) && grids[tile - 1].metal;
 }
 
 void prepare_material_grids(Image &atlas, Device *device) {

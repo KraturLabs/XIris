@@ -1,5 +1,5 @@
 #pragma once
-// Material maps (the path tracing tab's "Material maps"): a normal map and a roughness / metal map for the game's own world
+// Material maps (Surfaces & Water): a normal map and a roughness / metal map for the game's own world
 // and gear textures, from a material pack the player provides (none ships with XIris). The reader is adapted from
 // Vana Client (https://github.com/lenonk/vana-client, MIT; see THIRD_PARTY_NOTICES.md for source references).
 // The game has none. The pack finds a texture by its content (a key over its top level as the
@@ -36,13 +36,13 @@ struct MaterialIndex {
 };
 // pack.ini beside index.bin (optional): `key = value` lines; lines starting with `;` or `#`, and unknown keys, ignored.
 // `roughness = none`: the pack's roughness channel is only filler (Texture Foundry writes a flat 0.42 there for XIris
-// 1.0.14 and older), so its textures keep our own finish, as at Material Maps 0 % (the finish grid, the label, the
-// Surface Roughness dial), and take the pack's normals alone. False for that line; true without one, or with any other
+// 1.0.14 and older), so its textures keep our own finish from the grid or the label, as at Material Maps 0 %,
+// and take the pack's normals alone. False for that line; true without one, or with any other
 // value: the pack's roughness wins, as before.
 bool material_pack_roughness(const std::vector<uint8_t> &ini);
 void start_material_labels();
 bool publish_material_labels();   // true once, when existing scenery needs its finishes
-// Built-in scenery finish, resolved once when the texture is identified. Zero uses the renderer's surface guess.
+// Built-in scenery finish, resolved once when the texture is identified. Zero means no label.
 struct MaterialLabel { uint8_t kind = 0, roughness = 0; };
 MaterialLabel material_label(uint64_t identity, const char (&model)[17]);
 

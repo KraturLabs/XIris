@@ -2959,7 +2959,6 @@ void helper_slot_fill(look::Slot &slot,UINT w,UINT h,const float (&jitter)[2],bo
     slot.traced=look_used_.traced && look_used_.view!=ViewClosed && helper_tex_.before!=nullptr ? 1u : 0u;
     slot.paint_out=slot.sun_own ? 1.f-look_used_.paint_shade : 0.f;   // (the rays read the painted colours as the picture draws them)
     slot.traced_flags=(helper_tex_.before!=nullptr && effects_before_frame_==r_.frame ? uint32_t(look::TracedBefore) : 0u) |
-                      uint32_t(look::TracedSurfaces) |
                       uint32_t(look::TracedScreen) |
                       (look_used_.water && slot.sun_own ? uint32_t(look::TracedWaterDepth) : 0u) |   // (our scenery writes it: scenery_renderer.cpp)
                       (sky_cube_frame_==r_.frame ? uint32_t(look::TracedSkyRound) : 0u) |   // (the sky drawn round the eye: sky_cube_draws)
@@ -2972,9 +2971,8 @@ void helper_slot_fill(look::Slot &slot,UINT w,UINT h,const float (&jitter)[2],bo
     slot.traced_set[look::TracedBounce]=look_used_.bounce_strength; slot.traced_set[look::TracedBounces]=float(look_used_.traced_bounces);
     slot.traced_set[look::TracedView]=float(look_used_.traced_view); slot.traced_set[look::TracedCharacters]=look_used_.traced_characters;
     slot.traced_set[look::TracedLamps]=float(look_used_.traced_lamps);   // (Ray Reconstruction's model goes with the key: traced_key)
-    // (ray tracing's surface shine only where its mirrors can run: the helper runs them when this is above 0)
-    slot.traced_set[look::TracedShine]=look_used_.traced || look_used_.view==ViewTruth || look_rt_mirrors() ? look_used_.traced_shine : 0.f;
-    slot.traced_set[look::TracedRough]=look_used_.traced_rough;
+    // The renderer and the helper must agree on when the surface has a material, including in both eyes.
+    slot.traced_set[look::TracedShine]=look_surface_reflections() ? look_used_.traced_strength : 0.f;
     if ((slot.ao_strength>0)!=ao_said_) {
         ao_said_=!ao_said_;
         log("native: contact shading: %s from frame %llu",ao_said_ ? "on" : "off",static_cast<unsigned long long>(r_.frame));
@@ -3108,14 +3106,15 @@ uint64_t effects_before_frame_=0, effects_seen_frame_=0, effects_views_generatio
 UINT effects_before_srv_=UINT_MAX, effects_rtv_=UINT_MAX;
 uint32_t effects_masked_=0, effects_handoffs_=0;   // hand-offs with a mask drawn, of all, since the last line
 bool look_traced_wanted() const { return (look_used_.traced || look_used_.view==ViewTruth) && helper_tex_.before!=nullptr; }
-// Ray tracing's own reflections, outside path tracing (the helper's mirror_pass): Reflection Strength or Water Reflections
-// above 0, our own light by rays, and what a mirror needs there: the light probes (bounce light), which light what it
+// Ray tracing's own reflections, outside path tracing (the helper's mirror_pass): Surface Reflections on or Water
+// Reflections above 0, our own light by rays, and what a mirror needs there: the light probes (bounce light), which light what it
 // sees, and the lamp surface, which tells it each pixel's surface and fog (written for it with our lamps off too:
 // lamps_lit_).
 static bool look_rt_mirrors_in(const LookOptions &o) {
-    return !o.traced && o.sun && o.sun_own && !o.sun_maps && o.sun_bounce && (o.traced_water>0.f || o.traced_shine>0.f);
+    return !o.traced && o.sun && o.sun_own && !o.sun_maps && o.sun_bounce && (o.traced_water>0.f || o.traced_shine);
 }
 bool look_rt_mirrors() const { return look_rt_mirrors_in(look_used_); }
+bool look_surface_reflections() const { return look_used_.traced_shine && (look_traced_wanted() || look_rt_mirrors()); }
 ID3D12Resource *effects_before_texture() const { return helper_tex_.before ? helper_tex_.before.Get() : helper_tex_.colour.Get(); }
 // (Its twin in the headset: eyes_copy_before, look_eyes.inl. A change to when the copy is taken goes into both.)
 void look_effects_before(bool effect=true) {
@@ -4183,9 +4182,9 @@ bool look_sun_frame(const SceneRegistry &scene,const DirectX::XMFLOAT3 &eye,cons
         LARGE_INTEGER started,ended;
         QueryPerformanceCounter(&started);
         // The texture level's bias the helper takes for cut-outs: our cut-outs' own sampler, this frame's bias.
-        // (the mirror ray reads textures: for the water's mirror too, with Reflection Strength at 0)
+        // (the mirror ray reads textures: for the water's mirror too, with Surface Reflections off)
         sun_assets_->ray_textures((look_traced_wanted() || look_rt_mirrors()) &&
-                                  (look_used_.traced_shine>0 || look_used_.traced_water>0));
+                                  (look_used_.traced_shine || look_used_.traced_water>0));
         sun_stats_=sun_assets_->publish_sun(scene,sun_service_,eye,scenery_->color.base_sampler(false,look_main_shift().bias,false));   // (rays: no anisotropy)
         QueryPerformanceCounter(&ended);
         const double ms=double(ended.QuadPart-started.QuadPart)*tick_ms;

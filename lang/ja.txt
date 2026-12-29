@@ -445,10 +445,10 @@ AMD Ray Regeneration=AMD Ray Regeneration
 Uses AMD's noise reduction technology instead of XIris's built-in filter with FSR. Requires a supported Radeon RX 9000-series or newer GPU and Windows 11; currently untested on that hardware.=FSR 使用時に、XIris 内蔵のフィルターの代わりに AMD のノイズ低減技術を使います。対応する Radeon RX 9000 シリーズ以降の GPU と Windows 11 が必要です。このハードウェアでは未検証です。
 AMD Ray Regeneration is unavailable. Using XIris's built-in noise reduction.=AMD Ray Regeneration を利用できません。XIris 内蔵のノイズ低減を使用中です。
 Reflections=リアルタイム反射
+Surface Reflections=表面反射
+Reflects the surroundings on scenery and equipment. Each material sets the strength and sharpness of its reflections.=背景や装備の表面に周囲の景色を映します。反射の強さと鮮明さは材質ごとに決まります。
 Reflection Strength=反射強度
-Adjusts how strongly scenery and characters reflect their surroundings. Polished surfaces reflect more than wood, soil or cloth.=背景とキャラクターが周囲を映す強さを調整します。磨かれた面は、木、土、布よりも強く反射します。
-Surface Roughness=表面の粗さ
-Controls how sharp or blurred surface reflections appear. Lower values produce mirror-like reflections; higher values make surfaces more matte. Some polished surfaces remain sharp at any value.=表面の反射の鮮明さを調整します。低いと鏡のような反射になり、高いとつや消しの表面に近づきます。一部の磨かれた面は、どの値でも鮮明なままです。
+At 100%, each material uses its recommended strength. Lower or raise it to make reflections fainter or stronger. Water has its own setting.=100% で材質ごとの推奨の強さになります。値を下げると反射が弱くなり、上げると強くなります。水面の反射は別に設定できます。
 Water Reflections=水面反射
 Adjusts how strongly water reflects its surroundings. At 0%, water has no reflections.=水面が周囲を映す強さを調整します。0% では水面の反射がなくなります。
 
@@ -533,7 +533,7 @@ Lights Only=ライトのみ
 Visualizes the reach and intensity of XIris light sources without wall occlusion. Blue is weakest, red strongest and gray indicates no light; nearby lights are labeled with their type, range and strength.=壁による遮りを除いて、XIris の光源が届く範囲と強さを表示します。青が最も弱く、赤が最も強く、灰色は光なしです。近くの光には、種類、範囲、強さのラベルが付きます。
 Material Map Coverage=マテリアルマップ適用状況
 Material view: gray \= unassigned; blue-gray \= stone; brown \= wood; cyan \= metal; gold \= sand; dark brown \= soil; white \= snow; purple \= fabric; beige \= paper; green \= plants; light blue \= ice; terracotta \= ceramic; deep blue \= water. Bright green \= active material-pack maps. Pack-only view: green \= maps available; red \= maps missing.=材質ビュー：灰色＝未割り当て、青灰色＝石、茶色＝木、シアン＝金属、金色＝砂、こげ茶＝土、白＝雪、紫＝布、ベージュ＝紙、緑＝植物、水色＝氷、テラコッタ＝陶器、濃い青＝水。明るい緑＝使用中のパックのマップ。パックのみのビュー：緑＝マップあり、赤＝マップなし。
-Shows material assignments and material-pack coverage. With Reflection Strength above 0%, colors identify materials and bright green marks active pack maps. Otherwise, green marks textures with pack maps and red marks textures without them.=材質の割り当てと、マテリアルパックの適用範囲を表示します。「反射強度」が 0% より大きいときは、色が材質を、明るい緑が使用中のパックのマップを示します。それ以外では、緑がパックにマップのあるテクスチャ、赤がないテクスチャを示します。
+Shows material assignments and material-pack coverage. With Surface Reflections on, colors identify materials and bright green marks active pack maps. Otherwise, green marks textures with pack maps and red marks textures without them.=材質の割り当てと、マテリアルパックの適用範囲を表示します。「表面反射」がオンのときは、色が材質を、明るい緑が使用中のパックのマップを示します。それ以外では、緑がパックにマップのあるテクスチャ、赤がないテクスチャを示します。
 Time of Day=時刻
 Set Moon=月を設定
 Shows the moon of the selected day and phase, in the sky and in its light. The actual game calendar is unaffected.=選んだ曜日と月齢の月を、空と月明かりの両方に表示します。実際のゲーム内の暦には影響しません。

@@ -286,6 +286,8 @@ void read_text(const std::string &lines, Saved &into, bool zone = false) {
         // Path tracing's Character Brightness saved before it took in the sun's share (traced_characters): that 1.3 is
         // today's 1, so it comes over divided by 1.3 and the character looks as it did.
         if (key == "traced_characters" && number(v, n)) key = "traced_bodies", v = text(std::clamp(n / 1.3, 0.5, 3.0));
+        // Surface reflections used to be off at zero. Keep that choice and start the new strength at the material's own.
+        if (key == "traced_shine" && number(v, n)) v = n > 0 ? "1" : "0";
         if (key == "bounce_lamps" && number(v, n) && n == 0) lamps_gi_off = true;
         if (key == "traced_dlss" && number(v, n)) traced_dlss = n;
         if (key == "shafts" && number(v, n)) shafts = n;
@@ -656,7 +658,10 @@ void load_home() {
         std::istringstream in(line);
         Favourite card;
         if (!(in >> card.id >> card.column) || unsigned(card.column) > 1) continue;
-        for (std::string k; in >> k;) if (pinnable(card.id, k)) card.keys.push_back(k);   // (not a setting since removed: its card would be empty)
+        for (std::string k; in >> k;) {
+            if (k == "traced_shine") k = "traced_strength";   // the old strength pin, now under the switch
+            if (pinnable(card.id, k)) card.keys.push_back(k);
+        }
         if (!card.keys.empty()) home.push_back(std::move(card));
     }
     fclose(f);

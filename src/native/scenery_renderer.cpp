@@ -337,6 +337,12 @@ uint relief_marked(uint n,float3 at,float3 sn,float3 rn,float3 face,float3 lit) 
  return (n&0xFFE1FFC3u)|((q&15)<<2)|((q>>4)<<17);
 }
 )" R"(
+// Roughness and the share of ordinary stone. Blend both together so a change of slope cannot reveal the
+// cells of a mixed texture. An unassigned cell takes the texture's label, or a matte finish without one.
+float2 grid_finish(int2 at,float2 fallback) {
+ const float2 v=mat_rm.Load(int3(at,0)).ra;
+ return v.x>0 ? float2(v.x,uint(v.y*255+.5)==1 ? 1 : 0) : fallback;
+}
 struct OwnOut { float4 color:SV_Target0; float4 term:SV_Target1; float depth:SV_Target2; uint2 surface:SV_Target3; uint2 lamps:SV_Target4; float4 paint:SV_Target5; };
 OwnOut ps_sun_own(OwnVertex o) {
  // The material maps' slopes and texels before any branch (they take derivatives): the map's tilt at the draw's
@@ -348,24 +354,23 @@ OwnOut ps_sun_own(OwnVertex o) {
  if(dot(tilt,tilt)>.9025) tilt*=.95*rsqrt(dot(tilt,tilt));
  float map_rough=0;
  [branch] if(maps.x>0) map_rough=mat_rm.SampleGrad(sampler0,o.v.uv,du1,du2).r;
- uint2 cell=0;
+ uint kind=uint(maps.z)>>8;
+ float2 finish_mix=float2(float(uint(maps.z)&255)/255,kind==1 ? 1 : 0);
  [branch] if(maps.w!=0) {
   // The base texture wraps, except for clamped scenery. The matching cell's kind stays hard (the check view); its
   // roughness blends between the four nearest cells' centres (hard, each cell showed as a square of shine on the ground).
   const float2 uv=maps.w<0 ? saturate(o.v.uv) : frac(o.v.uv);
   const int t=int(abs(maps.w))-1, left=(t>>9)*32, top=(t&511)*32;   // (material_maps.cpp: columns of 512 grids)
   const int2 at=min(int2(uv*32),31);
-  cell.y=uint(mat_rm.Load(int3(at.x+left,at.y+top,0)).a*255+.5);
+  const uint cell=uint(mat_rm.Load(int3(at.x+left,at.y+top,0)).a*255+.5);
+  if(cell) kind=cell;
   const float2 f=uv*32-.5,w=f-floor(f);
   int2 lo=int2(floor(f)),hi=lo+1;
   if(maps.w<0) { lo=clamp(lo,0,31); hi=clamp(hi,0,31); } else { lo&=31; hi&=31; }
-  // (an unassigned cell takes the texture's label, or none's 1 without one: matte, fading softly into its neighbours)
-  const float4 rs=float4(mat_rm.Load(int3(lo.x+left,lo.y+top,0)).r,mat_rm.Load(int3(hi.x+left,lo.y+top,0)).r,
-                         mat_rm.Load(int3(lo.x+left,hi.y+top,0)).r,mat_rm.Load(int3(hi.x+left,hi.y+top,0)).r);
-  const float label=float(uint(maps.z)&255)/255;
-  const float4 q=rs>0 ? rs : (label>0 ? label : 1);
-  const float r=lerp(lerp(q.x,q.y,w.x),lerp(q.z,q.w,w.x),w.y);
-  cell.x=max(uint(r*255+.5),1u);
+  const float2 base=finish_mix.x>0 ? finish_mix : float2(1,0);
+  lo+=int2(left,top); hi+=int2(left,top);
+  finish_mix=lerp(lerp(grid_finish(lo,base),grid_finish(int2(hi.x,lo.y),base),w.x),
+                  lerp(grid_finish(int2(lo.x,hi.y),base),grid_finish(hi,base),w.x),w.y);
  }
  // The triangle's own plane (every lane of the quad lies on it), turned to the side the camera sees.
  float3 n=cross(dp2,dp1);
@@ -481,12 +486,19 @@ OwnOut ps_sun_own(OwnVertex o) {
  r.depth=o.v.p.z;
  // ... and its finish for path tracing's shine, in the lowest 4 bits of each half of the true face (a 2 048th of its
  // range: every reader may ignore it; look_bounce.hlsl's truth_pixel reads it). Its low 6 bits: the roughness of the
- // material maps, the finish grid or the label (1 to 63 in 63rds; 0: none, the dial's); its top 2: the material's kind
- // as the shine takes it (0 not known, 1 known, 2 metal), the grid's cell's or else the label's. A texture with a grid is
+ // material maps, the finish grid or the label (1 to 63 in 63rds; 0: none); its top 2: the material's kind
+ // as the shine takes it (0 unknown, 1 labelled, 2 metal, 3 labelled with pack roughness). A texture with a grid is
  // known throughout: its unassigned cells are matte by their roughness, which fades softly into their neighbours.
- const uint rough=maps.x>0 ? clamp(uint(map_rough*255+.5),1u,255u) : cell.x ? cell.x : uint(maps.z)&255;
- const uint kind=cell.y ? cell.y : uint(maps.z)>>8;
- const uint finish=(rough ? max((rough*63+127)/255,1u) : 0u)|(kind==3 ? 128u : kind!=0 || maps.w!=0 ? 64u : 0u);
+ // Paving and rough hillsides share a label. Grade by the game's smooth slope before the bumps are added.
+ // Using the plane of each triangle drew bright diagonal edges across the ground in South Gustaberg.
+ if(maps.x>0) finish_mix.x=map_rough;
+ else if(finish_mix.y>0) {
+  const float up=-mul(float4(sn,0),view_to_world).y;
+  finish_mix.x+=.47*finish_mix.y*(1-smoothstep(.966,.999,up));
+ }
+ const uint rough=max(uint(finish_mix.x*255+.5),maps.x>0 ? 1u : 0u);
+ const uint type=kind==3 ? 2u : !kind && maps.w==0 ? 0u : maps.x>0 ? 3u : 1u;
+ const uint finish=(rough ? max((rough*63+127)/255,1u) : 0u)|(type<<6);
  r.surface=uint2(asuint(o.at.w),(oct16(n)&0xFFF0FFF0u)|(finish&15)|((finish>>4)<<16));
  // Lamps and torches as our own lights (written only where the lamp surface is a target): what the helper lights this
  // pixel by: the surface's own colour (its texture times its painted colour, half of what a light of 1 shows), the
@@ -501,7 +513,7 @@ OwnOut ps_sun_own(OwnVertex o) {
     float3(.12,.78,.93),float3(.93,.73,.25),float3(.46,.22,.12),float3(.8,.94,1),
     float3(.70,.26,.75),float3(.91,.78,.62),float3(.25,.70,.18),
     float3(.42,.84,1),float3(.81,.38,.20),float3(.12,.33,.85)};
-  const float3 tint=classes[cell.y ? cell.y : uint(maps.y)-3];
+  const float3 tint=classes[kind];
   r.color.rgb=tint; own_colour=tint*.5;
  } else if(maps.y>.5) {
   const float3 tint=maps.y<1.5 ? float3(.1,.85,.1) : float3(.9,.1,.1);
