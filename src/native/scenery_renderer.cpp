@@ -433,7 +433,9 @@ OwnOut ps_sun_own(OwnVertex o) {
    float2 a=mat_rm.SampleGrad(sampler0,frac(ground/15.7),gx/15.7,gy/15.7).rg*2-1;
    float2 b=mat_rm.SampleGrad(sampler0,frac(mul(spin,ground)/9.1),mul(spin,gx)/9.1,mul(spin,gy)/9.1).rg*2-1;
    float2 g=(a*.77+mul(b,spin)*.58)*strength;
-   float3 slope=mul(float3(g.x,0,g.y),(float3x3)world_to_view);
+   // The placement's world_to_view also turns and scales the piece. Turn the grain
+   // by the camera alone, using the transpose of the view-to-world rotation.
+   float3 slope=mul((float3x3)view_to_world,float3(g.x,0,g.y));
    slope*=smoothstep(.55,.9,-mul(sn,(float3x3)view_to_world).y);
    fn=normalize(fn+slope);
    rn=normalize(rn+slope);
@@ -607,7 +609,7 @@ struct Constants {
  XMFLOAT4 direction,diffuse,ambient,material,direction2,diffuse2,fog_color,fog_params,shadow_flags,half_pixel;
  struct Point { XMFLOAT4 position,diffuse,attenuation,ambient; } points[4];
  XMFLOAT4 own,own_view,own_color,own_local;   // our own sun light only (zero otherwise)
- XMFLOAT4 bounce; XMFLOAT4X4 view_to_world; XMFLOAT4 bounce_grid[5]; XMFLOAT4 bounce_middle;   // bounce light only (zero otherwise)
+ XMFLOAT4 bounce; XMFLOAT4X4 view_to_world; XMFLOAT4 bounce_grid[5]; XMFLOAT4 bounce_middle;   // view shared by bounce, water and ground grain
  XMFLOAT4 closed;   // ... and closed-in places
  XMFLOAT4 least;    // ... and the least light anywhere
  XMFLOAT4 steady;   // ... held steady in closed-in places
@@ -1334,9 +1336,10 @@ bool SceneryRenderer::render(const SceneRegistry &scene,const SceneryTarget &tar
                 for(unsigned n=0;n<o.local_light_count;++n) {vector("point_position",c.points[n].position); vector("point_diffuse",c.points[n].diffuse); vector("point_attenuation",c.points[n].attenuation); vector("point_ambient",c.points[n].ambient);fputc('\n',trace_);}
             }
 #endif
+            if(maps || bounce || wet) c.view_to_world=view_to_world;
             // (Under a fixed light with the game's sky, a named area's pieces keep the game's own fill: the sea floor's blue.)
             if(bounce && !(sun_areas_ && o.area)) {
-                c.bounce={1,bounce_.strength,bounce_.floor,bounce_.alone?1.f:0.f}; c.view_to_world=view_to_world;
+                c.bounce={1,bounce_.strength,bounce_.floor,bounce_.alone?1.f:0.f};
                 c.least={bounce_.least[0],bounce_.least[1],bounce_.least[2],0};
                 c.steady={bounce_.steady[0],bounce_.steady[1],bounce_.steady[2],bounce_.steady[3]};
                 memcpy(c.bounce_grid,bounce_.grid,sizeof c.bounce_grid); c.bounce_middle=bounce_.middle;
@@ -1352,7 +1355,7 @@ bool SceneryRenderer::render(const SceneRegistry &scene,const SceneryTarget &tar
                 c.water={0,0,0,water_on_ && !s.blend ? 1.f : 0.f};
                 if(wet) {
                     c.water.x=scene.water_map.origin_x; c.water.y=scene.water_map.origin_z; c.water.z=1;
-                    c.water_size={float(scene.water_map.width),float(scene.water_map.height),0,0}; c.view_to_world=view_to_world;
+                    c.water_size={float(scene.water_map.width),float(scene.water_map.height),0,0};
                     if(seas) c.water_sheets={sheets.origin_x,sheets.origin_z,float(sheets.width),float(sheets.height)};
                 }
                 c.water_size.z=s.sea ? 1.f : s.water_picture ? 2.f : 0.f;
