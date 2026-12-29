@@ -127,7 +127,7 @@ float sea_sheet_near(float3 view_at, out float over) {
 R"(
 struct Input { float3 p:POSITION; float3 n:NORMAL; float4 color:COLOR; float2 uv:TEXCOORD0; float3 t:TANGENT; };
 struct Vertex { float4 p:SV_Position; float4 color:COLOR; float2 uv:TEXCOORD0; float3 tangent_light:TEXCOORD1;
- float3 direct:TEXCOORD2; float3 indirect:TEXCOORD3; float fog:TEXCOORD4;
+ float3 direct:TEXCOORD2; float3 indirect:TEXCOORD3; float2 fog:TEXCOORD4;   // light left through the fog, colour restored
  float3 add:TEXCOORD15;   // a draw that adds our sun or moon (own_view.w): its smooth share of it, else 0
  float3 view_at:BOUNCE0; float3 view_n:BOUNCE1;   // the point and the piece's own normal in the view's space (bounce light)
  float clip_w:BOUNCE2;   // the clip w (a cut-out's own card, ps_sun_cut)
@@ -136,12 +136,23 @@ struct Vertex { float4 p:SV_Position; float4 color:COLOR; float2 uv:TEXCOORD0; f
 };
 Vertex vs_main(Input v) {
  Vertex o; o.p=mul(float4(v.p,1),world_to_clip); o.color=v.color.bgra; o.uv=v.uv;
- float fd=material.x>.5 ? o.p.w : abs(mul(float4(v.p,1),world_to_view).z);
+ o.view_at=mul(float4(v.p,1),world_to_view).xyz;
+ float fd=material.x>.5 ? o.p.w : abs(o.view_at.z);
  // The game's fog, from fog_params.x to .y; .z: 0 no fog, else where it is whole. Beyond .y (Draw Distance): the
  // game's own ramp to 80 % fog, then on from there to whole fog at .z, so far land shows through it and fades at the edge.
  float fog=saturate((fog_params.y-fd)/(fog_params.y-fog_params.x));
  if(fog_params.z>fog_params.y && fog<.2) { float knee=fog_params.y-.2*(fog_params.y-fog_params.x); fog=.2*saturate((fog_params.z-fd)/(fog_params.z-knee)); }
- o.fog=fog_params.z>0 ? fog : 1;
+ o.fog=float2(fog_params.z>0 ? fog : 1,0);
+ // Distant Fog under our light: a gradual fade by distance from the eye, with a stronger fade high above it.
+ // Ease in as Draw Distance extends beyond the game's range. Return to the original tail before the draw edge.
+ if(fog_color.w>0) {
+  const float d=length(o.view_at),end=min(500,fog_params.z),inv=fog_color.w;
+  const float q=max(0,(d-fog_params.x)*inv),height=-mul(o.view_at,(float3x3)view_to_world).y*inv;
+  const float high=smoothstep(.35,1.12,height)*smoothstep(.9,1.9,q);
+  const float keep=(.04+.96*exp(-.99*pow(q,1.42)))*(1-.9*high);
+  const float weight=smoothstep(0,1,(fog_params.z-fog_params.y)*inv)*smoothstep(0,.15,(fd-fog_params.x)*inv)*(1-smoothstep(.5*end,end,d));
+  o.fog=float2(lerp(fog,keep,weight),.52*weight*pow(4*keep*(1-keep),1.25));
+ }
  float3 local=0;
  float3 point_position=material.x>.5 ? v.p : mul(float4(v.p,1),world_to_view).xyz;
  float3 point_normal=material.x>.5 ? v.n : mul(float4(v.n,0),normal_matrix).xyz;
@@ -182,10 +193,21 @@ Vertex vs_main(Input v) {
  // share, from the piece's own normals as the game would light it.
  o.add=0;
  if(own_view.w>.5) o.add=own_color.rgb*max(material.x>.5 ? dot(v.n,own_local.xyz) : dot(point_normal,own.xyz),0)*o.color.rgb;
- o.view_at=mul(float4(v.p,1),world_to_view).xyz; o.view_n=mul(float4(v.n,0),world_to_view).xyz;
+ o.view_n=mul(float4(v.n,0),world_to_view).xyz;
  o.clip_w=o.p.w;
  o.p.xy+=half_pixel.xy*o.p.w;
  return o;
+}
+// Preserve some of the surface's hue where it would otherwise turn grey. Its brightness and the area's
+// own fog colour stay as they are. The second weight vanishes both in clear air and in full fog.
+float3 fogged(float3 surface,float2 fog) {
+ float3 result=lerp(fog_color.rgb,surface,saturate(fog.x));
+ if(fog.y>0) {
+  const float3 luma=float3(.2126,.7152,.0722);
+  const float y=dot(surface,luma);
+  result=saturate(result+(surface-y)*(fog.y*dot(result,luma)/(y+33./255)));
+ }
+ return result;
 }
 // The pixel's colour with the celestial light's visibility given; `shadowed`: the same with that light taken away
 // entirely (the ray-traced sun's term is the difference; ps_main never uses it, and the compiler drops it there).
@@ -243,8 +265,8 @@ float4 shade(Vertex v,float visibility,out float3 shadowed,float3 added,bool cut
  [branch] if(inside>0) { rgb=lerp(rgb,kept,inside); rgb0=lerp(rgb0,kept,inside); }
  float4 color=saturate(float4(rgb,4*texel.a*v.color.a));
  if(cutout && material.y>.5) clip(floor(color.a*255+.5)-96.5);
- color.rgb=lerp(fog_color.rgb,color.rgb,saturate(v.fog));
- shadowed=lerp(fog_color.rgb,saturate(rgb0),saturate(v.fog));
+ color.rgb=fogged(color.rgb,v.fog);
+ shadowed=fogged(saturate(rgb0),v.fog);
  if(bounce.w>.5) color.rgb=shadowed=saturate(alone);   // the check view: the meters' light alone, as on a white surface
  // The check view of where no sky is seen: violet by how closed in, at the closed-in rule's edge or the fill's.
  if(closed.w>0) color.rgb=shadowed=lerp(color.rgb,float3(.75,.2,.9),.7*no_sky);
@@ -508,7 +530,7 @@ OwnOut ps_sun_own(OwnVertex o) {
   float4 texel=(!bump && material.z<.5) ? float4(.5,.5,.5,1) : base_map.Sample(sampler0,v.uv);
   const float3 alone=adds ? saturate(added) : !receives ? 0 : bump ? v.direct*saturate(dot(m,v.tangent_light*2-1))*visibility :
                      own_view.y>.5 ? saturate(v.color.rgb*cs*max(fndl,0)) : saturate(o.sun)*soft*relief;
-  r.term.rgb=saturate(v.fog)*saturate(2*texel.rgb*alone);
+  r.term.rgb=saturate(v.fog.x)*saturate(2*texel.rgb*alone);
  }
  r.depth=o.v.p.z;
  // ... and its finish for path tracing's shine, in the lowest 4 bits of each half of the true face (a 2 048th of its
@@ -562,7 +584,7 @@ OwnOut ps_sun_own(OwnVertex o) {
  if(water_size.z>1.5) deep=-2;
  else if(water_size.z>.5 && deep<.05) { own_colour=0; deep=-1; }
  const uint3 q=uint3(saturate(own_colour)*255+.5);
- r.lamps=uint2(q.x|(q.y<<8)|(q.z<<16)|(uint(saturate(v.fog)*255+.5)<<24),relief_marked(fog_marked(oct16(rn)),v.view_at,sn,rn,n,met_rn));
+ r.lamps=uint2(q.x|(q.y<<8)|(q.z<<16)|(uint(saturate(v.fog.x)*255+.5)<<24),relief_marked(fog_marked(oct16(rn)),v.view_at,sn,rn,n,met_rn));
  // (where it is a target: a ground layer blends it by its alpha, and leaves the alpha under it. A solid piece's alpha
  // (water.w) says how deep under the zone's water it lies, 0 for dry, as the root of its 64th, 253 255ths at most:
  // path tracing's water mirror goes by it, look_bounce.hlsl; 2 255ths at least where it rounds to any. 1: the game's own
@@ -619,7 +641,7 @@ CutOut ps_sun_cut(Vertex v) {
  }
  // (the normal's bits 4 to 7 and 20 to 23 left clear: path tracing reads a target's flash there on every marked pixel,
  // look_bounce.hlsl; a cut-out's own bits read as a flash of up to 8 lit whole trees and grass)
- o.lamps=uint2(q.x|(q.y<<8)|(q.z<<16)|(uint(saturate(v.fog)*255+.5)<<24),fog_marked(oct16(n)&0xFF0FFF0Bu)|(kind==3 ? 4u : 0u));
+ o.lamps=uint2(q.x|(q.y<<8)|(q.z<<16)|(uint(saturate(v.fog.x)*255+.5)<<24),fog_marked(oct16(n)&0xFF0FFF0Bu)|(kind==3 ? 4u : 0u));
  return o;
 }
 #endif
@@ -1217,6 +1239,8 @@ bool SceneryRenderer::render(const SceneRegistry &scene,const SceneryTarget &tar
                 const float k=scene.far_distance/fog_end; fog_start*=k; fog_end*=k;
             }
             c.fog_params={fog_start,fog_end,fog_enabled_?(std::max)(fog_end,scene.far_distance):0.f,o.normalize_normals?1.f:0.f};
+            // Distant Fog off already stretched the range above. Lighting Off keeps the game's ramp as well.
+            c.fog_color.w=sun_ && c.fog_params.z>fog_end && fog_end>fog_start ? 1.f/(fog_end-fog_start) : 0.f;
             if(c.fog_params.z>widest_fog_[2]) {
                 widest_fog_[0]=c.fog_params.x; widest_fog_[1]=c.fog_params.y; widest_fog_[2]=c.fog_params.z;
                 const DWORD rgb=environment.fog_color&0xFFFFFF; memcpy(&widest_fog_[3],&rgb,4);
@@ -1354,7 +1378,7 @@ bool SceneryRenderer::render(const SceneRegistry &scene,const SceneryTarget &tar
                 for(unsigned n=0;n<o.local_light_count;++n) {vector("point_position",c.points[n].position); vector("point_diffuse",c.points[n].diffuse); vector("point_attenuation",c.points[n].attenuation); vector("point_ambient",c.points[n].ambient);fputc('\n',trace_);}
             }
 #endif
-            if(maps || bounce || wet) c.view_to_world=view_to_world;
+            if(maps || bounce || wet || c.fog_color.w>0) c.view_to_world=view_to_world;
             // (Under a fixed light with the game's sky, a named area's pieces keep the game's own fill: the sea floor's blue.)
             if(bounce && !(sun_areas_ && o.area)) {
                 c.bounce={1,bounce_.strength,bounce_.floor,bounce_.alone?1.f:0.f};

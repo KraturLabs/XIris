@@ -103,7 +103,7 @@ cbuffer job : register(b0) {
     float streaks;           // screen streaks from the sun (`shafts`; flat play): 0 none, else gathered
     float halos;             // halos round lamps and torches (`shafts`): their strength, 0 none
     float reach;             // Distant Lighting off: the shadows' reach in units (Slot::sun_reach; 0: no limit)
-    float walk_rays;         // the walk's sun rays (`shafts`): 1 wanted, 0 skipped (halos or streaks alone read none)
+    float walk_rays;         // the walk's sun rays (`shafts`): 2 shafts + 1 mist, 0 skipped
     float2 real;             // the way toward the real sun or moon while land can hide it (land_way); 0: not asked
 };
 // How much of a shadow at view distance `w` fades out by `reach`: none to all over its last 15 % (1: not traced at all).
@@ -993,9 +993,10 @@ void occlusion(uint3 id : SV_DispatchThreadID) {
 // A quarter of the picture's size each way: each low pixel walks its view ray from the eye to the surface it shows (at
 // most kShaftFar units; the sky: that far), kShaftStops stops, starting at one of 16 sixteenths of a stop by its place
 // in a 4 x 4 block, and at each stop the sun pass's own ray says whether the light reaches that point of air (scenery,
-// trees and fences, bodies). `shaft_out`: the lit share of the walk times its length over kShaftFar, the walk's
-// length, and the lit share of the ground mist along it (each stop counted by how thick the mist is at its height:
-// densest from 3 units below the eye, a twentieth thinner each unit up; +y is down), and the screen streaks (below).
+// trees and fences, bodies). With shafts, compare it to air up to eight units away across the
+// light's direction. Give the mid-distance most weight so the player's shadow and far scenery don't fill the view.
+// The first picture holds lit length, walk length, extra light over the surroundings and screen streaks.
+// Ground mist's lit share goes beside the lamp halos in the second picture.
 // look_soft.hlsl's `air_light` takes it from there.
 // Screen streaks (job's `streaks`; flat play only): the bright open sky near the sun's place on the screen, gathered
 // along the line from this pixel toward that place and fading with each step, so the sun's light seems to spill past
@@ -1012,6 +1013,14 @@ RWTexture2DArray<float4> shaft_out : register(u5);
 static const float kHaloReach = 3;
 static const float kShaftFar = 300;
 static const uint kShaftStops = 16;
+float air_sunlight(RayDesc ray, float footprint, uint2 px, inout uint candidates, inout uint body_rays) {
+    float visible = 1 - blocked(ray, footprint, px, candidates, body_rays);
+#ifndef SHADOW_MAPS
+    float ridge;
+    if (visible > 0 && any(real) && casters.x && land_hides(scene, ray.Origin, land_way(real), ridge)) visible = 1 - land_share(real);
+#endif
+    return visible;
+}
 static const float kStarts[16] = {0, 8, 2, 10, 12, 4, 14, 6, 3, 11, 1, 9, 15, 7, 13, 5};
 [numthreads(8, 8, 1)]
 void shafts(uint3 id : SV_DispatchThreadID) {
@@ -1031,19 +1040,33 @@ void shafts(uint3 id : SV_DispatchThreadID) {
     ray.TMin = 0;
     ray.TMax = kLongest;
     uint candidates = 0, body_rays = 0;
-    float reached = 0, mist = 0, mist_lit = 0;
-    const uint stops = edge_block(uint2(px)) ? kShaftStops / 2 : kShaftStops;   // lens-edge lighting: half beyond its angle
+    float reached = 0, contrast = 0, mist = 0, mist_lit = 0;
+    const float3 across = normalize(cross(light.xyz, abs(light.y) < 0.95 ? float3(0,1,0) : float3(1,0,0)));
+    const float3 along = cross(light.xyz, across);
+    // Stagger the neighbours over a disc, using the same fixed pattern as the view rays.
+    const float angle = 6.2831853 * frac(start * 11.0);
+    float2 offset = float2(cos(angle), sin(angle));
+    // Without mist, trade the sixteen single rays for eight pairs and stop where the beam weight vanishes.
+    // Mist keeps its own full-length walk, including when the player has both effects on.
+    const float reach = walk_rays == 2 ? min(188, walk) : walk;
+    const uint count = walk_rays == 2 ? kShaftStops / 2 : kShaftStops;
+    const uint stops = edge_block(uint2(px)) ? count / 2 : count;
     for (uint i = 0; i < stops && walk_rays > 0; ++i) {
-        const float t = (i + start) / stops * walk;
+        const float t = (i + start) / stops * reach;
         ray.Origin = eye + way * t;
         const float thick = exp(-0.05 * clamp(3 + eye.y - ray.Origin.y, -40, 400));
         mist += thick;
-        float visible = 1 - blocked(ray, 8 * (t / stretch) * size.w / projection.y, uint2(px), candidates, body_rays);
-#ifndef SHADOW_MAPS
-        float ridge;
-        if (visible > 0 && any(real) && casters.x && land_hides(scene, ray.Origin, land_way(real), ridge)) visible = 1 - land_share(real);
-#endif
-        reached += visible;
+        const float footprint = 8 * (t / stretch) * size.w / projection.y;
+        const float visible = air_sunlight(ray, footprint, px, candidates, body_rays);
+        if (walk_rays > 1 && t < 188) {
+            const float w = smoothstep(4, 37, t) * (1 - smoothstep(105, 188, t)) * exp(-t * 0.0075);
+            const float r = 8 * sqrt(frac(0.57 * i + start));
+            ray.Origin += r * (across * offset.x + along * offset.y);
+            const float nearby = air_sunlight(ray, footprint, px, candidates, body_rays);
+            reached += w * visible;
+            contrast += w * (visible - nearby);
+            offset = float2(-offset.y, offset.x);
+        }
         mist_lit += thick * visible;
     }
     float streak = 0;
@@ -1065,7 +1088,7 @@ void shafts(uint3 id : SV_DispatchThreadID) {
             streak *= 0.1 * saturate(10 * (w - 0.05));   // (32 steps' weights add up to 12.9: about 1 with open sky all the way)
         }
     }
-    shaft_out[uint3(id.xy, 0)] = float4(reached / stops * walk / kShaftFar, walk, mist > 0 ? mist_lit / mist : 0, streak);
+    shaft_out[uint3(id.xy, 0)] = float4(reached * reach / stops, walk, contrast * reach / stops, streak);
     float3 halo = 0;
     if (halos > 0) {
         for (uint i = 0; i < lamp_set.x; ++i) {
@@ -1082,5 +1105,5 @@ void shafts(uint3 id : SV_DispatchThreadID) {
         }
         halo *= 0.012 * halos;   // (by eye in Lower Jeuno: a glow round each lamp, the street between them clear)
     }
-    shaft_out[uint3(id.xy, 1)] = float4(halo, 0);
+    shaft_out[uint3(id.xy, 1)] = float4(halo, mist > 0 ? mist_lit / mist : 0);
 }

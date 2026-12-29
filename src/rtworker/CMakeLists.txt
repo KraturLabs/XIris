@@ -93,7 +93,7 @@ if(XI12_DXC)
   endforeach()
   # Soft shadow edges' programs (look_soft.hlsl), the same way.
   set(XI12_SOFT_HEADERS)
-  foreach(entry tidy spread across occlude_across compose air)
+  foreach(entry tidy spread across occlude_across compose air beams)
     set(header "${CMAKE_CURRENT_BINARY_DIR}/look_soft_${entry}_cs.h")
     add_custom_command(OUTPUT "${header}"
       COMMAND "${XI12_DXC}" -T cs_6_0 -E ${entry} -HV 2021 -O3 -Fh "${header}" -Vn kLookSoft_${entry} "${CMAKE_CURRENT_SOURCE_DIR}/look_soft.hlsl"
