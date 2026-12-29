@@ -295,12 +295,13 @@ float blocked(RayDesc ray, float footprint, uint2 px, inout uint candidates, ino
     float distance;
     return map_shadow(ray.Origin + ray.Direction * max(ray.TMin, body_gap), footprint, distance);
 }
-// From a face turned from the light: half a unit toward it first, past the face's own rock at its edge (shortcut: a fixed
-// step where the rays pass the rock's own faces one by one; a thicker rock shades the face). These two give the soft
+// From a face turned from the light: a few units toward it first, past the face's own rock (only rock that bends gently has such faces:
+// SceneryVertex::bend; shortcut: a fixed step where the rays pass the rock's own faces one by one; a thicker rock shades the face). These two give the soft
 // edges' blocker (`map_spread`); only the sun pass's main build calls them here.
+static const float kMapRock = 4;
 float map_spread() { return gate.y > 0 ? 2 / gate.y : 0; }
 float beyond(RayDesc ray, float footprint, uint2 px, inout uint candidates, inout uint body_rays, out float distance) {
-    return map_shadow(ray.Origin + ray.Direction * (ray.TMin + 0.5), footprint, distance, false, map_spread());
+    return map_shadow(ray.Origin + ray.Direction * (ray.TMin + kMapRock), footprint, distance, false, map_spread());
 }
 float nearest(RayDesc ray, float footprint, uint2 px, inout uint candidates, inout uint body_rays, out float distance, float body_gap = 0,
              bool cutouts = true, uint skip_body = 0xFFFFFFFF) {
@@ -404,7 +405,8 @@ float round_dial() { return (casters.x >> 8) / 255.0; }
 float round_shadow(RayDesc ray, bool away, float footprint, uint2 px, inout uint candidates, inout uint body_rays, out float distance, float body_gap) {
     const float fade = dither(px, jitter.xy) * 255, start = ray.TMin, dial = round_dial();
     float left = 1;
-    bool inside = away;
+    bool inside = away, out_again = !away;
+    float entered = 0;
     distance = 0;
     for (uint pass = 0; pass <= kRoundPasses && left > 0; ++pass) {
         RayQuery<RAY_FLAG_SKIP_PROCEDURAL_PRIMITIVES> q;
@@ -417,16 +419,21 @@ float round_shadow(RayDesc ray, bool away, float footprint, uint2 px, inout uint
                           q.CandidateTriangleBarycentrics(), footprint * length(q.CandidateObjectRayDirection())))
                     q.CommitNonOpaqueTriangleHit();
             }
-        if (q.CommittedStatus() != COMMITTED_TRIANGLE_HIT)
+        if (q.CommittedStatus() != COMMITTED_TRIANGLE_HIT) {
+            if (!out_again) left = 0;
             break;
+        }
         float past = 0;
         if (pass < kRoundPasses && q.CommittedInstanceContributionToHitGroupIndex() == 0) {
             if (!q.CommittedTriangleFrontFace())
-                past = inside ? 1 : 0;
-            else if (q.CommittedInstanceID() != 0xFFFFFF) {
+            {
+                past = inside ? rounded_out(q.CommittedRayT() - entered) : 0;
+                out_again = true;
+            } else if (q.CommittedInstanceID() != 0xFFFFFF) {
                 past = rounded_past(shapes[NonUniformResourceIndex(q.CommittedInstanceID())], q.CommittedGeometryIndex(),
                                     q.CommittedPrimitiveIndex(), q.CommittedTriangleBarycentrics(), q.CommittedObjectToWorld4x3(), ray.Direction, dial);
-                inside = true;
+                if (!inside || out_again) entered = q.CommittedRayT();
+                inside = true, out_again = false;
             }
         }
         if (past < 1 && left == 1) distance = q.CommittedRayT();

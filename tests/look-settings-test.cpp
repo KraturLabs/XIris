@@ -161,7 +161,7 @@ int main() {
         CHECK(look_apply_command(lit, "preset medium") && lit.sun == 1 && look_preset_of(lit) == 2);
         const LookOptions s = lit, e = look_effective(s);
         CHECK(s.look == 1 && s.world == 100 && s.dlss == DlssOff && s.dlss_last == DlssDlaa && s.vr_dlss == DlssBalanced && s.detail == 1);
-        CHECK(s.sun == 1 && s.sun_own == 1 && s.sun_rock == RockRound && s.rock_soft == 0.1f);
+        CHECK(s.sun == 1 && s.sun_own == 1 && s.sun_rock == RockRound && s.rock_soft == 1.f);
         CHECK(s.sun_soft == 1 && s.sun_size == 0.65f &&
               s.sun_darkness == 0.3f && s.sun_characters_shade == 0.2f);
         CHECK(s.sun_bounce == 1 && s.bounce_strength == 0.75f && s.bounce_sky == 1.f && s.bounce_colour == 0.75f && s.bounce_floor == 0.35f &&

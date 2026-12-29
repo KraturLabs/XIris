@@ -260,6 +260,8 @@ bool shaded_beyond(float3 from, float3 way, float reach, uint mask, float fade =
     ray.TMin = 0;
     ray.TMax = reach;
     const uint most = dial > 0 ? kRoundPasses : 4;
+    bool out_again = dial <= 0 || !inside;
+    float entered = 0;
     for (uint pass = 0; pass <= most; ++pass) {
         RayQuery<RAY_FLAG_SKIP_PROCEDURAL_PRIMITIVES> q;
         q.TraceRayInline(scene, RAY_FLAG_NONE, mask, ray);
@@ -269,17 +271,19 @@ bool shaded_beyond(float3 from, float3 way, float reach, uint mask, float fade =
                         shadow_footprint * length(q.CandidateObjectRayDirection())))
                 q.CommitNonOpaqueTriangleHit();
         if (q.CommittedStatus() != COMMITTED_TRIANGLE_HIT)
-            return false;
+            return !out_again;
         if (pass == most || q.CommittedInstanceContributionToHitGroupIndex() != 0)
             return true;
         if (!q.CommittedTriangleFrontFace()) {
-            if (!inside) return true;
+            if (!inside || (dial > 0 && truth_random(rng) >= rounded_out(q.CommittedRayT() - entered))) return true;
+            out_again = true;
         } else {
             if (dial <= 0 || q.CommittedInstanceID() == 0xFFFFFF ||
                 truth_random(rng) >= rounded_past(shapes[NonUniformResourceIndex(q.CommittedInstanceID())], q.CommittedGeometryIndex(),
                     q.CommittedPrimitiveIndex(), q.CommittedTriangleBarycentrics(), q.CommittedObjectToWorld4x3(), way, dial))
                 return true;
-            inside = true;
+            if (!inside || out_again) entered = q.CommittedRayT();
+            inside = true, out_again = false;
         }
         ray.TMin = q.CommittedRayT() + 1e-3;   // a solid face from behind: on from just past it
     }

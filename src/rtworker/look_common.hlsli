@@ -82,6 +82,9 @@ float rounded_past(ByteAddressBuffer b, uint part, uint primitive_index, float2 
     const float bend = dot(asfloat(uint3(b.Load(v.x + 48), b.Load(v.y + 48), b.Load(v.z + 48))), float3(1 - bary.x - bary.y, bary.x, bary.y));
     return smoothstep(0, 0.15, round_cut(n, sn, bend, way, dial));
 }
+// ... and of that, by how far the ray then went inside the rock to a way out: a bulge, not a hill (the sun came through the
+// roof of Meriphataud's tunnel). With no way out (a cave's wall is a shell, nothing behind it) none passes.
+float rounded_out(float inside) { return 1 - smoothstep(6, 14, inside); }
 static const uint kRoundPasses = 8;   // the faces of its own rock a ray may pass; more: blocked
 // Land hides the low sun and moon (Slot::sun_real). Our light never comes from lower than 20 degrees, so shadows keep a
 // sensible length; what stands behind a ridge was then lit by a sun that had set behind it. A second ray goes toward the REAL
