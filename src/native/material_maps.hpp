@@ -27,7 +27,8 @@ namespace xi12::native {
 bool material_key(uint32_t fourcc, const uint8_t *blocks, size_t bytes, uint32_t width, uint32_t height, uint64_t &key);
 // index.bin: "VMIX", a count, then that many (content key, map key) pairs, sorted by content key. Our names file,
 // xiris-names.bin (scripts/material-names.py): "XMNM" and the same pairs by a texture's identity as the game names it
-// (scenery_texture_identity), for textures an HD pack replaced.
+// (scenery_texture_identity), for textures an HD pack replaced. Optional xiris-grids.bin ("XMGR") pairs
+// an upscaled picture's content key with its original's for the finish grid. An exact grid takes priority.
 struct MaterialIndex {
     std::vector<uint64_t> content, map;
     bool read(const std::vector<uint8_t> &file, const char *magic = "VMIX");

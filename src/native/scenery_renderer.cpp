@@ -58,6 +58,7 @@ SamplerState sampler0 : register(s0); SamplerState sampler1 : register(s1);
 // text the helper reads them with).
 Texture2D<float4> bounce_light : register(t36); Texture2D<float2> bounce_reach : register(t37);
 SamplerState bounce_linear : register(s5);
+Texture2D finish_grids : register(t41);   // one atlas for the pass, independent of the pack
 // The zone's water (water.z): from above, its level over each unit square of the world (1e30: none; +y is down). What
 // lies under the level is under water: it keeps the colours the game paints there (the game's own water: the darkness
 // on Windurst's pond beds), and path tracing's water mirror lies over it. y: a higher water over the square (WaterMap::
@@ -356,13 +357,13 @@ OwnOut ps_sun_own(OwnVertex o) {
   const float2 uv=maps.w<0 ? saturate(o.v.uv) : frac(o.v.uv);
   const int t=int(abs(maps.w))-1, left=(t>>9)*32, top=(t&511)*32;   // (material_maps.cpp: columns of 512 grids)
   const int2 at=min(int2(uv*32),31);
-  cell.y=uint(mat_rm.Load(int3(at.x+left,at.y+top,0)).a*255+.5);
+  cell.y=uint(finish_grids.Load(int3(at.x+left,at.y+top,0)).a*255+.5);
   const float2 f=uv*32-.5,w=f-floor(f);
   int2 lo=int2(floor(f)),hi=lo+1;
   if(maps.w<0) { lo=clamp(lo,0,31); hi=clamp(hi,0,31); } else { lo&=31; hi&=31; }
   // (an unassigned cell takes the texture's label, or none's 1 without one: matte, fading softly into its neighbours)
-  const float4 rs=float4(mat_rm.Load(int3(lo.x+left,lo.y+top,0)).r,mat_rm.Load(int3(hi.x+left,lo.y+top,0)).r,
-                         mat_rm.Load(int3(lo.x+left,hi.y+top,0)).r,mat_rm.Load(int3(hi.x+left,hi.y+top,0)).r);
+  const float4 rs=float4(finish_grids.Load(int3(lo.x+left,lo.y+top,0)).r,finish_grids.Load(int3(hi.x+left,lo.y+top,0)).r,
+                         finish_grids.Load(int3(lo.x+left,hi.y+top,0)).r,finish_grids.Load(int3(hi.x+left,hi.y+top,0)).r);
   const float label=float(uint(maps.z)&255)/255;
   const float4 q=rs>0 ? rs : (label>0 ? label : 1);
   const float r=lerp(lerp(q.x,q.y,w.x),lerp(q.z,q.w,w.x),w.y);
@@ -591,7 +592,7 @@ CutOut ps_sun_cut(Vertex v) {
  [branch] if(maps.w>0) {
   const int t=int(maps.w)-1;
   const int2 at=min(int2(frac(v.uv)*32),31);
-  const uint cell=uint(mat_rm.Load(int3(at.x+(t>>9)*32,at.y+(t&511)*32,0)).a*255+.5);
+  const uint cell=uint(finish_grids.Load(int3(at.x+(t>>9)*32,at.y+(t&511)*32,0)).a*255+.5);
   if(cell) kind=cell;
  }
  // (the normal's bits 4 to 7 and 20 to 23 left clear: path tracing reads a target's flash there on every marked pixel,
@@ -624,7 +625,7 @@ bool SceneryRenderer::pipeline() {
     pipeline_attempted_ = true;
     // (the base map, the game's bump map, and the material maps' two)
     D3D12_DESCRIPTOR_RANGE textures{D3D12_DESCRIPTOR_RANGE_TYPE_SRV,4,0,0,0}, sampler{D3D12_DESCRIPTOR_RANGE_TYPE_SAMPLER,2,0,0,0};
-    D3D12_DESCRIPTOR_RANGE bounce_pictures{D3D12_DESCRIPTOR_RANGE_TYPE_SRV,5,36,0,0};   // bounce light: the meters' light and reach; the water's maps
+    D3D12_DESCRIPTOR_RANGE bounce_pictures{D3D12_DESCRIPTOR_RANGE_TYPE_SRV,6,36,0,0};   // light, water and finish grids
     D3D12_ROOT_PARAMETER parameters[4]{};
     parameters[0].ParameterType=D3D12_ROOT_PARAMETER_TYPE_CBV;
     parameters[1].ParameterType=parameters[2].ParameterType=D3D12_ROOT_PARAMETER_TYPE_DESCRIPTOR_TABLE;
@@ -1095,10 +1096,11 @@ bool SceneryRenderer::render(const SceneRegistry &scene,const SceneryTarget &tar
     // Bounce light: the meters' two pictures for the pass (empty views without it), and what each draw reads them by.
     const bool bounce=bounce_on_ && bounce_.pictures[0].ptr && bounce_.pictures[1].ptr;
     {
-        const D3D12_CPU_DESCRIPTOR_HANDLE pictures[5]{bounce ? bounce_.pictures[0] : r_->null_srv_2d,bounce ? bounce_.pictures[1] : r_->null_srv_2d,
+        const D3D12_CPU_DESCRIPTOR_HANDLE pictures[6]{bounce ? bounce_.pictures[0] : r_->null_srv_2d,bounce ? bounce_.pictures[1] : r_->null_srv_2d,
             wet ? r_->srv_cpu.at(water_tex_.srv) : r_->null_srv_2d,seas ? r_->srv_cpu.at(sheets_tex_.srv) : r_->null_srv_2d,
-            inside ? r_->srv_cpu.at(inside_tex_.srv) : r_->null_srv_2d};   // ... and our own water's maps
-        r_->list->SetGraphicsRootDescriptorTable(bounce_parameter_,r_->gpu_srv_table(pictures,5));
+            inside ? r_->srv_cpu.at(inside_tex_.srv) : r_->null_srv_2d,
+            grids ? r_->srv_cpu.at(material_grids_.srv) : r_->null_srv_2d};
+        r_->list->SetGraphicsRootDescriptorTable(bounce_parameter_,r_->gpu_srv_table(pictures,6));
     }
     XMFLOAT4X4 view_to_world{}; XMStoreFloat4x4(&view_to_world,XMMatrixInverse(nullptr,XMLoadFloat4x4(&view)));
     // Descriptor tables and the pipeline are set only when they differ from the previous draw.
@@ -1150,9 +1152,8 @@ bool SceneryRenderer::render(const SceneRegistry &scene,const SceneryTarget &tar
         if(labels && !pack_finish && grids)
             tile=material_grid_tile(static_cast<Texture8 *>(s.texture.Get())->img);
         if(cut && !material_grid_has_metal(tile)) tile=0;
-        if(tile) textures[3]=r_->srv_cpu.at(material_grids_.srv);
-        // The finish grid takes priority. With roughness disabled, a second map view is the pack's grain.
-        const bool grain=pack && !pack_finish && !tile && map_views[1].ptr!=r_->null_srv_2d.ptr;
+        // With roughness disabled, a second map view is the pack's grain.
+        const bool grain=pack && !pack_finish && map_views[1].ptr!=r_->null_srv_2d.ptr;
         const float check_view=material_check_ && labels && !pack && !cut ? 3.f+s.label.kind : check;
         const XMFLOAT4 surface_maps={mapped ? (materials_.roughness() ? material_strength_ : -material_strength_) : 0.f,grain && !material_check_ ? -1.f : check_view,
                 labels ? float(s.label.roughness+256u*s.label.kind) : 0.f,float(o.alpha_mode==2 ? -tile : tile)};
