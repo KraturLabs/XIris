@@ -1576,10 +1576,13 @@ void smooth_frame(double s, double whole, double carry_before, double real, bool
     g_frame = v;
     g_one = v.one ? 1 : 0;
     g_sig = v.one ? 1 : v.sig;
+    // With anti-jitter on, apply the full lock-on distance correction. Smaller steps can
+    // alternate between moving back and being pushed off the wall on successive frames.
+    g_f025 = g_wall_snap ? 1.f : (v.one ? .25f : float(1 - std::pow(0.75, v.sig)));
     if (!v.one) {
-        g_f025 = float(1 - std::pow(0.75, v.sig)); g_f0125 = float(1 - std::pow(0.875, v.sig)); g_f05 = float(1 - std::pow(0.5, v.sig));
+        g_f0125 = float(1 - std::pow(0.875, v.sig)); g_f05 = float(1 - std::pow(0.5, v.sig));
         g_sigma = float(v.sig);
-    } else { g_f025 = .25f; g_f0125 = .125f; g_f05 = .5f; g_sigma = 1; }
+    } else { g_f0125 = .125f; g_f05 = .5f; g_sigma = 1; }
     g_eye_push = g_wall_snap ? 1.f : g_f0125;
     const bool short_frame = v.s < kNative;   // shorter than a native frame
     g_fc001 = short_frame ? 0 : fb(kBits001);
