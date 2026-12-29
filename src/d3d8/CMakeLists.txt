@@ -262,6 +262,9 @@ if(XI12_SCENE_DEBUG)
   #: which graphics card XIris draws with: never a virtual display's copy (issue 361), offline.
   add_executable(graphics-card-tests ../../tests/graphics-card-test.cpp)
   target_include_directories(graphics-card-tests PRIVATE ../native)
+  #: the display and format answers kept when the displays change (issue 388), offline.
+  add_executable(display-answers-tests ../../tests/display-answers-test.cpp)
+  target_include_directories(display-answers-tests PRIVATE source)
   #: the logs' size limit (past 10 MB, the newest 8 MB kept in the same file), offline.
   add_executable(log-trim-tests ../../tests/log-trim-test.cpp)
   target_include_directories(log-trim-tests PRIVATE ../front)
