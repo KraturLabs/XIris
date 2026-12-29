@@ -1714,7 +1714,11 @@ int main(int argc,char **argv) {
             CHECK(!audit.view_admits(away,1,audit.view_main_eye));
             audit.far_distance=200;CHECK(audit.view_admits(away,1,audit.view_main_eye) && audit.view_radius()>=200);
             away.view_origin={0,-2,250};CHECK(!audit.view_admits(away,1,audit.view_main_eye));   // beyond the draw distance
-            away.view_origin={0,-2,50};CHECK(!audit.view_admits(away,1,audit.view_main_eye));    // near: the game's rules alone
+            away.view_origin={0,-2,50};CHECK(!audit.view_admits(away,1,audit.view_main_eye));    // near: only what the list holds,
+            away.view_index=2;CHECK(audit.view_admits(away,1,audit.view_main_eye));              // and that past its own limit too (weeds)
+            away.view_distance_squared=1;CHECK(!audit.view_admits(away,1,audit.view_main_eye));  // (switched off by its zone)
+            away.view_distance_squared=25;audit.far_distance=0;CHECK(!audit.view_admits(away,1,audit.view_main_eye));   // Draw Distance off: the game's
+            audit.far_distance=200;away.view_index=1;
             away.view_origin={0,-2,150};away.admission=SceneryAdmission::Fixed;CHECK(!audit.view_admits(away,1,audit.view_main_eye));   // doors keep theirs
             away.admission=SceneryAdmission::Ordinary;away.view_distance_squared=1;CHECK(!audit.view_admits(away,1,audit.view_main_eye));   // switched off by its zone
             audit.far_distance=0;

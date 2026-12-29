@@ -415,7 +415,7 @@ struct SceneRegistry {
     // Draw Distance: look's draw_distance in units (0: off), set each frame by Device. A solid piece of the camera
     // lists' pool farther than kFarNear from the eye and within far_distance is admitted though the list leaves it out,
     // whatever its own distance limit, unless it is a stand-in for the list (stand_ins) or switched off (switched_off).
-    // Nearer, the game's rules alone.
+    // Nearer, the game's lists alone: what they hold is drawn past its own distance limit too, so nothing goes between the two.
     float far_distance=0;
     float sun_reach=0;   // Distant Lighting off: no cut-out farther than this from the eye casts the sun's shadow (rt_assets.cpp; 0: no limit)
     bool sun_maps=false;   // this frame's shadows are Shadow Maps, not rays (set by Device before its casters are sent, rt_assets.cpp)
