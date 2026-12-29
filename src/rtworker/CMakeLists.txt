@@ -37,6 +37,11 @@ if(MSVC)
   target_compile_options(xiris-helper PRIVATE /W3)
 endif()
 
+# a slow start named in the log (slow_start.hpp), offline.
+add_executable(slow-start-tests EXCLUDE_FROM_ALL ../../tests/slow-start-test.cpp)
+target_compile_features(slow-start-tests PRIVATE cxx_std_17)
+target_compile_definitions(slow-start-tests PRIVATE WIN32_LEAN_AND_MEAN NOMINMAX)
+
 # the sun pass (look_sun.hlsl, look_scene.cpp; the bodies that cast, look_bodies.cpp): inline ray queries
 # need shader model 6.5, compiled here with the Windows SDK's dxc (its dxil.dll signs the code) and embedded, so the
 # helper needs no compiler at run time. Without dxc the helper builds without the sun (it then reports it unavailable).
@@ -131,7 +136,7 @@ endif()
 # repository. Without it the helper builds without DLSS (it then reports DLSS unavailable and copies).
 set(XIRIS_DLSS_SDK "${CMAKE_CURRENT_SOURCE_DIR}/../../third_party/dlss" CACHE PATH "NVIDIA DLSS SDK (NGX headers and static library)")
 if(EXISTS "${XIRIS_DLSS_SDK}/include/nvsdk_ngx.h")
-  target_sources(xiris-helper PRIVATE look_ngx.cpp look_ngx.hpp look_sr.cpp look_sr.hpp look_rr.cpp look_rr.hpp look_fg.cpp look_fg.hpp
+  target_sources(xiris-helper PRIVATE look_ngx.cpp look_ngx.hpp slow_start.hpp look_sr.cpp look_sr.hpp look_rr.cpp look_rr.hpp look_fg.cpp look_fg.hpp
     look_nr.cpp look_nr.hpp)   # (DLSS 5, a trial: NVIDIA's nvngx_dlssnr.dll is in none of its SDKs and is never shipped)
   target_include_directories(xiris-helper PRIVATE "${XIRIS_DLSS_SDK}/include")
   target_compile_definitions(xiris-helper PRIVATE XI12_NGX=1)

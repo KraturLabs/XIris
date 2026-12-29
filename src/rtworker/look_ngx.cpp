@@ -1,8 +1,10 @@
 // NVIDIA's NGX context in the look helper (look_ngx.hpp).
 #include "look_ngx.hpp"
+#include "slow_start.hpp"
 #include <nvsdk_ngx.h>
 #include <nvsdk_ngx_params.h>
 #include <cstring>
+#include <memory>
 
 namespace xi12::look {
 namespace {
@@ -61,6 +63,10 @@ bool Ngx::init(ID3D12Device *dev, const wchar_t *const *folders, unsigned count,
     info.PathListInfo.Length = count;
     info.LoggingInfo.LoggingCallback = &log_line;
     info.LoggingInfo.MinimumLoggingLevel = verbose ? NVSDK_NGX_LOGGING_LEVEL_VERBOSE : NVSDK_NGX_LOGGING_LEVEL_ON;   // (verbose: the probe's, where each feature's file says which model it made)
+    // Usually 2 s, now and then 40: a slow one says in the log what it waits for. (XI12_NGX_SLOW_MS: sooner, for a test.)
+    wchar_t slow[8]{};
+    const DWORD slow_length = GetEnvironmentVariableW(L"XI12_NGX_SLOW_MS", slow, 8);
+    const auto watch = std::make_unique<SlowStart>("ngx", log, slow_length && slow_length < 8 ? wcstoul(slow, nullptr, 10) : 5000);
     NVSDK_NGX_Result r = NVSDK_NGX_D3D12_Init_with_ProjectID(kProject, NVSDK_NGX_ENGINE_TYPE_CUSTOM, "1.0", data, dev, &info,
                                                              NVSDK_NGX_Version_API);
     result_ = unsigned(r);
