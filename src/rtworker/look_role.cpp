@@ -2677,7 +2677,7 @@ uint32_t Helper::fill_lamps(const Slot &slot) {
         x0 = (std::min)(x0, b.at[i][0] - b.at[i][3]), x1 = (std::max)(x1, b.at[i][0] + b.at[i][3]);
         z0 = (std::min)(z0, b.at[i][2] - b.at[i][3]), z1 = (std::max)(z1, b.at[i][2] + b.at[i][3]);
     }
-    // A lamp's columns: those its reach's square covers (a pixel's column holds every lamp whose reach can touch it).
+    // Size the grid with each light's bounding square. The final lists drop the corners outside its reach.
     float width = (std::max)((std::max)(x1 - x0, z1 - z0) / (kLampColumnsMost - 0.5f), 2.f);
     uint32_t nx = 1, nz = 1, entries = 0;
     bool wide[max_lamps]{};
@@ -2718,20 +2718,35 @@ uint32_t Helper::fill_lamps(const Slot &slot) {
                     for (uint32_t x = cx0; x <= cx1; ++x)
                         ++counts[z * nx + x];
             }
+        // Reserve space for the squares, then write only lights whose reach touches the column.
+        // The widest part of the circle in a row is at the point in that row nearest the light.
         for (uint32_t c = 0, at = 0; c < nx * nz; ++c) {
             first[c] = at;
-            b.cells[c] = at << 10 | counts[c];
             at += counts[c];
-            most = (std::max)(most, counts[c]);
         }
         for (uint32_t i = 0; i < n; ++i)
             if (!wide[i]) {
                 uint32_t cx0, cx1, cz0, cz1;
                 span(i, cx0, cx1, cz0, cz1);
-                for (uint32_t z = cz0; z <= cz1; ++z)
-                    for (uint32_t x = cx0; x <= cx1; ++x)
+                const float cx = (b.at[i][0] - x0) / width, cz = (b.at[i][2] - z0) / width;
+                const float radius = b.at[i][3] / width + 0.0001f;   // round out at the shader's cell boundaries
+                for (uint32_t z = cz0; z <= cz1; ++z) {
+                    const float dz = std::max(0.f, std::fabs(float(z) + 0.5f - cz) - 0.5f);
+                    const float dx = sqrtf(std::max(0.f, radius * radius - dz * dz));
+                    const int left = std::max(int(cx0), int(cx - dx));
+                    const int right = std::min(int(cx1), int(cx + dx));
+                    for (int x = left; x <= right; ++x)
                         b.index[first[z * nx + x]++] = uint16_t(i);
+                }
             }
+        entries = 0;
+        for (uint32_t c = 0, at = 0; c < nx * nz; ++c) {
+            const uint32_t used = first[c] - at;
+            b.cells[c] = at << 10 | used;
+            at += counts[c];
+            entries += used;
+            most = (std::max)(most, used);
+        }
         b.columns[0] = nx, b.columns[1] = nz;
         b.grid[0] = x0, b.grid[1] = z0, b.grid[2] = 1.f / width;
     }   // (else, which the room makes impossible: no columns, only the wide lamps)
