@@ -64,6 +64,9 @@ function Skip-Test([string]$Name, [string]$Tool) {
 # The shader translator's test assembles its programs with D3DX (d3dx9_43.dll, the old DirectX runtime).
 if (Test-Path "$env:WINDIR\SysWOW64\d3dx9_43.dll") { $tests += @{ Name = 'shader translator'; Run = (Join-Path $repo 'build\sm1test\RelWithDebInfo\sm1test.exe') } }
 else { Skip-Test 'shader translator' 'd3dx9_43.dll' }
+# The one command of the live material data (a developer's; src\native\material_reload.cpp): that it writes both tables as they are.
+if (Get-Command python -ErrorAction SilentlyContinue) { $tests += @{ Name = 'material tables'; Run = 'python'; With = '-I', (Join-Path $repo 'scripts\material-tables.py'), '--test' } }
+else { Skip-Test 'material tables' 'python' }
 # The Windower add-on's test is Lua, as the add-on is (Windower runs LuaJIT).
 if (Get-Command luajit -ErrorAction SilentlyContinue) { $tests += @{ Name = 'Windower add-on'; Run = 'luajit'; With = , (Join-Path $repo 'tests\xiris-windower-addon-test.lua') } }
 else { Skip-Test 'Windower add-on' 'luajit' }

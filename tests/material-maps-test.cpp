@@ -1,6 +1,10 @@
-// The material pack's keys, index and map files (src/native/material_pack.cpp), offline. The keys were checked against
+// The material pack's keys, index and map files (src/native/material_pack.cpp), and the live reload's files
+// (src/native/material_reload.cpp), offline. The keys were checked against
 // Vana Client's own (a Python copy of dat/zone.rs content_key found 17 080 retail textures in the pack's index).
 #include "material_maps.hpp"
+#include "material_reload.hpp"
+#include "xi.hpp"
+#include <cstdarg>
 #include <chrono>
 #include <cstdio>
 #include <cstdlib>
@@ -9,6 +13,10 @@
 #include <fstream>
 #include <thread>
 using namespace xi12::native;
+std::string g_log;   // the renderer's log
+namespace xi12 {
+void log(const char *fmt, ...) { char s[1024]; va_list ap; va_start(ap, fmt); std::vsnprintf(s, sizeof s, fmt, ap); va_end(ap); g_log += s; g_log += '\n'; }
+}
 unsigned checks = 0;
 #define CHECK(x) do { ++checks; if (!(x)) { std::printf("FAIL line %d: %s\n", __LINE__, #x); std::exit(1); } } while (0)
 
@@ -246,6 +254,82 @@ int main() {
         CHECK(retry.waits(1, 319999) && !retry.waits(1, 320000));
         retry.done(1);
         CHECK(!retry.waits(1, 0));
+    }
+    // The live reload: files taken once they are still, broken ones refused with what was wrong, the build's own again
+    // where one is taken away.
+    {
+        const fs::path dll = dir / "dll", live = dll / "xiris" / "materials-live", pack = dir / "pack";
+        fs::create_directories(live);
+        fs::create_directories(pack);
+        const auto table = [](const char *magic, std::vector<std::pair<uint64_t, uint64_t>> pairs) {
+            std::vector<uint8_t> b(magic, magic + 4);
+            put32(b, uint32_t(pairs.size()));
+            for (const auto &[k, v] : pairs) put64(b, k), put64(b, v);
+            return b;
+        };
+        const auto put = [](const fs::path &p, const auto &bytes) {
+            std::ofstream(p, std::ios::binary).write(reinterpret_cast<const char *>(bytes.data()), std::streamsize(bytes.size()));
+        };
+        const auto grid = [](uint64_t key, char left, char right) {   // as the generators write one
+            char head[40];
+            std::snprintf(head, sizeof head, "{0x%016llxull,\r\n", static_cast<unsigned long long>(key));
+            std::string s = head;
+            for (int y = 0; y < 32; ++y) s += " \"" + std::string(16, left) + std::string(16, right) + (y < 31 ? "\"\r\n" : "\"},\r\n");
+            return s;
+        };
+        std::vector<MaterialGrid> grids;
+        std::string why;
+        const auto reads = [&](const std::string &s) { return read_material_grids({s.begin(), s.end()}, grids, why); };
+        const std::string good = "// a note\r\n" + grid(5, '1', '3') + grid(0xF000000000000009ull, '0', '<');
+        CHECK(reads(good) && grids.size() == 2 && grids[0].content_key == 5 && grids[0].metal && !grids[1].metal);
+        CHECK(grids[1].content_key == 0xF000000000000009ull && grids[1].cells[15] == '0' && grids[1].cells[1023] == '<' && !grids[1].cells[1024]);
+        CHECK(!reads(grid(9, '1', '1') + grid(9, '1', '1')) && grids.empty() && why.find("line 66") == 0);   // (its last line)
+        CHECK(!reads(grid(5, '1', '=')) && why.find("line 2: a cell") == 0);
+        CHECK(!reads(good.substr(0, good.size() - 60)) && !reads(good.substr(0, good.size() - 5)) && !reads("") && !reads("not a table"));
+        CHECK(!reads(grid(5, '1', '2') + "{0x07ull, \"11\"},") && why.find("fewer") != std::string::npos);
+
+        put(dll / "material-labels.bin", table("XMLB", {{1, 4}}));
+        put(pack / "index.bin", table("VMIX", {{1, 100}}));
+        MaterialReload reload;
+        reload.start(dll.wstring(), (dll / "nowhere").wstring(), pack.wstring());
+        MaterialReload::Fresh fresh;
+        CHECK(!reload.on() && !reload.poll(fresh) && g_log.empty());   // without its folder: nothing
+        reload.start(dll.wstring(), live.wstring(), pack.wstring());
+        CHECK(reload.on());
+        const auto looks = [&] {   // what half a second of frames finds
+            fresh = {};
+            for (int i = 0; i < 50 && !fresh.any(); ++i, Sleep(10)) reload.poll(fresh);
+            return fresh.labels + 2 * fresh.grids + 4 * fresh.pack;
+        };
+        CHECK(looks() == 0);   // what the start has read is no change
+        put(live / "material-labels.bin", table("XMLB", {{1, 5}, {2, 1}}));
+        CHECK(looks() == 1 && fresh.label_table.content.size() == 2 && fresh.label_table.map[0] == 5);
+        put(live / "material_grids.inc", good);
+        CHECK(looks() == 2 && fresh.grid_table.size() == 2);
+        CHECK(reload.notice().empty() && looks() == 0);
+        g_log.clear();
+        put(live / "material_grids.inc", good.substr(0, 700));
+        CHECK(looks() == 0 && reload.notice().find("material_grids.inc: line") == 0 && g_log.find("material_grids.inc is not taken") != std::string::npos);
+        put(live / "material-labels.bin", std::string("XMLB\x09\0\0\0", 8));
+        CHECK(looks() == 0 && reload.notice().find("material-labels.bin") == 0);
+        fs::remove(live / "material-labels.bin");
+        CHECK(looks() == 1 && fresh.label_table.content.size() == 1 && fresh.label_table.map[0] == 4);   // the build's own again
+        fs::remove(live / "material_grids.inc");
+        CHECK(looks() == 2 && fresh.grid_table.empty() && reload.notice().empty());                      // (the compiled-in ones)
+        // The pack's tables, together. One broken: none is taken.
+        put(pack / "index.bin", table("VMIX", {{1, 100}, {2, 200}}));
+        put(pack / "pack.ini", std::string("roughness = none"));
+        put(pack / "xiris-finishes.bin", table("XMFI", {}));
+        put(pack / "xiris-grids.bin", table("XMGR", {{7, 5}}));
+        CHECK(looks() == 4 && fresh.pack_tables.index.content.size() == 2 && !fresh.pack_tables.roughness && fresh.pack_tables.grids.map[0] == 5);
+        put(pack / "xiris-grids.bin", std::string("XMGR"));
+        CHECK(looks() == 0 && reload.notice() == "the material pack: xiris-grids.bin is broken");
+        fs::remove(pack / "xiris-grids.bin");
+        CHECK(looks() == 4 && fresh.pack_tables.grids.content.empty() && reload.notice().empty());
+        reload.map("01.vmat", "missing or broken");
+        CHECK(reload.notice() == "01.vmat: missing or broken");
+        reload.map("01.vmat", nullptr);
+        CHECK(reload.notice().empty());
     }
     fs::remove_all(dir);
     std::printf("material maps: %u checks passed\n", checks);

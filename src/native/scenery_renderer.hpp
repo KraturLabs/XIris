@@ -37,6 +37,14 @@ public:
     void init(Device &device, Renderer &renderer) { device_ = &device; r_ = &renderer; }
     void shutdown();
     void reload_shaders();   // (shader_reload.cpp: the shaders at once, the pipelines as they are asked for)
+#ifdef XI12_SHADER_RELOAD
+    // (material_reload.cpp: what changed, as take_material_changes says; the grids' picture is made anew at the next draw)
+    unsigned reload_materials() {
+        const unsigned changed=take_material_changes(materials_,r_->frame);
+        if(changed&2) material_grids_.destroy(device_);
+        return changed;
+    }
+#endif
     bool render(const SceneRegistry &scene, Image &color, Image &depth, const DirectX::XMFLOAT4X4 &view_projection,
         const DirectX::XMFLOAT3 &eye, const ZoneLight *light, const DirectX::XMFLOAT4X4 &view, const LookShift &shift = {});
     bool render(const SceneRegistry &scene, const SceneryTarget &target, const DirectX::XMFLOAT4X4 &view_projection,

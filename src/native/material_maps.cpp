@@ -1,5 +1,6 @@
 // The material pack on the GPU (material_maps.hpp).
 #include "material_maps.hpp"
+#include "material_reload.hpp"
 #include "native.hpp"
 #include "xi.hpp"
 #include <algorithm>
@@ -8,29 +9,32 @@
 #include <cstdio>
 #include <cstring>
 #include <cwchar>
-#include <string_view>
 
 namespace xi12::native {
 namespace {
-struct Grid {
-    uint64_t content_key;
-    char cells[1025];   // rows of material IDs, in native texture order
-    // Known at build time. The first cut-out used to scan every grid even with reflections off.
-    bool metal = std::string_view(cells, 1024).find('3') != std::string_view::npos;
-};
-constexpr Grid grids[] = {
+constexpr MaterialGrid built_grids[] = {
 #include "material_grids.inc"
 };
+// The grids in use: the compiled-in ones (and in a developer's build a file's in their place, material_reload.cpp).
+struct GridTable {
+    const MaterialGrid *first;
+    size_t count;
+    constexpr const MaterialGrid *begin() const { return first; }
+    constexpr const MaterialGrid *end() const { return first + count; }
+    constexpr const MaterialGrid &operator[](size_t i) const { return first[i]; }
+    constexpr UINT columns() const { return UINT((count + kMaterialGridColumn - 1) / kMaterialGridColumn); }
+};
+#ifdef XI12_SHADER_RELOAD
+GridTable grids{built_grids, std::size(built_grids)};
+#else
+constexpr GridTable grids{built_grids, std::size(built_grids)};
+#endif
+static_assert(std::size(built_grids) <= kMaterialGridsMost);
 // Scenery roughness sets both the spread and the strength of a reflection. Dry stone takes a faint
 // sheen. Polished floors use the ceramic label. Scenery metal has a broader highlight than shiny gear.
 // Keep the metal cut-outs in look_bounce.hlsl at the same roughness as solid metal.
 // Unknown, stone, wood, metal, sand, soil, snow, fabric, paper, vegetation, ice, ceramic, water.
-static constexpr uint8_t roughness[] = {0, 97, 142, 77, 211, 223, 178, 235, 235, 197, 20, 48, 18};
-// The grids lie in columns of 512 (32 cells a side each; scenery_renderer.cpp's ps_sun_own finds grid t at column
-// t / 512, row t % 512): Direct3D 12's 16384 a side holds 512 columns of them.
-constexpr UINT kGridColumn = 512;
-constexpr UINT kGridColumns = UINT((std::size(grids) + kGridColumn - 1) / kGridColumn);
-static_assert(kGridColumns * 32 <= D3D12_REQ_TEXTURE2D_U_OR_V_DIMENSION);
+static constexpr uint8_t roughness[kMaterialKinds] = {0, 97, 142, 77, 211, 223, 178, 235, 235, 197, 20, 48, 18};
 constexpr uint64_t kBudget = 24ull << 20;   // map bytes sent to the GPU in one frame (a zone's first frames spread over a few)
 std::string narrow(const std::wstring &w) {
     std::string s;
@@ -80,6 +84,14 @@ static void CALLBACK read_labels(PTP_CALLBACK_INSTANCE, void *) {
 }
 
 void start_material_labels() {
+#ifdef XI12_SHADER_RELOAD
+    static const bool watching = [] {   // (before the first read: a file changed after it is a change)
+        const std::string set = cfg("native.material_reload");
+        material_reload().start(dll_dir(), set.empty() ? dll_dir() + L"\\xiris\\materials-live" : material_folder(set), material_pack_dir());
+        return true;
+    }();
+    (void)watching;
+#endif
     static const bool queued = TrySubmitThreadpoolCallback(read_labels, nullptr, nullptr) != FALSE;
     if (!queued) {
         log("native: could not start surface material label read");
@@ -115,12 +127,25 @@ static bool image_key(Image &image, uint64_t &key) {
 }
 
 static int grid_tile(uint64_t key) {
-    const auto found = std::lower_bound(std::begin(grids), std::end(grids), key,
-        [](const Grid &grid, uint64_t k) { return grid.content_key < k; });
-    return found != std::end(grids) && found->content_key == key ? int(found - std::begin(grids)) + 1 : 0;
+    const auto found = std::lower_bound(grids.begin(), grids.end(), key,
+        [](const MaterialGrid &grid, uint64_t k) { return grid.content_key < k; });
+    return found != grids.end() && found->content_key == key ? int(found - grids.begin()) + 1 : 0;
 }
 
+#ifdef XI12_SHADER_RELOAD
+static uint32_t material_data = 0;   // +1 each time the material data changed: what a picture was found to be is then old
+static void still_known(Image &image) {
+    if (image.material_data == material_data) return;
+    image.material_data = material_data;
+    image.material_state = 0;
+    image.material_grid = image.material_picture = -1;
+}
+#else
+static void still_known(Image &) {}
+#endif
+
 int material_grid_tile(Image &image) {
+    still_known(image);
     if (image.material_grid >= 0) return image.material_grid;
     if (!labels_ready || image.any_dirty || image.shadow.empty() || image.faces != 1) return 0;
     uint64_t key, original;
@@ -134,6 +159,7 @@ int material_grid_tile(Image &image) {
 }
 
 uint32_t material_character(Image &image) {
+    still_known(image);
     if (image.material_picture >= 0) return uint32_t(image.material_picture);
     // Leave the picture unidentified while loading so its first draw afterwards gets the finish.
     if (!labels_ready || image.any_dirty || image.shadow.empty() || image.faces != 1) return 0;
@@ -156,20 +182,20 @@ uint32_t material_character(Image &image) {
 }
 
 bool material_grid_has_metal(int tile) {
-    return tile > 0 && size_t(tile) <= std::size(grids) && grids[tile - 1].metal;
+    return tile > 0 && size_t(tile) <= grids.count && grids[tile - 1].metal;
 }
 
 void prepare_material_grids(Image &atlas, Device *device) {
     if (!atlas.res) {
-        const UINT rows = UINT(std::min<size_t>(std::size(grids), kGridColumn));
-        if (!atlas.create(device, kGridColumns * 32, rows * 32, 1, 1, 0, D3DFMT_A8L8, D3DPOOL_MANAGED, false))
+        const UINT rows = UINT((std::min)(grids.count, kMaterialGridColumn)), columns = grids.columns();
+        if (!atlas.create(device, columns * 32, rows * 32, 1, 1, 0, D3DFMT_A8L8, D3DPOOL_MANAGED, false))
             return;
         auto *pixels = atlas.shadow.front().data();
-        for (size_t t = 0; t < std::size(grids); ++t)
+        for (size_t t = 0; t < grids.count; ++t)
             for (size_t i = 0; i < 1024; ++i) {
                 const unsigned kind = grids[t].cells[i] - '0';
-                const size_t x = t / kGridColumn * 32 + i % 32, y = t % kGridColumn * 32 + i / 32;
-                uint8_t *pixel = pixels + (y * kGridColumns * 32 + x) * 2;
+                const size_t x = t / kMaterialGridColumn * 32 + i % 32, y = t % kMaterialGridColumn * 32 + i / 32;
+                uint8_t *pixel = pixels + (y * columns * 32 + x) * 2;
                 pixel[0] = roughness[kind];
                 pixel[1] = uint8_t(kind);
             }
@@ -225,8 +251,12 @@ void MaterialMaps::begin(Renderer &r, bool active) {
         asked_.erase(got.key);
         MaterialFile mat;
         Map m;
-        if (publish < 0)
-            continue;   // (maps off: the file is let go)
+        if (publish < 0) {   // (maps off: the file is let go)
+#ifdef XI12_SHADER_RELOAD
+            if (const auto old = maps_.find(got.key); old != maps_.end()) drop(r, old->second), maps_.erase(old);   // (it was read because it changed)
+#endif
+            continue;
+        }
         // Not had for a reason that may pass: asked again later, not every frame (MaterialRetry).
         const auto later = [&](const char *why) {
             retry_.failed(got.key, now_);
@@ -234,17 +264,40 @@ void MaterialMaps::begin(Renderer &r, bool active) {
                 log("native: material maps: %s could not be loaded just now (%s); it is tried again later", narrow(material_path(dir_, got.key)).c_str(), why);
             retry_said_ = true;
         };
+#ifdef XI12_SHADER_RELOAD
+        const auto old = maps_.find(got.key);
+        const auto file = [&] { return narrow(material_path(L"maps", got.key).substr(10)); };
+        if (old != maps_.end()) {   // a map in use whose file changed: the old one until the new one is there
+            m.channels = channels_of(got.key);
+            const bool whole = got.ok && mat.read(got.file);
+            if (whole && upload(r, mat, m)) {
+                m.used_ms = old->second.used_ms, m.used_pass = old->second.used_pass;
+                drop(r, old->second);
+                old->second = m;
+                spent_ += got.file.size();
+                material_reload().map(file(), nullptr);
+                log("native: material reload: %s in place at frame %llu", file().c_str(), static_cast<unsigned long long>(frame_));
+            } else if (whole || got.again) {
+                if (!whole || got.file.size() <= r.upload_most())
+                    watched_[watched_at_[got.key]].used = ~0ull;   // (no room or no memory just now: read again)
+                else
+                    material_reload().map(file(), "it is too large for the graphics card's upload memory");
+            } else
+                material_reload().map(file(), "missing or broken");
+            continue;
+        }
+#endif
         if (!got.ok && got.again)
             later("no memory left, or another program holds the file");
         else if (!got.ok || !mat.read(got.file)) {
             bad_.insert(got.key);   // (the pack's file is missing or broken: textures that need it draw without)
+#ifdef XI12_SHADER_RELOAD
+            material_reload().map(file(), "missing or broken");
+#endif
             if (!failed_++)
                 log("native: material maps: %s missing or unreadable (textures that need it draw without)", narrow(material_path(dir_, got.key)).c_str());
         } else if (!maps_.count(got.key)) {
-            uint64_t selection;
-            m.channels = roughness_ ? Roughness : 0;
-            if (finishes_.find(got.key, selection) && selection <= 7)
-                m.channels = unsigned(selection);
+            m.channels = channels_of(got.key);
             if (!upload(r, mat, m)) {
                 // (A file larger than the upload ring may never fit: that one is not tried again.)
                 if (got.file.size() > r.upload_most())
@@ -257,6 +310,9 @@ void MaterialMaps::begin(Renderer &r, bool active) {
             m.used_ms = now_, m.used_pass = pass_;
             maps_.emplace(got.key, m);
             spent_ += got.file.size();
+#ifdef XI12_SHADER_RELOAD
+            material_reload().map(file(), nullptr);
+#endif
         }
     }
     if (now_ < swept_ + 10000)   // (by the clock: a game in the background at one frame a second sweeps as often)
@@ -277,7 +333,14 @@ void MaterialMaps::begin(Renderer &r, bool active) {
             ++it;
 }
 
+// Which channels of a map are the author's: its own entry, else what pack.ini says of the pack.
+unsigned MaterialMaps::channels_of(uint64_t key) const {
+    uint64_t selection;
+    return finishes_.find(key, selection) && selection <= 7 ? unsigned(selection) : roughness_ ? unsigned(Roughness) : 0u;
+}
+
 bool MaterialMaps::prepare(Renderer &r, Image &image, uint64_t identity, Views *views) {
+    still_known(image);
     if (!ready() || image.material_state == 1)
         return false;
     if (image.material_state == 0) {
@@ -305,8 +368,12 @@ bool MaterialMaps::prepare(Renderer &r, Image &image, uint64_t identity, Views *
     if (found == maps_.end()) {
         if (bad_.count(image.material_map))
             image.material_state = 1;   // (the pack's file is missing, broken or too large: drawn without)
-        else if (!views && !retry_.waits(image.material_map, now_) && asked_.insert(image.material_map).second)
+        else if (!views && !retry_.waits(image.material_map, now_) && asked_.insert(image.material_map).second) {
+#ifdef XI12_SHADER_RELOAD
+            watch_map(image.material_map);
+#endif
             reader_.ask(image.material_map, material_path(dir_, image.material_map));
+        }
         return false;
     }
     found->second.used_ms = now_, found->second.used_pass = pass_;
@@ -405,7 +472,134 @@ void MaterialMaps::close(Renderer &r) {
     index_ = {};
     names_ = {};
     finishes_ = {};
+#ifdef XI12_SHADER_RELOAD
+    watched_.clear();
+    watched_at_.clear();
+    watch_next_ = 0;
+#endif
     tried_ = false, roughness_ = true;
     known_ = by_name_ = unknown_ = failed_ = logged_ = 0;
 }
+
+#ifdef XI12_SHADER_RELOAD
+// ---- live reload, for developers (material_reload.cpp) ---------------------------------------------------------------------
+void MaterialMaps::watch_map(uint64_t key) {
+    if (!material_reload().on())
+        return;
+    const uint64_t stamp = file_stamp(material_path(dir_, key));   // (before it is read: a change after it is a change)
+    const auto [at, added] = watched_at_.emplace(key, watched_.size());
+    if (added)
+        watched_.push_back({key, stamp, stamp});
+    else
+        watched_[at->second].seen = watched_[at->second].used = stamp;
+}
+
+void MaterialMaps::watch() {
+    if (watched_.empty())
+        return;
+    // Two looks at one file lie a tenth of a second apart at least (still for one look: whoever writes it is done).
+    const uint64_t now = GetTickCount64();
+    if (!watch_next_) {
+        if (now < watch_round_ + 100)
+            return;
+        watch_round_ = now;
+    }
+    for (int i = 0; i < 64 && watch_next_ < watched_.size(); ++i, ++watch_next_) {
+        Watched &w = watched_[watch_next_];
+        FileWatch look{w.seen, w.used};
+        const std::wstring path = material_path(dir_, w.key);
+        const uint64_t stamp = file_stamp(path);
+        const bool changed = look.look(stamp);
+        w.seen = look.seen;
+        if (!changed || !asked_.insert(w.key).second)   // (asked for already: at a later look)
+            continue;
+        w.used = stamp;
+        if (bad_.erase(w.key))
+            ++material_data;   // (its textures were given up: looked up again)
+        retry_.done(w.key);
+        reader_.ask(w.key, path);
+    }
+    if (watch_next_ >= watched_.size())
+        watch_next_ = 0;
+}
+
+void MaterialMaps::take(MaterialIndex &&index, MaterialIndex &&names, MaterialIndex &&finishes, bool roughness) {
+    if (!tried_)   // (not opened yet: open reads the files as they are then)
+        return;
+    index_ = std::move(index), names_ = std::move(names), finishes_ = std::move(finishes);
+    roughness_ = roughness;
+    open_again_ = 0;
+    bad_.clear();
+    retry_.clear();
+    known_ = by_name_ = unknown_ = failed_ = logged_ = 0;
+    // The maps on the card stay theirs, each by its key. One whose channels are others now is read again.
+    for (const auto &[key, m] : maps_)
+        if (const auto at = watched_at_.find(key); at != watched_at_.end() && m.channels != channels_of(key))
+            watched_[at->second].used = ~0ull;
+}
+
+// How many entries of one table the other has not, or has otherwise.
+static size_t changed_entries(const MaterialIndex &a, const MaterialIndex &b) {
+    size_t n = 0, i = 0, j = 0;
+    while (i < a.content.size() || j < b.content.size())
+        if (j == b.content.size() || (i < a.content.size() && a.content[i] < b.content[j])) ++n, ++i;
+        else if (i == a.content.size() || b.content[j] < a.content[i]) ++n, ++j;
+        else n += a.map[i++] != b.map[j++];
+    return n;
+}
+static size_t changed_entries(const GridTable &a, const GridTable &b) {
+    size_t n = 0, i = 0, j = 0;
+    while (i < a.count || j < b.count)
+        if (j == b.count || (i < a.count && a[i].content_key < b[j].content_key)) ++n, ++i;
+        else if (i == a.count || b[j].content_key < a[i].content_key) ++n, ++j;
+        else n += std::memcmp(a[i++].cells, b[j++].cells, 1024) != 0;
+    return n;
+}
+
+unsigned take_material_changes(MaterialMaps &maps, uint64_t frame) {
+    if (!labels_ready)   // (the first read is still under way)
+        return 0;
+    MaterialReload::Fresh fresh;
+    const bool any = material_reload().poll(fresh);
+    maps.watch();
+    if (!any)
+        return 0;
+    static std::vector<MaterialGrid> file_grids;
+    const auto say = [&](const char *what, size_t count, size_t changed) {
+        log("native: material reload: %s in place at frame %llu: %zu entries, %zu changed", what, static_cast<unsigned long long>(frame), count, changed);
+    };
+    if (fresh.labels) {
+        say("material-labels.bin", fresh.label_table.content.size(), changed_entries(labels, fresh.label_table));
+        labels = std::move(fresh.label_table);
+    }
+    if (fresh.grids) {
+        const bool own = !fresh.grid_table.empty();
+        const GridTable now = own ? GridTable{fresh.grid_table.data(), fresh.grid_table.size()} : GridTable{built_grids, std::size(built_grids)};
+        say(own ? "material_grids.inc" : "the compiled-in grids", now.count, changed_entries(grids, now));
+        file_grids.swap(fresh.grid_table);   // (its memory, and `now` with it, stays where it is)
+        grids = now;
+    }
+    if (fresh.pack) {
+        say("the material pack", fresh.pack_tables.index.content.size(), changed_entries(maps.index(), fresh.pack_tables.index));
+        grid_sources = std::move(fresh.pack_tables.grids);
+        maps.take(std::move(fresh.pack_tables.index), std::move(fresh.pack_tables.names), std::move(fresh.pack_tables.finishes), fresh.pack_tables.roughness);
+    }
+    ++material_data;
+    return (fresh.labels ? 1u : 0u) | (fresh.grids ? 2u : 0u) | (fresh.pack ? 4u : 0u);
+}
+
+std::string material_drawn_line(const char (&model)[17], unsigned surface, uint64_t identity, const Image &image, MaterialLabel label) {
+    if (image.material_keyed != 1)
+        return {};
+    const uint64_t picture = image.material_content;
+    uint64_t original = picture;
+    int tile = grid_tile(picture);
+    if (!tile && grid_sources.find(picture, original))
+        tile = grid_tile(original);
+    char line[160];
+    snprintf(line, sizeof line, "%.16s\t%u\t%016llx\t%016llx\t%016llx\t%u\t%s\n", model, surface, static_cast<unsigned long long>(identity),
+             static_cast<unsigned long long>(picture), static_cast<unsigned long long>(original), unsigned(label.kind), tile ? "grid" : "-");
+    return line;
+}
+#endif
 } // namespace xi12::native
