@@ -46,11 +46,12 @@ cbuffer VSCommon : register(b3) {
 	// The living sky over the game's own colour, steered by it (PSCommon's sky part; its weights are 0 when it is off):
 	// on the dome a colour lift that lifts the palest most and leaves the horizon (where the land's fog meets it) as the
 	// game drew it, twilight's pink band opposite the sun, and the low sun's glow, a wide fan along the horizon (the game's
-	// own glow is the bright core round the sun), screened over the sky so it never burns out; on the clouds, gold on the low sun's side. At night the sky
+	// own glow is the bright core round the sun), screened over the sky; on the clouds, gold on the low sun's side. At night the sky
 	// and clouds take the moon's cool light and a soft glow round the moon.
 	static void emit_sky(std::ostringstream &s, bool lit_clouds)   // (`lit_clouds`: the first stage reads a flat picture)
 	{
 		s << " { float3 sk_w = normalize(i.t[7].xyz); float sk_e = dot(sk_w, sky_up.xyz); float sk_d = dot(sk_w, sky_sun.xyz);\n"
+		     "   float3 sk_base = cur.rgb;\n"
 		     "   float sk_h = 1 - saturate(abs(sk_e) * 2.5); float sk_l = dot(cur.rgb, float3(0.2126, 0.7152, 0.0722));\n"
 		     "   if (sky_kind.x < 0.5) {\n"
 		     "     float sk_s = max(cur.r, max(cur.g, cur.b)) - min(cur.r, min(cur.g, cur.b));\n"
@@ -84,6 +85,10 @@ cbuffer VSCommon : register(b3) {
 		     "     cur.rgb += lerp(1, sky_glow.rgb, sky_sun.w) * (0.35 * sk_rim * sky_kind.z * (sky_kind.w > 0 ? 1 : 0.4));\n" : "")
 		  <<
 		     "   }\n"
+		     // The game adds its sun over both sky and clouds. Leave room for it within 6 degrees,
+		     // easing back to full strength by 26 degrees. The cloud light fades to zero at the
+		     // handover to the moon and stays off in zones with a fixed sky.
+		     "   if (sky_kind.w > 0) cur.rgb -= max(cur.rgb - sk_base, 0) * (sky_kind.z * smoothstep(0.90, 0.995, sk_d));\n"
 		     "   cur.rgb = lerp(cur.rgb, sk_l * sky_night.rgb, sky_night.w);\n"
 		     // (the moon's glow 60 % as strong within about 6 degrees of it, eased up to whole by 12 (less left a dark patch): the game adds its moon
 		     // over the dome, and light behind it washed its picture out into a white ball)
