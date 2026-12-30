@@ -129,6 +129,7 @@ class OwnedActorRenderer {
 public:
     void init(Device &device, Renderer &renderer, uint32_t entity,bool suppress_body=false,bool all=false,
         std::shared_ptr<OwnedActorGpuSkin> gpu_skin={});
+    void reload_shaders() {if(gpu_skin_)gpu_skin_->make_pipeline();}   // (shader_reload.cpp: the card idle)
     void shutdown();
     bool render(const SceneRegistry &scene, const SceneryTarget &target,
         const DirectX::XMFLOAT4X4 &view, const DirectX::XMFLOAT4X4 &projection);

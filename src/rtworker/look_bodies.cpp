@@ -75,6 +75,7 @@ HRESULT LookBodies::open(ID3D12Device *device, ID3D12Fence *fence, const uint64_
     }
     std::memset(fade_values_, 0, size_t(kRing * kFadeBytes));
     std::memset(instance_values_, 0, kRing * sizeof(D3D12_RAYTRACING_INSTANCE_DESC));
+    previous_.reserve(max_bodies);
     geometry_.reserve(max_bodies);
     return S_OK;
 }
@@ -114,7 +115,7 @@ D3D12_GPU_VIRTUAL_ADDRESS LookBodies::build(ID3D12GraphicsCommandList4 *list, co
         return 0;
     std::memset(numbers_, 255, sizeof numbers_);
     const D3D12_GPU_VIRTUAL_ADDRESS top = record(list, slot, r, mapping, log);
-    if (slot.bodies_pool && ++jobs_ % kLogJobs == 0 && log) {   // (only jobs whose hand-off names a pool: the switch on)
+    if (slot.log_stats() && slot.bodies_pool && ++jobs_ % kLogJobs == 0 && log) {   // (only jobs whose hand-off names a pool: the switch on)
         // The builds timed so far (their times come in once each job has run), since the last line.
         const uint64_t builds = read64(c_->body_builds), ticks = read64(c_->body_build_ticks), rays = read64(c_->sun_body_rays);
         const double frequency = double(read64(c_->gpu_frequency)), max_ms = frequency > 0 ? double(read64(c_->body_build_ticks_max)) * 1000.0 / frequency : 0;
@@ -122,7 +123,7 @@ D3D12_GPU_VIRTUAL_ADDRESS LookBodies::build(ID3D12GraphicsCommandList4 *list, co
         const double ms = timed && frequency > 0 ? double(ticks - logged_ticks_) * 1000.0 / frequency / double(timed) : 0;
         fprintf(log, "sun: bodies: %llu jobs with the sun and a pool so far; the last %u: %llu with bodies, %.1f bodies and %.0f triangles a "
                      "build on average, %.3f ms of GPU time a build (the bottom and top structures; %.3f ms the longest so far), "
-                     "%llu bodies' rays, %llu bodies left out (outside the pool or no triangles); pool %llu\n",
+                     "%llu bodies' rays in sampled passes, %llu bodies left out (outside the pool or no triangles); pool %llu\n",
                 static_cast<unsigned long long>(jobs_), kLogJobs, static_cast<unsigned long long>(recorded_),
                 recorded_ ? double(recorded_bodies_) / double(recorded_) : 0.0,
                 recorded_ ? double(recorded_triangles_) / double(recorded_) : 0.0, ms, max_ms,
@@ -164,6 +165,7 @@ D3D12_GPU_VIRTUAL_ADDRESS LookBodies::record(ID3D12GraphicsCommandList4 *list, c
         retire_later(std::move(mirror_));
         pool_ = mirrored ? std::move(own) : std::move(opened);
         mirror_ = mirrored ? std::move(opened) : nullptr;
+        forget_build();
         serial_ = slot.bodies_pool;
         pool_size_ = pool_->GetDesc().Width;
         if (log)
@@ -209,12 +211,19 @@ D3D12_GPU_VIRTUAL_ADDRESS LookBodies::record(ID3D12GraphicsCommandList4 *list, c
     bottom.Inputs.DescsLayout = D3D12_ELEMENTS_LAYOUT_ARRAY;
     bottom.Inputs.NumDescs = UINT(geometry_.size());
     bottom.Inputs.pGeometryDescs = geometry_.data();
-    bottom.Inputs.Flags = D3D12_RAYTRACING_ACCELERATION_STRUCTURE_BUILD_FLAG_PREFER_FAST_BUILD;
+    bottom.Inputs.Flags = D3D12_RAYTRACING_ACCELERATION_STRUCTURE_BUILD_FLAG_PREFER_FAST_BUILD |
+                          D3D12_RAYTRACING_ACCELERATION_STRUCTURE_BUILD_FLAG_ALLOW_UPDATE;
     D3D12_RAYTRACING_ACCELERATION_STRUCTURE_PREBUILD_INFO sizes{};
     dev_->GetRaytracingAccelerationStructurePrebuildInfo(&bottom.Inputs, &sizes);
+    // DXR can update the positions when the geometry layout, flags and index data are unchanged. An old block can
+    // hold a new list at the same address and length, hence the pool's revision as well as the descriptor comparison.
+    const bool refit = lists_ == slot.body_lists && previous_.size() == geometry_.size() &&
+                       !std::memcmp(previous_.data(), geometry_.data(), geometry_.size() * sizeof(geometry_[0]));
+    previous_.clear();
+    const UINT64 scratch = std::max(sizes.ScratchDataSizeInBytes, sizes.UpdateScratchDataSizeInBytes);
     if (!sizes.ResultDataMaxSizeInBytes ||
         FAILED(grow(blas_, blas_size_, sizes.ResultDataMaxSizeInBytes, D3D12_RESOURCE_STATE_RAYTRACING_ACCELERATION_STRUCTURE)) ||
-        FAILED(grow(scratch_, scratch_size_, sizes.ScratchDataSizeInBytes ? sizes.ScratchDataSizeInBytes : 1, D3D12_RESOURCE_STATE_COMMON)))
+        FAILED(grow(scratch_, scratch_size_, scratch ? scratch : 1, D3D12_RESOURCE_STATE_COMMON)))
         return 0;   // short of memory: nothing casts this time, the next job tries again
     // Every earlier job's work on the arenas (its build, its traces) first, and only that (the job's other work, the
     // light meters, goes on beside the build); the pool readable for the build.
@@ -228,9 +237,14 @@ D3D12_GPU_VIRTUAL_ADDRESS LookBodies::record(ID3D12GraphicsCommandList4 *list, c
     b[4].Transition = {pool_.Get(), D3D12_RESOURCE_BARRIER_ALL_SUBRESOURCES, D3D12_RESOURCE_STATE_COMMON,
                        D3D12_RESOURCE_STATE_NON_PIXEL_SHADER_RESOURCE};
     list->ResourceBarrier(5, b);
-    list->EndQuery(queries_.Get(), D3D12_QUERY_TYPE_TIMESTAMP, 2 * r);
+    if (slot.log_stats())
+        list->EndQuery(queries_.Get(), D3D12_QUERY_TYPE_TIMESTAMP, 2 * r);
     bottom.DestAccelerationStructureData = blas_->GetGPUVirtualAddress();
     bottom.ScratchAccelerationStructureData = scratch_->GetGPUVirtualAddress();
+    if (refit) {
+        bottom.SourceAccelerationStructureData = bottom.DestAccelerationStructureData;
+        bottom.Inputs.Flags |= D3D12_RAYTRACING_ACCELERATION_STRUCTURE_BUILD_FLAG_PERFORM_UPDATE;
+    }
     list->BuildRaytracingAccelerationStructure(&bottom, 0, nullptr);
     D3D12_RESOURCE_BARRIER u{};
     u.Type = D3D12_RESOURCE_BARRIER_TYPE_UAV;
@@ -255,16 +269,20 @@ D3D12_GPU_VIRTUAL_ADDRESS LookBodies::record(ID3D12GraphicsCommandList4 *list, c
     list->BuildRaytracingAccelerationStructure(&over, 0, nullptr);
     u.UAV.pResource = tlas_.Get();
     list->ResourceBarrier(1, &u);
-    list->EndQuery(queries_.Get(), D3D12_QUERY_TYPE_TIMESTAMP, 2 * r + 1);
-    list->ResolveQueryData(queries_.Get(), D3D12_QUERY_TYPE_TIMESTAMP, 2 * r, 2, readback_.Get(), 2 * r * sizeof(uint64_t));
+    if (slot.log_stats()) {
+        list->EndQuery(queries_.Get(), D3D12_QUERY_TYPE_TIMESTAMP, 2 * r + 1);
+        list->ResolveQueryData(queries_.Get(), D3D12_QUERY_TYPE_TIMESTAMP, 2 * r, 2, readback_.Get(), 2 * r * sizeof(uint64_t));
+        timed_[r] = true;
+        InterlockedExchange(&c_->body_count, LONG(geometry_.size()));
+        InterlockedExchange(&c_->body_triangles, LONG(triangles));
+        ++recorded_;
+        recorded_bodies_ += geometry_.size();
+        recorded_triangles_ += triangles;
+    }
     std::swap(b[4].Transition.StateBefore, b[4].Transition.StateAfter);   // the pool back for the renderer's next copies
     list->ResourceBarrier(1, &b[4]);
-    timed_[r] = true;
-    InterlockedExchange(&c_->body_count, LONG(geometry_.size()));
-    InterlockedExchange(&c_->body_triangles, LONG(triangles));
-    ++recorded_;
-    recorded_bodies_ += geometry_.size();
-    recorded_triangles_ += triangles;
+    lists_ = slot.body_lists;
+    previous_.swap(geometry_);
     return address;
 }
 
@@ -289,6 +307,7 @@ void LookBodies::close() {
     mirror_.Reset();
     serial_ = failed_serial_ = 0;
     pool_size_ = 0;
+    forget_build();
     blas_.Reset();
     scratch_.Reset();
     blas_size_ = scratch_size_ = 0;

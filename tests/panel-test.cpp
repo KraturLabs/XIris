@@ -163,8 +163,8 @@ int main() {
         for (const auto &[k, n] : times) CHECK(n == 1);
         for (const std::string &k : order()) {
             const bool top = k == "look" || k == "preset" || k == "sun" || k == "sun_maps" || k == "traced";   // (the line over the pages)
-            // The living sky is unfinished. Background FPS owns render_background, and render_fps is chat/ini only.
-            const bool hidden = k.rfind("sky_", 0) == 0 || k == "render_background" || k == "render_fps";
+            // The old sky sliders are hidden. Background FPS owns render_background, and render_fps is chat/ini only.
+            const bool hidden = (k.rfind("sky_", 0) == 0 && k != "sky_atmosphere") || k == "render_background" || k == "render_fps";
             if (times[k] != (top || hidden ? 0 : 1)) { std::printf("FAIL %d: %s is on %d pages\n", __LINE__, k.c_str(), times[k]); return 1; }
             ++checks;
         }
@@ -617,8 +617,9 @@ int main() {
             CHECK(find(every(n), "dlss5").off);
         }
         CHECK(has("surfaces", v, "traced_water") && remembered("traced_water"));
-        // The living sky, not finished: on no page; what was picked stays kept.
-        for (const char *key : { "sky_living", "sky_colour", "sky_glow", "sky_sunlight", "sky_tint" })
+        // Living Atmosphere has a new saved switch. Old custom strengths remain hidden.
+        CHECK(has("sky", v, "sky_atmosphere") && command("sky_atmosphere", "1") == "sky living on" && !remembered("sky_living"));
+        for (const char *key : { "sky_colour", "sky_glow", "sky_sunlight", "sky_tint" })
         {
             const std::vector<Row> all = every(v);
             CHECK(remembered(key) && std::none_of(all.begin(), all.end(), [&](const Row &r) { return r.key == key; }));

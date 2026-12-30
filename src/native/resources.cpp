@@ -224,7 +224,7 @@ namespace xi12::native
 	{
 		if (!any_dirty || !res)
 			return;
-		HitchScope hitch(g_hitch.texture_upload); ++g_hitch.uploads;
+		HitchScope hitch(g_hitch.texture_upload); if (g_hitch.on) ++g_hitch.uploads;
 		Renderer &r = renderer_of(d);
 		const bool expand = (format == D3DFMT_A4R4G4B4 || format == D3DFMT_X4R4G4B4) && !supports_4444(d);
 		const D3D12_RESOURCE_DESC rd = res->GetDesc();

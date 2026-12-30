@@ -6,8 +6,8 @@
 // pool the first time its serial comes (a serial it cannot open casts nothing, is not tried again, and is named in
 // Control::bodies_refused so the renderer stops its bodies' work), builds one bottom structure with one geometry per
 // body (opaque, or a candidate while it fades) and one top structure over it, and fills the fades the pass reads by
-// geometry index. Rebuilt every job, never kept: a body that moved or left casts where it is
-// now or not at all. The renderer's queue waits for each job before its next copies, so the pool needs no fence of its
+// geometry index. With the same geometries and triangle lists, the bottom structure is refitted in place from this
+// job's positions. The top is built every job. The renderer waits for each job before its next copies, so the pool needs no fence of its
 // own; the arenas are reused job after job on the helper's one queue (a UAV barrier first), grown by doubling, and what
 // they replace goes once the queue is past it.
 #include "look_protocol.hpp"
@@ -32,6 +32,7 @@ class LookBodies {
     D3D12_GPU_VIRTUAL_ADDRESS fades(unsigned r) const;
     // The last build's number for the slot's body `body` (its geometry in the bottom structure), 255: not built.
     uint32_t geometry_of(uint32_t body) const { return body < max_bodies ? numbers_[body] : 255u; }
+    void forget_build() { previous_.clear(); }   // a recorded list did not run
     void collect(unsigned r);          // job slot `r` has run: its build's GPU time into the control block
     void retire(uint64_t completed);   // what our queue is past goes
     void close();
@@ -68,7 +69,8 @@ class LookBodies {
     ComPtr<ID3D12Resource> readback_;
     const uint64_t *ticks_ = nullptr;
     bool timed_[kRing]{};
-    std::vector<D3D12_RAYTRACING_GEOMETRY_DESC> geometry_;
+    std::vector<D3D12_RAYTRACING_GEOMETRY_DESC> geometry_, previous_;
+    uint32_t lists_ = 0;   // Slot::body_lists at the last build
     uint8_t numbers_[max_bodies]{};   // geometry_of's
     std::vector<Retired> retired_;
     // The log every 600 jobs with the sun whose hand-off names a pool: the jobs so far; since the last line the builds

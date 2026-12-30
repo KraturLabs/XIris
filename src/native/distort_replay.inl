@@ -272,18 +272,18 @@ bool replay_prepare(Image *picture) {
     auto &bt=p.BlendState.RenderTarget[0];
     bt.RenderTargetWriteMask=D3D12_COLOR_WRITE_ENABLE_ALL;
     // the fan: over the world by its alpha (colour and alpha alike, as Pipeline::get), tested against the world's depth
-    p.VS={kReplayVsFan,sizeof kReplayVsFan}; p.PS={kReplayPsFan,sizeof kReplayPsFan};
+    p.VS=shader_program(r_,"distort_replay","vs_fan","vs_5_0",kReplayVsFan); p.PS=shader_program(r_,"distort_replay","ps_fan","ps_5_0",kReplayPsFan);
     p.RTVFormats[0]=f[0]; p.DSVFormat=f[1];
     bt.BlendEnable=TRUE; bt.SrcBlend=bt.SrcBlendAlpha=D3D12_BLEND_SRC_ALPHA; bt.DestBlend=bt.DestBlendAlpha=D3D12_BLEND_INV_SRC_ALPHA;
     bt.BlendOp=bt.BlendOpAlpha=D3D12_BLEND_OP_ADD;
     p.DepthStencilState.DepthEnable=TRUE; p.DepthStencilState.DepthWriteMask=D3D12_DEPTH_WRITE_MASK_ZERO;
     p.DepthStencilState.DepthFunc=D3D12_COMPARISON_FUNC_LESS_EQUAL;
     r_.release_later(replay_fan_pso_.Detach()); r_.release_later(replay_copy_pso_.Detach());   // (the last frame may still be drawing with them)
-    if (FAILED(r_.dev->CreateGraphicsPipelineState(&p,IID_PPV_ARGS(&replay_fan_pso_)))) return false;
+    if (FAILED(r_.dev->CreateGraphicsPipelineState(&p,IID_PPV_ARGS(&replay_fan_pso_)))) return shader_refused(r_,"distort_replay") && replay_prepare(picture);
     // the copy into the picture: straight
     bt.BlendEnable=FALSE; p.DepthStencilState=D3D12_DEPTH_STENCIL_DESC{}; p.DSVFormat=DXGI_FORMAT_UNKNOWN;
-    p.VS={kReplayVsCopy,sizeof kReplayVsCopy}; p.PS={kReplayPsCopy,sizeof kReplayPsCopy}; p.RTVFormats[0]=f[2];
-    if (FAILED(r_.dev->CreateGraphicsPipelineState(&p,IID_PPV_ARGS(&replay_copy_pso_)))) { replay_fan_pso_.Reset(); return false; }
+    p.VS=shader_program(r_,"distort_replay","vs_copy","vs_5_0",kReplayVsCopy); p.PS=shader_program(r_,"distort_replay","ps_copy","ps_5_0",kReplayPsCopy); p.RTVFormats[0]=f[2];
+    if (FAILED(r_.dev->CreateGraphicsPipelineState(&p,IID_PPV_ARGS(&replay_copy_pso_)))) { replay_fan_pso_.Reset(); return shader_refused(r_,"distort_replay") && replay_prepare(picture); }
     memcpy(replay_made_,f,sizeof f);
     log("native: spell distortion: passes made (world %u, depth %u, picture %u)",unsigned(f[0]),unsigned(f[1]),unsigned(f[2]));
     return true;

@@ -561,6 +561,12 @@ void cs_fill(uint3 id : SV_DispatchThreadID) {
 }
 
 bool LookPasses::init(Renderer &r) {
+    bool ok;
+    do ok = build(r);
+    while (!whole() && shader_refused(r, "look_passes"));   // (a developer's file that makes no pipeline: again with its text before)
+    return ok;
+}
+bool LookPasses::build(Renderer &r) {
     r_ = &r;
     D3D12_DESCRIPTOR_RANGE range{D3D12_DESCRIPTOR_RANGE_TYPE_SRV, 13, 0, 0, 0};
     D3D12_DESCRIPTOR_RANGE sampler{D3D12_DESCRIPTOR_RANGE_TYPE_SAMPLER, 1, 0, 0, 0};
@@ -586,7 +592,7 @@ bool LookPasses::init(Renderer &r) {
         return false;
     }
     auto compile = [&](const char *entry, const char *target, ComPtr<ID3DBlob> &out) {   // through the shader cache
-        if ((out = r.shaders->compile(std::string(shader, sizeof shader - 1), entry, target, nullptr, D3DCOMPILE_OPTIMIZATION_LEVEL3))) return true;
+        if ((out = r.shaders->compile(std::string(shader, sizeof shader - 1), entry, target, "look_passes", nullptr, D3DCOMPILE_OPTIMIZATION_LEVEL3))) return true;
         log("native: look passes shader %s failed (the compile line before)", entry);
         return false;
     };

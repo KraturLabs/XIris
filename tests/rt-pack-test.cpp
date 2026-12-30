@@ -50,7 +50,7 @@ bool close_to(float a, float b) { return std::fabs(a - b) <= 1e-4f * (std::max)(
 int main() {
     const int image_a = 0, image_b = 0;   // two game images: their addresses are their identities
     RtShape shape;
-    // An opaque model: blended and empty parts left out; vertices then indices, packed in order; no records, no textures.
+    // An opaque model: blended and empty parts left out; vertices then indices, packed in order; a record a part first, no textures.
     {
         std::vector<ScenerySurface> s{square(1), square(1), ScenerySurface{}, square(2)};
         s[0].two_sided = true;
@@ -59,16 +59,16 @@ int main() {
         std::vector<RtTexture> t(s.size());
         CHECK(!pack_rt_shape(s, t.data(), 0, 1, false, shape));
         CHECK(shape.geometry.size() == 2 && shape.texture_surface.empty());
-        const size_t part = 4 * 48 + 6 * 4;
-        CHECK(shape.bytes.size() == 2 * part);
+        const size_t part = 4 * 52 + 6 * 4, records = 2 * sizeof(rt::Record);
+        CHECK(shape.bytes.size() == records + 2 * part);
         const auto &g = shape.geometry;
-        CHECK(g[0].vertex_offset == 0 && g[0].vertex_count == 4 && g[0].vertex_stride == 48 && g[0].index_offset == 192 &&
+        CHECK(g[0].vertex_offset == records && g[0].vertex_count == 4 && g[0].vertex_stride == 52 && g[0].index_offset == records + 208 &&
               g[0].index_count == 6 && g[0].flags == 1 && g[0].pose_offset == 0 && g[0].texture == rt::no_texture &&
               g[0].texture_format == 0);
-        CHECK(g[1].vertex_offset == part && g[1].index_offset == part + 192 && g[1].flags == 0 && g[1].pose_offset == 0);
-        CHECK(same(shape, 0, s[0].vertices.data(), 192) && same(shape, 192, s[0].indices.data(), 24));
-        CHECK(same(shape, part, s[3].vertices.data(), 192) && same(shape, part + 192, s[3].indices.data(), 24));
-        CHECK(at<uint32_t>(shape, 24) == 0xFFFFFFFF && at<float>(shape, 48 + 28) == 1.f);   // colour at +24, uv at +28
+        CHECK(g[1].vertex_offset == records + part && g[1].index_offset == records + part + 208 && g[1].flags == 0 && g[1].pose_offset == 0);
+        CHECK(same(shape, records, s[0].vertices.data(), 208) && same(shape, records + 208, s[0].indices.data(), 24));
+        CHECK(same(shape, records + part, s[3].vertices.data(), 208) && same(shape, records + part + 208, s[3].indices.data(), 24));
+        CHECK(at<uint32_t>(shape, records + 24) == 0xFFFFFFFF && at<float>(shape, records + 52 + 28) == 1.f);   // colour at +24, uv at +28
         // the bounds: a sphere round both squares (the side-2 one reaches 2, 2)
         CHECK(close_to(shape.bounds[0], 1) && close_to(shape.bounds[1], 1) && close_to(shape.bounds[2], 0) &&
               close_to(shape.bounds[3], std::sqrt(2.f)));
@@ -81,19 +81,19 @@ int main() {
         CHECK(!pack_rt_shape(s, t.data(), 0, 3, false, shape));
         CHECK(shape.geometry.size() == 2);
         const auto &g = shape.geometry;
-        CHECK(g[0].vertex_offset == 0 && g[0].index_offset == 192 && g[0].pose_offset == 216);
+        CHECK(g[0].vertex_offset == 64 && g[0].index_offset == 272 && g[0].pose_offset == 296);
         for (unsigned k = 0; k < 3; ++k)
             CHECK(same(shape, g[0].pose_offset + k * g[0].vertex_count * 12, s[0].poses[k].data(), 48));
-        CHECK(g[1].vertex_offset == 216 + 3 * 48 && g[1].pose_offset == 0);
-        CHECK(shape.bytes.size() == 2 * (192 + 24) + 3 * 48);
-        CHECK(same(shape, 192, s[0].indices.data(), 24));
-        CHECK(same(shape, 0, s[0].vertices.data(), 192));   // the attribute stream keeps the vertices' own positions
+        CHECK(g[1].vertex_offset == 296 + 3 * 48 && g[1].pose_offset == 0);
+        CHECK(shape.bytes.size() == 64 + 2 * (208 + 24) + 3 * 48);
+        CHECK(same(shape, 272, s[0].indices.data(), 24));
+        CHECK(same(shape, 64, s[0].vertices.data(), 208));   // the attribute stream keeps the vertices' own positions
         // the bounds take in every pose sent (pose 2 lifted by 2)
         CHECK(close_to(shape.bounds[0], 0.5f) && close_to(shape.bounds[1], 1.5f) && close_to(shape.bounds[3], std::sqrt(2.5f)));
         // M4: the one pose it wants, as a single block.
         CHECK(!pack_rt_shape(s, t.data(), 2, 1, false, shape));
-        CHECK(shape.geometry[0].pose_offset == 216 && same(shape, 216, s[0].poses[2].data(), 48));
-        CHECK(shape.bytes.size() == 2 * (192 + 24) + 48);
+        CHECK(shape.geometry[0].pose_offset == 296 && same(shape, 296, s[0].poses[2].data(), 48));
+        CHECK(shape.bytes.size() == 64 + 2 * (208 + 24) + 48);
         // Refused: poses outside the part's, a pose of another size, no pose at all.
         CHECK(pack_rt_shape(s, t.data(), 1, 3, false, shape) != nullptr);
         CHECK(pack_rt_shape(s, t.data(), 3, 1, false, shape) != nullptr);
@@ -131,14 +131,14 @@ int main() {
         t[4].colour = 0x808080;
         CHECK(!pack_rt_shape(s, t.data(), 0, 2, true, shape));   // as before, for the checks below
         CHECK(g[0].texture_format == 28 && g[0].texture_mapping == 0x1688 && g[2].texture_format == 0 && g[3].texture_format == 71);
-        const size_t records = 4 * sizeof(rt::Record), part = 192 + 24;
+        const size_t records = 4 * sizeof(rt::Record), part = 208 + 24;
         CHECK(g[0].vertex_offset == records && g[1].vertex_offset == records + part && g[2].vertex_offset == records + 2 * part);
         CHECK(g[3].vertex_offset == records + 3 * part && g[3].pose_offset == g[3].index_offset + 24);
         CHECK(shape.bytes.size() == records + 4 * part + 2 * 48);
-        CHECK(same(shape, g[2].vertex_offset, s[2].vertices.data(), 192) && same(shape, g[3].vertex_offset, s[4].vertices.data(), 192));
+        CHECK(same(shape, g[2].vertex_offset, s[2].vertices.data(), 208) && same(shape, g[3].vertex_offset, s[4].vertices.data(), 208));
         for (size_t n = 0; n < g.size(); ++n) {
             const auto r = at<rt::Record>(shape, n * sizeof(rt::Record));
-            CHECK(r.vertex_offset == g[n].vertex_offset && r.index_offset == g[n].index_offset && r.vertex_stride == 48 &&
+            CHECK(r.vertex_offset == g[n].vertex_offset && r.index_offset == g[n].index_offset && r.vertex_stride == 52 &&
                   r.texture == g[n].texture && !r.reserved[0] && !r.reserved[1] && !r.reserved[2]);
         }
         // Texels per unit of the shape: 64 x 64 over a unit square 64; over a square of side 2, 32; none untextured;
@@ -178,7 +178,7 @@ int main() {
     {
         std::vector<ScenerySurface> s{square(1, 2), square(1)};
         std::vector<RtTexture> t(s.size());
-        const uint64_t size = 32 * 2 + 2 * (192 + 24) + 2 * 48;
+        const uint64_t size = 32 * 2 + 2 * (208 + 24) + 2 * 48;
         CHECK(!pack_rt_shape(s, t.data(), 0, 2, true, shape, size) && shape.bytes.size() == size);
         CHECK(pack_rt_shape(s, t.data(), 0, 2, true, shape, size - 1) != nullptr && shape.bytes.empty());
     }

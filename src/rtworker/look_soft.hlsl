@@ -65,8 +65,8 @@ cbuffer job : register(b0) { Step job; };
 // view's space, w how thick the air is against the start (1); `air_sun` the sun's or moon's colour, w the screen
 // streaks' strength (0: none). `air` (path tracing) reads the result's size from mask.yz.
 // `hdr`: an HDR world's dials (1: as the game draws it): x the sun's or moon's share on a lit surface, y the open sky.
-// `air_lens`: the camera's, for the air's view ray: x, y the frustum's skew (P._34*P._31, P._34*P._32), z P._34.
-cbuffer steps : register(b1) { Step sun_step, lamp_step, ao_step, shaft_step; uint4 mask; float4 air_fog, air_up, air_sun, hdr, air_lens; };
+// `air_lens`: the camera's, for the air's view ray: x, y the frustum's skew (P._34*P._31, P._34*P._32), z P._34, w the previous shafts' weight.
+cbuffer steps : register(b1) { Step sun_step, lamp_step, ao_step, shaft_step; uint4 mask; float4 air_fog, air_up, air_sun, hdr, air_lens; row_major float4x4 previous_clip; };
 #define SEARCH 12   // taps each way in the blocker search
 #define TENT 6      // taps each way in the filter
 float view_w(float d, Step s) { return s.depth_map.x / (d - s.depth_map.y); }
@@ -176,18 +176,56 @@ void occlude_across(uint3 id : SV_DispatchThreadID) {
     crossed_out[id.xy] = here.x < 0 ? here : float2(mean8(shade, int2(id.xy), int2(1, 0), here, job), here.y);
 }
 
-// The air's last step (look_sun.hlsl's `shafts`): `shaft_walks` is the small picture of the walks through the air
-// (x: the lit share times the walk's length over 300 units; y: the walk's length; z: the lit share of the ground mist
-// along it; w: the screen streaks gathered there, laid on last by the tent alone, whatever the pixel's own distance:
-// they lie over the picture). The pixel at `rp` (in the walks' own picture: a pixel's centre is its number and a half) takes a tent
-// over the 4 x 4 low pixels around it, each weighed by how alike its walk's length is to this pixel's own.
-// Ground mist first (air_fog.w, its strength; 0: none; never on the sky): height fog in the game's fog colour, densest
-// from 3 units below the eye and a twentieth thinner each unit up, worked out exactly for this pixel's own distance;
-// brighter toward the sun or moon by the share of the mist their light reaches (the walks'), so it lies dark under
-// trees and roofs. Then light shafts: the light's colour times the lit air's length (a glow that fills up with it), by
-// a forward-leaning haze, strongest looking toward the light. The step's depth_map.zw are 1/P._11 and 1/P._22,
-// soft.xyz the way toward the light in the view's space, soft.w how far the haze leans forward (0 to 0.9), pixel.rgb
-// the light's colour times the shafts' dial.
+// Average the difference between sunlit and shaded air along the projected sunlight. Favour walks of
+// similar length, so a shaft behind a tree stays behind it. The sampling radius follows render height.
+SamplerState along_light : register(s0);
+Texture2D<float4> shaft_beams : register(t14);
+RWTexture2D<float4> beams_out : register(u4);
+[numthreads(8, 8, 1)]
+void beams(uint3 id : SV_DispatchThreadID) {
+    const Step s = shaft_step;
+    const int2 small = (int2(s.size.xy) + 3) / 4;
+    if (any(int2(id.xy) >= small)) return;
+    const float2 rp = id.xy * 4 + 2.5;
+    const float2 ndc = float2(2 * rp.x * s.size.z - 1, 1 - 2 * rp.y * s.size.w);
+    const float3 v = float3((ndc - air_lens.xy) * s.depth_map.zw, air_lens.z);
+    const float walk = shaft_walks[uint3(id.xy, 0)].y;
+    const float2 toward = (s.soft.xy - v.xy * (s.soft.z / v.z)) * float2(1, -1) * s.size.xy / s.depth_map.zw;
+    const float2 axis = toward / (length(toward) + 0.1 * s.size.y);
+    float2 sum = 0;
+    float weight = 0;
+    for (int i = -7; i <= 7; ++i) {
+        // Cover all phases of the 4 x 4 sampling pattern. The three bilinear taps on each axis
+        // weight six positions 1,1,2,2,1,1 so each phase gets equal weight on open ground.
+        const float2 p = floor(axis * (i * 3.2 * s.size.y / 1080) + 1) + id.xy;
+        for (int y = -1; y <= 1; ++y)
+            for (int x = -1; x <= 1; ++x) {
+                const float2 uv = (p + float2(x, y) * 2) / small;
+                const float4 tap = shaft_walks.SampleLevel(along_light, float3(uv, 0), 0);
+                const float dz = (tap.y - walk) / (0.18 * walk + 3);
+                const float w = (8 - abs(i)) * (2 - abs(x)) * (2 - abs(y)) / (1 + dz * dz);
+                sum += tap.xz * w;
+                weight += w;
+            }
+    }
+    float2 light = sum / weight;
+    // Follow the same patch of air through a turn. Reject new edges, large lighting changes
+    // and walks that used to stop at a different surface.
+    if (air_lens.w > 0) {
+        const float4 old = mul(float4(normalize(v) * min(65, walk * 0.6), 1), previous_clip);
+        if (old.w > 0 && all(abs(old.xy) < old.w)) {
+            const float2 uv = ((old.xy / old.w * float2(0.5, -0.5) + 0.5) * s.size.xy - 0.5) / (4 * small);
+            const float3 last = shaft_walks.SampleLevel(along_light, float3(uv, 2), 0).xyz;
+            const float depth_change = abs(walk - last.z) / (2 + 0.12 * walk);
+            const float light_change = length(light - last.xy);
+            const float keep = (1 - smoothstep(0.1, 1, depth_change)) * (1 - smoothstep(3, 12, light_change));
+            light = lerp(light, last.xy, air_lens.w * keep);
+        }
+    }
+    beams_out[id.xy] = float4(light, walk, 0);
+}
+// The air's last step. A depth-weighted tent over the nearest walks for the glow, mist and lamp halos.
+// Screen streaks lie over the picture and use just the tent. soft.xyz points to the light in view space.
 float3 air_light(float2 rp, float3 c, Step s) {
     const float d = depth[uint2(rp)];
     const float2 ndc = float2(2 * rp.x * s.size.z - 1, 1 - 2 * rp.y * s.size.w);
@@ -196,7 +234,8 @@ float3 air_light(float2 rp, float3 c, Step s) {
     const int2 small_last = (int2(s.size.xy) + 3) / 4 - 1;
     const float2 at = (rp - 2.5) / 4;   // this pixel among the low pixels' centres
     const int2 first = int2(floor(at)) - 1;
-    float sum = 0, weight = 0, mist_lit = 0, streak = 0, tent = 0;
+    float weight = 0, mist_lit = 0, streak = 0, tent = 0;
+    float2 shafts = 0;
     float3 halo = 0;
     for (int y = 0; y < 4; ++y)
         for (int x = 0; x < 4; ++x) {
@@ -204,15 +243,19 @@ float3 air_light(float2 rp, float3 c, Step s) {
             const float4 t = shaft_walks[uint3(clamp(tap, int2(0, 0), small_last), 0)];
             const float2 away = abs(float2(tap) - at);
             const float w = max(2 - away.x, 0) * max(2 - away.y, 0) / (1 + abs(t.y - walk) / (0.1 * walk + 1));
-            sum += w * t.x;
-            mist_lit += w * t.z;
+            if (s.pixel.w > 0) shafts += w * shaft_beams[clamp(tap, int2(0, 0), small_last)].xy;
+            else shafts.x += w * t.x;
+            if ((mask.w & 1) || air_fog.w > 0) {
+                const float4 extra = shaft_walks[uint3(clamp(tap, int2(0, 0), small_last), 1)];
+                halo += w * extra.rgb;
+                mist_lit += w * extra.w;
+            }
             weight += w;
-            if (mask.w & 1) halo += w * shaft_walks[uint3(clamp(tap, int2(0, 0), small_last), 1)].rgb;
             streak += max(2 - away.x, 0) * max(2 - away.y, 0) * t.w;
             tent += max(2 - away.x, 0) * max(2 - away.y, 0);
         }
     if (weight <= 0) return c;
-    const float g = s.soft.w, cosine = dot(normalize(v), s.soft.xyz);
+    const float cosine = dot(normalize(v), s.soft.xyz);
     if (air_fog.w > 0 && d < 1) {
         const float far = view_w(d, s) * length(v);
         const float k = 0.05, h0 = 3, dh = dot(normalize(v), air_up.xyz) * far, h1 = h0 + dh;
@@ -221,15 +264,35 @@ float3 air_light(float2 rp, float3 c, Step s) {
         const float toward = 0.25 * (1 - 0.36) / pow(max(1.36 - 1.2 * cosine, 1e-4), 1.5);   // (Henyey-Greenstein, g 0.6)
         c = lerp(c, top(air_fog.rgb + air_sun.rgb * (toward * mist_lit / weight)), saturate(amount * air_fog.w));
     }
-    // (1 toward the light, a fifth of that across it and behind.)
-    const float lean = 0.2 + 0.8 * (1 - g) * (1 - g) * (1 - g) / pow(max(1 + g * g - 2 * g * cosine, 1e-4), 1.5);
-    // The lit air's glow by its length: half of it within about 55 units, all of it by 300 (at the start's thickness).
-    const float air = 1 - exp(-(sum / weight) * (300.0 / 80) * air_up.w);
-    c = top(c + s.pixel.rgb * (air * lean));
-    // The lamps' halos (the walk's second picture; mask.w's bit 0: there are some), more in thick air and in ground mist.
-    c = top(c + halo / weight * (air_up.w * (1 + 2 * air_fog.w)));
-    if (air_sun.w > 0 && tent > 0) c = top(c + air_sun.rgb * (air_sun.w * streak / tent));
-    return c;
+    const float3 halos = halo / weight * (air_up.w * (1 + 2 * air_fog.w));
+    if (!s.soft.w) {
+        const float g = 0.6;
+        const float lean = 0.2 + 0.8 * (1 - g) * (1 - g) * (1 - g) / pow(max(1 + g * g - 2 * g * cosine, 1e-4), 1.5);
+        const float air = 1 - exp(-(shafts.x / weight) * (300.0 / 80) * air_up.w);
+        c = top(c + s.pixel.rgb * (air * lean));
+        c = top(c + halos);
+        if (air_sun.w > 0 && tent > 0) c = top(c + air_sun.rgb * (air_sun.w * streak / tent));
+        return c;
+    }
+    float3 extra = 0;
+    if (s.pixel.w > 0 && walk > 10) {
+        const float lit_length = shafts.x / weight;
+        const float glow = (1 - exp(-lit_length * air_up.w / 54)) * (0.09 + 0.09 * smoothstep(0.45, 0.94, cosine));
+        const float shade = 0.16 * (1 - saturate(lit_length / max(1, min(74, walk - 20)))) * smoothstep(20, 75, walk);
+        const float forward = (0.4 + 0.6 * smoothstep(0.28, 0.98, cosine)) * (1 - 0.65 * smoothstep(0.93, 1, cosine));
+        const float beam = forward * tanh(shafts.y / weight * 0.11 * air_up.w);
+        const float luma = dot(c, float3(0.299, 0.587, 0.114));
+        const float change = glow * (1 - smoothstep(0.59, 0.98, luma)) + max(beam, 0);
+        const float shadow = (shade - 0.42 * min(beam, 0)) * (1 - smoothstep(0.56, 0.93, luma));
+        // Keep shaded air neutral. Subtract only a share of the scene's own light so dark foliage stays readable.
+        const float dim = shadow * dot(s.pixel.rgb, float3(0.6, 1.2, 0.2));
+        extra = smoothstep(10, 37, walk) * (s.pixel.rgb * change - c * dim);
+    }
+    if (air_sun.w > 0 && tent > 0) extra += air_sun.rgb * (0.18 * air_sun.w * streak / tent);
+    // Both effects share the remaining headroom. Preserve existing HDR highlights and the colour of the sky.
+    const float3 room = max(1 - c, 0);
+    c = top(c + min(extra, 0) + room * (1 - exp(-max(extra, 0) / max(room, 0.01))));
+    return top(c + halos);
 }
 
 // The picture's last steps in one pass (see the top): the sun's shadow down the columns, the lamps' light, contact

@@ -1204,8 +1204,8 @@ void SceneRegistry::full_pass(const ZoneLight &light) {
 // Every active piece is dynamic: never in the still grid; views take each piece at its current place.
 void SceneRegistry::moving_pass() {
     if (!pool_moving[0] && !pool_moving[1]) return;
-    LARGE_INTEGER start, end;
-    QueryPerformanceCounter(&start);
+    LARGE_INTEGER start{}, end;
+    if (log_moving) QueryPerformanceCounter(&start);
     unsigned pieces = 0, reread = 0;
     for (unsigned n = 0, base = 0; n < pools.size(); base += pools[n].count, ++n) {
         if (!pool_moving[n]) continue;
@@ -1221,6 +1221,7 @@ void SceneRegistry::moving_pass() {
             if (slot->listed != snapshot) { slot->listed = snapshot; dynamic.push_back(slot); }
         }
     }
+    if (!log_moving) return;
     QueryPerformanceCounter(&end);
     moving_ticks += end.QuadPart - start.QuadPart; moving_ticks_max = (std::max)(moving_ticks_max, end.QuadPart - start.QuadPart);
     moving_reread += reread;

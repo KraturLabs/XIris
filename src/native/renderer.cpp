@@ -136,8 +136,9 @@ namespace xi12::native
 		width = wd;
 		height = ht;
 		sync_interval = vsync ? 1 : 0;
-		g_hitch.on = true;   // the long-frame line, always (native.hpp)
+		g_hitch = {};   // Detailed Logging or the explicit frame recorder enables the long-frame breakdown
 		if (cfg_int("native.frame_times", 0)) {
+			g_hitch.on = true;
 			frame_times = std::make_unique<FrameTimes>(dll_dir());
 			look_link.times(true);   // the helper's per-pass timestamps too (look-times.csv)
 		}

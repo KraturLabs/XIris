@@ -478,6 +478,13 @@ const D3D12_CPU_DESCRIPTOR_HANDLE *body_layer_view(D3D12_CPU_DESCRIPTOR_HANDLE &
 // ---- once per frame, at Present ---------------------------------------------------------------------------------
 void look_frame_end() {
     if (const LookOptions before=look_; look_settings_poll(look_)) {
+        if (look_.detailed_logging!=before.detailed_logging) {
+            log("native: detailed logging %s",look_.detailed_logging ? "on" : "off");
+            lamp_kind_.clear(); lamp_last_.clear();
+            sun_missing_frame_=0;
+            lamp_list_due_=false;
+            if (look_.detailed_logging) reset_sun_stats();
+        }
         if (!look_same_picture(look_,before)) {
             if (look_fallback_) log("native: look: the choices changed; the earlier fallback (%s) is lifted",look_fallback_);
             look_fallback_=nullptr;
