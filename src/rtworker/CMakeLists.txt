@@ -111,7 +111,7 @@ if(XI12_DXC)
   endforeach()
   # Path tracing's own grain remover (look_clean.hlsl), the same way.
   set(XI12_CLEAN_HEADERS)
-  foreach(entry gather spread smooth finish prepare add)
+  foreach(entry gather spread smooth finish prepare add smooth_near)
     set(header "${CMAKE_CURRENT_BINARY_DIR}/look_clean_${entry}_cs.h")
     add_custom_command(OUTPUT "${header}"
       COMMAND "${XI12_DXC}" -T cs_6_5 -E ${entry} -HV 2021 -O3 -Fh "${header}" -Vn kLookClean_${entry} "${CMAKE_CURRENT_SOURCE_DIR}/look_clean.hlsl"

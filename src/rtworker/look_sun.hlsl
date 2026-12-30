@@ -94,6 +94,7 @@ cbuffer job : register(b0) {
     uint4 casters;           // the scenery's structure is at t0 (x; from its bit 8 rounded rock's dial, 0 to 255), the bodies' at t5 (y); a slot without its own holds the other's;
                              // z: the view, 0 the picture, 1 the sun check view, and with our own light 2 sun only, 3 no sun;
                              // w: our own sun and moon light
+    // In the sun program gate.z enables the log's ray counters.
     // (gate.z, gate.w: contact shading's reach in units, and the view distance it stops at; gate.x there: 1 where the
     // characters wrote their lamp surface, with its normal, this frame. Its `occlusion` program only.)
     float4 gate;             // x: the turned faces' rule, its gate in units (0 off; 0.25 to 20); y: soft edges (with our
@@ -728,26 +729,28 @@ float2 sun_pixel(uint2 xy) {
             view_class = t < 0 ? 7 : t < 2 ? 8 : t < 20 ? 9 : 10;
         }
     }
-    // The pass's counts, summed over the wave: one atomic each (the candidates' carry by hand, for 64 bits).
-    const uint wave_rays = WaveActiveSum(rays), wave_candidates = WaveActiveSum(candidates), wave_body_rays = WaveActiveSum(body_rays);
-    if (wave_rays && WaveIsFirstLane()) {
-        counts.InterlockedAdd(0, wave_rays);
-        uint before;
-        counts.InterlockedAdd(4, wave_candidates, before);
-        if (before + wave_candidates < before)
-            counts.InterlockedAdd(8, 1);
-        if (wave_body_rays)
-            counts.InterlockedAdd(12, wave_body_rays);
-    }
-    if (gate.x > 0) {   // what the rule changed (the faces it shadowed), and the band facing the light by under 0.1
-        const uint wave_turned = WaveActiveCountBits(turned && hit), wave_partial = WaveActiveCountBits(partial),
-                   wave_partial_hit = WaveActiveCountBits(partial && hit);
-        if (wave_partial && WaveIsFirstLane()) {
-            counts.InterlockedAdd(20, wave_partial);
-            counts.InterlockedAdd(24, wave_partial_hit);
+    [branch] if (gate.z > 0) {   // sample the ray counts for the log
+        // The pass's counts, summed over the wave: one atomic each (the candidates' carry by hand, for 64 bits).
+        const uint wave_rays = WaveActiveSum(rays), wave_candidates = WaveActiveSum(candidates), wave_body_rays = WaveActiveSum(body_rays);
+        if (wave_rays && WaveIsFirstLane()) {
+            counts.InterlockedAdd(0, wave_rays);
+            uint before;
+            counts.InterlockedAdd(4, wave_candidates, before);
+            if (before + wave_candidates < before)
+                counts.InterlockedAdd(8, 1);
+            if (wave_body_rays)
+                counts.InterlockedAdd(12, wave_body_rays);
         }
-        if (wave_turned && WaveIsFirstLane())
-            counts.InterlockedAdd(16, wave_turned);
+        if (gate.x > 0) {   // what the rule changed (the faces it shadowed), and the band facing the light by under 0.1
+            const uint wave_turned = WaveActiveCountBits(turned && hit), wave_partial = WaveActiveCountBits(partial),
+                       wave_partial_hit = WaveActiveCountBits(partial && hit);
+            if (wave_partial && WaveIsFirstLane()) {
+                counts.InterlockedAdd(20, wave_partial);
+                counts.InterlockedAdd(24, wave_partial_hit);
+            }
+            if (wave_turned && WaveIsFirstLane())
+                counts.InterlockedAdd(16, wave_turned);
+        }
     }
     if (casters.z == 1) {   // the check view: the class's colour at the pixel's own brightness (so shapes stay readable), counted
         const float3 own = colour[id.xy].rgb;
@@ -1190,17 +1193,23 @@ void shafts(uint3 id : SV_DispatchThreadID) {
     shaft_out[uint3(id.xy, 0)] = float4(lit, walk, contrast * reach / stops, streak);
     float3 halo = 0;
     if (halos > 0) {
-        for (uint i = 0; i < lamp_set.x; ++i) {
-            if (lamp_kind(i) == 0) continue;   // (one of the game's lights with nothing to see at it: lamp_seen.hpp)
-            const float3 to = lamp_at[i].xyz - eye;
-            const float along = dot(to, way), across = dot(to, to) - along * along;
-            const float reach = min(lamp_at[i].w, kHaloReach), r2 = reach * reach;
-            if (across >= r2) continue;
-            const float chord = sqrt(r2 - across), a = max(along - chord, 0), b = min(along + chord, walk);
-            if (b <= a) continue;
-            const float core = sqrt(across + 0.09);   // (the lamp itself about a third of a unit: no needle through its middle)
-            const float fade = 1 - across / r2;
-            halo += lamp_colour[i].rgb * (fade * fade * fade * (atan((b - along) / core) - atan((a - along) / core)) / core);
+        // The CPU removes only impossible overlaps. Keep the exact distance and depth tests.
+        const uint2 tile = uint2(px) * uint2(32, 16) / uint2(size.xy);
+        for (uint u = 0; u * 32 < lamp_set.x; ++u) {
+            uint bits = halo_strips[tile.x * 4 + (u >> 2)][u & 3] & halo_strips[(32 + tile.y) * 4 + (u >> 2)][u & 3];
+            while (bits) {
+                const uint i = u * 32 + firstbitlow(bits);
+                bits &= bits - 1;
+                const float3 to = lamp_at[i].xyz - eye;
+                const float along = dot(to, way), across = dot(to, to) - along * along;
+                const float reach = min(lamp_at[i].w, kHaloReach), r2 = reach * reach;
+                if (across >= r2) continue;
+                const float chord = sqrt(r2 - across), a = max(along - chord, 0), b = min(along + chord, walk);
+                if (b <= a) continue;
+                const float core = sqrt(across + 0.09);   // (the lamp itself about a third of a unit: no needle through its middle)
+                const float fade = 1 - across / r2;
+                halo += lamp_colour[i].rgb * (fade * fade * fade * (atan((b - along) / core) - atan((a - along) / core)) / core);
+            }
         }
         halo *= 0.012 * halos;   // (by eye in Lower Jeuno: a glow round each lamp, the street between them clear)
     }

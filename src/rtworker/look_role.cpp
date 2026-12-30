@@ -43,9 +43,10 @@
 #include "look_sun_shafts_cs.h"      // ... and its `shafts` program (light shafts' walk through the air)
 #include "look_soft_spread_cs.h"
 #include "look_soft_tidy_cs.h"
-#include "look_clean_gather_cs.h"   // look_clean.hlsl's four programs (path tracing's own grain remover)
+#include "look_clean_gather_cs.h"   // look_clean.hlsl's programs (path tracing's own grain remover)
 #include "look_clean_spread_cs.h"
 #include "look_clean_smooth_cs.h"
+#include "look_clean_smooth_near_cs.h"
 #include "look_clean_finish_cs.h"
 #include "look_clean_prepare_cs.h"   // ... and AMD's Ray Regeneration's pictures from ours
 #include "look_clean_add_cs.h"       // ... and ray tracing's reflections laid back on (mirror_clean)
@@ -287,10 +288,46 @@ struct LampBlock {
     uint32_t cells[kLampCells];         // each column: its first entry (bits 10 to 31) and how many (bits 0 to 9)
     uint16_t index[kLampIndex];         // the columns' lamp numbers
 };
-constexpr UINT64 kLampBlock = 50688;
+// Each screen strip names the lights whose halos might touch it. Separate the two axes so that
+// a bit per lamp covers every possible overlap, in the order the shader added them before.
+struct HaloStrips { uint32_t bits[32 + 16][max_lamps / 32]; };
+constexpr UINT64 kLampBlock = 50688 + sizeof(HaloStrips);
+void upload_lamps(uint8_t *dest, const LampBlock &lamps, const Slot &slot, const SunJob &job) {
+    std::memcpy(dest, &lamps, sizeof lamps);
+    if (!(job.halos > 0.f)) return;
+    const float *v = slot.view, *p = slot.projection;
+    HaloStrips strips{};
+    for (unsigned i = 0; i < lamps.set[0]; ++i) {
+        if (!((lamps.kinds[i / 16] >> (2 * (i % 16))) & 3)) continue;
+        // Bound the sphere by its box in view space. Leave a small margin for the shader's
+        // roundoff, especially when it subtracts two squared distances far from the eye.
+        const float *a = lamps.at[i];
+        const float radius = (std::min)(a[3], 3.f) + 0.1f;   // kHaloReach in look_sun.hlsl
+        const auto at = [&](unsigned k) { return a[0] * v[k] + a[1] * v[k + 4] + a[2] * v[k + 8] + v[k + 12]; };
+        const float w = at(2) * p[11];
+        if (w + radius < 0) continue;
+        for (unsigned k = 0; k < 2; ++k) {
+            const int cells = k ? 16 : 32, base = k ? 32 : 0;
+            int lo = 0, hi = cells - 1;
+            if (w > radius) {
+                const float m = k ? -0.5f : 0.5f;
+                const float centre = 0.5f + m * p[8 + k] * p[11] + job.jitter[k] / job.size[k];
+                const float x = m * p[5 * k] * at(k), r = std::fabs(m * p[5 * k]) * radius;
+                const float left = centre + (x - r) / (x < r ? w - radius : w + radius);
+                const float right = centre + (x + r) / (x > -r ? w - radius : w + radius);
+                if (left > 1 || right < 0) continue;
+                lo = int((std::max)(left, 0.f) * cells);
+                hi = (std::min)(int((std::min)(right, 1.f) * cells), cells - 1);
+            }
+            for (int c = lo; c <= hi; ++c)
+                strips.bits[base + c][i / 32] |= 1u << (i % 32);
+        }
+    }
+    std::memcpy(dest + sizeof lamps, &strips, sizeof strips);
+}
 static_assert(sizeof(LampBlock) == 50496 && offsetof(LampBlock, at) == 64 && offsetof(LampBlock, kinds) == 16448 &&
               offsetof(LampBlock, own) == 16576 && offsetof(LampBlock, peak) == 17088 && offsetof(LampBlock, cells) == 17728 && offsetof(LampBlock, index) == 34112 &&
-              sizeof(LampBlock) <= kLampBlock &&
+              sizeof(LampBlock) + sizeof(HaloStrips) <= kLampBlock &&
               kLampBlock % 256 == 0 && kLampBlock <= 65536 && max_lamps <= 65536 && kLampColumnsMost * kLampColumnsMost <= kLampCells,
               "look_lamps.hlsli's lamp_job");
 // A ring slot's block; where its second and third jobs start (VR: the check views' and path tracing's right eye).
@@ -402,7 +439,6 @@ void air_steps(const Slot &slot, const SunJob &j, const SoftJob &sj, ComposeStep
 // kBounceSettle jobs in all.
 constexpr uint32_t kBounceTurns = 8, kBounceSettle = 32;
 constexpr uint32_t kBounceMeters = bounce_meters;
-constexpr uint32_t kBounceLayers = bounce_count[0][2];   // the finest grid's z layers: a job's dispatch is that grid's size
 static_assert(bounce_count[0][2] % bounce_arrivals == 0 && bounce_count[1][2] % bounce_arrivals == 0 && bounce_count[2][2] % bounce_arrivals == 0 &&
               bounce_count[3][2] % bounce_arrivals == 0 && bounce_count[4][2] % bounce_arrivals == 0 &&
               bounce_arrivals % kBounceTurns == 0 && kBounceSettle == kBounceTurns * 4 && kBounceRays % 64 == 0,
@@ -664,7 +700,7 @@ class Helper {
     bool read_slot(uint64_t n, Slot &out);
     void serve(uint64_t n);
     void serve_written();
-    bool record(Opened &g, const Slot *slot, uint32_t width, uint32_t height, bool timed);
+    bool record(Opened &g, const Slot *slot, uint32_t width, uint32_t height);
     // One view's picture work inside a job (record): the sun pass, a bounce check view, DLSS and the final copy into
     // `g`'s result. `bounce_done`: the meters were re-lit in this job. Sets `sr_done` for record's retry.
     void view_job(ID3D12GraphicsCommandList2 *list, Opened &g, const Slot *slot, uint32_t width, uint32_t height, unsigned r,
@@ -776,7 +812,7 @@ class Helper {
     // for collect().
     ComPtr<ID3D12Resource> sun_counts_, sun_counts_back_;
     const uint32_t *sun_counted_ = nullptr;   // sun_counts_back_, mapped
-    uint8_t sun_traced_[kRing]{};             // the eyes whose sun pass the ring slot's job ran (bit 0 left or flat, 1 right)
+    uint8_t sun_traced_[kRing]{};             // the eyes whose sun counts this job copied (bit 0 left or flat, 1 right)
     bool sun_viewed_[kRing]{};                // ... in the check view (its classes counted too)
     bool sun_ruled_[kRing]{};                 // ... with the turned faces' rule on (its counts too)
     uint64_t sun_view_seen_[1 + sun_classes]{};   // the check view's passes and classes at the last log line
@@ -832,7 +868,7 @@ class Helper {
     // Path tracing's own grain remover (look_clean.hlsl), for pictures whose upscaler is FSR (Ray Reconstruction is
     // NVIDIA's): its table's root and four programs (none where the card cannot read its pictures back as it writes them).
     ComPtr<ID3D12RootSignature> clean_root_;
-    ComPtr<ID3D12PipelineState> clean_pso_[6];   // gather, spread, smooth, finish; prepare (AMD's Ray Regeneration); add (mirror_clean)
+    ComPtr<ID3D12PipelineState> clean_pso_[7];   // gather, spread, smooth, finish; prepare (AMD's Ray Regeneration); add, smooth_near (mirror_clean)
     ComPtr<ID3D12RootSignature> pq_root_;   // look_pq.hlsl's (null: no NVIDIA frame generation with an HDR world)
     ComPtr<ID3D12PipelineState> pq_pso_;
     bool clean_missed_[2]{true, true};   // the last job did not run it on this view: its history starts afresh
@@ -1469,9 +1505,11 @@ void Helper::between_job() {
         list->EndQuery(queries_.Get(), D3D12_QUERY_TYPE_TIMESTAMP, r * time_stride_ + TimeBetween);
         time_order_[r][time_marked_[r]++] = uint8_t(TimeBetween);
     }
-    list->EndQuery(queries_.Get(), D3D12_QUERY_TYPE_TIMESTAMP, r * time_stride_ + TimeJobEnd);
-    list->ResolveQueryData(queries_.Get(), D3D12_QUERY_TYPE_TIMESTAMP, r * time_stride_, passes_ ? kTimePoints : 2, readback_.Get(),
-                           r * time_stride_ * sizeof(uint64_t));
+    if (timed_[r]) {
+        list->EndQuery(queries_.Get(), D3D12_QUERY_TYPE_TIMESTAMP, r * time_stride_ + TimeJobEnd);
+        list->ResolveQueryData(queries_.Get(), D3D12_QUERY_TYPE_TIMESTAMP, r * time_stride_, passes_ ? kTimePoints : 2, readback_.Get(),
+                               r * time_stride_ * sizeof(uint64_t));
+    }
     bool closed = SUCCEEDED(list->Close());
     if (!closed && skip) {   // NVIDIA's evaluate left the list unusable: nothing of it runs but "do not show the made frames"
         done = false;
@@ -1853,7 +1891,7 @@ void Helper::open_sun() {
         if (SUCCEEDED(lamps))
             lamps = make_pipeline(dev_.Get(), sun_root_.Get(), {kLookSunLampsCs, sizeof kLookSunLampsCs}, lamp_pso_);
         if (SUCCEEDED(lamps))
-            lamps = make_buffer(dev_.Get(), kRing * kLampBlock, D3D12_HEAP_TYPE_UPLOAD, D3D12_RESOURCE_STATE_GENERIC_READ, lamp_constants_);
+            lamps = make_buffer(dev_.Get(), 2 * kRing * kLampBlock, D3D12_HEAP_TYPE_UPLOAD, D3D12_RESOURCE_STATE_GENERIC_READ, lamp_constants_);
         if (SUCCEEDED(lamps))
             lamps = lamp_constants_->Map(0, nullptr, reinterpret_cast<void **>(&lamp_constant_values_));
         InterlockedExchange(&c_->lamp_state, SUCCEEDED(lamps) ? PartReady : PartOff);
@@ -2091,9 +2129,9 @@ bool Helper::sun_pass(ID3D12GraphicsCommandList2 *list, Opened &g, const Slot &s
         lamp_half = lamp_soft && !lamp_block_.more[0] && g.desc.views != 2 && !(j.edge > 0.f);
         lamp_block_.set[2] = (slot.lamp_marked != 0 ? 1u : 0u) | (g.paint ? 2u : 0u) | (lamp_half ? 4u : 0u);   // (bit 1: the layered own colour, t9)
         lamp_block_.set[3] = lamp_soft;
-        std::memcpy(lamp_constant_values_ + r * kLampBlock, &lamp_block_, sizeof lamp_block_);
-    } else if (j.halos > 0.f)   // (the walk reads the lamps' places and colours)
-        std::memcpy(lamp_constant_values_ + r * kLampBlock, &lamp_block_, sizeof lamp_block_);
+    }
+    if (lamps || j.halos > 0.f)   // (the walk reads the lamps' places and colours)
+        upload_lamps(lamp_constant_values_ + (2 * r + (g.view & 1)) * kLampBlock, lamp_block_, slot, j);
     // The filters' constants and `compose`'s steps: the sun's; the lamps' (the penumbra's width comes as the distance,
     // the whole shadow); contact shading's; light shafts'.
     SoftJob lsj = sj, aj = sj;
@@ -2110,27 +2148,30 @@ bool Helper::sun_pass(ID3D12GraphicsCommandList2 *list, Opened &g, const Slot &s
     // every ray pass runs back to back, each into its own pictures (they read the same depth and surfaces, and fill the
     // card's idle time), and the filters after them.
     const bool split = lamps && (!lamp_soft || lamp_block_.more[0]);
+    // The log needs representative ray counts. Always count the check views, and sample both eyes together.
+    const bool count = slot.sun_view || (slot.log_stats() && (!(slot.traced_flags & TracedSampleSun) || maps || slot.n % 16 == 1));
     D3D12_RESOURCE_BARRIER b[6]{};
-    ID3D12Resource *res[6] = {g.sun_term.Get(), g.sun_depth.Get(), g.sun_lit.Get(), sun_counts_.Get(), g.sun_surface.Get(), g.sun_lamps.Get()};
-    const unsigned pictures = lamps ? 6 : 5;
-    const D3D12_RESOURCE_STATES before[6] = {D3D12_RESOURCE_STATE_COMMON, D3D12_RESOURCE_STATE_COMMON,
-                                             D3D12_RESOURCE_STATE_NON_PIXEL_SHADER_RESOURCE, D3D12_RESOURCE_STATE_COPY_DEST,
-                                             D3D12_RESOURCE_STATE_COMMON, D3D12_RESOURCE_STATE_COMMON};
-    const D3D12_RESOURCE_STATES during[6] = {D3D12_RESOURCE_STATE_NON_PIXEL_SHADER_RESOURCE, D3D12_RESOURCE_STATE_NON_PIXEL_SHADER_RESOURCE,
-                                             D3D12_RESOURCE_STATE_UNORDERED_ACCESS, D3D12_RESOURCE_STATE_UNORDERED_ACCESS,
-                                             D3D12_RESOURCE_STATE_NON_PIXEL_SHADER_RESOURCE, D3D12_RESOURCE_STATE_NON_PIXEL_SHADER_RESOURCE};
-    for (unsigned i = 0; i < 6; ++i)
-        b[i] = transition(res[i], before[i], during[i]);
-    D3D12_RESOURCE_BARRIER counts = transition(res[3], D3D12_RESOURCE_STATE_COMMON, D3D12_RESOURCE_STATE_COPY_DEST);
-    list->ResourceBarrier(1, &counts);
+    unsigned pictures = 0;
+    b[pictures++] = transition(g.sun_term.Get(), D3D12_RESOURCE_STATE_COMMON, kRead);
+    b[pictures++] = transition(g.sun_depth.Get(), D3D12_RESOURCE_STATE_COMMON, kRead);
+    b[pictures++] = transition(g.sun_lit.Get(), kRead, kWrite);
+    b[pictures++] = transition(g.sun_surface.Get(), D3D12_RESOURCE_STATE_COMMON, kRead);
+    if (lamps)
+        b[pictures++] = transition(g.sun_lamps.Get(), D3D12_RESOURCE_STATE_COMMON, kRead);
+    if (count) {
+        turn(list, sun_counts_.Get(), D3D12_RESOURCE_STATE_COMMON, D3D12_RESOURCE_STATE_COPY_DEST);
+        b[pictures++] = transition(sun_counts_.Get(), D3D12_RESOURCE_STATE_COPY_DEST, kWrite);
+    }
     // The sun's span from here (VR's right eye: the left eye's final stamped first): with the tiles' clears and every
     // ray pass but split lamps'.
     mark(list, r, eye + EyeSunBegin);
     const D3D12_GPU_VIRTUAL_ADDRESS at = sun_counts_->GetGPUVirtualAddress() + counts_at;
-    D3D12_WRITEBUFFERIMMEDIATE_PARAMETER zero[kSunCounts / 4];
-    for (UINT i = 0; i < kSunCounts / 4; ++i)
-        zero[i] = {at + 4 * i, 0};
-    list->WriteBufferImmediate(UINT(counted / 4), zero, nullptr);
+    if (count) {
+        D3D12_WRITEBUFFERIMMEDIATE_PARAMETER zero[kSunCounts / 4];
+        for (UINT i = 0; i < kSunCounts / 4; ++i)
+            zero[i] = {at + 4 * i, 0};
+        list->WriteBufferImmediate(UINT(counted / 4), zero, nullptr);
+    }
     list->ResourceBarrier(pictures, b);
     ID3D12DescriptorHeap *heaps[] = {scene_.heap()};
     const D3D12_GPU_DESCRIPTOR_HANDLE start = scene_.heap()->GetGPUDescriptorHandleForHeapStart();
@@ -2157,7 +2198,7 @@ bool Helper::sun_pass(ID3D12GraphicsCommandList2 *list, Opened &g, const Slot &s
         list->SetComputeRootUnorderedAccessView(3, at);
         list->SetComputeRootDescriptorTable(4, start);
         list->SetComputeRootDescriptorTable(5, start);
-        list->SetComputeRootConstantBufferView(8, lamp_constants_ ? lamp_constants_->GetGPUVirtualAddress() + r * kLampBlock : 0);
+        list->SetComputeRootConstantBufferView(8, lamp_constants_ ? lamp_constants_->GetGPUVirtualAddress() + (2 * r + (g.view & 1)) * kLampBlock : 0);
     };
     const auto lit_written = [&] {
         D3D12_RESOURCE_BARRIER w{};
@@ -2218,7 +2259,10 @@ bool Helper::sun_pass(ID3D12GraphicsCommandList2 *list, Opened &g, const Slot &s
         turn(list, g.shaft_raw.Get(), kRead, kWrite);
     // The ray passes, back to back: the sun's (into the picture without soft edges), the lamps' (unless they write the
     // picture), contact shading's one short ray a pixel, light shafts' walks through the air.
+    const float ao_range = j.gate[2];
+    j.gate[2] = count ? 1.f : 0.f;   // only the sun program reads this as a switch
     sun_root(kSunTable);
+    j.gate[2] = ao_range;
     list->SetPipelineState(sun_program);
     list->Dispatch(rays_x, rays_y, 1);
     if (lamps && !split)
@@ -2318,16 +2362,17 @@ bool Helper::sun_pass(ID3D12GraphicsCommandList2 *list, Opened &g, const Slot &s
         compose(last);
         ended(eye + EyeCompose);
     }
-    for (unsigned i = 0; i < 6; ++i) {
-        b[i].Transition.StateBefore = during[i];
-        b[i].Transition.StateAfter = i != 3 ? before[i] : D3D12_RESOURCE_STATE_COPY_SOURCE;
-    }
+    for (unsigned i = 0; i < pictures; ++i)
+        std::swap(b[i].Transition.StateBefore, b[i].Transition.StateAfter);
+    if (count)
+        b[pictures - 1].Transition.StateAfter = D3D12_RESOURCE_STATE_COPY_SOURCE;
     list->ResourceBarrier(pictures, b);
     stamp(list, r);
-    list->CopyBufferRegion(sun_counts_back_.Get(), counts_at, sun_counts_.Get(), counts_at, counted);
-    counts.Transition.StateBefore = D3D12_RESOURCE_STATE_COPY_SOURCE;
-    counts.Transition.StateAfter = D3D12_RESOURCE_STATE_COMMON;
-    list->ResourceBarrier(1, &counts);
+    if (count) {
+        list->CopyBufferRegion(sun_counts_back_.Get(), counts_at, sun_counts_.Get(), counts_at, counted);
+        turn(list, sun_counts_.Get(), D3D12_RESOURCE_STATE_COPY_SOURCE, D3D12_RESOURCE_STATE_COMMON);
+        sun_traced_[r] |= uint8_t(1u << (g.view & 1));
+    }
     return true;
 }
 
@@ -2644,10 +2689,11 @@ void Helper::open_clean() {
     clean_rd.pParameters = clean_params;
     if (SUCCEEDED(clean))
         clean = make_root(dev_.Get(), clean_rd, clean_root_);
-    const D3D12_SHADER_BYTECODE clean_code[6] = {{kLookClean_gather, sizeof kLookClean_gather}, {kLookClean_spread, sizeof kLookClean_spread},
+    const D3D12_SHADER_BYTECODE clean_code[7] = {{kLookClean_gather, sizeof kLookClean_gather}, {kLookClean_spread, sizeof kLookClean_spread},
                                                  {kLookClean_smooth, sizeof kLookClean_smooth}, {kLookClean_finish, sizeof kLookClean_finish},
-                                                 {kLookClean_prepare, sizeof kLookClean_prepare}, {kLookClean_add, sizeof kLookClean_add}};
-    for (unsigned i = 0; i < 6 && SUCCEEDED(clean); ++i)
+                                                 {kLookClean_prepare, sizeof kLookClean_prepare}, {kLookClean_add, sizeof kLookClean_add},
+                                                 {kLookClean_smooth_near, sizeof kLookClean_smooth_near}};
+    for (unsigned i = 0; i < 7 && SUCCEEDED(clean); ++i)
         clean = make_pipeline(dev_.Get(), clean_root_.Get(), clean_code[i], clean_pso_[i]);
     if (FAILED(clean)) {
         for (auto &p : clean_pso_)
@@ -2726,7 +2772,7 @@ uint32_t Helper::fill_lamps(const Slot &slot) {
         x0 = (std::min)(x0, b.at[i][0] - b.at[i][3]), x1 = (std::max)(x1, b.at[i][0] + b.at[i][3]);
         z0 = (std::min)(z0, b.at[i][2] - b.at[i][3]), z1 = (std::max)(z1, b.at[i][2] + b.at[i][3]);
     }
-    // A lamp's columns: those its reach's square covers (a pixel's column holds every lamp whose reach can touch it).
+    // Size the grid with each light's bounding square. The final lists drop the corners outside its reach.
     float width = (std::max)((std::max)(x1 - x0, z1 - z0) / (kLampColumnsMost - 0.5f), 2.f);
     uint32_t nx = 1, nz = 1, entries = 0;
     bool wide[max_lamps]{};
@@ -2767,23 +2813,39 @@ uint32_t Helper::fill_lamps(const Slot &slot) {
                     for (uint32_t x = cx0; x <= cx1; ++x)
                         ++counts[z * nx + x];
             }
+        // Reserve space for the squares, then write only lights whose reach touches the column.
+        // The widest part of the circle in a row is at the point in that row nearest the light.
         for (uint32_t c = 0, at = 0; c < nx * nz; ++c) {
             first[c] = at;
-            b.cells[c] = at << 10 | counts[c];
             at += counts[c];
-            most = (std::max)(most, counts[c]);
         }
         for (uint32_t i = 0; i < n; ++i)
             if (!wide[i]) {
                 uint32_t cx0, cx1, cz0, cz1;
                 span(i, cx0, cx1, cz0, cz1);
-                for (uint32_t z = cz0; z <= cz1; ++z)
-                    for (uint32_t x = cx0; x <= cx1; ++x)
+                const float cx = (b.at[i][0] - x0) / width, cz = (b.at[i][2] - z0) / width;
+                const float radius = b.at[i][3] / width + 0.0001f;   // round out at the shader's cell boundaries
+                for (uint32_t z = cz0; z <= cz1; ++z) {
+                    const float dz = std::max(0.f, std::fabs(float(z) + 0.5f - cz) - 0.5f);
+                    const float dx = sqrtf(std::max(0.f, radius * radius - dz * dz));
+                    const int left = std::max(int(cx0), int(cx - dx));
+                    const int right = std::min(int(cx1), int(cx + dx));
+                    for (int x = left; x <= right; ++x)
                         b.index[first[z * nx + x]++] = uint16_t(i);
+                }
             }
+        entries = 0;
+        for (uint32_t c = 0, at = 0; c < nx * nz; ++c) {
+            const uint32_t used = first[c] - at;
+            b.cells[c] = at << 10 | used;
+            at += counts[c];
+            entries += used;
+            most = (std::max)(most, used);
+        }
         b.columns[0] = nx, b.columns[1] = nz;
         b.grid[0] = x0, b.grid[1] = z0, b.grid[2] = 1.f / width;
     }   // (else, which the room makes impossible: no columns, only the wide lamps)
+    if (!slot.log_stats()) return n;
     ++lamp_fills_;
     // One line when the lamps' count moves by an eighth or more, at most one such line every 600 jobs (a camera moving
     // among lamps changes it nearly every job: a long session wrote 200 000 lines), or every 1 800 jobs.
@@ -2993,7 +3055,7 @@ bool Helper::bounce_pass(ID3D12GraphicsCommandList2 *list, const Slot &slot, uns
     if (tlas) {
         list->SetPipelineState(bounce_pso_.Get());
         list->SetComputeRootUnorderedAccessView(3, bounce_spots_->GetGPUVirtualAddress());
-        list->Dispatch(bounce_count[0][0] * bounce_count[0][1], kBounceLayers / step, grids);
+        list->Dispatch(bounce_row_squares, bounce_rows_before(grids) / step, 1);
         for (uint32_t t = first_layer % kBounceTurns; t < kBounceTurns; t += step)
             std::memcpy(bounce_first_[t], slot.bounce_first, sizeof bounce_first_[0]);
         if (arriving) {
@@ -3331,7 +3393,7 @@ bool Helper::traced_air(ID3D12GraphicsCommandList2 *list, Opened &g, const Slot 
     std::memcpy(j.gate, slot.cloud_shadow, sizeof j.gate);
     if (halos) {   // (the sun pass, which copies the job's lamps to its block, does not run under path tracing)
         j.halos = slot.halos < 1.f ? slot.halos : 1.f;
-        std::memcpy(lamp_constant_values_ + r * kLampBlock, &lamp_block_, sizeof lamp_block_);
+        upload_lamps(lamp_constant_values_ + (2 * r + (g.view & 1)) * kLampBlock, lamp_block_, slot, j);
     }
     SoftJob sj{};
     std::memcpy(sj.depth_map, j.depth_map, sizeof sj.depth_map);
@@ -3357,7 +3419,7 @@ bool Helper::traced_air(ID3D12GraphicsCommandList2 *list, Opened &g, const Slot 
     list->SetComputeRootUnorderedAccessView(3, sun_counts_->GetGPUVirtualAddress() + 2 * r * kSunCounts);   // (not written by the walk)
     list->SetComputeRootDescriptorTable(4, start);
     list->SetComputeRootDescriptorTable(5, start);
-    list->SetComputeRootConstantBufferView(8, lamp_constants_ ? lamp_constants_->GetGPUVirtualAddress() + r * kLampBlock : 0);
+    list->SetComputeRootConstantBufferView(8, lamp_constants_ ? lamp_constants_->GetGPUVirtualAddress() + (2 * r + (g.view & 1)) * kLampBlock : 0);
     list->SetPipelineState(shaft_pso_.Get());
     list->Dispatch(((width + 3) / 4 + 7) / 8, ((height + 3) / 4 + 7) / 8, 1);
     turn(list, g.shaft_raw.Get(), kWrite, kRead);
@@ -3523,7 +3585,8 @@ bool Helper::mirror_clean(ID3D12GraphicsCommandList2 *list, Opened &g, const Slo
     for (unsigned k = 0; k < kSteps; ++k) {
         j.step[2] = 1u << k;
         j.step[3] = (k & 1) << 2 | ((k & 1) ^ 1) << 3 | 16u | (k == kSteps - 1 ? 32u : 0u);
-        run(2);
+        // Water alone often leaves most pixels empty. Skip loading the whole patch in that case.
+        run(slot.traced_set[TracedShine] > 0.f ? 6 : 2);
     }
     D3D12_RESOURCE_BARRIER t = transition(g.sun_lit.Get(), D3D12_RESOURCE_STATE_NON_PIXEL_SHADER_RESOURCE, D3D12_RESOURCE_STATE_UNORDERED_ACCESS);
     list->ResourceBarrier(1, &t);
@@ -3929,7 +3992,7 @@ HRESULT Helper::open_generation(const Generation &g, Opened &out, unsigned view)
     }
     // One warm-up dispatch (not counted as a job), waited for here, so no first-time cost lands inside a hand-off.
     // E_ABORT: the owner ended meanwhile.
-    if (SUCCEEDED(hr) && !record(out, nullptr, g.render_width, g.render_height, false))
+    if (SUCCEEDED(hr) && !record(out, nullptr, g.render_width, g.render_height))
         hr = E_ABORT;
     if (SUCCEEDED(hr) && !wait_own(out.last_use))
         hr = E_ABORT;
@@ -4239,7 +4302,7 @@ void Helper::serve(uint64_t n) {
     if (g) {
         const uint32_t width = slot.render_width < g->desc.render_width ? slot.render_width : g->desc.render_width;
         const uint32_t height = slot.render_height < g->desc.render_height ? slot.render_height : g->desc.render_height;
-        record(*g, &slot, width, height, true);
+        record(*g, &slot, width, height);
     }
     queue_->Signal(done_.Get(), n);
 #ifdef XI12_NGX
@@ -4267,7 +4330,7 @@ void Helper::serve_written() {
 // whole result: DLSS's output, or the game's picture (enlarged when the result is bigger). A null slot is the
 // warm-up copy. In the sun check view, when the sun pass ran, its classes are the base and DLSS does not
 // run, whatever the slot asks.
-bool Helper::record(Opened &g, const Slot *slot, uint32_t width, uint32_t height, bool timed) {
+bool Helper::record(Opened &g, const Slot *slot, uint32_t width, uint32_t height) {
     const unsigned r = ring_++ % kRing;
     if (!wait_own(ring_value_[r]))
         return false;
@@ -4276,8 +4339,11 @@ bool Helper::record(Opened &g, const Slot *slot, uint32_t width, uint32_t height
     alloc_[r]->Reset();
     list->Reset(alloc_[r].Get(), pso_.Get());
     passed_[r] = slot && slot->n % cost_every == 0 && read64(c_->cost_want);
-    passes_ = times_ || passed_[r];
-    list->EndQuery(queries_.Get(), D3D12_QUERY_TYPE_TIMESTAMP, r * time_stride_ + TimeJobBegin);
+    // The panel and the explicit frame recorder request their own timings even with Detailed Logging off.
+    passes_ = slot && (times_ || passed_[r]);
+    const bool timed = passes_ || (slot && slot->log_stats());
+    if (timed)
+        list->EndQuery(queries_.Get(), D3D12_QUERY_TYPE_TIMESTAMP, r * time_stride_ + TimeJobBegin);
     // VR: the right eye too, when the slot serves it and this generation has its set (Generation::views 2).
     Opened *right = slot && slot->right.present && g.right ? g.right.get() : nullptr;
     time_marked_[r] = 0, time_pending_ = kNoPoint, time_n_[r] = slot ? slot->n : 0, time_eyes_[r] = right ? 2 : 1;
@@ -4335,6 +4401,7 @@ bool Helper::record(Opened &g, const Slot *slot, uint32_t width, uint32_t height
     const auto meters = std::make_tuple(bounce_epoch_, bounce_spacing_, bounce_lit_, bounce_wiped_, bounce_new_, bounce_arrived_, bounce_turn_,
                                         bounce_casters_, bounce_settle_);   // (put back for a retry below)
     bounce_done = slot && slot->bounce && bounce_pass(list, *slot, r);
+    sun_traced_[r] = 0;   // each eye sets its bit only when it copies fresh counts
 #endif
     bool sr_wanted = false, sr_done = false, viewed = false, sun_done = false;
 #ifdef XI12_NGX
@@ -4367,7 +4434,8 @@ bool Helper::record(Opened &g, const Slot *slot, uint32_t width, uint32_t height
         std::swap(b[i].Transition.StateBefore, b[i].Transition.StateAfter);
     list->ResourceBarrier(barriers, b);
     stamp(list, r);
-    list->EndQuery(queries_.Get(), D3D12_QUERY_TYPE_TIMESTAMP, r * time_stride_ + TimeJobEnd);
+    if (timed)
+        list->EndQuery(queries_.Get(), D3D12_QUERY_TYPE_TIMESTAMP, r * time_stride_ + TimeJobEnd);
     if (passes_) {   // every point not marked this job is ended too (after the job's end), so one resolve reads none unended
         bool marked[kTimePoints]{};
         for (unsigned i = 0; i < time_marked_[r]; ++i)
@@ -4376,10 +4444,13 @@ bool Helper::record(Opened &g, const Slot *slot, uint32_t width, uint32_t height
             if (!marked[p])
                 list->EndQuery(queries_.Get(), D3D12_QUERY_TYPE_TIMESTAMP, r * time_stride_ + p);
     }
-    list->ResolveQueryData(queries_.Get(), D3D12_QUERY_TYPE_TIMESTAMP, r * time_stride_, passes_ ? kTimePoints : 2, readback_.Get(),
-                           r * time_stride_ * sizeof(uint64_t));
+    if (timed)
+        list->ResolveQueryData(queries_.Get(), D3D12_QUERY_TYPE_TIMESTAMP, r * time_stride_, passes_ ? kTimePoints : 2, readback_.Get(),
+                               r * time_stride_ * sizeof(uint64_t));
     if (const HRESULT closed = list->Close(); FAILED(closed)) {
 #ifdef XI12_SUN
+        bodies_.forget_build();
+        sun_traced_[r] = 0;   // the list never copied its counts
         maps_.readable(maps_readable);   // (the spoiled list's shadow maps were never drawn)
 #endif
 #ifdef XI12_NGX
@@ -4413,7 +4484,7 @@ bool Helper::record(Opened &g, const Slot *slot, uint32_t width, uint32_t height
             copy.sr = 0;
             copy.between = 0;
             copy.nr = 0;
-            return record(g, &copy, width, height, timed);
+            return record(g, &copy, width, height);
         }
         return false;
     }
@@ -4439,7 +4510,6 @@ bool Helper::record(Opened &g, const Slot *slot, uint32_t width, uint32_t height
             viewed_before_[1] = right_viewed;
     }
 #ifdef XI12_SUN
-    sun_traced_[r] = uint8_t((sun_done ? 1 : 0) | (right_sun_done ? 2 : 0));
     sun_viewed_[r] = (viewed || right_viewed) && slot->sun_view == 1;   // the check view's classes (not the other views)
     sun_ruled_[r] = (sun_done || right_sun_done) && !slot->sun_own && slot->sun_turned > 0.f;
 #endif
@@ -4880,7 +4950,7 @@ void Helper::sun_turned_log() {
     sun_turned_seen_[0] = passes;
     sun_turned_at_ = now;
     if (log())
-        fprintf(log_, "sun turned: hand-off %llu: %.0f passes with the turned faces' rule on since the last line (gate %.2f "
+        fprintf(log_, "sun turned: hand-off %llu: %.0f sampled passes with the turned faces' rule on since the last line (gate %.2f "
                 "units); a pass's pixels: %.0f turned from the light taken into a shadow (a blocker at the gate or beyond); "
                 "%.0f facing it by under 0.1 (at full weight near the camera), %.0f of them shadowed\n",
                 static_cast<unsigned long long>(served_), n, double(sun_gate_), per[0], per[1], per[2]),

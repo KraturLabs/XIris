@@ -1072,7 +1072,7 @@ void look_glow_view() {
     glow_view_=xf_[0]; glow_projection_=xf_[1]; glow_view_frame_=r_.frame;
     if (r_.frame<glow_logged_frame_+600) return;
     glow_logged_frame_=r_.frame;
-    if (glow_hidden_ || glow_waiting_)
+    if (look_.detailed_logging && (glow_hidden_ || glow_waiting_))
         log("native: far glows: since the last line %llu big glow cards given no size (hidden, %.1f a frame), "
             "%llu left as the game turns them (not yet seen standing still); the last one changed stands at %.1f %.1f %.1f, %.1f units "
             "wide and %.1f tall",static_cast<unsigned long long>(glow_hidden_),double(glow_hidden_)/600,
@@ -1236,8 +1236,6 @@ void look_lamps_frame(bool own,bool surface) {
             if (scenery_->registry.lamps && scenery_->registry.lamps->light(key>>16,key&0xFFFF,own_strength) &&
                 own_strength.Type==D3DLIGHT_POINT && own_strength.Range>0) { kind=1; lamp_kept_[key]=own_strength; }
             else if (const auto kept=lamp_kept_.find(key); kept!=lamp_kept_.end()) { kind=2; own_strength=kept->second; }
-            ++kinds[kind-1];
-            if (uint8_t &was=lamp_kind_[key]; was!=kind) { if (was) ++lamp_kind_changes_; was=kind; }
             if (kind!=3) {
                 // (Dimmed: by its whole light, colour times power; the game dims some lamps by their colour alone.)
                 const auto whole=[&](const D3DLIGHT8 &x) { return (std::max)(x.Diffuse.r,(std::max)(x.Diffuse.g,x.Diffuse.b))*power_of(x); };
@@ -1248,11 +1246,16 @@ void look_lamps_frame(bool own,bool surface) {
             // path's copy of it otherwise.
             const float raw=power_of(l);
             if (l.Type!=D3DLIGHT_POINT || !(l.Range>0) || !std::isfinite(raw)) return;
-            if (auto &last=lamp_last_[key]; last.second>0) {   // (the largest step from one frame to the next, for the log)
-                lamp_step_most_[0]=(std::max)(lamp_step_most_[0],fabsf(raw-last.first)/(std::max)((std::max)(raw,last.first),1e-6f));
-                lamp_step_most_[1]=(std::max)(lamp_step_most_[1],fabsf(l.Range-last.second)/(std::max)(l.Range,last.second));
+            if (look_.detailed_logging) {
+                ++kinds[kind-1];
+                if (uint8_t &was=lamp_kind_[key]; was!=kind) { if (was) ++lamp_kind_changes_; was=kind; }
+                auto &last=lamp_last_[key];
+                if (last.second>0) {
+                    lamp_step_most_[0]=(std::max)(lamp_step_most_[0],fabsf(raw-last.first)/(std::max)((std::max)(raw,last.first),1e-6f));
+                    lamp_step_most_[1]=(std::max)(lamp_step_most_[1],fabsf(l.Range-last.second)/(std::max)(l.Range,last.second));
+                }
                 last={raw,l.Range};
-            } else last={raw,l.Range};
+            }
             const auto found=bounce_lamp_power_.find(key);
             float &power=found!=bounce_lamp_power_.end() ? found->second : (bounce_lamp_power_[key]=raw);
             power+=(raw-power)*ease;
@@ -1280,7 +1283,7 @@ void look_lamps_frame(bool own,bool surface) {
             else continue;
             take(key,own_strength);
         }
-        for (unsigned k=0;k<3;++k) { lamp_kinds_least_[k]=(std::min)(lamp_kinds_least_[k],kinds[k]); lamp_kinds_most_[k]=(std::max)(lamp_kinds_most_[k],kinds[k]); }
+        if (look_.detailed_logging) for (unsigned k=0;k<3;++k) { lamp_kinds_least_[k]=(std::min)(lamp_kinds_least_[k],kinds[k]); lamp_kinds_most_[k]=(std::max)(lamp_kinds_most_[k],kinds[k]); }
         const size_t game_lights=nearest.size();   // (the list so far: the game's lights, each at the game's own place)
         // The lamps you can see, with lamps as our own lights. The game's
         // data names every lamp's flame and glow (the lamp registry's flames: the placed pictures of the zone's scenery
@@ -1457,8 +1460,12 @@ void look_lamps_frame(bool own,bool surface) {
                 uint64_t(lights_with_flame_.size()),uint64_t(added_lamps_.size()+1),uint64_t(zone_places.size()),uint64_t(lamp_zone_+1),lamp_pairs_,uint64_t(dark)}) inputs=(inputs^v)*1099511628211ull;
             if (piece_lamps_inputs_!=inputs) {
                 piece_lamps_inputs_=inputs;
-                LARGE_INTEGER started; QueryPerformanceCounter(&started);
-                ULONG64 cycles_from=0; QueryThreadCycleTime(GetCurrentThread(),&cycles_from);   // (its own work, apart from waits for the processor)
+                LARGE_INTEGER started{};
+                ULONG64 cycles_from=0;
+                if (look_.detailed_logging) {
+                    QueryPerformanceCounter(&started);
+                    QueryThreadCycleTime(GetCurrentThread(),&cycles_from);
+                }
                 static thread_local std::vector<LampModelPiece> pieces;
                 static thread_local std::vector<uint64_t> keys;
                 static thread_local std::vector<DirectX::XMFLOAT3> lit,all_flames,lights;
@@ -1495,7 +1502,8 @@ void look_lamps_frame(bool own,bool surface) {
                     PieceLamp l{keys[m.piece],twins[m.twin],m.at};
                     strncpy_s(l.model,pieces[m.piece].model,_TRUNCATE);
                     for (size_t k=strlen(l.model);k && l.model[k-1]==' ';--k) l.model[k-1]=0;   // (the game pads its names)
-                    piece_lamps_.push_back(l); ++models[l.model];
+                    piece_lamps_.push_back(l);
+                    if (look_.detailed_logging) ++models[l.model];
                 }
                 // The game's flame in them: the pictures of the lit copy each copies (within 1 unit of its lamp: a lantern's
                 // flame and glow card stand 0 to 1 unit apart, mostly within 0.5), at the same place of the dark copy.
@@ -1512,17 +1520,19 @@ void look_lamps_frame(bool own,bool surface) {
                         ++copied;
                     }
                 }
-                LARGE_INTEGER ended,rate; QueryPerformanceCounter(&ended); QueryPerformanceFrequency(&rate);
-                ULONG64 cycles_to=0; QueryThreadCycleTime(GetCurrentThread(),&cycles_to);
-                const double took=double(ended.QuadPart-started.QuadPart)*1000.0/double(rate.QuadPart);
-                ++piece_lamps_runs_; piece_lamps_most_ms_=(std::max)(piece_lamps_most_ms_,took);
-                std::string which;
-                for (const auto &[name,count]:models) which+=(which.empty() ? "" : ", ")+name+" x"+std::to_string(count);
-                if (which!=piece_lamps_said_) {   // (once a zone, and again when they change)
-                    log("native: lamps you see: %zu lamps the game leaves dark on copies of a lamp's model given a light%s%s, and the game's flame "
-                        "as their lit copies' (%zu copies of %zu pictures) (of %zu pieces and %zu lit lamps, in %.2f ms, %.2f million processor cycles of its own)",
-                        found.size(),which.empty() ? "" : ": ",which.c_str(),copied,flame_copies_.size(),pieces.size(),lit.size(),took,double(cycles_to-cycles_from)/1e6);
-                    piece_lamps_said_=which;
+                if (look_.detailed_logging) {
+                    LARGE_INTEGER ended,rate; QueryPerformanceCounter(&ended); QueryPerformanceFrequency(&rate);
+                    ULONG64 cycles_to=0; QueryThreadCycleTime(GetCurrentThread(),&cycles_to);
+                    const double took=double(ended.QuadPart-started.QuadPart)*1000.0/double(rate.QuadPart);
+                    ++piece_lamps_runs_; piece_lamps_most_ms_=(std::max)(piece_lamps_most_ms_,took);
+                    std::string which;
+                    for (const auto &[name,count]:models) which+=(which.empty() ? "" : ", ")+name+" x"+std::to_string(count);
+                    if (which!=piece_lamps_said_) {   // (once a zone, and again when they change)
+                        log("native: lamps you see: %zu lamps the game leaves dark on copies of a lamp's model given a light%s%s, and the game's flame "
+                            "as their lit copies' (%zu copies of %zu pictures) (of %zu pieces and %zu lit lamps, in %.2f ms, %.2f million processor cycles of its own)",
+                            found.size(),which.empty() ? "" : ": ",which.c_str(),copied,flame_copies_.size(),pieces.size(),lit.size(),took,double(cycles_to-cycles_from)/1e6);
+                        piece_lamps_said_=which;
+                    }
                 }
             }
             // The light whose schedule a lamp here follows by the rules above: the game's nearest within 4 units that is no
@@ -2498,7 +2508,7 @@ uint64_t body_copy_misses_=0,body_miss_near_=0,body_zone_dim_=0;
 float body_miss_least_=FLT_MAX,body_miss_most_=0.f,body_miss_off_=360.f,body_miss_share_=0.f;
 unsigned body_miss_lights_=0;
 void count_sun_draw() {
-    if (!sun_draw_kind_) return;
+    if (!look_.detailed_logging || !sun_draw_kind_) return;
     if (sun_layer_) { if (sun_draw_kind_==SunDrawShare) ++sun_layer_draws_; return; }
     ++sun_body_draws_[sun_draw_kind_];
     if (sun_draw_kind_==SunDrawShare && !independent_view_target_) ++sun_body_stock_draws_;
@@ -2527,6 +2537,7 @@ template<class Tint> uint32_t sun_body_material_copies(const scene::Material &m,
     }
     const SunBodyLight zone=sun_body_zone();
     const uint32_t copies=sun_body_copies(set,n,zone,sun_own_state_==SunOwnOn ? SunCopyTest::Loose : SunCopyTest::Body);
+    if (!look_.detailed_logging) return copies;
     if (!sun_zone_dim()) {   // (for the log: how near the copies' brightness is to the limits, and what a body without one had)
         const double zb=(std::max)(sun_body_brightness(zone.diffuse),1e-6);
         for (unsigned i=0;i<n;++i) if (copies>>i&1) {
@@ -2653,7 +2664,7 @@ uint32_t sun_layer_draw(const VertexDecl &decl,bool translated,bool &kind) {
     SunBodyLight zone=sun_body_zone();
     for (unsigned i=0;i<3;++i) zone.direction[i]=sun_light_view_[i];
     uint32_t copies=sun_body_copies(set,n,zone);
-    if (!copies && !sun_zone_dim()) {   // (for the log: a draw of this kind with no copy, and how near its nearest directional light came)
+    if (look_.detailed_logging && !copies && !sun_zone_dim()) {   // (for the log: a draw of this kind with no copy, and how near its nearest directional light came)
         ++sun_layer_misses_;
         double off,share;
         if (sun_body_nearest(set,n,zone,off,share) && off<sun_layer_miss_off_) { sun_layer_miss_off_=float(off); sun_layer_miss_share_=float(share); }
@@ -3007,6 +3018,7 @@ void helper_slot_fill(look::Slot &slot,UINT w,UINT h,const float (&jitter)[2],bo
     slot.traced_flags=(helper_tex_.before!=nullptr && effects_before_frame_==r_.frame ? uint32_t(look::TracedBefore) : 0u) |
                       uint32_t(look::TracedScreen) |
                       (look_used_.enhanced_shafts ? uint32_t(look::TracedEnhancedShafts) : 0u) |
+                      uint32_t(look_.detailed_logging ? look::TracedSampleSun : look::TracedNoStats) |
                       (look_used_.water && slot.sun_own ? uint32_t(look::TracedWaterDepth) : 0u) |   // (our scenery writes it: scenery_renderer.cpp)
                       (sky_cube_frame_==r_.frame ? uint32_t(look::TracedSkyRound) : 0u) |   // (the sky drawn round the eye: sky_cube_draws)
                       (bounce_ff_frame_==r_.frame && bounce_ff_.closed[0]>0 && bounce_ff_.closed[0]<=0.5f ?   // (closed-in places, where drawn so)
@@ -3267,7 +3279,8 @@ void effects_mask_pass() {
         invalidate_owned_state();
     }
     if (!drawn) { const float zero[4]{}; r_.list->ClearRenderTargetView(rtv,zero,0,nullptr); }
-    effects_masked_+=drawn; if (++effects_handoffs_==600) {
+    if (look_.detailed_logging) effects_masked_+=drawn;
+    if (look_.detailed_logging && ++effects_handoffs_==600) {
         log("native: DLSS effects mask: %u of the last 600 hand-offs had effects (a mask drawn)",effects_masked_);
         effects_masked_=effects_handoffs_=0;
     }
@@ -3280,7 +3293,7 @@ void effects_mask_pass() {
 // game's own, into the six faces round the eye, so a mirror ray meets the sky as the game drew it whichever way it goes
 // (look_bounce.hlsl's truth_sky_shown). Before, it met the picture's own sky pixel where the picture had one and an
 // estimate elsewhere, and the two did not match: blocks and streaks in the water at night. The faces are cleared at the
-// frame's first sky draw. Only with path tracing and our water. True: the draw is done.
+// frame's first sky draw. Only reflection rays read the cube. Diffuse bounces use the sky colours directly. True: the draw is done.
 uint64_t sky_cube_frame_=UINT64_MAX, sky_turn_frame_=UINT64_MAX, sky_rtv_generation_=0;
 UINT sky_rtv_[6]{UINT_MAX,UINT_MAX,UINT_MAX,UINT_MAX,UINT_MAX,UINT_MAX};
 SceneryTarget sky_faces_[6];
@@ -3295,7 +3308,8 @@ const uint8_t *stream_vertices(UINT first,UINT count) const {
 }
 template<class Draw> bool sky_cube_draws(Draw draw,const uint8_t *v,UINT stride,UINT count) {
     if (sky_cube_drawing_ || independent_view_target_ || recording_ || ui_count_ || !helper_tex_.sky || r_.look_link.in_first_run() || !(look_traced_wanted() || look_rt_mirrors()) ||
-        !look_used_.water || !v || stride<12 || !count || (vs_&0x80000000) || (vs_&D3DFVF_POSITION_MASK)!=D3DFVF_XYZ ||
+        !look_used_.water || (!look_used_.traced_shine && !(look_used_.traced_water>0.f)) ||
+        !v || stride<12 || !count || (vs_&0x80000000) || (vs_&D3DFVF_POSITION_MASK)!=D3DFVF_XYZ ||
         rs_[D3DRS_ZWRITEENABLE] || rs_[D3DRS_FOGENABLE] || !rt_ || !(rt_->img==world_picture_ || (stereo_.mode && rt_==stereo_scene_.Get())))
         return false;
     const D3DMATRIX &view=xf_[0];
@@ -3341,7 +3355,7 @@ template<class Draw> bool sky_cube_draws(Draw draw,const uint8_t *v,UINT stride,
     if (sky_cube_frame_!=r_.frame) {
         const float none[4]{};
         for (const SceneryTarget &f:sky_faces_) r_.list->ClearRenderTargetView(f.rtv,none,0,nullptr);
-        if (r_.frame%600==0) log("native: the sky round the eye: %u of the game's sky draws last frame",sky_cube_draws_);
+        if (look_.detailed_logging && r_.frame%600==0) log("native: the sky round the eye: %u of the game's sky draws last frame",sky_cube_draws_);
         sky_cube_frame_=r_.frame; sky_cube_draws_=0;
     }
     const D3DMATRIX old_view=xf_[0],old_projection=xf_[1];
@@ -3694,7 +3708,7 @@ void framegen_present(Image *bb, VrProducer *producer) {
     if (framegen_made_only_ && shown) { real_res=made_res[shown-1]; shown_worlds.real=shown_worlds.made[shown-1]; }
     const double interval=game_time_.interval();
     r_.present_shown([&](uint64_t ready) { presenter_.show(made_res,shown,real_res,ready,interval,skip,shown_worlds); });
-    if (r_.frame-framegen_logged_>=3600) {   // once a minute at 60 (the counts since it started)
+    if (look_.detailed_logging && r_.frame-framegen_logged_>=3600) {   // once a minute at 60 (the counts since it started)
         framegen_logged_=r_.frame;
         log("native: frame generation: %llu frames shown since it started, %llu of them made; %llu made frames skipped (the screen behind), %llu withheld (NVIDIA's word);"
             " the interface over made frames from its layers %llu times (%llu draws into them), from the difference %llu times;"
@@ -4234,23 +4248,26 @@ bool look_sun_frame(const SceneRegistry &scene,const DirectX::XMFLOAT3 &eye,cons
     }
     {
         static const double tick_ms=[] { LARGE_INTEGER f; QueryPerformanceFrequency(&f); return 1000.0/double(f.QuadPart); }();
-        LARGE_INTEGER started,ended;
-        QueryPerformanceCounter(&started);
+        LARGE_INTEGER started{},ended;
+        if (look_.detailed_logging) QueryPerformanceCounter(&started);
         // The texture level's bias the helper takes for cut-outs: our cut-outs' own sampler, this frame's bias.
         // (the mirror ray reads textures: for the water's mirror too, with Surface Reflections off)
         sun_assets_->ray_textures((look_traced_wanted() || look_rt_mirrors()) &&
                                   (look_used_.traced_shine || look_used_.traced_water>0));
-        sun_stats_=sun_assets_->publish_sun(scene,sun_service_,eye,scenery_->color.base_sampler(false,look_main_shift().bias,false));   // (rays: no anisotropy)
-        QueryPerformanceCounter(&ended);
-        const double ms=double(ended.QuadPart-started.QuadPart)*tick_ms;
-        sun_publish_ms_+=ms; sun_publish_most_=(std::max)(sun_publish_most_,ms); ++sun_publish_frames_;
-        if (sun_stats_.overflow) { sun_overflow_most_=(std::max)(sun_overflow_most_,sun_stats_.overflow); ++sun_overflow_frames_; }
-        // How long a zone's start (or the sun switched on) leaves casters without their shape: until then they cast nothing.
-        if (sun_stats_.missing && !sun_missing_frame_) { sun_missing_frame_=scene.frame; sun_missing_tick_=started.QuadPart; }
-        else if (!sun_stats_.missing && sun_missing_frame_) {
-            log("native: sun: every caster's shape sent %llu frames (%.2f s) after some first went without; %u casters",
-                static_cast<unsigned long long>(scene.frame-sun_missing_frame_),double(ended.QuadPart-sun_missing_tick_)*tick_ms/1000,sun_stats_.sent);
-            sun_missing_frame_=0;
+        sun_stats_=sun_assets_->publish_sun(scene,sun_service_,eye,scenery_->color.base_sampler(false,look_main_shift().bias,false),
+                                            look_used_.traced_water>0.f);   // (rays: no anisotropy)
+        if (look_.detailed_logging) {
+            QueryPerformanceCounter(&ended);
+            const double ms=double(ended.QuadPart-started.QuadPart)*tick_ms;
+            sun_publish_ms_+=ms; sun_publish_most_=(std::max)(sun_publish_most_,ms); ++sun_publish_frames_;
+            if (sun_stats_.overflow) { sun_overflow_most_=(std::max)(sun_overflow_most_,sun_stats_.overflow); ++sun_overflow_frames_; }
+            // How long a zone's start (or the sun switched on) leaves casters without their shape: until then they cast nothing.
+            if (sun_stats_.missing && !sun_missing_frame_) { sun_missing_frame_=scene.frame; sun_missing_tick_=started.QuadPart; }
+            else if (!sun_stats_.missing && sun_missing_frame_) {
+                log("native: sun: every caster's shape sent %llu frames (%.2f s) after some first went without; %u casters",
+                    static_cast<unsigned long long>(scene.frame-sun_missing_frame_),double(ended.QuadPart-sun_missing_tick_)*tick_ms/1000,sun_stats_.sent);
+                sun_missing_frame_=0;
+            }
         }
     }
     sun_scene_frame_=scene.frame;
@@ -4421,8 +4438,7 @@ bool look_sun_frame(const SceneRegistry &scene,const DirectX::XMFLOAT3 &eye,cons
         log("native: sun: our own sun light %s from frame %llu",said[own_state],static_cast<unsigned long long>(r_.frame));
     }
     sun_light_frame_=r_.frame;
-    if (r_.frame>=sun_logged_frame_+600) {   // every 600 frames: what was sent, the light, what the helper has and traced
-        sun_logged_frame_=r_.frame;
+    if (look_.detailed_logging && r_.frame>=sun_logged_frame_+600) {   // every 600 frames: what was sent, the light, what the helper has and traced
         long state; unsigned result,casters,assets;
         link.sun_status(state,result,casters,assets);
         uint64_t now[3],since[3];   // passes, rays, candidates: the helper's running totals, then since the last line
@@ -4435,13 +4451,12 @@ bool look_sun_frame(const SceneRegistry &scene,const DirectX::XMFLOAT3 &eye,cons
             "over the limit (at most %u, in %u of the %u frames since the last line), %u without their shape yet, %u cut-out models "
             "waiting for their textures, %u models whose shape could not be sent; choosing them took %.3f ms on average, %.3f ms at "
             "most; light (%.3f %.3f %.3f), the helper traces %u with %u shapes built (%ld failed so far), %llu frames traced so far; "
-            "%.0f rays a pass, %.2f cut-out candidates a ray",static_cast<unsigned long long>(r_.frame),s.sent,
+            "%.0f rays a sampled pass, %.2f cut-out candidates a ray",static_cast<unsigned long long>(r_.frame),s.sent,
             static_cast<unsigned long long>(scene.frame),s.opaque,s.cutouts,s.sent_cutouts,s.overflow,sun_overflow_most_,
             sun_overflow_frames_,sun_publish_frames_,s.missing,s.waiting,s.refused,
             sun_publish_frames_ ? sun_publish_ms_/sun_publish_frames_ : 0.0,sun_publish_most_,d.x,d.y,d.z,casters,assets,failures,
             static_cast<unsigned long long>(sun_frames_),since[0] ? double(since[1])/double(since[0]) : 0.0,
             since[1] ? double(since[2])/double(since[1]) : 0.0);
-        sun_publish_ms_=sun_publish_most_=0; sun_publish_frames_=sun_overflow_most_=sun_overflow_frames_=0;
         if (look_used_.sun)   // what took its share since the last line
             log("native: sun: characters: %llu lit character draws took their sun share since the last line (%llu of them the "
                 "game's own); more into the world picture were drawn as before: %llu after the cut, %llu without the sun's "
@@ -4457,8 +4472,6 @@ bool look_sun_frame(const SceneRegistry &scene,const DirectX::XMFLOAT3 &eye,cons
                 sun_all_on_ ? "ours added" : "the game's light kept",static_cast<unsigned long long>(body_miss_near_),
                 body_miss_near_ ? body_miss_least_ : 0.f,body_miss_most_,body_miss_off_<360.f ? body_miss_off_ : 0.f,body_miss_share_,
                 body_miss_lights_,static_cast<unsigned long long>(body_zone_dim_));
-        body_copy_least_=body_miss_least_=FLT_MAX; body_copy_most_=body_miss_most_=body_miss_share_=0.f; body_miss_off_=360.f;
-        body_copy_misses_=body_miss_near_=body_zone_dim_=0; body_miss_lights_=0;
         if (look_used_.sun_bounce && sun_assets_)   // bounce light: what it is doing, its light, the surface colours it bounces off
         {
             log("native: bounce light: %s; the sun or moon (%.3f %.3f %.3f), the sky (%.3f %.3f %.3f); the finest grid's first cell "
@@ -4475,7 +4488,6 @@ bool look_sun_frame(const SceneRegistry &scene,const DirectX::XMFLOAT3 &eye,cons
                 log("native: every lamp in view: since the last line at most %u lamps in view (their light within %.0f units of the "
                     "character), %u lit then; %u frames had more in view than were lit (the limit is %u)",lamps_in_range_most_,
                     kLampsRange,lamps_lit_then_,lamps_over_frames_,look::max_lamps);
-                lamps_in_range_most_=lamps_lit_then_=lamps_over_frames_=0;
             }
             if (lamp_kinds_least_[0]!=UINT32_MAX)
                 log("native: our lamps: since the last line, in a frame %u to %u lamps came at their own strength from the lamp registry, %u to %u "
@@ -4483,8 +4495,6 @@ bool look_sun_frame(const SceneRegistry &scene,const DirectX::XMFLOAT3 &eye,cons
                     "(no record of their own yet); a lamp changed between these %u times; from one frame to the next a lamp's strength "
                     "stepped by at most %.1f %% and its reach by %.1f %%",lamp_kinds_least_[0],lamp_kinds_most_[0],lamp_kinds_least_[1],
                     lamp_kinds_most_[1],lamp_kinds_least_[2],lamp_kinds_most_[2],lamp_kind_changes_,100.f*lamp_step_most_[0],100.f*lamp_step_most_[1]);
-            for (unsigned k=0;k<3;++k) { lamp_kinds_least_[k]=UINT32_MAX; lamp_kinds_most_[k]=0; }
-            lamp_kind_changes_=0; lamp_step_most_[0]=lamp_step_most_[1]=0;
             if (scenery_ && scenery_->registry.lamps && look_used_.lamps_own) {
                 const auto *lamps=scenery_->registry.lamps;
                 if (!lamps->flames_confirmed())
@@ -4506,7 +4516,6 @@ bool look_sun_frame(const SceneRegistry &scene,const DirectX::XMFLOAT3 &eye,cons
                     "of them were lit at their flame, at most %u with the game's own light moved there; the game has drawn %zu of their "
                     "pictures in this zone, %zu with a size read from the draw; at most %u pictures in view were run and not drawn (off)",
                     flame_lamps_.size(),flame_lamps_least_,flame_lamps_most_,flame_lamps_took_most_,drawn,sized,flame_off_most_);
-                flame_lamps_least_=UINT32_MAX; flame_lamps_most_=flame_lamps_took_most_=flame_off_most_=0;
             }
             if (piece_lamps_runs_) log("native: lamps you see: %zu lamps the game leaves dark on copies of a lamp's model have a light; worked out %u "
                 "times since the last line, the slowest in %.2f ms",piece_lamps_.size(),piece_lamps_runs_,piece_lamps_most_ms_);
@@ -4516,11 +4525,7 @@ bool look_sun_frame(const SceneRegistry &scene,const DirectX::XMFLOAT3 &eye,cons
                 static_cast<unsigned long long>(flame_copy_draws_),double(flame_copy_draws_)/600,static_cast<unsigned long long>(flame_copy_sources_),
                 static_cast<unsigned long long>(flame_copy_unmoved_),static_cast<unsigned long long>(flame_copy_unseen_),
                 static_cast<unsigned long long>(flame_copy_put_back_),static_cast<unsigned long long>(flame_copy_pushed_));
-            piece_lamps_runs_=0; piece_lamps_most_ms_=0; flame_copy_draws_=flame_copy_sources_=flame_copy_unmoved_=flame_copy_unseen_=0;
-            flame_copy_put_back_=flame_copy_pushed_=0;
-            lamps_moved_least_=lamps_added_least_=UINT32_MAX; lamps_moved_most_=lamps_added_most_=0;
             lamp_list_due_=look_used_.lamps_balls!=0;
-            light_centre_switches_=bounce_cells_moved_=0;
         }
         if (sun_own_state_==SunOwnOn && look_used_.sun_own)   // the game's sun-lit scenery layers that took their share since the last line
             log("native: sun: layers: %llu of the game's sun-lit scenery layer draws took their sun share since the last line; %llu more "
@@ -4553,10 +4558,6 @@ bool look_sun_frame(const SceneRegistry &scene,const DirectX::XMFLOAT3 &eye,cons
                 body_out_sample_[0],body_out_sample_[1],body_out_sample_[2],body_out_sample_[3],body_out_sample_[4],body_out_sample_[5],
                 static_cast<unsigned long long>(body_kept_),body_kept_sample_[0],body_kept_sample_[1],body_kept_sample_[2],
                 body_kept_sample_[3],body_kept_sample_[4],body_kept_sample_[5]);
-        body_roof_out_=body_other_out_=body_kept_=0;
-        lamp_ff_out_=lamp_ff_kept_=0;
-        memset(sun_body_draws_,0,sizeof sun_body_draws_); sun_body_stock_draws_=0; sun_layer_draws_=0;
-        sun_layer_misses_=0; sun_layer_miss_off_=360.f; sun_layer_miss_share_=0.f;
         if (look_used_.sun) {   // what cast since the last line, what was left out and why, the helper's builds
             const SunBodyPool::Stats &b=sun_body_pool_.stats();
             const SunBodyLedger::Stats &l=sun_body_pool_.ledger();
@@ -4569,7 +4570,7 @@ bool look_sun_frame(const SceneRegistry &scene,const DirectX::XMFLOAT3 &eye,cons
                 "for theirs, %llu with no room in the pool; %llu new triangle lists (%llu triangles), %llu pose copies (%.1f MB), "
                 "%llu bodies' blocks given up for nearer ones; the pool %.1f of %u MB in use, %zu bodies' records; %.3f ms a frame "
                 "on the render thread on average, %.3f ms at most; the helper: %llu builds, %.3f ms of GPU time each on average "
-                "(%.3f ms the longest so far), %llu bodies' rays, the last build %u bodies and %u triangles",
+                "(%.3f ms the longest so far), %llu bodies' rays in sampled passes, the last build %u bodies and %u triangles",
                 b.frames ? double(l.cast)/double(b.frames) : 0.0,static_cast<unsigned long long>(b.frames),
                 static_cast<unsigned long long>(l.left[SunBodyLedger::LeftCap]),kSunBodyCap,
                 static_cast<unsigned long long>(b.stale),static_cast<unsigned long long>(b.reposed),
@@ -4581,10 +4582,29 @@ bool look_sun_frame(const SceneRegistry &scene,const DirectX::XMFLOAT3 &eye,cons
                 static_cast<unsigned long long>(built),built ? (total-sun_bodies_ms_)/double(built) : 0.0,most,
                 static_cast<unsigned long long>(rays-sun_bodies_rays_),bodies,triangles);
             sun_bodies_seen_=builds; sun_bodies_ms_=total; sun_bodies_rays_=rays;
-            sun_body_pool_.reset_stats();
         }
+        reset_sun_stats();
     }
     return true;
+}
+void reset_sun_stats() {
+    sun_logged_frame_=r_.frame;
+    sun_publish_ms_=sun_publish_most_=0; sun_publish_frames_=sun_overflow_most_=sun_overflow_frames_=0;
+    body_copy_least_=body_miss_least_=FLT_MAX; body_copy_most_=body_miss_most_=body_miss_share_=0.f; body_miss_off_=360.f;
+    body_copy_misses_=body_miss_near_=body_zone_dim_=0; body_miss_lights_=0;
+    lamps_in_range_most_=lamps_lit_then_=lamps_over_frames_=0;
+    for (unsigned k=0;k<3;++k) { lamp_kinds_least_[k]=UINT32_MAX; lamp_kinds_most_[k]=0; }
+    lamp_kind_changes_=0; lamp_step_most_[0]=lamp_step_most_[1]=0;
+    flame_lamps_least_=UINT32_MAX; flame_lamps_most_=flame_lamps_took_most_=flame_off_most_=0;
+    piece_lamps_runs_=0; piece_lamps_most_ms_=0; flame_copy_draws_=flame_copy_sources_=flame_copy_unmoved_=flame_copy_unseen_=0;
+    flame_copy_put_back_=flame_copy_pushed_=0;
+    lamps_moved_least_=lamps_added_least_=UINT32_MAX; lamps_moved_most_=lamps_added_most_=0;
+    light_centre_switches_=bounce_cells_moved_=0;
+    body_roof_out_=body_other_out_=body_kept_=0;
+    lamp_ff_out_=lamp_ff_kept_=0;
+    memset(sun_body_draws_,0,sizeof sun_body_draws_); sun_body_stock_draws_=0; sun_layer_draws_=0;
+    sun_layer_misses_=0; sun_layer_miss_off_=360.f; sun_layer_miss_share_=0.f;
+    sun_body_pool_.reset_stats();
 }
 void helper_teardown() {   // after the renderer's wait_idle
     // (Started ahead and never wanted, with no logged-in character to say so: not started ahead next time.)
