@@ -115,6 +115,25 @@ inline float lamp_level_share(float level, float most, float usual) {
 inline bool undrawn_lamp_lights(bool spare, bool ran, bool switched, bool kind_drawn, bool scheduled) {
     return !spare && ((kind_drawn && ran && !switched) || (scheduled && (ran || !switched)));
 }
+// A lamp the server switches, by its object's state in the game's memory (the server's animation): 8 lit, 9 out. That its flame
+// is not run says nothing: the game stops running a lit one's out of view, far away, or (Den of Rancor's) a second after it is lit.
+struct LampSwitch {
+    uint32_t state = 0;          // the last one read (it stays as it was while the object is too far to be told of a change)
+    float closed_for = 0;        // seconds since it was put out
+    bool running = false, lit_by = false, always = false, out = false;
+    // `running_now`: the game runs its flame. Out only where being switched on is seen to light it (a door's glow may
+    // burn while it is shut, or whatever its state: one still run six seconds after; a flame put out burns on for up to about three).
+    void step(uint32_t now, bool running_now, float seconds) {
+        if (now == 8 || now == 9) {
+            closed_for = now == 9 && state == 9 ? closed_for + seconds : 0.f;
+            state = now;
+        }
+        if (running_now && !running && state == 8) lit_by = true;
+        if (running_now && state == 9 && closed_for > 6.f) always = true;
+        running = running_now;
+        out = state == 9 && lit_by && !always;
+    }
+};
 // How well one of the game's lights serves as the twin of a lamp without one: 4 known (`lit`), 2 the town's own (no loaded
 // part's), 1 of the lamp's kind; the highest is taken, the nearest of equals.
 inline int lamp_twin_rank(bool lit, bool part, bool same_kind) { return (lit ? 4 : 0) + (part ? 0 : 2) + (same_kind ? 1 : 0); }

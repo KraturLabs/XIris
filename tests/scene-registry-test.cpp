@@ -70,6 +70,27 @@ struct LampRegistryTest {
         lamps.flames_.clear(); lamps.setup_checked_=3; ++lamps.flames_version_;
         for(const auto &at:places) { LampFlame f; f.at=at; lamps.flames_.push_back(f); }
     }
+    // A lamp the server switches: lit once run, out when its object says so though its flame stopped long before; as before
+    // where no object, or two, have its name.
+    static bool switched_by_object() {
+        const auto lamps=std::make_unique<LampRegistry>();
+        list_flames(*lamps,{{10,0,0}});
+        LampFlame &f=lamps->flames_[0];
+        f.switched=true; f.door=0x39306c5f;   // (`_l09`)
+        alignas(8) uint8_t object[0x200]{},twin[0x200]{};
+        object[0xEE]=twin[0xEE]=3;
+        *reinterpret_cast<uint32_t *>(object+0xF8)=*reinterpret_cast<uint32_t *>(twin+0xF8)=f.door;
+        auto &state=*reinterpret_cast<uint32_t *>(object+0x170);
+        uintptr_t table[4]{0,reinterpret_cast<uintptr_t>(object),0,0};
+        const auto step=[&](uint32_t now,bool run) { state=now; if(run) { f.ran=true; f.seen_frame=0; } lamps->read_switches(reinterpret_cast<uintptr_t>(table),4,0.1f); return f.lit(); };
+        if(step(9,false)) return false;                  // never lit
+        if(!step(8,true) || step(9,true) || !step(8,true)) return false;
+        table[2]=reinterpret_cast<uintptr_t>(twin);      // two of its name: not known which, so it stays lit
+        lamps->switches_due_=0;
+        const bool lit=step(9,true);
+        table[1]=table[2]=0; lamps->switches_due_=0;     // its object gone
+        return lit && step(9,true) && f.object==-1;
+    }
     // The game's own op stream behind the hook: what we hold as it runs (its records then go, so that nothing is read of the lamp after).
     static inline size_t held=0; static inline int32_t running=-1; static inline unsigned calls=0;
     static uint32_t __fastcall game_call(uintptr_t,void *,uintptr_t) {
@@ -666,6 +687,23 @@ int main(int argc,char **argv) {
                 const int has=lamp_twin_rank(lit,part,kind);
                 CHECK(lamp_twin_settled(lit,part) ? lamp_twin_rank(true,true,true)<has : lamp_twin_rank(true,true,true)>=has);
             }
+            {
+                LampSwitch s;
+                s.step(9,false,.1f); CHECK(!s.out);
+                s.step(8,false,.1f); s.step(8,true,.1f); CHECK(!s.out);
+                for(int i=0;i<100;++i) s.step(8,false,.1f);
+                CHECK(!s.out);                                   // (its flame not run: out of view, far away)
+                s.step(9,true,.1f); CHECK(s.out);                // (at once, though its flame burns on a little)
+                for(int i=0;i<30;++i) s.step(9,true,.1f);
+                s.step(9,false,.1f); s.step(0,false,.1f); CHECK(s.out);   // (its object gone: as it was)
+                s.step(8,false,.1f); CHECK(!s.out);              // (lit again before its flame is in view)
+                LampSwitch glow;                                 // (a door's, whatever its state)
+                glow.step(9,true,.1f); glow.step(8,true,.1f); glow.step(9,true,.1f); CHECK(!glow.out);
+                glow.step(8,false,.1f); glow.step(8,true,.1f);
+                for(int i=0;i<70;++i) glow.step(9,true,.1f);
+                CHECK(!glow.out);
+            }
+            CHECK(LampRegistryTest::switched_by_object());
             CHECK(LampRegistryTest::first_run_keeps_version());   // (a lamp run for the first time: marked, and nothing worked out anew)
             CHECK(LampRegistryTest::no_memory(true)>1 && LampRegistryTest::no_memory(false)>1);
             CHECK(LampRegistryTest::learned_together());
