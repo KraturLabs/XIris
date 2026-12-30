@@ -42,6 +42,7 @@ public:
     bool render(const SceneRegistry &scene, const SceneryTarget &target, const DirectX::XMFLOAT4X4 &view_projection,
         const DirectX::XMFLOAT3 &eye, const ZoneLight *light, const DirectX::XMFLOAT4X4 &view);
     void material_state(const D3D12_SAMPLER_DESC (&samplers)[2]) { memcpy(samplers_,samplers,sizeof samplers_); }
+    void atmosphere(DirectX::XMFLOAT4 air,DirectX::XMFLOAT4 cloud) { sky_air_=air; cloud_shadow_=cloud; }
     void fog_weather(float share) { fog_weather_=share; }
     void fog_state(bool enabled) { fog_enabled_=enabled; }
     void fill_state(bool wireframe) { wireframe_=wireframe; }
@@ -151,6 +152,8 @@ public:
         // Closed-in places' steady light (look_steady): each colour's factor on the least light there; w the open sky's
         // edge (0: off).
         float steady[4]{};
+        // The living sky's light by side on the least light (bounce_side): the way, a wall facing it, one facing away.
+        float side[3][4]{};
         // Path tracing reads the relief's share of the meters' light from the lamp surface (scenery_renderer.cpp's
         // relief_marked).
         bool relief=false;
@@ -221,6 +224,7 @@ private:
     Microsoft::WRL::ComPtr<ID3DBlob> own_vs_,own_ps_,layer_ps_;   // our own sun light's shaders (null: unavailable)
     Microsoft::WRL::ComPtr<ID3DBlob> cut_ps_;           // ... and a cut-out's, writing the lamp surface (null: cut-outs write none)
     bool sun_=false,sun_cutouts_=false;           // the next render writes the sun term and its depth (sun_targets)
+    DirectX::XMFLOAT4 sky_air_{},cloud_shadow_{};
     bool sun_own_=false,sun_only_=false,sun_flat_=false;   // ... lit by our own sun light (sun_targets)
     float rock_soft_=0;                                     // ... round rock's cut softened (rock_soft)
     MaterialMaps materials_; float material_strength_=0; bool material_check_=false, material_labels_=false;

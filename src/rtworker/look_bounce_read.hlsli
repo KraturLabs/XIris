@@ -138,6 +138,14 @@ float4 bounce_read(float3 p, float3 n, float3 face) {
     float sky;
     return bounce_read(p, n, face, sky);
 }
+// The least light's factor on a surface facing `n` (world), by the side of the living sky it faces (look_settings.hpp's
+// look_sky_sides): `side` the way of the low sun or the moon (w 0: 1 everywhere), `facing` a wall's that faces it, `away`
+// one's that faces away; level ground keeps 1, and so does what sees no open sky (`met`, `sky`: bounce_read's answer).
+float3 bounce_side(float3 n, float4 met, float sky, float4 side, float3 facing, float3 away) {
+    if (side.w <= 0) return 1;
+    const float d = dot(n.xz, normalize(side.xz));
+    return lerp(1, d > 0 ? lerp(1, facing, d) : lerp(1, away, -d), saturate(2 * sky / max(met.a, 1e-6)));
+}
 // How closed in a point is, 0 to 1, from bounce_read's answer `met` and `sky`: all of it where the meters that know the
 // place see no open sky at all, none from the share `edge` of the open sky up (native.rt_lamps_enclosed_sky), and none
 // where the meters know nothing.

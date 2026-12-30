@@ -134,7 +134,7 @@ endif()
 # XIris: no static d3d9 import; the host loads the system's d3d9.dll by path
 target_include_directories(d3d8to9 PRIVATE source ../front ../native ../native/vr ../../third_party/imgui)
 # The helper includes these files directly. Scenery compiles the same shader text at run time.
-foreach(part look_bounce_read look_fog)
+foreach(part look_bounce_read look_fog look_cloud)
   set(source "${CMAKE_CURRENT_SOURCE_DIR}/../rtworker/${part}.hlsli")
   file(READ "${source}" text)
   set_property(DIRECTORY APPEND PROPERTY CMAKE_CONFIGURE_DEPENDS "${source}")

@@ -591,17 +591,8 @@ std::vector<Row> experimental(const C &c) {
     const bool nr_no = c.is("state_dlss5_available", "no"), nr_off = nr_no || !c.on("dlss5");   // DLSS 5 cannot run here; its dials greyed
     const bool nr_mix_off = nr_off || !c.on("dlss5_mix");   // XIris's own mixing off: its tools greyed (they do nothing)
     return {
-        toggle("sky_living", "Living Sky (Trial)", "Enhances the original sky with richer colors, sunrise and sunset glows, and "
-            "cooler moonlit nights while retaining the original moon, stars and weather character. Also adjusts "
-            "sunlight and moonlight colors; disabling Living Sky or XIris lighting restores the original sky.").any_card(),
-        slider("sky_colour", "Sky Color", 0, 200, PCT, 100, "Adjusts the richness of the sky's colors.").off(!c.on("sky_living")).any_card(),
-        slider("sky_glow", "Sunset Glow", 0, 200, PCT, 100, "Adjusts the glow around the sun and moon, illuminated clouds and "
-            "the twilight horizon.").off(!c.on("sky_living")).any_card(),
-        slider("sky_sunlight", "Sunlight Color", 0, 200, PCT, 100, "Controls how warm sunlight becomes near sunrise and sunset "
-            "and how cool moonlight appears.").off(!c.on("sky_living")).any_card(),
-        slider("sky_tint", "Sky Tint", 0, 100, PCT, 100, "Allows sky colors to tint indirect skylight and moonlight without "
-            "changing their brightness. Requires Ray Tracing or Path Tracing.")
-            .off(!c.on("sky_living")).any_card(),
+        toggle("sky_atmosphere", "Living Atmosphere (Trial)", "Adds moving cloud shadows and colors the sky and distant fog with the changing light. "
+            "With Ray Tracing or Path Tracing, surfaces also pick up color from the side of the sky they face.").any_card(),
         // DLSS 5: any lighting, any upscaler; NVIDIA's file for it is the player's own to add (look_helper.inl's dlss5_why).
         toggle("dlss5", "DLSS 5 (Trial)", "Uses NVIDIA's neural rendering to change lighting and surface detail. Requires an RTX "
             "50 GPU and a separately obtained nvngx_dlssnr.dll in the xiris folder, followed by a game restart. "
@@ -860,7 +851,7 @@ bool needs_rays(const Row &r, const std::string &from) {
 
 // The pages (the sidebar) and their sections: each section's settings by key, in order (">" before a key: under the one
 // before it; "@<maker>": that row maker's lines before its first setting). `head`: the switch the section is, on its
-// heading. Every setting is on one page, but the living sky's (not finished: look_effective holds it off).
+// heading. Each visible setting is on one page.
 struct Section { const char *title, *head; std::vector<const char *> keys; const char *note = nullptr; };
 struct Page { const char *word, *title, *group; std::vector<Section> sections; };   // group: on the first page of one
 const std::vector<Page> &layout() {
@@ -897,6 +888,7 @@ const std::vector<Page> &layout() {
               "Pet and trust effects produce light if either Your Effects or Other Players' Effects is enabled." },
             { "Range & Performance", nullptr, { "spell_reach", "spell_most" } } } },
         { "sky", "Atmosphere", nullptr, {
+            { "Sky", "sky_atmosphere", {} },
             { "Atmospheric Lighting", nullptr, { "shaft_strength", "enhanced_shafts", "streaks" } },
             { "Fog & Mist", nullptr, { "mist", "air_fog", "draw_fog" } } } },
         { "surfaces", "Surfaces & Water", nullptr, {
@@ -1182,7 +1174,7 @@ std::vector<Row> usable(const std::vector<Row> &page) {
 namespace {
 // What settings were called before: the search still finds them by it.
 const std::unordered_map<std::string, const char *> OLD_NAMES = {
-    { "streaks", "God Rays" },
+    { "streaks", "God Rays" }, { "sky_atmosphere", "Living Sky" },
     { "hdr_white", "Brightness (Paper White)" }, { "sun_tilt", "Sun & Moon Path Tilt" }, { "sun_size", "Sun & Moon Size" },
     { "paint_shade", "Baked Shading" }, { "bounce_lamp_strength", "Lamp GI Intensity" }, { "lamp_size", "Lamp Size" },
     { "lamps_own", "Ray-Traced Lamps\nRealistic Light Sources (Trial)\nFlame-First Lamps (Trial)\nCrystal Lighting\nCrystals Give Light" }, { "lamps_body", "Lanterns Glow From Within" }, { "spell_most", "Most Effect Lights" },
@@ -1241,7 +1233,7 @@ const std::vector<std::string> &order() {
         "rock_soft", "sun_size", "sun_soft", "sun_maps", "sun_tilt", "sun_overcast", "moon_phase", "moon_tint", "night",
         "bounce_strength", "bounce_sky", "bounce_back", "bounce_colour", "bounce_lamp_strength",
         "cave_light", "min_light", "glow_light", "sun_bounce", "lamp_strength", "lamp_reach", "lamp_size", "lamps_far",
-        "lamps_dark", "lamps_body", "lamps_all", "sky_living", "sky_colour", "sky_glow", "sky_sunlight", "sky_tint", "draw_distance", "draw_fog", "draw_light",
+        "lamps_dark", "lamps_body", "lamps_all", "sky_atmosphere", "sky_colour", "sky_glow", "sky_sunlight", "sky_tint", "draw_distance", "draw_fog", "draw_light",
         "lamps_own", "ao_strength", "ao_radius",
         "traced_bounces", "traced_bodies", "traced_lamps", "traced_preset", "traced_shine", "traced_strength",
         "traced", "effect_light", "spell_light", "ability_light", "skill_light", "monster_light", "pet_light", "item_light",

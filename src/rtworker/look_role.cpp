@@ -265,6 +265,8 @@ struct BounceJob {
                                         // world's dials, the sun's share and the open sky (hdr_dial; 1: as drawn)
     float water_sun[4], water_glow[4], water_fog[4];   // what the water mirrors (Slot's; water_sun a unit long)
     float land[4];                      // x, y: the way toward the real sun or moon while land can hide it (land_way); 0: not asked
+    float sky_side[6][4];               // the living sky's light by side (Slot::sky_side)
+    float cloud_shadow[4], sky_air[4];  // as in Slot
 };
 // look_lamps.hlsli's lamp_job: this job's lamps and torches and a grid of world columns over their reach, each column
 // listing the lamps that can touch it, so a pixel of the picture or a meter's spot looks at those alone; one block a ring
@@ -292,7 +294,7 @@ static_assert(sizeof(LampBlock) == 50496 && offsetof(LampBlock, at) == 64 && off
               kLampBlock % 256 == 0 && kLampBlock <= 65536 && max_lamps <= 65536 && kLampColumnsMost * kLampColumnsMost <= kLampCells,
               "look_lamps.hlsli's lamp_job");
 // A ring slot's block; where its second and third jobs start (VR: the check views' and path tracing's right eye).
-constexpr UINT64 kBounceBlock = 3840, kBounceSecond = 1280, kBounceThird = 2560;
+constexpr UINT64 kBounceBlock = 4608, kBounceSecond = 1536, kBounceThird = 3072;
 // `compose`'s constants (look_soft.hlsl's b1: four steps, then the mask), a block each of a ring slot's kComposeSlots.
 struct ComposeSteps {
     SoftJob sun, lamp, ao, shaft;
@@ -315,7 +317,7 @@ constexpr uint32_t kSunTable = 0, kLampTable = 12, kAoTable = 24, kRayTables = 3
 // and each pixel's own colour as layered (t10), then the game's sky round the eye (t11, a cube), then the sun pass's hard
 // shadow (t12: its soft edges' `shade`, read by ray tracing's reflections for the glint).
 constexpr uint32_t kTraceTable = kRayTables, kTraceViews = 11, kGenerationViews = kTraceTable + kTraceViews;
-static_assert(sizeof(BounceJob) == 1168 && sizeof(BounceJob) <= kBounceSecond && kBounceSecond + sizeof(BounceJob) <= kBounceThird &&
+static_assert(sizeof(BounceJob) == 1296 && sizeof(BounceJob) <= kBounceSecond && kBounceSecond + sizeof(BounceJob) <= kBounceThird &&
               kBounceThird + sizeof(BounceJob) <= kBounceBlock && kBounceBlock % 256 == 0 && kBounceSecond % 256 == 0 &&
               kBounceThird % 256 == 0, "look_bounce.hlsl's job (VR: a second at kBounceSecond, a third at kBounceThird)");
 constexpr uint32_t kBounceRays = 128;   // look_bounce.hlsl's RAYS
@@ -2231,6 +2233,8 @@ bool Helper::sun_pass(ID3D12GraphicsCommandList2 *list, Opened &g, const Slot &s
         j.gate[0] = turned;
     }
     if (shafts) {
+        // The sun root signature is full. The walk uses gate for cloud shade instead of shadow edges.
+        std::memcpy(j.gate, slot.cloud_shadow, sizeof j.gate);
         sun_root(kSunTable);
         list->SetPipelineState(shaft_program);
         list->Dispatch(((width + 3) / 4 + 7) / 8, ((height + 3) / 4 + 7) / 8, 1);
@@ -2870,6 +2874,9 @@ bool Helper::bounce_pass(ID3D12GraphicsCommandList2 *list, const Slot &slot, uns
     j.water_glow[3] = slot.water_glow[3];
     if (slot.water_fog[1] > slot.water_fog[0] && slot.water_fog[2] > 0.f)
         std::memcpy(j.water_fog, slot.water_fog, sizeof j.water_fog);
+    std::memcpy(j.sky_side, slot.sky_side, sizeof j.sky_side);
+    std::memcpy(j.cloud_shadow, slot.cloud_shadow, sizeof j.cloud_shadow);
+    std::memcpy(j.sky_air, slot.sky_air, sizeof j.sky_air);
     j.cave[0] = unit(slot.cave);   // (a cave's light: every spot closed in by that share)
     j.cave[1] = j.cave[2] = 1.f;   // (an HDR world's dials: path tracing's job sets them)
     // Lamps and torches: this job's lamp block (fill_lamps), at the meters' own dial (0: none).
@@ -3321,6 +3328,7 @@ bool Helper::traced_air(ID3D12GraphicsCommandList2 *list, Opened &g, const Slot 
     j.casters[3] = slot.sun_own != 0;
     j.streaks = slot.streaks > 0.f ? 1.f : 0.f;
     j.walk_rays = air_walk(slot);
+    std::memcpy(j.gate, slot.cloud_shadow, sizeof j.gate);
     if (halos) {   // (the sun pass, which copies the job's lamps to its block, does not run under path tracing)
         j.halos = slot.halos < 1.f ? slot.halos : 1.f;
         std::memcpy(lamp_constant_values_ + r * kLampBlock, &lamp_block_, sizeof lamp_block_);

@@ -952,23 +952,23 @@ int main() {
             CHECK(LookOptions{}.draw_fog == 1 && LookOptions{}.draw_light == 1 && look_apply_command(d, "draw fog off") && !d.draw_fog &&
                   look_apply_command(d, "draw light off") && !d.draw_light && look_values(d).find("\ndraw_fog=0\n") != npos);
         }
-        // The living sky: off at first, its dials at their own amount; its commands and saved values;
-        // drawn under no lighting (not finished: held off whatever is saved), and not said in the log; the pick kept.
+        // Living Atmosphere is opt-in, with one set of strengths regardless of earlier trial settings.
         CHECK(LookOptions{}.sky_living == 0 && look_start().sky_living == 0 && LookOptions{}.sky_colour == 1.f &&
-              LookOptions{}.sky_glow == 1.f && LookOptions{}.sky_sunlight == 1.f && LookOptions{}.sky_tint == 0.25f && look_values(LookOptions{}).find("\nsky_living=0\n") != npos);
+              LookOptions{}.sky_glow == 1.f && LookOptions{}.sky_sunlight == 1.f && LookOptions{}.sky_tint == 0.25f && look_values(LookOptions{}).find("\nsky_atmosphere=0\n") != npos);
         {
             LookOptions d = s;
             CHECK(look_apply_command(d, "sky living on") && d.sky_living == 1 && look_apply_command(d, "sky colour 1.5") &&
                   d.sky_colour == 1.5f && look_apply_command(d, "sky glow 0") && d.sky_glow == 0.f &&
                   look_apply_command(d, "sky sunlight 2") && d.sky_sunlight == 2.f && !look_apply_command(d, "sky sunlight 3") &&
                   look_apply_command(d, "sky tint 0.5") && d.sky_tint == 0.5f && !look_apply_command(d, "sky tint 2"));
-            CHECK(look_values(d).find("\nsky_living=1\n") != npos && look_values(d).find("\nsky_colour=1.500\n") != npos &&
-                  look_describe(d).find("the living sky") == npos);
+            CHECK(look_values(d).find("\nsky_atmosphere=1\n") != npos && look_values(d).find("\nsky_colour=1.500\n") != npos &&
+                  look_effective(d).sky_colour == 1.f && look_effective(d).sky_glow == 1.f &&
+                  look_effective(d).sky_sunlight == 1.f && look_effective(d).sky_tint == 0.25f);
             LookOptions lit = d; lit.look = lit.sun = lit.gear_shine = 1; lit.sun_maps = 0; lit.lamps_far = 3.f;   // (the lamps' distance and the gear's shine too)
             LookOptions maps = lit; maps.sun_maps = 1;
             LookOptions dark = lit; dark.sun = 0;
             LookOptions off = lit; off.look = 0;
-            for (const LookOptions &o : {lit, maps}) CHECK(look_effective(o).sky_living == 0 && o.sky_living == 1 && look_effective(o).gear_shine == 1 && look_effective(o).lamps_far == 3.f);
+            for (const LookOptions &o : {lit, maps}) CHECK(look_effective(o).sky_living == 1 && look_describe(o).find("Living Atmosphere") != npos && look_effective(o).gear_shine == 1 && look_effective(o).lamps_far == 3.f);
             for (const LookOptions &o : {dark, off}) CHECK(look_effective(o).sky_living == 0 && look_effective(o).gear_shine == 0 && look_effective(o).lamps_far == 1.f && o.lamps_far == 3.f);
             CHECK(look_apply_command(d, "sky living off") && d.sky_living == 0);
         }
