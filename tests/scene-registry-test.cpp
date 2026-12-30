@@ -695,6 +695,11 @@ int main(int argc,char **argv) {
             CHECK(undrawn_lamp_lights(false,false,false,false,true) && undrawn_lamp_lights(false,true,true,false,true));
             CHECK(!undrawn_lamp_lights(false,false,true,true,true) && !undrawn_lamp_lights(true,true,false,true,true));
             CHECK(undrawn_lamp_lights(false,true,false,true,false) && !undrawn_lamp_lights(false,false,false,true,false));
+            // A lantern's glow placed 3 units off and drawn in its flame's glass is no second lamp; the flame is never the double, nor are
+            // two lamps side by side, each drawn where it is placed. Not drawn yet, it may be off to the side as far as its kind is.
+            CHECK(lamp_is_double(.02f,.01f,0,3.1f,0,0) && lamp_is_double(.45f,0,0,3.5f,0,0) && !lamp_is_double(.02f,.01f,0,0,3.1f,0));
+            CHECK(!lamp_is_double(.3f,0,0,0,0,0) && !lamp_is_double(1.1f,0,0,3.1f,0,0) && !lamp_is_double(0,1.1f,0,3.1f,0,0));
+            CHECK(lamp_is_double(1.15f,0,0,3.3f,0,1.15f) && !lamp_is_double(1.9f,0,0,3.3f,0,1.15f));
             // A part's light coming to be known never outranks a settled twin, and can outrank or equal every other.
             for (const bool lit:{false,true}) for (const bool part:{false,true}) for (const bool kind:{false,true}) {
                 const int has=lamp_twin_rank(lit,part,kind);

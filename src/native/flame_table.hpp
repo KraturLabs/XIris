@@ -115,6 +115,15 @@ inline float lamp_level_share(float level, float most, float usual) {
 inline bool undrawn_lamp_lights(bool spare, bool ran, bool switched, bool kind_drawn, bool scheduled) {
     return !spare && ((kind_drawn && ran && !switched) || (scheduled && (ran || !switched)));
 }
+// Whether a lamp of the list is only a second picture of another: the zone's file places a lantern's glow some 3 units from its
+// flame and draws both in one glass (Metalworks, Bastok Mines, Garlaige Citadel [S], Hazhalm). As drawn, `x`, `y`, `z` apart;
+// `moved`, `other_moved`: how far each is drawn from its place in the file (the one drawn where it is placed is the lamp: its
+// strength is by its height there). `aside`: how far to the side this one may yet be drawn, while only its kind's height is
+// known. In the whole game such a pair is at most 0.46 apart, two lamps of their own 1.1 or more.
+inline bool lamp_is_double(float x, float y, float z, float moved, float other_moved, float aside) {
+    constexpr float kOne = 0.6f, kMoved = 0.7f;
+    return moved > kMoved && moved > other_moved && std::fabs(y) <= kOne && x * x + z * z <= (kOne + aside) * (kOne + aside);
+}
 // A lamp the server switches, by its object's state in the game's memory (the server's animation): 8 lit, 9 out. That its flame
 // is not run says nothing: the game stops running a lit one's out of view, far away, or (Den of Rancor's) a second after it is lit.
 struct LampSwitch {
