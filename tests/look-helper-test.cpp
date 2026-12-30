@@ -1383,6 +1383,51 @@ void lazy_structures_test(Gpu &gpu) {
     g_golden.swap(golden);
     done();
 }
+// A helper started again in a game that has run a while: the shapes it is sent before its first frame are kept though that
+// frame's number is far on and does not name them all, so one that comes into view later casts without being sent again.
+void restarted_shapes_test(Gpu &gpu) {
+    LookLink link;
+    link.test_first_run(60000);
+    gpu.link = &link;
+    check(link.start(gpu.dev.Get(), gpu.fence.Get(), g_exe, g_debug, L"") && wait_ready(link, 15000), "started again: helper Ready");
+    long state = 0;
+    unsigned result = 0, casters = 0, assets = 0;
+    const auto status = [&](auto until) {
+        for (const double t0 = now_ms(); now_ms() - t0 < 5000 && !until(); Sleep(5)) {
+            link.poll();
+            link.sun_status(state, result, casters, assets);
+        }
+        return until();
+    };
+    status([&] { return state != 0; });
+    xi12::rt::Control *scene = link.scene();
+    check(state == look::PartReady && scene, "started again: ray tracing in the helper");
+    if (state == look::PartReady && scene) {
+        Casters sender(gpu, link);
+        struct Square { Vertex v[4]; uint32_t i[6]; };
+        const Square square{{{{kX0, kY0, -5}, {}}, {{kX1, kY0, -5}, {}}, {{kX1, kY1, -5}, {}}, {{kX0, kY1, -5}, {}}}, {0, 1, 2, 0, 2, 3}};
+        const auto send = [&](uint32_t serial) {
+            return sender.shape(serial, &square, sizeof square, 4, uint32_t(offsetof(Square, i)), 6);
+        };
+        InterlockedExchange64(&scene->scene_epoch, 1);
+        check(send(1) && send(2), "started again: two shapes before any frame");
+        constexpr uint64_t kFar = 50000;   // (about a quarter of an hour into a game; a shape unused for 1,800 frames goes)
+        check(sender.frame(kFar, {placed(1)}) && status([&] { return casters == 1 && assets == 2; }),
+              "started again: the shape the first frame does not name is kept");
+        check(sender.frame(kFar + 1, {placed(1), placed(2)}) && status([&] { return casters == 2; }),
+              "started again: it casts once a frame names it");
+        // Unused for as long as the renderer keeps its own copy, counted from that frame, it goes (once the few kept
+        // frames whose structure names it have passed too).
+        bool sent = true;
+        for (uint64_t n = kFar + 1802; n < kFar + 1812; ++n)
+            sent = sent && sender.frame(n, {placed(1)});
+        check(sent && status([&] { return casters == 1 && assets == 1; }), "started again: and goes when nothing has named it for a while");
+    }
+    gpu.wait(gpu.value);
+    link.poll();
+    link.stop();
+    gpu.link = nullptr;
+}
 void sun_test(Gpu &gpu) {
     LookLink link;
     link.test_first_run(60000);   // (first runs waited for: this test is not about them)
@@ -5652,6 +5697,7 @@ int wmain(int argc, wchar_t **argv) {
 
     // Shadow Maps to Ray Tracing in one helper.
     lazy_structures_test(gpu);
+    restarted_shapes_test(gpu);
 
     // 27. The whole look.
     whole_look_test(gpu);
