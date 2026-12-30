@@ -89,7 +89,20 @@ struct LampRegistryTest {
         lamps->switches_due_=0;
         const bool lit=step(9,true);
         table[1]=table[2]=0; lamps->switches_due_=0;     // its object gone
-        return lit && step(9,true) && f.object==-1;
+        if(!lit || !step(9,true) || f.object!=-1) return false;
+        // Two flames under one name, an object at each: each goes by the one where it stands.
+        list_flames(*lamps,{{10,0,0},{20,0,0}});
+        for(LampFlame &g:lamps->flames_) { g.switched=true; g.door=0x39306c5f; }
+        *reinterpret_cast<uint32_t *>(twin+0xF8)=0x38306c5f;   // (`_l08`)
+        *reinterpret_cast<float *>(object+4)=10.5f; *reinterpret_cast<float *>(twin+4)=20.5f;
+        table[1]=reinterpret_cast<uintptr_t>(object); table[2]=reinterpret_cast<uintptr_t>(twin); lamps->switches_due_=0;
+        const auto both=[&](uint32_t first,uint32_t second) {
+            state=first; *reinterpret_cast<uint32_t *>(twin+0x170)=second;
+            for(LampFlame &g:lamps->flames_) { g.ran=true; g.seen_frame=0; }
+            lamps->read_switches(reinterpret_cast<uintptr_t>(table),4,0.1f);
+            return int(lamps->flames_[0].lit())+2*int(lamps->flames_[1].lit());
+        };
+        return both(8,8)==3 && both(9,8)==2 && both(8,9)==1 && both(9,9)==0;
     }
     // The game's own op stream behind the hook: what we hold as it runs (its records then go, so that nothing is read of the lamp after).
     static inline size_t held=0; static inline int32_t running=-1; static inline unsigned calls=0;

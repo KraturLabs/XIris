@@ -49,6 +49,7 @@ struct LampFlame {
     bool switched=false;               // under the file's `door` directory: the server decides whether it shows
     uint32_t door=0;                   // (switched) the server's object it belongs to, by the name both have (`_l09`; 0: not known)
     int32_t object=-1;                 // ... its index among the game's entities (-1: not there)
+    uint32_t object_door=0;            // ... and that object's own name (another's than `door` where only the place agrees)
     LampSwitch lamp_switch{};
     bool lit() const { return !switched || (ran && !lamp_switch.out); }   // as far as the server's switch goes
     bool ran=false;                    // the game has run it (or a copy of it) since the zone was entered

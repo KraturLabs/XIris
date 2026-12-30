@@ -537,21 +537,39 @@ int32_t LampRegistry::flame(uintptr_t root,const uint32_t tags[8],unsigned level
     return list(root,tags[copy ? 1 : 0],tags[copy ? 2 : 1],shown,sheet,under==fourcc("door"),at,glow,under==fourcc("door") ? tags[levels-3] : 0);
 }
 // A switched lamp's object: an entity of the game's of the kind doors are (+0xEE: 3), its name in the zone's file at
-// +0xF8, the state the server gave it at +0x170. Only one whose name is the flame's counts, so another layout finds none
-// and the lamp stays lit once run, as one without an object does.
+// +0xF8, its place at +0x04, the state the server gave it at +0x170. A flame's object is the one of its name, unless that
+// one stands elsewhere and another where the flame is (Castle Oztroja: two torches of two objects, both flames under the
+// name of one). With another layout none is found, and the lamp stays lit once run, as one without an object does.
 void LampRegistry::read_switches(uintptr_t entries,uint32_t limit,float seconds) {
     if(!entries || !flames_confirmed()) return;
-    constexpr uint32_t kKind=0xEE,kDoor=0xF8,kState=0x170;
+    constexpr uint32_t kPlace=0x04,kKind=0xEE,kDoor=0xF8,kState=0x170;
+    constexpr float kThere=1.5f;   // (an object and its flame stand within about 0.7)
     const auto object_at=[&](uint32_t i) {
         const auto e=rd<uintptr_t>(entries+i*4);
         return e && rd<uint8_t>(e+kKind)==3 ? e : uintptr_t(0);
     };
     if(!switches_due_--) {
         switches_due_=30;
+        struct Nearest { int32_t object=-1; float apart=kThere*kThere; };
+        static thread_local std::vector<Nearest> nearest;
+        nearest.assign(flames_.size(),{});
         for(LampFlame &f:flames_) f.object=-1;
         for(uint32_t i=0;i<(std::min)(limit,0x400u);++i) if(const auto e=object_at(i)) {   // (the zone's own objects come first in the table)
             const auto door=rd<uint32_t>(e+kDoor);
-            if(door) for(LampFlame &f:flames_) if(f.switched && f.door==door) f.object=f.object==-1 ? int32_t(i) : -2;   // (-2: two of one name, not known which)
+            if(!door) continue;
+            const float x=rd<float>(e+kPlace),y=rd<float>(e+kPlace+4),z=rd<float>(e+kPlace+8);
+            for(size_t n=0;n<flames_.size();++n) {
+                LampFlame &f=flames_[n];
+                if(!f.switched || !f.door) continue;
+                if(f.door==door) f.object=f.object==-1 ? int32_t(i) : -2;   // (-2: two of one name, not known which)
+                const float dx=f.at.x-x,dy=f.at.y-y,dz=f.at.z-z,apart=dx*dx+dy*dy+dz*dz-(f.door==door ? kThere*kThere : 0.f);   // (its own name first)
+                if(apart<nearest[n].apart) nearest[n]={int32_t(i),apart};
+            }
+        }
+        for(size_t n=0;n<flames_.size();++n) {
+            LampFlame &f=flames_[n];
+            if(nearest[n].object>=0) f.object=nearest[n].object;
+            f.object_door=f.object>=0 ? rd<uint32_t>(object_at(uint32_t(f.object))+kDoor) : 0;
         }
     }
     const auto frame=renderer_ ? renderer_->frame : 0;
@@ -559,9 +577,9 @@ void LampRegistry::read_switches(uintptr_t entries,uint32_t limit,float seconds)
         if(!f.switched || !f.door) continue;
         const auto e=f.object>=0 ? object_at(uint32_t(f.object)) : 0;
         const bool was=f.lamp_switch.out;
-        f.lamp_switch.step(e && rd<uint32_t>(e+kDoor)==f.door ? rd<uint32_t>(e+kState) : 0,f.ran && f.seen_frame+2>=frame,seconds);   // allow(frame-number): the game runs its flames in every update
+        f.lamp_switch.step(e && rd<uint32_t>(e+kDoor)==f.object_door ? rd<uint32_t>(e+kState) : 0,f.ran && f.seen_frame+2>=frame,seconds);   // allow(frame-number): the game runs its flames in every update
         if(was!=f.lamp_switch.out) {
-            char a[5],b[5];name(f.door,a);name(f.shown,b);
+            char a[5],b[5];name(f.object_door ? f.object_door : f.door,a);name(f.shown,b);
             log("native: lamps you see: the server switched %s %s: its %s at %.1f %.1f %.1f",a,was ? "on" : "off",b,f.at.x,f.at.y,f.at.z);
         }
     }
