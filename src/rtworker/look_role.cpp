@@ -373,7 +373,7 @@ void air_steps(const Slot &slot, const SunJob &j, const SoftJob &sj, ComposeStep
     hj.pixel[3] = j.walk_rays > 1.f ? dial : 0.f;
     steps.shaft = hj;
     if (j.walk_rays > 1.f) {
-        if (!slot.reset && beam_frame && beam_frame + 1 == slot.n) {
+        if (!slot.reset && beam_frame && beam_frame + 1 == slot.n) {   // allow(frame-number): LookLink::hand_off increments slot.n once per submitted picture
             float previous[16];
             multiply4(j.inverse_view, slot.previous_view, previous);
             multiply4(previous, slot.previous_projection, steps.previous_clip);
