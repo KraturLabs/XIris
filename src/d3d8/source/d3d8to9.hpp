@@ -7,6 +7,7 @@
 
 #include <vector>
 #include "d3d8.hpp"
+#include "display_answers.hpp"
 
 class Direct3D8 : public IDirect3D8
 {
@@ -36,12 +37,15 @@ public:
 	virtual HRESULT STDMETHODCALLTYPE CreateDevice(UINT Adapter, D3DDEVTYPE DeviceType, HWND hFocusWindow, DWORD BehaviorFlags, D3DPRESENT_PARAMETERS8 *pPresentationParameters, IDirect3DDevice8 **ppReturnedDeviceInterface) override;
 
 private:
+	HRESULT AskDeviceCaps(UINT Adapter, D3DDEVTYPE DeviceType, D3DCAPS8 *pCaps);
+
 	IDirect3D9 *const ProxyInterface;
 
 	static constexpr UINT MAX_ADAPTERS = 8;
 	UINT CurrentAdapterCount = 0;
 	UINT CurrentAdapterModeCount[MAX_ADAPTERS] = {};
 	std::vector<D3DDISPLAYMODE> CurrentAdapterModes[MAX_ADAPTERS];
+	DisplayAnswers<IDirect3D9, D3DCAPS8> Answers;   // (after ProxyInterface, which it asks)
 };
 
 // XIris hooks

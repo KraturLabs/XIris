@@ -29,6 +29,7 @@ cbuffer lamp_job : register(b1) {
     uint4 lamp_cells[LAMP_CELLS / 4];   // each column (x + z * columns across x): its first entry in lamp_index (bits 10
                                         // to 31) and how many (bits 0 to 9)
     uint4 lamp_index[LAMP_INDEX / 8];   // the columns' lamp numbers, 16 bits each
+    uint4 halo_strips[48 * 4];  // 32 columns, then 16 rows, 512 bits per strip (HaloStrips)
 };
 uint lamp_kind(uint i) { return (lamp_kinds[i / 64][(i / 16) & 3] >> (2 * (i % 16))) & 3; }
 // A lamp's own body (lamp_own), or no_body: an effect's light sits inside its caster or target, and that body alone lets it

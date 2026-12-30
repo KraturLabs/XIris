@@ -161,7 +161,7 @@ int main() {
         CHECK(look_apply_command(lit, "preset medium") && lit.sun == 1 && look_preset_of(lit) == 2);
         const LookOptions s = lit, e = look_effective(s);
         CHECK(s.look == 1 && s.world == 100 && s.dlss == DlssOff && s.dlss_last == DlssDlaa && s.vr_dlss == DlssBalanced && s.detail == 1);
-        CHECK(s.sun == 1 && s.sun_own == 1 && s.sun_rock == RockRound && s.rock_soft == 0.1f);
+        CHECK(s.sun == 1 && s.sun_own == 1 && s.sun_rock == RockRound && s.rock_soft == 1.f);
         CHECK(s.sun_soft == 1 && s.sun_size == 0.65f &&
               s.sun_darkness == 0.3f && s.sun_characters_shade == 0.2f);
         CHECK(s.sun_bounce == 1 && s.bounce_strength == 0.75f && s.bounce_sky == 1.f && s.bounce_colour == 0.75f && s.bounce_floor == 0.35f &&
@@ -952,23 +952,23 @@ int main() {
             CHECK(LookOptions{}.draw_fog == 1 && LookOptions{}.draw_light == 1 && look_apply_command(d, "draw fog off") && !d.draw_fog &&
                   look_apply_command(d, "draw light off") && !d.draw_light && look_values(d).find("\ndraw_fog=0\n") != npos);
         }
-        // The living sky: off at first, its dials at their own amount; its commands and saved values;
-        // drawn under no lighting (not finished: held off whatever is saved), and not said in the log; the pick kept.
+        // Living Atmosphere is opt-in, with one set of strengths regardless of earlier trial settings.
         CHECK(LookOptions{}.sky_living == 0 && look_start().sky_living == 0 && LookOptions{}.sky_colour == 1.f &&
-              LookOptions{}.sky_glow == 1.f && LookOptions{}.sky_sunlight == 1.f && LookOptions{}.sky_tint == 0.25f && look_values(LookOptions{}).find("\nsky_living=0\n") != npos);
+              LookOptions{}.sky_glow == 1.f && LookOptions{}.sky_sunlight == 1.f && LookOptions{}.sky_tint == 0.25f && look_values(LookOptions{}).find("\nsky_atmosphere=0\n") != npos);
         {
             LookOptions d = s;
             CHECK(look_apply_command(d, "sky living on") && d.sky_living == 1 && look_apply_command(d, "sky colour 1.5") &&
                   d.sky_colour == 1.5f && look_apply_command(d, "sky glow 0") && d.sky_glow == 0.f &&
                   look_apply_command(d, "sky sunlight 2") && d.sky_sunlight == 2.f && !look_apply_command(d, "sky sunlight 3") &&
                   look_apply_command(d, "sky tint 0.5") && d.sky_tint == 0.5f && !look_apply_command(d, "sky tint 2"));
-            CHECK(look_values(d).find("\nsky_living=1\n") != npos && look_values(d).find("\nsky_colour=1.500\n") != npos &&
-                  look_describe(d).find("the living sky") == npos);
+            CHECK(look_values(d).find("\nsky_atmosphere=1\n") != npos && look_values(d).find("\nsky_colour=1.500\n") != npos &&
+                  look_effective(d).sky_colour == 1.f && look_effective(d).sky_glow == 1.f &&
+                  look_effective(d).sky_sunlight == 1.f && look_effective(d).sky_tint == 0.25f);
             LookOptions lit = d; lit.look = lit.sun = lit.gear_shine = 1; lit.sun_maps = 0; lit.lamps_far = 3.f;   // (the lamps' distance and the gear's shine too)
             LookOptions maps = lit; maps.sun_maps = 1;
             LookOptions dark = lit; dark.sun = 0;
             LookOptions off = lit; off.look = 0;
-            for (const LookOptions &o : {lit, maps}) CHECK(look_effective(o).sky_living == 0 && o.sky_living == 1 && look_effective(o).gear_shine == 1 && look_effective(o).lamps_far == 3.f);
+            for (const LookOptions &o : {lit, maps}) CHECK(look_effective(o).sky_living == 1 && look_describe(o).find("Living Atmosphere") != npos && look_effective(o).gear_shine == 1 && look_effective(o).lamps_far == 3.f);
             for (const LookOptions &o : {dark, off}) CHECK(look_effective(o).sky_living == 0 && look_effective(o).gear_shine == 0 && look_effective(o).lamps_far == 1.f && o.lamps_far == 3.f);
             CHECK(look_apply_command(d, "sky living off") && d.sky_living == 0);
         }
@@ -1641,13 +1641,18 @@ int main() {
             CHECK(look_apply_command(u, "traced on") && u.dlss == DlssDlaa);   // (a mode already chosen stays)
             CHECK(!look_apply_command(u, "dlss traced balanced") && look_values(u).find("traced_dlss") == std::string::npos);
         }
-        CHECK(start.traced_shine == 0.f && look_apply_command(w, "traced shine 0.5") && w.traced_shine == 0.5f && !look_apply_command(w, "traced shine 2") &&
-              look_apply_command(w, "traced rough 0.2") && look_apply_command(w, "traced lamps 2") && w.traced_lamps == 2 &&
+        CHECK(!start.traced_shine && start.traced_strength == 1.f && look_apply_command(w, "traced shine 0.35") &&
+              w.traced_shine && w.traced_strength == 1.f && look_apply_command(w, "traced shine 0") && !w.traced_shine &&
+              look_apply_command(w, "traced shine on") &&
+              look_apply_command(w, "traced strength 2") && w.traced_strength == 2.f && !look_apply_command(w, "traced strength 2.1") &&
+              look_apply_command(w, "traced shine off") && !w.traced_shine && look_apply_command(w, "traced shine on") &&
+              w.traced_shine && w.traced_strength == 2.f && !look_apply_command(w, "traced strength 0") &&
+              look_apply_command(w, "traced lamps 2") && w.traced_lamps == 2 &&
               LookOptions{}.traced_preset == 2 && look_apply_command(w, "traced preset d") && w.traced_preset == 1 && look_apply_command(w, "traced view bounced") && w.traced_view == 2 &&
               LookOptions{}.traced_characters == 1.f && look_apply_command(w, "traced characters 1.5") &&
               look_apply_command(w, "lamps spells 0.5") && w.spell_light == 0.5f &&
               look_apply_command(w, "lamps spellreach 12") && w.spell_reach == 12.f);
-        CHECK(look_apply_command(w, "traced shine 0") && look_apply_command(w, "traced rough 0.35") && look_apply_command(w, "traced lamps 1") &&
+        CHECK(look_apply_command(w, "traced shine off") && look_apply_command(w, "traced strength 1") && look_apply_command(w, "traced lamps 1") &&
               look_apply_command(w, "traced preset e") && look_apply_command(w, "traced view off") && look_apply_command(w, "traced characters 1") &&
               look_apply_command(w, "lamps spells 1") && look_apply_command(w, "lamps spellreach 7"));
         // Weapon glows' light (issue 135): on at full by default, 0 to 3, reported.
@@ -2081,7 +2086,7 @@ int main() {
                                   "lamps models off", "lamps characters off", "traced sky 0.25", "traced dome off", "ao bodies on",
                                   "bounce speed 0.05", "bounce lamps off", "sun fadeheight 12", "sun horizon off", "sun tuning off",
                                   "sun charambient off", "dlss effects off", "traced screen off", "lamps windows off", "glows on", "glows still off", "glows lamps on", "traced surfaces off",
-                                  "water off", "water on", "water toggle", "lamps flames off", "lamps flames on", "lamps crystals off", "lamps crystals toggle"}) {
+                                  "water off", "water on", "water toggle", "lamps flames off", "lamps flames on", "lamps crystals off", "lamps crystals toggle", "traced rough 0.05"}) {
                 LookOptions o = from;
                 CHECK(look_apply_command(o, c) && o == from && look_values(o) == look_values(from));
             }
@@ -2091,7 +2096,7 @@ int main() {
         }
         const std::map<std::string, std::string> others = {{"native.rt_sun", "on"}, {"native.rt_sun_own", "on"}, {"native.rt_traced", "on"},
             {"native.sharpen", "0.25"}, {"native.rt_bounce", "on"}, {"native.rt_bounce_lamp_strength", "0.5"}, {"native.rt_ao", "on"},
-            {"native.rt_lamps", "on"}, {"native.rt_sun_rocksoft", "0.4"}, {"native.rt_traced_rough", "0.2"}};
+            {"native.rt_lamps", "on"}, {"native.rt_sun_rocksoft", "0.4"}, {"native.rt_traced_shine", "0.35"}};
         std::map<std::string, std::string> old = others;
         old.insert({{"native.rt_sun_cutouts", "off"}, {"native.rt_sun_characters", "off"}, {"native.rt_sun_layers", "off"},
             {"native.rt_sun_layers_drawn", "on"}, {"native.rt_sun_all", "off"}, {"native.rt_sun_plantself", "0.25"},
@@ -2099,7 +2104,7 @@ int main() {
             {"native.rt_bounce_speed", "0.05"}, {"native.rt_lamps_characters", "off"}, {"native.rt_lamps_place", "off"},
             {"native.rt_lamps_add", "off"}, {"native.rt_lamps_single", "off"}, {"native.rt_lamps_models", "off"},
             {"native.rt_traced_sky", "0.25"}, {"native.rt_traced_dome", "off"}});
-        old.insert({{"native.rt_lamps_flames", "off"}, {"native.rt_lamps_crystals", "off"}, {"native.rt_water", "off"}});
+        old.insert({{"native.rt_lamps_flames", "off"}, {"native.rt_lamps_crystals", "off"}, {"native.rt_water", "off"}, {"native.rt_traced_rough", "0.2"}});
         old.insert({{"native.rt_sun_turned", "off"}, {"native.rt_sun_turned_gate", "5"}});   // (the turned faces' rule: always on)
         old.insert({{"native.rt_sun_path", "0.6"}, {"native.rt_sun_lowest", "5"}, {"native.rt_sun_hold", "on"}});   // (the path's shape: fixed)
         old.insert({{"native.eyes", "on"}, {"native.eyes_strength", "1"}, {"native.eyes_speed", "5"}});   // (eyes that adapt: gone)
@@ -2111,6 +2116,7 @@ int main() {
         };
         std::vector<std::string> said_old, said_now;
         const LookOptions a = read(old, said_old), b = read(others, said_now);
+        CHECK(a.traced_shine && a.traced_strength == 1.f);
         CHECK(a == b && look_values(a) == look_values(b) && said_old == said_now && !(b == look_start()));
     }
     {   // The helper's pictures once nothing wants them (idle_pictures.hpp): kept a while, then let go once.

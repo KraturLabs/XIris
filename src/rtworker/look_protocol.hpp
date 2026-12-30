@@ -17,7 +17,7 @@ namespace xi12::look {
 constexpr uint8_t peak_meters = 254, peak_zone = 253;   // Slot::lamp_peak
 constexpr float zone_light_size = 0.21f; // a zone light's width in units, where lamp shadows are soft
 constexpr float effect_direct = 1.75f;   // ... (Lamp Intensity's start value)
-constexpr uint32_t magic = 0x4B4F4F4C, version = 66;   // 32:the effects mask; 33: the true picture; 34: path tracing; 35: each area's fog; 36: the air, the painted colours' dial; 37: the sky's rings; 38: which surfaces mirror, lamp halos, still water; 39: path tracing and streaks in the eyes; 40: frame generation; 41: its answer on a fence of its own ("<mapping>-between"); 42: FSR; 43: FSR frame generation; 44: AMD's Ray Regeneration; 45: sun capabilities; 46: a cave's light; 48: no shared fences under Wine (cpu_fences, look_relay.hpp); 49: DLSS 5; 50: each lamp's own body (lamp_own); 51: the game's sky round the eye; 52: an HDR world (its sunlight and sky dials; NVIDIA's made frames in HDR10's form); 53: DLSS 5's model, its passes, its own skin mask's switch, its amount past 1 on every pixel; 54: the light's parts made at their first use (Generation::sun, bits 1 to 3; XI12_LIGHT_EARLY); 55: the fields nothing read taken out; 56: the plant self-pass (plant_pass), the meters' speed (bounce_speed) and path tracing's sky dial taken out (each was always the same); 57: the eyes that adapt (eye, eye_strength, eye_speed) taken out (never on); 58: each lamp's ceiling (lamp_peak); 59: bounce light's five grids (out past 2,000 units, for Draw Distance); 60: closed-in places' steady light (traced_steady); 61: what the water mirrors (water_sun, water_glow, water_fog); 62: the passes' times while the panel shows them (cost_want); 63: pictures not used for a while let go (bounce_pictures, bounce_opened, published 0); 64: each lamp's own dial (lamp_peak's marks for effects, the meters alone and the zone's lights); 65: 64 again, apart from the one test builds had with 63's fields; 66: the real sun's way (sun_real)   // 'LOOK'; the parked ray role's block has its own magic
+constexpr uint32_t magic = 0x4B4F4F4C, version = 70;   // 32:the effects mask; 33: the true picture; 34: path tracing; 35: each area's fog; 36: the air, the painted colours' dial; 37: the sky's rings; 38: which surfaces mirror, lamp halos, still water; 39: path tracing and streaks in the eyes; 40: frame generation; 41: its answer on a fence of its own ("<mapping>-between"); 42: FSR; 43: FSR frame generation; 44: AMD's Ray Regeneration; 45: sun capabilities; 46: a cave's light; 48: no shared fences under Wine (cpu_fences, look_relay.hpp); 49: DLSS 5; 50: each lamp's own body (lamp_own); 51: the game's sky round the eye; 52: an HDR world (its sunlight and sky dials; NVIDIA's made frames in HDR10's form); 53: DLSS 5's model, its passes, its own skin mask's switch, its amount past 1 on every pixel; 54: the light's parts made at their first use (Generation::sun, bits 1 to 3; XI12_LIGHT_EARLY); 55: the fields nothing read taken out; 56: the plant self-pass (plant_pass), the meters' speed (bounce_speed) and path tracing's sky dial taken out (each was always the same); 57: the eyes that adapt (eye, eye_strength, eye_speed) taken out (never on); 58: each lamp's ceiling (lamp_peak); 59: bounce light's five grids (out past 2,000 units, for Draw Distance); 60: closed-in places' steady light (traced_steady); 61: what the water mirrors (water_sun, water_glow, water_fog); 62: the passes' times while the panel shows them (cost_want); 63: pictures not used for a while let go (bounce_pictures, bounce_opened, published 0); 64: each lamp's own dial (lamp_peak's marks for effects, the meters alone and the zone's lights); 65: 64 again, apart from the one test builds had with 63's fields; 66: the real sun's way (sun_real); 67: material finishes and reflection strength replace the roughness dial; 68: rounded rock in the sun's rays (sun_round), a record for every shape; 69: living atmosphere (sky_side, cloud_shadow, sky_air); 70: the bodies' index revision   // 'LOOK'; the parked ray role's block has its own magic
 enum : LONG { Starting = 0, Ready = 1, Failed = 2, Stopped = 3 };
 constexpr DWORD exit_other_version = 4;   // the helper's exit code when this block is another XIris version's
 constexpr DWORD exit_dll_missing = 6;     // ... when one of its graphics DLLs could not be loaded (main.cpp; xiris-helper.log names it)
@@ -235,8 +235,6 @@ enum : uint32_t { TracedBefore = 1,      // the generation's "before" picture is
                   // (bit 1, to 35: the painted colours read as grey; 36: Slot::paint_out)
                   TracedScreen = 2,      // (38) what is in the picture shows in a mirror as the game drew it: a character its
                                          // own pixel, scenery with the game's effects over it (look_bounce.hlsl's truth_seen)
-                  TracedSurfaces = 4,    // (38) surface shine by the surface: floors whole, walls a quarter, green ground none,
-                                         // a dark surface more than a pale one; else every surface of our scenery alike
                   // (Bits 8 to 15, 35 to 55: the dial on the sky by direction, now always whole.)
                   // Bits 16 to 31 (35): closed-in places as the renderer draws them this frame: the open sky's edge for
                   // bounce_closed in 100 000ths (0: none). There the game's own light stands; only lamps are traced.
@@ -244,14 +242,16 @@ enum : uint32_t { TracedBefore = 1,      // the generation's "before" picture is
                                           // says how deep under the zone's water our scenery lies there, 0 for dry, as
                                           // the root of its 64th; the water's mirror (Slot::water) lies on it
                   TracedSkyRound = 64,    // (48) the generation's "sky" holds the sky the game drew this frame, every way
+                  TracedEnhancedShafts = 128,   // light shafts and sun streaks in all lighting modes
+                  TracedSampleSun = 512, // (70) sample the ordinary sun pass's ray statistics once in 16 hand-offs
+                  TracedNoStats = 256,   // skip routine log statistics, independent of panel timings and check views
                   TracedClosedShift = 16 };
 enum : uint32_t { TracedBounce = 0,      // the dial on light that reaches a pixel by a bounce (bounce light's strength)
                   TracedBounces,         // 1: the first bounce ends in the light meters; 2, 3: that many bounces traced through
                   TracedView,            // a check view of the traced light (TracedViewOff ...), through the grain remover too
                   TracedCharacters,      // the dial on the light characters take (the game lights them brighter than the world)
                   TracedLamps,           // how many lamps a pixel picks at random (0: a ray to every lamp in reach)
-                  TracedShine,           // surface shine on our scenery (0: matte; to 1): a mirror ray, by this share
-                  TracedRough,           // ... and its roughness (0.05 a mirror, 1 as matte)
+                  TracedShine,           // surface reflections (0 off, 1 each material's own strength, up to 2)
                   TracedDials = 8 };
 // Path tracing's check views: each part of a pixel's light alone, as the surface shows it (direct: the sun or moon and the
 // lamps; bounced; the least light's share; what the light meters hold at the pixel, as today's picture uses it), and the
@@ -275,6 +275,7 @@ struct alignas(8) Slot {
     float sun_jitter[2];                 // the shift this frame's world draws took (`jitter` may be a DLSS test's flip)
     float depth_step;                    // one step of the world depth: 1/2^24 (24-bit) or 1/65535 (16-bit)
     float sun_strength;                  // how much of the sun's share a shadow takes off: 1 all, 0.5 half
+    uint32_t body_lists;                 // changes whenever the renderer writes a triangle list in this pool
     uint64_t scene_frame;                // the frame of the casters sent with this picture (rt::FrameSlot::frame)
     // the bodies that cast in this picture (with the sun only): the pool's serial (0: none) and how many are in `body`.
     // Entries past `bodies` are stale.
@@ -380,6 +381,7 @@ struct alignas(8) Slot {
     // picture too (flags, least). `traced_fog` (35): the frame's first three fog colours (0x00RRGGBB): a pixel of our
     // scenery says which is its piece's in the lowest bit of each half of its lamp-surface normal (0: `fog_colour`).
     uint32_t traced, traced_flags;
+    bool log_stats() const { return !(traced_flags & TracedNoStats); }
     float traced_least[3];
     float traced_set[TracedDials];
     uint32_t traced_fog[3];
@@ -453,8 +455,15 @@ struct alignas(8) Slot {
     // raised and turned, look_shape_sun) and `water_glow` the colour of the game's glow round it this frame (black: none
     // drawn), for the sun in the water, which the sky round the eye lacks: the game's bright sun is a flare laid on the
     // screen. `water_fog`: the farthest-reaching fog our scenery drew with, where it starts, ends and is whole (0: none),
-    // and its colour (a float's bits, 0x00RRGGBB), over what is mirrored. The fourths of the first two: unused.
+    // and its colour (a float's bits, 0x00RRGGBB), over what is mirrored. water_glow[3] is the share of foggy weather.
     float water_sun[4], water_glow[4], water_fog[4];
+    // The living sky's light by side (69; look_settings.hpp's look_sky_sides): [0] toward the low sun, or the moon at night
+    // (world, a unit long), its fourth 1 on, 0 the same all round; [1] what that side of the sky adds, [2] what the far side
+    // adds, [3] the factor that keeps a level floor's light as it was; [4] and [5] the least light's factor on a wall facing
+    // it and on one facing away.
+    float sky_side[6][4];
+    float cloud_shadow[4];   // world x,z shift per height, travel, fraction of sunlight removed (0 off)
+    float sky_air[4];        // world direction to the sun and strength of the directional fog tint (0 off)
     // Each lamp's ceiling (58): the most of its brightest colour a surface takes from it, in 255ths (0: 1, the usual). A
     // job emote's light, a unit over the floor, lit it at its full colour, pure white or solid gold (effect_lights.inl).
     // Not 0: an effect's light, which the picture takes at `effect_direct`, not at `lamp_direct` (Lamp Intensity);
@@ -462,8 +471,11 @@ struct alignas(8) Slot {
     // with no lamp at it, at the game's own strength in the picture and the meters (neither dial).
     uint8_t lamp_peak[max_lamps];
     // Toward the real sun or moon (66; world, unit), while land can hide it: our own light never comes that low. Zero: do
-    // not ask. The fourth: unused.
-    float sun_real[4];
+    // not ask.
+    float sun_real[3];
+    // Rounded rock, with our own light: how far the sun's and moon's rays take the scenery they meet by its smooth
+    // normals, as our scenery's cut does (LookOptions::rock_soft, 0 to 1; 0: by its true faces alone).
+    float sun_round;
     // (The renderer copies a slot only up to its last body in use: nothing follows the bodies.)
     Lamp lamp[max_lamps];
     Body body[max_bodies];
@@ -487,8 +499,8 @@ struct alignas(8) Control {
     volatile LONG64 published;           // its number (renderer, after filling `generation`); version 63: 0, its pictures were let go
     volatile LONG64 acknowledged;        // the generation the helper has opened and warmed up (helper)
     volatile LONG64 written;             // the last n written to a slot (renderer)
-    volatile LONG64 job_count, job_ticks, job_ticks_max, gpu_frequency;   // the helper's own GPU time per job (helper)
-    // The sun passes counted so far, their rays and the alpha-tested candidates those rays met (helper; running totals,
+    volatile LONG64 job_count, job_ticks, job_ticks_max, gpu_frequency;   // the helper's GPU time over timed jobs
+    // The sun passes counted so far (sampled with TracedSampleSun), their rays and the alpha-tested candidates those rays met (helper; running totals,
     // a reader takes the difference over its own window; passes is written last).
     volatile LONG64 sun_passes, sun_rays, sun_candidates;
     // (helper; running totals as above): the bodies' rays (a second query where the scenery's met nothing), and the
@@ -549,13 +561,14 @@ struct alignas(8) Control {
 enum SunFeature : unsigned { SunRays = 1, SunMaps = 2, SunSoft = 4, RayShafts = 8, MapShafts = 16 };
 constexpr uint64_t bodies_refused_all = ~0ull;
 static_assert(sizeof(Generation) == 48, "the generation's layout is part of the ABI");
-static_assert(offsetof(Slot, sr) == 304 && offsetof(Slot, sun_strength) == 336 && offsetof(Slot, scene_frame) == 344 &&
+static_assert(offsetof(Slot, sr) == 304 && offsetof(Slot, sun_strength) == 336 && offsetof(Slot, body_lists) == 340 &&
+              offsetof(Slot, scene_frame) == 344 &&
               sizeof(Body) == 24 && offsetof(Slot, bodies_pool) == 352 && offsetof(Slot, sun_view) == 364 &&
               offsetof(Slot, sun_turned) == 368 && offsetof(Slot, sun_own) == 372 && offsetof(Slot, bounce) == 376 &&
               offsetof(Slot, bounce_first) == 384 && offsetof(Slot, bounce_fill) == 476 && offsetof(Slot, bounce_view) == 484 &&
               offsetof(Slot, lamp_count) == 496 && offsetof(Slot, lamp_direct) == 504 && offsetof(Slot, ao_strength) == 512 && offsetof(Slot, shaft_strength) == 524 && offsetof(Slot, bounce_middle) == 540 && offsetof(Slot, right) == 556 && sizeof(Slot::Eye) == 296 &&
-              offsetof(Slot, lamp_kinds) == 852 && offsetof(Slot, edge) == 988 && offsetof(Slot, traced) == 996 && offsetof(Slot, mist) == 1060 && offsetof(Slot, sky_rings) == 1076 && offsetof(Slot, halos) == 1212 && offsetof(Slot, water) == 1220 && offsetof(Slot, nr) == 1552 && offsetof(Slot, nr_colours) == 1576 && offsetof(Slot, lamp_own) == 1608 && offsetof(Slot, hdr_sun) == 2120 && offsetof(Slot, traced_steady) == 2128 && offsetof(Slot, water_sun) == 2144 && offsetof(Slot, lamp_peak) == 2192 && offsetof(Slot, sun_real) == 2704 && offsetof(Slot, lamp) == 2720 &&
-              sizeof(Lamp) == 32 && offsetof(Slot, body) == 19104 && sizeof(Slot) == 22176,
+              offsetof(Slot, lamp_kinds) == 852 && offsetof(Slot, edge) == 988 && offsetof(Slot, traced) == 996 && offsetof(Slot, mist) == 1060 && offsetof(Slot, sky_rings) == 1076 && offsetof(Slot, halos) == 1212 && offsetof(Slot, water) == 1220 && offsetof(Slot, nr) == 1552 && offsetof(Slot, nr_colours) == 1576 && offsetof(Slot, lamp_own) == 1608 && offsetof(Slot, hdr_sun) == 2120 && offsetof(Slot, traced_steady) == 2128 && offsetof(Slot, water_sun) == 2144 && offsetof(Slot, sky_side) == 2192 && offsetof(Slot, cloud_shadow) == 2288 && offsetof(Slot, sky_air) == 2304 && offsetof(Slot, lamp_peak) == 2320 && offsetof(Slot, sun_real) == 2832 && offsetof(Slot, sun_round) == 2844 && offsetof(Slot, lamp) == 2848 &&
+              sizeof(Lamp) == 32 && offsetof(Slot, body) == 19232 && sizeof(Slot) == 22304,
               "the slot's layout is part of the ABI");
 static_assert(offsetof(Control, sr_state) == 56 && offsetof(Control, link_serial) == 80 && offsetof(Control, generation) == 88 &&
               offsetof(Control, published) == 136, "the control block's layout is part of the ABI");

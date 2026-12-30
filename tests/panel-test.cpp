@@ -163,8 +163,8 @@ int main() {
         for (const auto &[k, n] : times) CHECK(n == 1);
         for (const std::string &k : order()) {
             const bool top = k == "look" || k == "preset" || k == "sun" || k == "sun_maps" || k == "traced";   // (the line over the pages)
-            // The living sky is unfinished. Background FPS owns render_background, and render_fps is chat/ini only.
-            const bool hidden = k.rfind("sky_", 0) == 0 || k == "render_background" || k == "render_fps";
+            // The old sky sliders are hidden. Background FPS owns render_background, and render_fps is chat/ini only.
+            const bool hidden = (k.rfind("sky_", 0) == 0 && k != "sky_atmosphere") || k == "render_background" || k == "render_fps";
             if (times[k] != (top || hidden ? 0 : 1)) { std::printf("FAIL %d: %s is on %d pages\n", __LINE__, k.c_str(), times[k]); return 1; }
             ++checks;
         }
@@ -327,15 +327,15 @@ int main() {
         }
         CHECK(has("shadows", v, "ao") && !shows("quality", v, "traced_dlss") && has("surfaces", v, "material_maps"));
         // Reflections run with ray tracing too: their rows there, greyed without bounce light, and none
-        // under Shadow Maps. Roughness greyed while nothing mirrors.
-        for (const char *key : { "traced_shine", "traced_rough", "traced_water" })
+        // under Shadow Maps. Only the strength waits for the surface switch.
+        for (const char *key : { "traced_shine", "traced_strength", "traced_water" })
             CHECK(has("surfaces", v, key));
         CHECK(!find(every(v), "traced_shine").off && !find(every(v), "traced_water").off);
-        CHECK(find(every(v), "traced_rough").off);
+        CHECK(find(every(v), "traced_strength").off && !shows("surfaces", v, "traced_rough"));
         {
             Values shiny = v;
-            shiny["traced_shine"] = "0.500";
-            CHECK(!find(every(shiny), "traced_rough").off);
+            shiny["traced_shine"] = "1";
+            CHECK(!find(every(shiny), "traced_strength").off);
         }
         {
             Values without = v;
@@ -347,7 +347,7 @@ int main() {
         {
             Values maps = v;
             maps["sun_maps"] = "1";
-            for (const char *key : { "traced_shine", "traced_rough", "traced_water" })
+            for (const char *key : { "traced_shine", "traced_strength", "traced_water" })
                 CHECK(!shows("surfaces", maps, key));
         }
         // Path tracing: what it turns on itself and what it does itself are not there; its own are, and its GI rows are not
@@ -478,6 +478,7 @@ int main() {
                      { "Sun & Moon Size", "sun_size" }, { "Baked Shading", "paint_shade" }, { "Lamp GI Intensity", "bounce_lamp_strength" }, { "lamp size", "lamp_size" },
                      { "Crystals Give Light", "lamps_own" }, { "Ray-Traced Lamps", "lamps_own" }, { "Crystal Lighting", "lamps_own" }, { "Realistic Light Sources", "lamps_own" }, { "Flame-First Lamps", "lamps_own" },
                      { "Lanterns Glow From Within", "lamps_body" }, { "Most Effect Lights", "spell_most" }, { "Material Maps", "material_maps" },
+                     { "Surface Roughness", "traced_shine" }, { "Reflections by Surface", "traced_shine" },
                      { "Water (Trial)", "traced_water" }, { "Enhanced Water Rendering", "traced_water" }, { "Line Distance", "cel_fade" }, { "NVIDIA's Skin Mask", "dlss5_automask" },
                      { "XIris's Mixing", "dlss5_mix" }, { "Keep XIris's Lighting", "dlss5_keep" }, { "DLSS 5 Colors", "dlss5_colors" }, { "Keep Bright Lights", "dlss5_lights" },
                      { "Compare: Left Half", "dlss5_compare" }, { "Panel Size", "panel_size" }, { "Hold Sun & Moon", "sun_stage" }, { "Hour", "sun_hour" },
@@ -616,8 +617,9 @@ int main() {
             CHECK(find(every(n), "dlss5").off);
         }
         CHECK(has("surfaces", v, "traced_water") && remembered("traced_water"));
-        // The living sky, not finished: on no page; what was picked stays kept.
-        for (const char *key : { "sky_living", "sky_colour", "sky_glow", "sky_sunlight", "sky_tint" })
+        // Living Atmosphere has a new saved switch. Old custom strengths remain hidden.
+        CHECK(has("sky", v, "sky_atmosphere") && command("sky_atmosphere", "1") == "sky living on" && !remembered("sky_living"));
+        for (const char *key : { "sky_colour", "sky_glow", "sky_sunlight", "sky_tint" })
         {
             const std::vector<Row> all = every(v);
             CHECK(remembered(key) && std::none_of(all.begin(), all.end(), [&](const Row &r) { return r.key == key; }));

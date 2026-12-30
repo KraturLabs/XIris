@@ -15,7 +15,8 @@ static const D3DFORMAT AdapterFormats[] = {
 };
 
 Direct3D8::Direct3D8(IDirect3D9 *ProxyInterface) :
-	ProxyInterface(ProxyInterface)
+	ProxyInterface(ProxyInterface),
+	Answers(ProxyInterface, ProxyInterface->GetAdapterCount())
 {
 	D3DDISPLAYMODE pMode;
 
@@ -123,7 +124,10 @@ HRESULT STDMETHODCALLTYPE Direct3D8::EnumAdapterModes(UINT Adapter, UINT Mode, D
 }
 HRESULT STDMETHODCALLTYPE Direct3D8::GetAdapterDisplayMode(UINT Adapter, D3DDISPLAYMODE *pMode)
 {
-	return ProxyInterface->GetAdapterDisplayMode(Adapter, pMode);
+	const HRESULT hr = Answers.display_mode(Adapter, pMode);
+	if (Answers.stopped())
+		xi12::log("display: Windows no longer answers for this screen (the displays changed); its last answers are used");
+	return hr;
 }
 HRESULT STDMETHODCALLTYPE Direct3D8::CheckDeviceType(UINT Adapter, D3DDEVTYPE CheckType, D3DFORMAT DisplayFormat, D3DFORMAT BackBufferFormat, BOOL bWindowed)
 {
@@ -139,7 +143,7 @@ HRESULT STDMETHODCALLTYPE Direct3D8::CheckDeviceFormat(UINT Adapter, D3DDEVTYPE 
 		return D3DERR_NOTAVAILABLE;
 	}
 
-	return ProxyInterface->CheckDeviceFormat(Adapter, DeviceType, AdapterFormat, Usage, RType, CheckFormat);
+	return Answers.format(Adapter, DeviceType, AdapterFormat, Usage, RType, CheckFormat);
 }
 HRESULT STDMETHODCALLTYPE Direct3D8::CheckDeviceMultiSampleType(UINT Adapter, D3DDEVTYPE DeviceType, D3DFORMAT SurfaceFormat, BOOL Windowed, D3DMULTISAMPLE_TYPE MultiSampleType)
 {
@@ -154,6 +158,10 @@ HRESULT STDMETHODCALLTYPE Direct3D8::GetDeviceCaps(UINT Adapter, D3DDEVTYPE Devi
 	if (pCaps == nullptr)
 		return D3DERR_INVALIDCALL;
 
+	return Answers.caps(Adapter, DeviceType, pCaps, [&](D3DCAPS8 *pCaps) { return AskDeviceCaps(Adapter, DeviceType, pCaps); });
+}
+HRESULT Direct3D8::AskDeviceCaps(UINT Adapter, D3DDEVTYPE DeviceType, D3DCAPS8 *pCaps)
+{
 	D3DCAPS9 DeviceCaps;
 
 	const HRESULT hr = ProxyInterface->GetDeviceCaps(Adapter, DeviceType, &DeviceCaps);

@@ -69,6 +69,13 @@ int main() {
     MaterialFile f;
     CHECK(f.read(vmat) && f.width == 8 && f.levels == 2 && f.chain == 80);
     CHECK(f.normal == vmat.data() + 20 && f.rough_metal == vmat.data() + 100 && f.rough_metal[0] == 80);
+    CHECK(!f.grain);
+    auto ground = vmat;
+    ground.insert(ground.end(), 80, 128);
+    ground.insert(ground.end(), {'G','R','N','1'});
+    CHECK(f.read(ground) && f.grain == ground.data() + 180 && f.rough_metal[0] == 80);
+    ground.pop_back();
+    CHECK(f.read(ground) && !f.grain);   // a partial extension still has a usable normal map
     vmat[16] = 3;   // a third level would be 2 x 2: under the 4 texels a side the pack keeps
     CHECK(!f.read(vmat));
     vmat[16] = 2;

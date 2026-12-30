@@ -208,13 +208,15 @@ void spread(uint3 id : SV_DispatchThreadID) {
     smoothed[0][px] = float4(h.rgb, grain);
 }
 
-[numthreads(8, 8, 1)]
-void smooth(uint3 id : SV_DispatchThreadID) {
+// Ray tracing's two smoothing steps read up to four pixels past the group's 8 x 8 square.
+// Load the 16 x 16 patch once. Path tracing's wider steps still read the pictures directly.
+groupshared float4 tile_surface[256], tile_light[256];
+void smooth_at(uint3 id, bool tiled, int centre) {
     if (id.x >= (uint)job.size.x || id.y >= (uint)job.size.y) return;
     const int2 px = int2(id.xy);
     const uint frame = job.step.x & 1, from = (job.step.w >> 2) & 1, into = (job.step.w >> 3) & 1;
-    const float4 c = smoothed[from][px];
-    const float4 s = surface[frame][px];
+    const float4 c = tiled ? tile_light[centre] : smoothed[from][px];
+    const float4 s = tiled ? tile_surface[centre] : surface[frame][px];
     if (s.w <= 0 || c.a < 0) {   // (no such light here: `mirror` holds none either)
         if (!(job.step.w & 32)) smoothed[into][px] = c;
         return;
@@ -222,15 +224,18 @@ void smooth(uint3 id : SV_DispatchThreadID) {
     const int2 last = int2(job.size.xy) - 1;
     // The surface's slope in 1 / view distance (even across a flat surface on screen): the gentler side each way, so an
     // edge beside the pixel does not count.
-    const float l = surface[frame][max(px - int2(1, 0), 0)].w, r = surface[frame][min(px + int2(1, 0), last)].w;
-    const float u = surface[frame][max(px - int2(0, 1), 0)].w, d = surface[frame][min(px + int2(0, 1), last)].w;
+    const float l = tiled ? tile_surface[centre - 1].w : surface[frame][max(px - int2(1, 0), 0)].w;
+    const float r = tiled ? tile_surface[centre + 1].w : surface[frame][min(px + int2(1, 0), last)].w;
+    const float u = tiled ? tile_surface[centre - 16].w : surface[frame][max(px - int2(0, 1), 0)].w;
+    const float d = tiled ? tile_surface[centre + 16].w : surface[frame][min(px + int2(0, 1), last)].w;
     const float2 slope = float2(abs(r - s.w) < abs(s.w - l) ? r - s.w : s.w - l, abs(d - s.w) < abs(s.w - u) ? d - s.w : s.w - u);
     // The grain against which light differences count: its own, eased by its eight neighbours'.
     float g = 0;
     for (int y = -1; y <= 1; ++y)
         for (int x = -1; x <= 1; ++x) {
             const float k = (x == 0 ? 0.5 : 0.25) * (y == 0 ? 0.5 : 0.25);
-            g += k * max(smoothed[from][clamp(px + int2(x, y), 0, last)].a, 0);
+            const float grain = tiled ? tile_light[centre + x + 16 * y].a : smoothed[from][clamp(px + int2(x, y), 0, last)].a;
+            g += k * max(grain, 0);
         }
     const float against = 4 * sqrt(max(g, 1e-10)) + 1e-4;
     const float cb = bright(c.rgb);
@@ -242,8 +247,9 @@ void smooth(uint3 id : SV_DispatchThreadID) {
         for (int x = -2; x <= 2; ++x) {
             const int2 q = px + int2(x, y) * spacing;
             if (any(q < 0) || any(q > last)) continue;
-            const float4 sq = surface[frame][q];
-            const float4 cq = smoothed[from][q];
+            const int at = centre + (x + 16 * y) * spacing;
+            const float4 sq = tiled ? tile_surface[at] : surface[frame][q];
+            const float4 cq = tiled ? tile_light[at] : smoothed[from][q];
             if (sq.w <= 0 || cq.a < 0) continue;
             const float2 apart = float2(x, y) * spacing;
             const float wn = pow(saturate(dot(sq.xyz, s.xyz)), 64);
@@ -257,6 +263,21 @@ void smooth(uint3 id : SV_DispatchThreadID) {
     const float4 result = total > 1e-6 ? float4(sum / total, sum_grain / (total * total)) : c;
     if (job.step.w & 32) mirror[px] = float4(result.rgb, mirror[px].a);
     else smoothed[into][px] = result;
+}
+
+[numthreads(8, 8, 1)]
+void smooth(uint3 id : SV_DispatchThreadID) { smooth_at(id, false, 0); }
+
+[numthreads(8, 8, 1)]
+void smooth_near(uint3 id : SV_DispatchThreadID, uint3 group : SV_GroupID, uint index : SV_GroupIndex) {
+    const int2 corner = int2(group.xy) * 8 - 4;
+    for (uint i = index; i < 256; i += 64) {
+        const int2 p = clamp(corner + int2(i & 15, i >> 4), 0, int2(job.size.xy) - 1);
+        tile_surface[i] = surface[job.step.x & 1][p];
+        tile_light[i] = smoothed[(job.step.w >> 2) & 1][p];
+    }
+    GroupMemoryBarrierWithGroupSync();
+    smooth_at(id, true, ((index >> 3) + 4) * 16 + (index & 7) + 4);
 }
 
 [numthreads(8, 8, 1)]

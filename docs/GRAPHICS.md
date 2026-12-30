@@ -52,6 +52,7 @@ bouncing between surfaces is estimated.
 - **Ambient occlusion (AO):** subtle shading where surfaces meet, such as corners, underneath objects and around character
   equipment.
 - **Lamps:** see [Environmental lighting](#environmental-lighting).
+- With GI on, you can enable [Surface Reflections](#reflections-and-materials) and [Water Reflections](#water) independently.
 
 It needs a card with DirectX Raytracing Tier 1.1: GeForce RTX 20 series, Radeon RX 6000 series, Intel Arc, or newer.
 
@@ -107,21 +108,31 @@ tracing runs in them too.
 
 ## Atmosphere
 
-Volumetric lighting (light shafts), god rays, optional ground mist, weather-based fog and light halos. Volumetric lighting
-works in sunlit zones. These need a lighting mode other than Off.
+**Volumetric Lighting** controls beams of sunlight and moonlight. **Enhanced Light Shafts** (off by default)
+brings out the beams between trees and under arches. They fade as clouds, rain or fog move in, even at 0% Overcast Light.
+**Sun Glare** adds streaks around the sun when you face it. It starts at 0%. Enhanced Light Shafts limits the glare.
+
+With lighting on and **Draw Distance** extended beyond the zone's fog range, **Distant Fog** keeps more of the scenery's
+color visible in clear weather. Mist and fog bring back more of the zone's original haze. Turning off Distant Fog
+stretches the fog to your Draw Distance.
+
+Ground Mist, Weather-Based Fog and light halos are also available with lighting on.
 
 ## Reflections and materials
 
-With Path Tracing and its surface reflections on:
+Turn on **Surface Reflections** under **Surfaces & Water** with Path Tracing or with Ray Tracing and Global Illumination.
+Each material sets its own sharpness and strength. Stone picks up a soft sheen, sand stays mostly matte, and polished gear
+shows sharper reflections tinted by the metal's color. Scenery with no known material stays matte.
 
-- **Shiny gear:** armor and helmets that the game makes shiny mirror their surroundings, tinted by the metal's own color.
-  Reflection Strength sets how much. Other clothing stays matte.
-- **Scenery:** XIris uses a built-in material table for the opaque scenery it knows. The game's original bump maps still
-  provide surface detail. Scenery the table does not name stays matte.
+**Reflection Strength** starts at **100%**, the recommended setting. Adjust it from 10% to 200% to taste. XIris remembers
+your strength when you switch Surface Reflections off. [Water Reflections](#water) has its own control.
+
+Surface Reflections starts off for new players. If your old Reflection Strength was above zero, reflections stay on
+at the new 100% with automatic roughness.
 
 Some textures mix several materials. For the ones we have reviewed, a built-in 32 × 32 grid gives each part its own
-finish. XIris matches the grid to the loaded artwork, including supported NextHD repaints. Cells without an assignment
-stay matte.
+finish. XIris matches the grid to the loaded artwork, including supported NextHD repaints. An unassigned cell uses
+the texture's own material if known. Otherwise it stays matte.
 
 ### NextHD textures
 
@@ -135,11 +146,21 @@ To go back to the game's own textures, restore `material-labels.bin` from the do
 
 ### Material maps
 
-Normal and roughness maps give surfaces such as stone, sand and wood more detail in how they respond to light and
-reflections. They work with enhanced lighting, with or without path tracing. A material pack that has its own roughness
-uses that instead of the table's.
+You can use **Surface Reflections** without a material pack. If you install a pack separately, **Material Detail**
+controls how strongly its normal maps affect the lighting, even with reflections off.
 
-XIris doesn't include material maps yet: for now, you provide your own.
+With **Surface Reflections** on and **Material Detail** above 0%, a compatible pack can supply roughness, metallic
+or both for individual opaque scenery textures. For example, a custom roughness map controls how sharp the reflection
+is while XIris still knows which parts of the texture are metal. An imported metallic map can mark painted areas as
+nonmetal. Bright pixels mean rougher or more metallic respectively. Set Material Detail to 0% to compare with XIris's
+built-in finishes. Reflection Strength still scales the result.
+
+For pack authors, the optional `xiris-finishes.bin` sits beside `index.bin`. It uses the same little-endian layout
+with magic `XMFI`, a 32-bit count, then pairs of 64-bit VMAT key and 64-bit flags sorted by key. Add 1 for roughness
+(red), 2 for metallic (green), and 4 when the normal is a placeholder. Entries replace the pack default for that
+texture. Unlisted textures use the pack's roughness unless `pack.ini` says `roughness = none`. Metallic always
+requires an explicit entry. Leave filler channels off. A repaint with the original layout can also supply
+`xiris-grids.bin` (`XMGR`, the same layout mapping new texture keys to original texture keys).
 
 ## Water
 

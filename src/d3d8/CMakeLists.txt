@@ -133,11 +133,13 @@ endif()
 
 # XIris: no static d3d9 import; the host loads the system's d3d9.dll by path
 target_include_directories(d3d8to9 PRIVATE source ../front ../native ../native/vr ../../third_party/imgui)
-# Bounce light's reading of the light meters is one text for both programs (src/rtworker/look_bounce_read.hlsli): the
-# helper's dxc includes the file; our scenery's shader, compiled at run time, takes it as a string literal written here.
-file(READ "${CMAKE_CURRENT_SOURCE_DIR}/../rtworker/look_bounce_read.hlsli" XI12_BOUNCE_READ)
-set_property(DIRECTORY APPEND PROPERTY CMAKE_CONFIGURE_DEPENDS "${CMAKE_CURRENT_SOURCE_DIR}/../rtworker/look_bounce_read.hlsli")
-file(CONFIGURE OUTPUT "${CMAKE_CURRENT_BINARY_DIR}/generated/look_bounce_read.inc" CONTENT "R\"xi12hlsl(${XI12_BOUNCE_READ})xi12hlsl\"\n" @ONLY)
+# The helper includes these files directly. Scenery compiles the same shader text at run time.
+foreach(part look_bounce_read look_fog look_cloud)
+  set(source "${CMAKE_CURRENT_SOURCE_DIR}/../rtworker/${part}.hlsli")
+  file(READ "${source}" text)
+  set_property(DIRECTORY APPEND PROPERTY CMAKE_CONFIGURE_DEPENDS "${source}")
+  file(CONFIGURE OUTPUT "${CMAKE_CURRENT_BINARY_DIR}/generated/${part}.inc" CONTENT "R\"xi12hlsl(${text})xi12hlsl\"\n" @ONLY)
+endforeach()
 target_include_directories(d3d8to9 PRIVATE "${CMAKE_CURRENT_BINARY_DIR}/generated")
 # The motion picture's programs, our characters' skinning and spells' haze steps are compiled here with the Windows SDK's
 # fxc and embedded: Wine's own compiler cannot compile the first two (the statistics' buffer atomics, the skinning's
@@ -169,6 +171,19 @@ endforeach()
 target_sources(d3d8to9 PRIVATE ${XI12_FXC_HEADERS})
 target_compile_definitions(d3d8to9 PRIVATE _CRT_SECURE_NO_WARNINGS)
 target_link_libraries(d3d8to9 d3d12 dxgi d3dcompiler psapi dxguid version winhttp)
+
+# Live shader reload, a developer's tool (src/native/shader_reload.cpp says how it is used): never in the build players get.
+option(XI12_SHADER_RELOAD "Shaders replaced from files while the renderer runs" OFF)
+if(XI12_SHADER_RELOAD)
+  target_compile_definitions(d3d8to9 PRIVATE XI12_SHADER_RELOAD)
+  target_sources(d3d8to9 PRIVATE ../native/shader_reload.cpp)
+  foreach(file look_motion owned_actor_gpu_skin distort_replay)   # (the programs fxc compiles, their text too)
+    set(source "${CMAKE_CURRENT_SOURCE_DIR}/../native/${file}.hlsl")
+    file(READ "${source}" text)
+    set_property(DIRECTORY APPEND PROPERTY CMAKE_CONFIGURE_DEPENDS "${source}")
+    file(CONFIGURE OUTPUT "${CMAKE_CURRENT_BINARY_DIR}/generated/${file}.hlsl.inc" CONTENT "R\"xi12hlsl(${text})xi12hlsl\"\n" @ONLY)
+  endforeach()
+endif()
 
 option(XI12_SCENE_DEBUG "Build M1 registry inspection and detached flat camera" OFF)
 if(XI12_SCENE_DEBUG)
@@ -262,6 +277,9 @@ if(XI12_SCENE_DEBUG)
   #: which graphics card XIris draws with: never a virtual display's copy (issue 361), offline.
   add_executable(graphics-card-tests ../../tests/graphics-card-test.cpp)
   target_include_directories(graphics-card-tests PRIVATE ../native)
+  #: the display and format answers kept when the displays change (issue 388), offline.
+  add_executable(display-answers-tests ../../tests/display-answers-test.cpp)
+  target_include_directories(display-answers-tests PRIVATE source)
   #: the logs' size limit (past 10 MB, the newest 8 MB kept in the same file), offline.
   add_executable(log-trim-tests ../../tests/log-trim-test.cpp)
   target_include_directories(log-trim-tests PRIVATE ../front)

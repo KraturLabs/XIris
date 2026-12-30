@@ -76,7 +76,7 @@ bool gone_setting(const char *verb, const char *word, const char *value) {
         {"sun", "horizon"}, {"sun", "tuning"}, {"sun", "charambient"}, {"dlss", "effects"}, {"traced", "screen"}, {"lamps", "windows"},
         {"glows", "still"}, {"glows", "lamps"}, {"lamps", "place"}, {"lamps", "add"}, {"lamps", "single"},
         {"lamps", "models"}, {"lamps", "characters"}, {"traced", "sky"}, {"traced", "dome"}, {"traced", "surfaces"}, {"ao", "bodies"},
-        {"bounce", "speed"}, {"bounce", "lamps"}, {"lamps", "flames"}, {"lamps", "crystals"}};
+        {"bounce", "speed"}, {"bounce", "lamps"}, {"lamps", "flames"}, {"lamps", "crystals"}, {"traced", "rough"}};
     for (const auto &g : gone)
         if (is(verb, g[0]) && is(word, g[1])) return true;
     return false;
@@ -86,6 +86,13 @@ bool number(const char *text, float lo, float hi, float &out) {
     const float v = std::strtof(text, &end);
     if (!*text || *end || !(v >= lo && v <= hi)) return false;
     out = v;
+    return true;
+}
+// Like older saved profiles, old ini values and commands used zero for off and any positive strength for on.
+bool old_shine(const char *text, uint32_t &on) {
+    float v;
+    if (!number(text, 0, 1, v)) return false;
+    on = v > 0;
     return true;
 }
 // A setting's number (kLookSettings), in its range; one marked `capped` takes a value above its top as the top.
@@ -187,7 +194,7 @@ LookOptions look_start() {
     o.vr_dlss = DlssBalanced;
     o.aniso = 1;
     o.sun_own = 1;
-    o.rock_soft = 0.1f;
+    o.rock_soft = 1.f;
     o.sun_size = 0.65f;
     o.sun_tilt = 15.f, o.night = 0.5f;
     o.sun_darkness = 0.3f, o.sun_characters_shade = 0.2f;
@@ -213,6 +220,7 @@ void look_read_ini(LookOptions &o, const std::function<std::string(const char *k
         if (text.empty()) continue;
         if (k.off && is(k.off, "off")) {   // on or off, or a number, 0 off and anything else on (as the renderer's other keys)
             int v = 0;
+            if (k.u == &LookOptions::traced_shine && old_shine(text.c_str(), o.traced_shine)) continue;
             if (layout::number_in(text, v)) o.*k.u = v != 0;
             else bad(k.ini, text, "off or on, 0 or 1");
         } else if (k.off) {   // two words of its own
@@ -308,6 +316,7 @@ bool look_apply_command(LookOptions &o, const char *line, bool rays) {
     if (row) {
         const char *arg = n == 2 ? word : count;
         ok = row->off ? flag(arg, row->off, row->on, next.*row->u) : setting_number(arg, *row, next.*row->f);
+        if (!ok && row->u == &LookOptions::traced_shine) ok = old_shine(arg, next.traced_shine);
     } else if (n == 1) {
         ok = is(verb, "status") || flag(verb, "off", "on", next.look);   // "on", "off", "toggle" switch the master
     } else if (n == 2) {
@@ -487,9 +496,7 @@ std::string look_describe(const LookOptions &o) {
     s += o.aniso ? ", 16x texture filtering" : ", the game's texture filtering";
     if (!o.smooth_text) s += ", text with the game's filter";
     if (o.gear_shine) s += ", gear shine as on the PS2";
-    if (look_effective(o).sky_living) s += ", the living sky (a trial: colour " + std::to_string(int(o.sky_colour * 100 + 0.5f)) + " %, glow " +
-                          std::to_string(int(o.sky_glow * 100 + 0.5f)) + " %, sunlight " + std::to_string(int(o.sky_sunlight * 100 + 0.5f)) +
-                          " %, tint " + std::to_string(int(o.sky_tint * 100 + 0.5f)) + " %)";
+    if (look_effective(o).sky_living) s += ", Living Atmosphere (Trial)";
     if (o.mist > 0.f) {
         char mist[48];
         snprintf(mist, sizeof mist, ", ground mist %.0f %%", 100 * o.mist);

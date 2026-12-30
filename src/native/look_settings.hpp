@@ -85,7 +85,9 @@ struct LookOptions {
     uint32_t sun_own = 0, sun_rock = 0;
     // Round rock's cut softened, 0 to 1: 0 cuts the rounded light by
     // the triangle's true face (a step along the triangle's edge); toward 1 by the piece's own smooth normal (a fade that
-    // runs across the triangles). Faces turned from the light then keep a share, traced from their far side.
+    // runs across the triangles), where the model bends gently (SceneryVertex::bend: rock, not a wall's square corner).
+    // Faces turned from the light then keep a share, traced from their far side, and the sun's rays pass such faces by
+    // the same rule (look_common.hlsli's rounded_past), so rock throws no straight-edged shadow over itself.
     float rock_soft = 0.f;
     // Soft shadow edges, with our own light: a shadow's edge is crisp where the
     // thing that casts it is close and wider the farther it is, by the light's size `sun_size` in degrees (0.1 to 2; the
@@ -186,7 +188,7 @@ struct LookOptions {
     // leaves out of it, the sky as drawn with its moon, and a soft sun (look_bounce.hlsl's water_sky). (0 in the Hall of
     // the Gods: look_frame.inl.)
     uint32_t water = 1;
-    // The living sky, a trial: the game's sky drawn livelier, steered by its own colours this hour and weather, in every
+    // Living Atmosphere: moving cloud shade, directional fog and the game's sky lit by the hour and weather, in every
     // zone with a sky (special skies too): the dome's colours lifted (`sky_colour`, 1 the trial's own amount), the low
     // sun's glow along the horizon and on the clouds' sun side and twilight's pink band opposite it (`sky_glow`; none
     // where the game draws no glow round the sun: clouds, rain), the moon's cool light on the night sky and a glow round
@@ -280,12 +282,9 @@ struct LookOptions {
     // Ray Reconstruction's model (0 NVIDIA's default, 1 D, 2 E, 3 F). E at first: NVIDIA's default (F) drops about half of
     // the night's small stars, whole patches of sky at a time, where E keeps them, with the same grain.
     uint32_t traced_lamps = 1, traced_preset = 2;
-    // ... surface shine: our scenery mirrors what is around it, by `traced_shine` (0: matte, as the game draws it; to 1:
-    // a quarter looking straight at a surface, all of it at a grazing look), spread by `traced_rough` (0.05 a mirror to 1).
-    // One dial for all scenery; each surface takes it by its material (the material labels: how much and how sharp by its
-    // kind, metal in its own colour, none where its material is not known), a floor whole, a wall a quarter; never by its
-    // colour.
-    float traced_shine = 0.f, traced_rough = 0.35f;
+    // Surface reflections. Each material sets its own strength and spread. The switch leaves the multiplier alone.
+    uint32_t traced_shine = 0;
+    float traced_strength = 1.f;
     // Water that mirrors, with path tracing or ray tracing (there with bounce light and lamps as our own lights): the sky,
     // the shore and the buildings, more the flatter you look across it.
     // The water itself stays the game's (`water`).
@@ -317,6 +316,7 @@ struct LookOptions {
     // sun or moon reaches it and stays dark behind what blocks it, strongest looking toward the light;
     // `shaft_strength` 0 (off) to 2.
     float shaft_strength = 0.f;
+    uint32_t enhanced_shafts = 0;
     // the sun and moon move smoothly. The game's clock feeds its arc routine in 2.4-second steps; on, that one call
     // gets the same time without the steps, so the game's light (its own lighting of everything, and our shadows with it)
     // creeps instead of jumping. Independent of `sun`; the game's time itself is unchanged. A switch takes effect at the
@@ -354,6 +354,7 @@ struct LookOptions {
     uint32_t fps_limit = 1, fps_background = 0;
     uint32_t render_fps = 0, render_background = 0;
     uint32_t camera_antijitter = 0;
+    uint32_t detailed_logging = 1;   // routine statistics, independent of the lighting mode
     uint32_t cutscene_speed = 1;   // cutscenes played this many times as fast (1 normal, to 6; game_time.cpp)
     // Frame generation (the helper; flat only): the frames made between each two the game draws, 0 off, 1 2x, 2 3x, 3 4x (no
     // more than the maker allows: fewer then), shown evenly between them, the interface laid over each; the frame limit holds
@@ -480,6 +481,7 @@ inline constexpr LookSetting kLookSettings[] = {
     look_choice("view", &LookOptions::view),
     look_switch("game_light", "sun gamelight", nullptr, &LookOptions::game_light),
     look_switch("scenery_paint", "sun paint", nullptr, &LookOptions::scenery_paint),
+    look_switch("detailed_logging", "logging", nullptr, &LookOptions::detailed_logging),
     look_switch("camera_antijitter", "antijitter", "native.camera_antijitter", &LookOptions::camera_antijitter),
     look_switch("vsync", "vsync", "native.vsync", &LookOptions::vsync),
     look_switch("gameshadows", "gameshadows", "native.legacy_shadows", &LookOptions::game_shadows),
@@ -511,6 +513,7 @@ inline constexpr LookSetting kLookSettings[] = {
     look_number("ao_radius", "ao radius", "native.rt_ao_radius", &LookOptions::ao_radius, 0.25f, 4),
     look_switch("ao_view", "ao view", nullptr, &LookOptions::ao_view).own(),   // (one view at a time)
     look_number("shaft_strength", "shafts strength", "native.rt_shafts_strength", &LookOptions::shaft_strength, 0, 2),
+    look_switch("enhanced_shafts", "shafts enhanced", "native.rt_shafts_enhanced", &LookOptions::enhanced_shafts),
     look_number("rock_soft", "sun rocksoft", "native.rt_sun_rocksoft", &LookOptions::rock_soft, 0, 1).own(),   // (a slider's 0 is 0)
     look_switch("lamps_balls", "lamps balls", "native.rt_lamps_balls", &LookOptions::lamps_balls),
     look_switch("lamps_heat", "lamps heat", "native.rt_lamps_heat", &LookOptions::lamps_heat),
@@ -535,8 +538,8 @@ inline constexpr LookSetting kLookSettings[] = {
     look_number("weapon_light", "lamps weapons", "native.rt_weapon_light", &LookOptions::weapon_light, 0, 3),
     look_number("emote_light", "lamps emotes", "native.rt_emote_light", &LookOptions::emote_light, 0, 3),
     look_number("spell_most", "lamps spellmost", "native.rt_spell_most", &LookOptions::spell_most, 64, 512),
-    look_number("traced_shine", "traced shine", "native.rt_traced_shine", &LookOptions::traced_shine, 0, 1),
-    look_number("traced_rough", "traced rough", "native.rt_traced_rough", &LookOptions::traced_rough, 0.05f, 1),
+    look_switch("traced_shine", "traced shine", "native.rt_traced_shine", &LookOptions::traced_shine),
+    look_number("traced_strength", "traced strength", "native.rt_traced_strength", &LookOptions::traced_strength, 0.1f, 2),
     look_number("paint_shade", "sun paintshade", "native.rt_paint_shade", &LookOptions::paint_shade, 0, 1),
     look_number("air_fog", "shafts fog", "native.air_fog", &LookOptions::air_fog, 0, 1),
     look_switch("gear_shine", "sun gearshine", "native.gear_shine", &LookOptions::gear_shine),
@@ -588,7 +591,8 @@ inline constexpr LookSetting kLookSettings[] = {
     look_count("moon_day", "moon day", &LookOptions::moon_day, 0, 7),
     look_number("moon_lit", "moon lit", nullptr, &LookOptions::moon_lit, 0, 1),
     look_switch("sun_maps", "sun maps", "native.rt_sun_maps", &LookOptions::sun_maps).own(),   // (a new try of the helper)
-    look_switch("sky_living", "sky living", "native.sky_living", &LookOptions::sky_living),
+    // Keep the command, but give this trial its own saved key so the old Living Sky trial cannot switch it on.
+    look_switch("sky_atmosphere", "sky living", "native.sky_atmosphere", &LookOptions::sky_living),
     look_number("sky_colour", "sky colour", "native.sky_colour", &LookOptions::sky_colour, 0, 2),
     look_number("sky_glow", "sky glow", "native.sky_glow", &LookOptions::sky_glow, 0, 2),
     look_number("sky_sunlight", "sky sunlight", "native.sky_sunlight", &LookOptions::sky_sunlight, 0, 2),
@@ -693,6 +697,42 @@ inline void look_sky_tint_factors(const float sky[3], const float game[3], float
         out[i] = 1.f + k * (toward - 1.f);
     }
 }
+// The living sky's light by side (look::Slot::sky_side): from the way `toward` the low sun or the moon (y down), its glow's
+// colour and `share` (0 to 1), that side of the sky brighter in the glow's colour, the far side cooler. Each colour is over
+// what a level floor takes of the whole sky, so flat ground keeps its light and only what leans one way or the other
+// changes. The least light's factors (Minimum Brightness): half as far, as half of what a wall faces is ground, and never
+// darker on the far side, only cooler. All 0 (out[0][3] 0: off) without a way, a colour or a share.
+inline void look_sky_sides(const float toward[3], const float colour[3], float share, float out[6][4]) {
+    for (int i = 0; i < 6; ++i) for (int k = 0; k < 4; ++k) out[i][k] = 0.f;
+    const auto luminance = [](const float c[3]) { return 0.2126f * c[0] + 0.7152f * c[1] + 0.0722f * c[2]; };
+    const float length = sqrtf(toward[0] * toward[0] + toward[1] * toward[1] + toward[2] * toward[2]);
+    const float level = sqrtf(toward[0] * toward[0] + toward[2] * toward[2]), bright = luminance(colour);
+    share = share > 0.f ? share < 1.f ? share : 1.f : 0.f;
+    if (share <= 0.f || !(length > 1e-6f) || !(level > 1e-3f * length) || !(bright > 0.01f)) return;
+    const float cool[3] = { 0.72f, 0.92f, 1.25f };
+    for (int k = 0; k < 3; ++k) {
+        out[0][k] = toward[k] / length;
+        out[1][k] = share * (3.f * colour[k] / bright - 1.f);
+        out[2][k] = share * (cool[k] - 1.f);
+    }
+    out[0][3] = 1.f;
+    // Integrate the shader's ((1 + d) / 2)^3 and ((1 - d) / 2)^2 over the visible sky. For d = dot(sky
+    // direction, light), the cosine-weighted means of d, d^2 and d^3 depend only on the light's horizontal
+    // and upward components. A wall sees a quarter sphere, the floor a hemisphere.
+    const float h = level / length, v = -out[0][1], vertical = v / 3.14159265f;
+    const float wall1 = 4.f / 3.f * vertical, wall2 = 0.25f * (1.f + h * h), wall3 = 8.f / 15.f * vertical * (1.f + 2.f * h * h);
+    float facing[3], away[3];
+    for (int k = 0; k < 3; ++k) {
+        const auto mean = [&](float d, float d2, float d3) {
+            return 1.f + (1.f + 3.f * (d + d2) + d3) * 0.125f * out[1][k] + (1.f - 2.f * d + d2) * 0.25f * out[2][k];
+        };
+        out[3][k] = 1.f / mean(2.f / 3.f * v, 0.25f * (1.f + v * v), 0.4f * v);
+        facing[k] = out[3][k] * mean(wall1 + 2.f / 3.f * h, wall2 + 0.5f * h * v, wall3 + 0.4f * h);
+        away[k] = out[3][k] * mean(wall1 - 2.f / 3.f * h, wall2 - 0.5f * h * v, wall3 - 0.4f * h);
+    }
+    const float dim = luminance(away);
+    for (int k = 0; k < 3; ++k) out[4][k] = 0.5f + 0.5f * facing[k], out[5][k] = 0.5f + 0.5f * away[k] / (dim < 1.f ? dim : 1.f);
+}
 // How clear the sky round the sun is (0 to 1), by the brightest channel `peak` of the game's own sun glow: the noon glow,
 // 0x60, whole; half that still whole, less only as a weather fades it; none drawn, a dull sky. But with the sun right
 // behind the camera (`behind`, the cosine, over 0.8) the game draws no glow in any weather: the `last` reading stays.
@@ -780,7 +820,7 @@ inline void look_always_on(LookOptions &o) {
 // What the frame uses: the choices when the master switch is on, today's path when it is off.
 inline LookOptions look_effective(const LookOptions &o) {
     LookOptions e = o;
-    e.sky_living = 0;   // the living sky is not finished: off for everyone, whatever is saved, and on no page of the panel
+    e.sky_colour = e.sky_glow = e.sky_sunlight = 1.f, e.sky_tint = 0.25f;   // the living sky is one switch: its old dials stay saved, unread
     look_hold_for_check(e);
     // Path tracing chosen with the lighting on: what it starts from is on with it (the panel hides their switches
     // meanwhile), so nothing chosen elsewhere turns it off. The sun's switch (Lighting Off), shadow maps and the master

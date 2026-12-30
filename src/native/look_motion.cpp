@@ -92,8 +92,8 @@ bool LookMotion::init(Renderer &r) {
     if (!root(graphics, root_) || !root(compute, stats_root_)) { log("native: motion root signatures failed"); return false; }
     D3D12_GRAPHICS_PIPELINE_STATE_DESC p{};
     p.pRootSignature = root_.Get();
-    p.VS = {kMotionVsFull, sizeof kMotionVsFull};
-    p.PS = {kMotionPsCamera, sizeof kMotionPsCamera};
+    p.VS = shader_program(r, "look_motion", "vs_full", "vs_5_0", kMotionVsFull);
+    p.PS = shader_program(r, "look_motion", "ps_camera", "ps_5_0", kMotionPsCamera);
     p.SampleMask = UINT_MAX;
     p.RasterizerState.FillMode = D3D12_FILL_MODE_SOLID;
     p.RasterizerState.CullMode = D3D12_CULL_MODE_NONE;   // back faces lie behind the visible surface and fail its test
@@ -114,14 +114,14 @@ bool LookMotion::init(Renderer &r) {
         {"PREVIOUS", 0, DXGI_FORMAT_R32G32B32_FLOAT, 1, 0, D3D12_INPUT_CLASSIFICATION_PER_VERTEX_DATA, 0},
         {"COLOR", 0, DXGI_FORMAT_R8G8B8A8_UNORM, 2, 24, D3D12_INPUT_CLASSIFICATION_PER_VERTEX_DATA, 0},
         {"TEXCOORD", 0, DXGI_FORMAT_R32G32_FLOAT, 2, 28, D3D12_INPUT_CLASSIFICATION_PER_VERTEX_DATA, 0}};
-    p.VS = {kMotionVsReplay, sizeof kMotionVsReplay};
-    p.PS = {kMotionPsReplay, sizeof kMotionPsReplay};
+    p.VS = shader_program(r, "look_motion", "vs_replay", "vs_5_0", kMotionVsReplay);
+    p.PS = shader_program(r, "look_motion", "ps_replay", "ps_5_0", kMotionPsReplay);
     p.InputLayout = {layout, 4};
     p.BlendState.RenderTarget[2].RenderTargetWriteMask = 0;   // the depth copy stays the camera pass's
     ok = ok && SUCCEEDED(r.dev->CreateGraphicsPipelineState(&p, IID_PPV_ARGS(&replay_pso_)));
     // The rings' mask: colour and the body's depth, the nearest outlined body kept (a depth test of its own).
-    p.VS = {kMotionVsRings, sizeof kMotionVsRings};
-    p.PS = {kMotionPsRings, sizeof kMotionPsRings};
+    p.VS = shader_program(r, "look_motion", "vs_rings", "vs_5_0", kMotionVsRings);
+    p.PS = shader_program(r, "look_motion", "ps_rings", "ps_5_0", kMotionPsRings);
     p.NumRenderTargets = 2;
     p.RTVFormats[0] = DXGI_FORMAT_R8G8B8A8_UNORM;
     p.RTVFormats[1] = DXGI_FORMAT_R32G32_FLOAT;
@@ -134,8 +134,8 @@ bool LookMotion::init(Renderer &r) {
     ok = ok && SUCCEEDED(r.dev->CreateGraphicsPipelineState(&p, IID_PPV_ARGS(&rings_pso_)));
     p.DSVFormat = DXGI_FORMAT_UNKNOWN;
     p.DepthStencilState = {};
-    p.VS = {kMotionVsFull, sizeof kMotionVsFull};
-    p.PS = {kMotionPsView, sizeof kMotionPsView};
+    p.VS = shader_program(r, "look_motion", "vs_full", "vs_5_0", kMotionVsFull);
+    p.PS = shader_program(r, "look_motion", "ps_view", "ps_5_0", kMotionPsView);
     p.InputLayout = {};
     p.NumRenderTargets = 1;
     p.RTVFormats[0] = DXGI_FORMAT_B8G8R8A8_UNORM;
@@ -144,8 +144,9 @@ bool LookMotion::init(Renderer &r) {
     ok = ok && SUCCEEDED(r.dev->CreateGraphicsPipelineState(&p, IID_PPV_ARGS(&view_pso_)));
     D3D12_COMPUTE_PIPELINE_STATE_DESC c{};
     c.pRootSignature = stats_root_.Get();
-    c.CS = {kMotionCsStats, sizeof kMotionCsStats};
+    c.CS = shader_program(r, "look_motion", "cs_stats", "cs_5_0", kMotionCsStats);
     ok = ok && SUCCEEDED(r.dev->CreateComputePipelineState(&c, IID_PPV_ARGS(&stats_pso_)));
+    if (!ok && shader_refused(r, "look_motion")) { shutdown(); return init(r); }   // (a developer's file: again with its text before)
     if (!ok) { log("native: motion passes could not be built"); shutdown(); return false; }
     return true;
 }

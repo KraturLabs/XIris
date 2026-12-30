@@ -38,6 +38,7 @@ class OwnedActorGpuSkin {
 public:
     ~OwnedActorGpuSkin();
     bool init(Renderer &renderer);
+    bool make_pipeline();   // (again for a developer's file: shader_reload.cpp)
     bool deform(Device &device,OwnedActorAssets &assets,const OwnedActorDeformation &deformation,OwnedActorGpuOutput &output);
 #ifdef XI12_SCENE_DEBUG
     uint32_t audit_entity=0;

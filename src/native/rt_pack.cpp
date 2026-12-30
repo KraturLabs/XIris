@@ -57,13 +57,12 @@ const char *pack_rt_shape(const std::vector<ScenerySurface> &surfaces, const RtT
     }
     if (parts.empty())
         return "nothing that casts";
-    if (alpha)
-        size += parts.size() * sizeof(rt::Record);
+    size += parts.size() * sizeof(rt::Record);
     if (size > limit)
         return "too large for 32-bit offsets";
     out.bytes.resize(size_t(size));
     uint8_t *const base = out.bytes.data();
-    size_t at = alpha ? parts.size() * sizeof(rt::Record) : 0;
+    size_t at = parts.size() * sizeof(rt::Record);
     const auto put = [&](const void *data, size_t bytes) {
         const auto offset = uint32_t(at);
         std::memcpy(base + at, data, bytes);
@@ -109,9 +108,9 @@ const char *pack_rt_shape(const std::vector<ScenerySurface> &surfaces, const RtT
             g.texture_format = t.format;
             g.texture_mapping = t.mapping;
         }
-        if (alpha) {
+        {   // (an opaque shape's: where a sun ray reads the smooth normal of the rock it meets, look_common.hlsli's rounded_past)
             rt::Record r{g.vertex_offset, g.index_offset, g.vertex_stride, g.texture};
-            if (g.texture != rt::no_texture)
+            if (alpha && g.texture != rt::no_texture)
                 r.texel_density = texel_density(s, s.poses.empty() ? nullptr : &s.poses[first_pose], double(t.width) * t.height);
             std::memcpy(base + n * sizeof r, &r, sizeof r);
         }

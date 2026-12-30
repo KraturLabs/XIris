@@ -59,7 +59,7 @@ std::vector<int> zones_by_name(const std::string &part) {
 
 bool zoned(const std::string &key) {
     if (key == "lighting") return true;
-    static const std::set<std::string> no = { "look", "preset", "sun", "sun_maps", "traced", "vsync", "camera_antijitter" };   // (sun, sun_maps, traced: "lighting")
+    static const std::set<std::string> no = { "look", "preset", "sun", "sun_maps", "traced", "vsync", "camera_antijitter", "detailed_logging" };   // (sun, sun_maps, traced: "lighting")
     return remembered(key) && !local(key) && !no.count(key) && key.rfind("hdr", 0) != 0 && key.rfind("vr_", 0) != 0;
 }
 std::vector<std::string> covers(const std::string &key) {
