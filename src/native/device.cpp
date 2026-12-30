@@ -381,7 +381,7 @@ namespace xi12::native
 			restore_scenery_detail();
 			shutdown_diagnostics::checkpoint("hooks-restored");
 			log("native: device released after %llu frames", static_cast<unsigned long long>(r_.frame));
-			log_pipeline_stats();
+			log_pipeline_stats();   // final shader cache totals, also used to verify test packages
 			r_.wait_idle();
 			r_.let_go_wait(ending || locked);
 			helper_teardown();   // after wait_idle: nothing is queued behind the look helper
@@ -947,6 +947,8 @@ namespace xi12::native
 			}
 			frame_limit.vsync = r_.sync_interval != 0 || (presenter_.running() && presenter_.vsync());
 			hitch_frame_end(r_.frame - 1, r_.frame_times.get());   // (present counted the frame on)
+			const bool time_hitches = look_.detailed_logging || r_.frame_times;
+			if (g_hitch.on != time_hitches) { g_hitch = {}; g_hitch.on = time_hitches; }
 			if (environment_installed_)
 				environment_.end_frame(!scene_was_skipped(this));
 			stereo_eye_start_ = stereo_.eye_commands;
@@ -1086,7 +1088,7 @@ namespace xi12::native
 				}
 			}
 #endif
-			if ((r_.frame % 3600) == 1)
+			if (look_.detailed_logging && (r_.frame % 3600) == 1)
 				log_pipeline_stats();
 			else if ((r_.frame % 30) == 0)
 			{
@@ -2852,6 +2854,7 @@ namespace xi12::native
             HitchScope hitch_snapshot(g_hitch.snapshot);
             scene_wind_.hold(look_used_.view==ViewTruth);   // (the true picture adds its frames up: the wind stands still)
             scene_wind_.prepare_scene(light,previous_picture_);
+			s.registry.log_moving = look_.detailed_logging != 0;
 			{ HitchScope hitch(g_hitch.registry); if(!s.registry.begin_guarded(&light,r_.frame)) scene_wind_.forget(); } s.snapshot_frame=r_.frame;
 #ifdef XI12_SCENE_DEBUG
             // Loading-frame evidence only: three same-frame pairs after each full resource snapshot.
@@ -3206,7 +3209,7 @@ namespace xi12::native
 		// ---- resource creation -------------------------------------------------------------------------------
 		HRESULT STDMETHODCALLTYPE CreateTexture(UINT w, UINT h, UINT levels, DWORD usage, D3DFORMAT fmt, D3DPOOL pool, IDirect3DTexture8 **pp) override
 		{
-			HitchScope hitch(g_hitch.texture_create); ++g_hitch.textures;
+			HitchScope hitch(g_hitch.texture_create); if (g_hitch.on) ++g_hitch.textures;
 			if (!pp || !w || !h) return D3DERR_INVALIDCALL;
 			*pp = nullptr;
 			auto *t = new Texture8(this);
@@ -3239,7 +3242,7 @@ namespace xi12::native
 		}
 		HRESULT STDMETHODCALLTYPE CreateVertexBuffer(UINT len, DWORD usage, DWORD fvf, D3DPOOL pool, IDirect3DVertexBuffer8 **pp) override
 		{
-			HitchScope hitch(g_hitch.buffer_create); ++g_hitch.buffers;
+			HitchScope hitch(g_hitch.buffer_create); if (g_hitch.on) ++g_hitch.buffers;
 			if (!pp || !len) return D3DERR_INVALIDCALL;
 			auto *b = new VertexBuffer8(this, fvf);
 			if (!b->buf.create(this, len, usage, pool, false))
@@ -3253,7 +3256,7 @@ namespace xi12::native
 		}
 		HRESULT STDMETHODCALLTYPE CreateIndexBuffer(UINT len, DWORD usage, D3DFORMAT fmt, D3DPOOL pool, IDirect3DIndexBuffer8 **pp) override
 		{
-			HitchScope hitch(g_hitch.buffer_create); ++g_hitch.buffers;
+			HitchScope hitch(g_hitch.buffer_create); if (g_hitch.on) ++g_hitch.buffers;
 			if (!pp || !len) return D3DERR_INVALIDCALL;
 			auto *b = new IndexBuffer8(this, fmt);
 			if (!b->buf.create(this, len, usage, pool, true))
@@ -6203,7 +6206,7 @@ namespace xi12::native
 					const bool down = dl > 0 && L.Direction.y / dl >= 0.99985f;   // within 1 degree of straight down (+y)
 					const bool out = (body_rule & (down ? 1u : 2u)) != 0;
 					float *sample = out ? body_out_sample_ : body_kept_sample_;
-					if (L.Diffuse.r > 0 || L.Diffuse.g > 0 || L.Diffuse.b > 0)
+					if (look_.detailed_logging && (L.Diffuse.r > 0 || L.Diffuse.g > 0 || L.Diffuse.b > 0))
 					{
 						sample[0] = L.Direction.x; sample[1] = L.Direction.y; sample[2] = L.Direction.z;
 						sample[3] = L.Diffuse.r; sample[4] = L.Diffuse.g; sample[5] = L.Diffuse.b;

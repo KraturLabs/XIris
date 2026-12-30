@@ -43,7 +43,7 @@ namespace xi12::native
 	}
 	struct WordHash { size_t operator()(const std::string &s) const noexcept { return hash_words(s.data(), s.size()); } };
 
-	// ---- long-frame breakdown (always on; finer with native.frame_times) ----------------------------------------
+	// ---- long-frame breakdown (Detailed Logging or native.frame_times) ----------------------------------------
 	// Where one frame's time went inside our renderer, logged at Present for a frame well over the typical one (a hitch,
 	// not every frame of a slow run): a quarter second or more, at most one line a second; with native.frame_times from
 	// 8 ms, every one, and into the recorder's row (FrameTimes::Ours) too. The rest of the frame is the game and whatever

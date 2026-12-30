@@ -115,7 +115,7 @@ D3D12_GPU_VIRTUAL_ADDRESS LookBodies::build(ID3D12GraphicsCommandList4 *list, co
         return 0;
     std::memset(numbers_, 255, sizeof numbers_);
     const D3D12_GPU_VIRTUAL_ADDRESS top = record(list, slot, r, mapping, log);
-    if (slot.bodies_pool && ++jobs_ % kLogJobs == 0 && log) {   // (only jobs whose hand-off names a pool: the switch on)
+    if (slot.log_stats() && slot.bodies_pool && ++jobs_ % kLogJobs == 0 && log) {   // (only jobs whose hand-off names a pool: the switch on)
         // The builds timed so far (their times come in once each job has run), since the last line.
         const uint64_t builds = read64(c_->body_builds), ticks = read64(c_->body_build_ticks), rays = read64(c_->sun_body_rays);
         const double frequency = double(read64(c_->gpu_frequency)), max_ms = frequency > 0 ? double(read64(c_->body_build_ticks_max)) * 1000.0 / frequency : 0;
@@ -237,7 +237,8 @@ D3D12_GPU_VIRTUAL_ADDRESS LookBodies::record(ID3D12GraphicsCommandList4 *list, c
     b[4].Transition = {pool_.Get(), D3D12_RESOURCE_BARRIER_ALL_SUBRESOURCES, D3D12_RESOURCE_STATE_COMMON,
                        D3D12_RESOURCE_STATE_NON_PIXEL_SHADER_RESOURCE};
     list->ResourceBarrier(5, b);
-    list->EndQuery(queries_.Get(), D3D12_QUERY_TYPE_TIMESTAMP, 2 * r);
+    if (slot.log_stats())
+        list->EndQuery(queries_.Get(), D3D12_QUERY_TYPE_TIMESTAMP, 2 * r);
     bottom.DestAccelerationStructureData = blas_->GetGPUVirtualAddress();
     bottom.ScratchAccelerationStructureData = scratch_->GetGPUVirtualAddress();
     if (refit) {
@@ -268,16 +269,18 @@ D3D12_GPU_VIRTUAL_ADDRESS LookBodies::record(ID3D12GraphicsCommandList4 *list, c
     list->BuildRaytracingAccelerationStructure(&over, 0, nullptr);
     u.UAV.pResource = tlas_.Get();
     list->ResourceBarrier(1, &u);
-    list->EndQuery(queries_.Get(), D3D12_QUERY_TYPE_TIMESTAMP, 2 * r + 1);
-    list->ResolveQueryData(queries_.Get(), D3D12_QUERY_TYPE_TIMESTAMP, 2 * r, 2, readback_.Get(), 2 * r * sizeof(uint64_t));
+    if (slot.log_stats()) {
+        list->EndQuery(queries_.Get(), D3D12_QUERY_TYPE_TIMESTAMP, 2 * r + 1);
+        list->ResolveQueryData(queries_.Get(), D3D12_QUERY_TYPE_TIMESTAMP, 2 * r, 2, readback_.Get(), 2 * r * sizeof(uint64_t));
+        timed_[r] = true;
+        InterlockedExchange(&c_->body_count, LONG(geometry_.size()));
+        InterlockedExchange(&c_->body_triangles, LONG(triangles));
+        ++recorded_;
+        recorded_bodies_ += geometry_.size();
+        recorded_triangles_ += triangles;
+    }
     std::swap(b[4].Transition.StateBefore, b[4].Transition.StateAfter);   // the pool back for the renderer's next copies
     list->ResourceBarrier(1, &b[4]);
-    timed_[r] = true;
-    InterlockedExchange(&c_->body_count, LONG(geometry_.size()));
-    InterlockedExchange(&c_->body_triangles, LONG(triangles));
-    ++recorded_;
-    recorded_bodies_ += geometry_.size();
-    recorded_triangles_ += triangles;
     lists_ = slot.body_lists;
     previous_.swap(geometry_);
     return address;

@@ -739,7 +739,7 @@ std::vector<Row> checks(const C &c) {
     const std::string on = c.str("check_on", ""), off = c.str("check_off", "");
     // (what Turn All Diagnostics Off puts back, from the values as they are now)
     std::vector<const char *> to_off;
-    for (const char *k : { "lamps_balls", "lamps_heat", "material_check", "sun_stage", "sun_run", "moon_stage" }) if (c.on(k)) to_off.push_back(k);
+    for (const char *k : { "detailed_logging", "lamps_balls", "lamps_heat", "material_check", "sun_stage", "sun_run", "moon_stage" }) if (c.on(k)) to_off.push_back(k);
     R view = row(Kind::View, "view", "Lighting View", "Displays a diagnostic view of part of the rendering process. Only one "
         "lighting, Path Tracing or AO view can be active at a time. Path Tracing pauses during these views except GI "
         "Only.");
@@ -758,11 +758,13 @@ std::vector<Row> checks(const C &c) {
         state("Diagnostic views temporarily enable the features they need without changing saved settings. They return to normal when disabled or the game restarts."),
         state(on != "" ? f(tr("Temporarily enabled: %s"), names_said(on).c_str()) : ""),
         state(off != "" ? f(tr("Temporarily disabled: %s"), names_said(off).c_str()) : ""),
-        button("Turn All Diagnostics Off", "Restores normal rendering and disables diagnostic views, overlays and time-of-day "
-            "overrides on this page. DLSS 5's split-screen comparison is unaffected.", [to_off](const Set &set, const Send &send) {
+        button("Turn All Diagnostics Off", "Turns off detailed logging, diagnostic views, overlays and time-of-day overrides "
+            "on this page. DLSS 5's split-screen comparison is unaffected.", [to_off](const Set &set, const Send &send) {
             send("view off");   // (the Path Tracing View and AO Only with it: one view at a time)
             for (const char *k : to_off) set(k, "0");
         }).any_card(),
+        toggle("detailed_logging", "Detailed Logging", "Records extra lighting and frame timing details for troubleshooting. "
+            "Turn this on before reproducing a problem. Startup, error, crash and freeze reports stay on.").any_card(),
         view.check().any_card().vr_note("Path-Traced Reference, Motion Error and Generated Frames Only are unavailable in VR."),
         state(shows ? shows : ""),
         choice("traced_view", "Path Tracing View", { { 0, "Normal Picture" }, { 1, "Direct Light" }, { 2, "Indirect Light" },
@@ -911,6 +913,7 @@ const std::vector<Page> &layout() {
             { "Panel", nullptr, { "panel_size", "panel_lang", "update_check" } },
             { "Game", nullptr, { "texture_memory" } } } },
         { "checks", "Diagnostics", nullptr, {
+            { "Logging", nullptr, { "detailed_logging" } },
             { "Views", nullptr, { "@checks", "view", "traced_view", "ao_view", "lamps_balls", "lamps_heat", "material_check" } },
             { "Time of Day", nullptr, { "sun_stage", ">sun_hour", "sun_run", ">sun_day_minutes", "moon_stage", ">moon_day", ">moon_lit" } } } },
         { "vr", "VR", nullptr, {
@@ -1247,7 +1250,7 @@ const std::vector<std::string> &order() {
         "sun_own",
         "sun_strength", "sun_darkness", "sun_characters_shade", "sun", "upscaler", "dlss", "vr_dlss", "vr_edge", "vr_spacewarp", "vr_ahead", "framegen_by",
         "framegen", "dlss5_preset", "dlss5_mix", "dlss5_model", "dlss5_passes", "dlss5_size", "dlss5_look", "dlss5_amount", "dlss5_tone", "dlss5_detail", "dlss5_automask", "dlss5_skin", "dlss5_keep", "dlss5_colors",
-        "dlss5_lights", "dlss5_brighten", "dlss5_darken", "dlss5_characters", "dlss5_effects", "dlss5_sky", "dlss5", "show_fps", "show_times", "panel_size", "update_check" };
+        "dlss5_lights", "dlss5_brighten", "dlss5_darken", "dlss5_characters", "dlss5_effects", "dlss5_sky", "dlss5", "show_fps", "show_times", "panel_size", "update_check", "detailed_logging" };
     return list;
 }
 bool remembered(const std::string &key) { return std::find(order().begin(), order().end(), key) != order().end(); }
@@ -1255,7 +1258,7 @@ bool local(const std::string &key) { return key == "show_fps" || key == "show_ti
 // What a settings code carries: the look. Left out: this PC's own (`own`: its frame rate, upscaling and VR settings, and
 // HDR's switch and two brightness values, which describe the player's screen; the two HDR look dials are shared).
 bool shared(const std::string &key) {
-    static const std::vector<std::string> own = { "vsync", "camera_antijitter", "hdr", "hdr_white", "hdr_peak", "fps_limit", "fps_background", "render_fps", "render_background", "upscaler", "dlss",
+    static const std::vector<std::string> own = { "detailed_logging", "vsync", "camera_antijitter", "hdr", "hdr_white", "hdr_peak", "fps_limit", "fps_background", "render_fps", "render_background", "upscaler", "dlss",
         "vr_dlss", "vr_edge", "vr_spacewarp", "vr_ahead", "framegen_by", "framegen" };
     return remembered(key) && !local(key) && std::find(own.begin(), own.end(), key) == own.end();
 }

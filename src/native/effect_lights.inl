@@ -788,11 +788,11 @@ void effect_lights_slot(look::Slot &slot) {
         if(l.actors[0] || l.actors[1]) effect_lamp_lights_.push_back({i,uint32_t(&l-effect_lights_.data())});
         ++added;
     }
-    if(added>effect_light_most_ && added>=8)   // a new most (from 8 up), to see how full a busy frame gets
+    if(look_.detailed_logging && added>effect_light_most_ && added>=8)   // a new most (from 8 up), to see how full a busy frame gets
         log("native: effect light: frame %llu: %u lights, the most yet (of at most %zu), from %u draws",
             static_cast<unsigned long long>(r_.frame),added,effect_lights_most(),effect_light_draws_);
     effect_light_most_=(std::max)(effect_light_most_,added);
-    if(added && effect_light_said_<24) {   // the first few, for a look at what it found
+    if(look_.detailed_logging && added && effect_light_said_<24) {   // the first few, for a look at what it found
         const auto &l=effect_lights_.front();
         ++effect_light_said_;
         log("native: effect light: frame %llu: %u lights (%u weapon glows) from %u draws; the nearest: kind %u at (%.2f %.2f %.2f), colour (%.2f %.2f %.2f), weight %.2f",
@@ -823,7 +823,7 @@ void effect_lights_own(look::Slot &slot) {
         if(l.kind==EffectEmotes && nearest<1e30f) slot.lamp[lamp].at[1]=(std::min)(slot.lamp[lamp].at[1],stands-1.f);
         owned+=nearest<1e30f; glows+=l.source!=0; glows_owned+=l.source && nearest<1e30f;
     }
-    if(!effect_lamp_lights_.empty() && effect_own_said_<24 && r_.frame-effect_own_said_at_>=60) {   // (a few, a second apart)
+    if(look_.detailed_logging && !effect_lamp_lights_.empty() && effect_own_said_<24 && r_.frame-effect_own_said_at_>=60) {   // (a few, a second apart)
         ++effect_own_said_; effect_own_said_at_=r_.frame;
         log("native: effect light: frame %llu: %u of %zu lights pass their own character's body (%u of %u weapon glows), of %zu bodies",
             static_cast<unsigned long long>(r_.frame),owned,effect_lamp_lights_.size(),glows_owned,glows,bodies);

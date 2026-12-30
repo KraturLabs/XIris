@@ -641,7 +641,7 @@ class Helper {
     bool read_slot(uint64_t n, Slot &out);
     void serve(uint64_t n);
     void serve_written();
-    bool record(Opened &g, const Slot *slot, uint32_t width, uint32_t height, bool timed);
+    bool record(Opened &g, const Slot *slot, uint32_t width, uint32_t height);
     // One view's picture work inside a job (record): the sun pass, a bounce check view, DLSS and the final copy into
     // `g`'s result. `bounce_done`: the meters were re-lit in this job. Sets `sr_done` for record's retry.
     void view_job(ID3D12GraphicsCommandList2 *list, Opened &g, const Slot *slot, uint32_t width, uint32_t height, unsigned r,
@@ -1430,9 +1430,11 @@ void Helper::between_job() {
         list->EndQuery(queries_.Get(), D3D12_QUERY_TYPE_TIMESTAMP, r * time_stride_ + TimeBetween);
         time_order_[r][time_marked_[r]++] = uint8_t(TimeBetween);
     }
-    list->EndQuery(queries_.Get(), D3D12_QUERY_TYPE_TIMESTAMP, r * time_stride_ + TimeJobEnd);
-    list->ResolveQueryData(queries_.Get(), D3D12_QUERY_TYPE_TIMESTAMP, r * time_stride_, passes_ ? kTimePoints : 2, readback_.Get(),
-                           r * time_stride_ * sizeof(uint64_t));
+    if (timed_[r]) {
+        list->EndQuery(queries_.Get(), D3D12_QUERY_TYPE_TIMESTAMP, r * time_stride_ + TimeJobEnd);
+        list->ResolveQueryData(queries_.Get(), D3D12_QUERY_TYPE_TIMESTAMP, r * time_stride_, passes_ ? kTimePoints : 2, readback_.Get(),
+                               r * time_stride_ * sizeof(uint64_t));
+    }
     bool closed = SUCCEEDED(list->Close());
     if (!closed && skip) {   // NVIDIA's evaluate left the list unusable: nothing of it runs but "do not show the made frames"
         done = false;
@@ -2065,7 +2067,7 @@ bool Helper::sun_pass(ID3D12GraphicsCommandList2 *list, Opened &g, const Slot &s
     // card's idle time), and the filters after them.
     const bool split = lamps && (!lamp_soft || lamp_block_.more[0]);
     // The log needs representative ray counts. Always count the check views, and sample both eyes together.
-    const bool count = !(slot.traced_flags & TracedSampleSun) || maps || slot.sun_view || slot.n % 16 == 1;
+    const bool count = slot.sun_view || (slot.log_stats() && (!(slot.traced_flags & TracedSampleSun) || maps || slot.n % 16 == 1));
     D3D12_RESOURCE_BARRIER b[6]{};
     unsigned pictures = 0;
     b[pictures++] = transition(g.sun_term.Get(), D3D12_RESOURCE_STATE_COMMON, kRead);
@@ -2757,6 +2759,7 @@ uint32_t Helper::fill_lamps(const Slot &slot) {
         b.columns[0] = nx, b.columns[1] = nz;
         b.grid[0] = x0, b.grid[1] = z0, b.grid[2] = 1.f / width;
     }   // (else, which the room makes impossible: no columns, only the wide lamps)
+    if (!slot.log_stats()) return n;
     ++lamp_fills_;
     // One line when the lamps' count moves by an eighth or more, at most one such line every 600 jobs (a camera moving
     // among lamps changes it nearly every job: a long session wrote 200 000 lines), or every 1 800 jobs.
@@ -3892,7 +3895,7 @@ HRESULT Helper::open_generation(const Generation &g, Opened &out, unsigned view)
     }
     // One warm-up dispatch (not counted as a job), waited for here, so no first-time cost lands inside a hand-off.
     // E_ABORT: the owner ended meanwhile.
-    if (SUCCEEDED(hr) && !record(out, nullptr, g.render_width, g.render_height, false))
+    if (SUCCEEDED(hr) && !record(out, nullptr, g.render_width, g.render_height))
         hr = E_ABORT;
     if (SUCCEEDED(hr) && !wait_own(out.last_use))
         hr = E_ABORT;
@@ -4202,7 +4205,7 @@ void Helper::serve(uint64_t n) {
     if (g) {
         const uint32_t width = slot.render_width < g->desc.render_width ? slot.render_width : g->desc.render_width;
         const uint32_t height = slot.render_height < g->desc.render_height ? slot.render_height : g->desc.render_height;
-        record(*g, &slot, width, height, true);
+        record(*g, &slot, width, height);
     }
     queue_->Signal(done_.Get(), n);
 #ifdef XI12_NGX
@@ -4230,7 +4233,7 @@ void Helper::serve_written() {
 // whole result: DLSS's output, or the game's picture (enlarged when the result is bigger). A null slot is the
 // warm-up copy. In the sun check view, when the sun pass ran, its classes are the base and DLSS does not
 // run, whatever the slot asks.
-bool Helper::record(Opened &g, const Slot *slot, uint32_t width, uint32_t height, bool timed) {
+bool Helper::record(Opened &g, const Slot *slot, uint32_t width, uint32_t height) {
     const unsigned r = ring_++ % kRing;
     if (!wait_own(ring_value_[r]))
         return false;
@@ -4239,8 +4242,11 @@ bool Helper::record(Opened &g, const Slot *slot, uint32_t width, uint32_t height
     alloc_[r]->Reset();
     list->Reset(alloc_[r].Get(), pso_.Get());
     passed_[r] = slot && slot->n % cost_every == 0 && read64(c_->cost_want);
-    passes_ = times_ || passed_[r];
-    list->EndQuery(queries_.Get(), D3D12_QUERY_TYPE_TIMESTAMP, r * time_stride_ + TimeJobBegin);
+    // The panel and the explicit frame recorder request their own timings even with Detailed Logging off.
+    passes_ = slot && (times_ || passed_[r]);
+    const bool timed = passes_ || (slot && slot->log_stats());
+    if (timed)
+        list->EndQuery(queries_.Get(), D3D12_QUERY_TYPE_TIMESTAMP, r * time_stride_ + TimeJobBegin);
     // VR: the right eye too, when the slot serves it and this generation has its set (Generation::views 2).
     Opened *right = slot && slot->right.present && g.right ? g.right.get() : nullptr;
     time_marked_[r] = 0, time_pending_ = kNoPoint, time_n_[r] = slot ? slot->n : 0, time_eyes_[r] = right ? 2 : 1;
@@ -4331,7 +4337,8 @@ bool Helper::record(Opened &g, const Slot *slot, uint32_t width, uint32_t height
         std::swap(b[i].Transition.StateBefore, b[i].Transition.StateAfter);
     list->ResourceBarrier(barriers, b);
     stamp(list, r);
-    list->EndQuery(queries_.Get(), D3D12_QUERY_TYPE_TIMESTAMP, r * time_stride_ + TimeJobEnd);
+    if (timed)
+        list->EndQuery(queries_.Get(), D3D12_QUERY_TYPE_TIMESTAMP, r * time_stride_ + TimeJobEnd);
     if (passes_) {   // every point not marked this job is ended too (after the job's end), so one resolve reads none unended
         bool marked[kTimePoints]{};
         for (unsigned i = 0; i < time_marked_[r]; ++i)
@@ -4340,8 +4347,9 @@ bool Helper::record(Opened &g, const Slot *slot, uint32_t width, uint32_t height
             if (!marked[p])
                 list->EndQuery(queries_.Get(), D3D12_QUERY_TYPE_TIMESTAMP, r * time_stride_ + p);
     }
-    list->ResolveQueryData(queries_.Get(), D3D12_QUERY_TYPE_TIMESTAMP, r * time_stride_, passes_ ? kTimePoints : 2, readback_.Get(),
-                           r * time_stride_ * sizeof(uint64_t));
+    if (timed)
+        list->ResolveQueryData(queries_.Get(), D3D12_QUERY_TYPE_TIMESTAMP, r * time_stride_, passes_ ? kTimePoints : 2, readback_.Get(),
+                               r * time_stride_ * sizeof(uint64_t));
     if (const HRESULT closed = list->Close(); FAILED(closed)) {
 #ifdef XI12_SUN
         bodies_.forget_build();
@@ -4379,7 +4387,7 @@ bool Helper::record(Opened &g, const Slot *slot, uint32_t width, uint32_t height
             copy.sr = 0;
             copy.between = 0;
             copy.nr = 0;
-            return record(g, &copy, width, height, timed);
+            return record(g, &copy, width, height);
         }
         return false;
     }

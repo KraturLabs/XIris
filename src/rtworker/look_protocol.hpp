@@ -243,6 +243,7 @@ enum : uint32_t { TracedBefore = 1,      // the generation's "before" picture is
                                           // the root of its 64th; the water's mirror (Slot::water) lies on it
                   TracedSkyRound = 64,    // (48) the generation's "sky" holds the sky the game drew this frame, every way
                   TracedSampleSun = 128, // (68) sample the ordinary sun pass's ray statistics once in 16 hand-offs
+                  TracedNoStats = 256,   // skip routine log statistics, independent of panel timings and check views
                   TracedClosedShift = 16 };
 enum : uint32_t { TracedBounce = 0,      // the dial on light that reaches a pixel by a bounce (bounce light's strength)
                   TracedBounces,         // 1: the first bounce ends in the light meters; 2, 3: that many bounces traced through
@@ -379,6 +380,7 @@ struct alignas(8) Slot {
     // picture too (flags, least). `traced_fog` (35): the frame's first three fog colours (0x00RRGGBB): a pixel of our
     // scenery says which is its piece's in the lowest bit of each half of its lamp-surface normal (0: `fog_colour`).
     uint32_t traced, traced_flags;
+    bool log_stats() const { return !(traced_flags & TracedNoStats); }
     float traced_least[3];
     float traced_set[TracedDials];
     uint32_t traced_fog[3];
@@ -486,7 +488,7 @@ struct alignas(8) Control {
     volatile LONG64 published;           // its number (renderer, after filling `generation`); version 63: 0, its pictures were let go
     volatile LONG64 acknowledged;        // the generation the helper has opened and warmed up (helper)
     volatile LONG64 written;             // the last n written to a slot (renderer)
-    volatile LONG64 job_count, job_ticks, job_ticks_max, gpu_frequency;   // the helper's own GPU time per job (helper)
+    volatile LONG64 job_count, job_ticks, job_ticks_max, gpu_frequency;   // the helper's GPU time over timed jobs
     // The sun passes counted so far (sampled with TracedSampleSun), their rays and the alpha-tested candidates those rays met (helper; running totals,
     // a reader takes the difference over its own window; passes is written last).
     volatile LONG64 sun_passes, sun_rays, sun_candidates;

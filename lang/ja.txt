@@ -513,7 +513,10 @@ Diagnostic views temporarily enable the features they need without changing save
 Temporarily enabled: %s=一時的に有効：%s
 Temporarily disabled: %s=一時的に無効：%s
 Turn All Diagnostics Off=すべての診断表示をオフ
-Restores normal rendering and disables diagnostic views, overlays and time-of-day overrides on this page. DLSS 5's split-screen comparison is unaffected.=通常の描画に戻し、このページの診断ビュー、オーバーレイ、時刻の変更を無効にします。DLSS 5 の分割画面での比較には影響しません。
+Turns off detailed logging, diagnostic views, overlays and time-of-day overrides on this page. DLSS 5's split-screen comparison is unaffected.=このページの詳細ログ、診断表示、オーバーレイ、時刻の変更をオフにします。DLSS 5 の分割画面での比較には影響しません。
+Logging=ログ
+Detailed Logging=詳細ログ
+Records extra lighting and frame timing details for troubleshooting. Turn this on before reproducing a problem. Startup, error, crash and freeze reports stay on.=問題の調査用に、ライティングとフレームの処理時間を詳しく記録します。問題を再現する前にオンにしてください。起動時、エラー、クラッシュ、フリーズの記録は常に有効です。
 Path-Traced Reference, Motion Error and Generated Frames Only are unavailable in VR.=「パストレーシング参照」「モーション誤差」「生成フレームのみ」は VR では使用できません。
 Path Tracing View=パストレーシング成分ビュー
 Normal Picture=通常画面
