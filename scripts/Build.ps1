@@ -3,12 +3,15 @@ param(
     [ValidateSet('RelWithDebInfo', 'Release', 'Debug')]
     [string]$Config = 'RelWithDebInfo',
     [switch]$Reconfigure,
-    [switch]$Tests           # the offline test programs too (scripts\Test.ps1 builds them this way and runs them)
+    [switch]$Tests,          # the offline test programs too (scripts\Test.ps1 builds them this way and runs them)
+    [switch]$ShaderReload,   # a developer's renderer too, whose shaders can be edited while it runs (src\native\shader_reload.cpp)
+    [switch]$HelperOnly      # only xiris-helper.exe, into build\helper\<Config>: after an edit of its shaders, seconds
 )
 # Builds, with Visual Studio 2022 (C++ tools) and the Windows SDK 10.0.26100 (or, without it, the newest installed):
 #   build\renderer\<Config>\d3d8.dll          the renderer, 32-bit
 #   build\renderer\<Config>\xiris-helper.exe  ray-traced lighting, DLSS and FSR, 64-bit, beside it
 #   build\renderer-tests\<Config>\...         -Tests: the test programs (and a renderer with inspection commands)
+#   build\renderer-reload\<Config>\...        -ShaderReload: the renderer with live shader reload, never the one released
 $ErrorActionPreference = 'Stop'
 [System.Diagnostics.Process]::GetCurrentProcess().PriorityClass = 'BelowNormal'
 $repo = Split-Path $PSScriptRoot -Parent
@@ -30,10 +33,19 @@ function Build-Project([string]$Source, [string]$Name, [string]$Platform, [strin
     & $cmake --build $build --config $Config --target @Targets -- /nologo /v:minimal /nodeReuse:false | Out-Host
     if ($LASTEXITCODE) { throw "build failed: $Name" }
 }
-Build-Project 'src\d3d8' 'renderer' 'Win32' @('-DXI12_SCENE_DEBUG=OFF') @('d3d8to9')
+if ($HelperOnly) {
+    Build-Project 'src\rtworker' 'helper' 'x64' @() @('xiris-helper')
+    Write-Host "Built $(Join-Path $repo "build\helper\$Config\xiris-helper.exe")"
+    return
+}
+Build-Project 'src\d3d8' 'renderer' 'Win32' @('-DXI12_SCENE_DEBUG=OFF', '-DXI12_SHADER_RELOAD=OFF') @('d3d8to9')
 $out = @("build\renderer\$Config")
+if ($ShaderReload) {
+    Build-Project 'src\d3d8' 'renderer-reload' 'Win32' @('-DXI12_SCENE_DEBUG=OFF', '-DXI12_SHADER_RELOAD=ON') @('d3d8to9')
+    $out += "build\renderer-reload\$Config"
+}
 if ($Tests) {
-    Build-Project 'src\d3d8' 'renderer-tests' 'Win32' @('-DXI12_SCENE_DEBUG=ON') @('d3d8to9',
+    Build-Project 'src\d3d8' 'renderer-tests' 'Win32' @('-DXI12_SCENE_DEBUG=ON', '-DXI12_SHADER_RELOAD=ON') @('d3d8to9',
         'm1-scene-registry-tests', 'native-processor-tests', 'body-fade-tests', 'actor-outlines-tests', 'vr-camera-tests', 'look-settings-tests',
         'vr-settings-tests', 'look-helper-tests', 'device-tests', 'rt-pack-tests', 'material-maps-tests', 'sun-casters-tests', 'map-axes-tests', 'sun-bodies-tests',
         'native-frame-times-tests', 'celestial-time-tests', 'game-time-tests', 'local-player-tests', 'effect-lights-tests', 'effect-kinds-tests', 'crash-record-tests', 'log-trim-tests', 'game-fpu-tests', 'vr-host-read-tests', 'file-layout-tests', 'upload-read-tests', 'left-models-tests', 'driver-keys-tests', 'panel-tests', 'screen-art-tests', 'graphics-card-tests', 'display-answers-tests', 'matcher-tests', 'texture-memory-tests')

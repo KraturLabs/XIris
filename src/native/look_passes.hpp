@@ -81,7 +81,13 @@ public:
     // `step` (0 to 1, the largest channel); elsewhere `target` is kept.
     bool lay_interface(D3D12_CPU_DESCRIPTOR_HANDLE target, UINT width, UINT height, D3D12_CPU_DESCRIPTOR_HANDLE finished,
                    D3D12_CPU_DESCRIPTOR_HANDLE copied, float step);
+    void reload_shaders() { if (r_ && root_) init(*r_); }   // (shader_reload.cpp: the card idle)
 private:
+    bool build(Renderer &r);
+    bool whole() const {
+        return window_pso_ && same_pso_ && window_hdr_pso_ && across_pso_ && depth_pso_ && mask_pso_ && interface_pso_ && ink_pso_ && steady_pso_ &&
+               clear_pso_ && move_pso_ && fill_pso_ && tint_pso_;
+    }
     void bind(UINT width, UINT height, D3D12_CPU_DESCRIPTOR_HANDLE first, D3D12_CPU_DESCRIPTOR_HANDLE second, const float *constants,
               const D3D12_CPU_DESCRIPTOR_HANDLE *more = nullptr,   // more: t2 and t3 (else nothing bound there)
               const MovedNames *moved = nullptr,                   // b1 (else zeros)
