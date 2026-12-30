@@ -88,7 +88,7 @@ cbuffer job : register(b0) {
                              // (look_protocol.hpp's TracedView...); z the dial on characters' light (a float's bits); w how
                              // many lamps a pixel picks at random (0: a ray to every lamp in reach, as the true picture)
     float4 traced_dials;     // x, y: contact shading's strength and reach on the least light (the picture's own dials);
-                             // z: surface reflections (0 off, 1 the material's own, up to 2)
+                             // z: surface reflections (0 off, 1 the material's own, up to 2); w: rounded rock's dial (Slot::sun_round)
     float4 traced_more;      // x: the sun's shadows' reach in units (Distant Lighting off; 0: no limit); y to w: the frame's first three fog colours (as bits, 0x00RRGGBB; Slot::traced_fog)
     float4 sky_rings[16];    // the game's own sky by height (true_job.w's bits 2 to 6: how many; under 2: none): each ring
                              // of its dome from the horizon up, its colour over the dome's mean as a level floor takes it;
@@ -251,13 +251,19 @@ float land_leaves(float3 p) {
 // The same for a face turned from the light that still carries a share (rounded rock's softened cut), as the sun pass's
 // beyond(): `from` is on the face's far side, inside its own rock, and the backs of solid faces met are passed (up to
 // four: the rock's own way out), so only what stands in the open between the rock and the light blocks it.
-bool shaded_beyond(float3 from, float3 way, float reach, uint mask, float fade = 127.5) {
+float truth_random(inout uint state);
+// `dial` (rounded rock, look_sun.hlsl's round_shadow): a solid face met from its front lets the ray through as often as its
+// smooth shape lets light through; `inside`: the ray starts in its own rock.
+bool shaded_beyond(float3 from, float3 way, float reach, uint mask, float fade = 127.5, float dial = 0, bool inside = true, uint rng = 0) {
     RayDesc ray;
     ray.Origin = from;
     ray.Direction = way;
     ray.TMin = 0;
     ray.TMax = reach;
-    for (uint pass = 0; pass < 5; ++pass) {
+    const uint most = dial > 0 ? kRoundPasses : 4;
+    bool out_again = dial <= 0 || !inside;
+    float entered = 0;
+    for (uint pass = 0; pass <= most; ++pass) {
         RayQuery<RAY_FLAG_SKIP_PROCEDURAL_PRIMITIVES> q;
         q.TraceRayInline(scene, RAY_FLAG_NONE, mask, ray);
         while (q.Proceed())
@@ -266,9 +272,20 @@ bool shaded_beyond(float3 from, float3 way, float reach, uint mask, float fade =
                         shadow_footprint * length(q.CandidateObjectRayDirection())))
                 q.CommitNonOpaqueTriangleHit();
         if (q.CommittedStatus() != COMMITTED_TRIANGLE_HIT)
-            return false;
-        if (pass == 4 || q.CommittedInstanceContributionToHitGroupIndex() != 0 || q.CommittedTriangleFrontFace())
+            return !out_again;
+        if (pass == most || q.CommittedInstanceContributionToHitGroupIndex() != 0)
             return true;
+        if (!q.CommittedTriangleFrontFace()) {
+            if (!inside || (dial > 0 && truth_random(rng) >= rounded_out(q.CommittedRayT() - entered))) return true;
+            out_again = true;
+        } else {
+            if (dial <= 0 || q.CommittedInstanceID() == 0xFFFFFF ||
+                truth_random(rng) >= rounded_past(shapes[NonUniformResourceIndex(q.CommittedInstanceID())], q.CommittedGeometryIndex(),
+                    q.CommittedPrimitiveIndex(), q.CommittedTriangleBarycentrics(), q.CommittedObjectToWorld4x3(), way, dial))
+                return true;
+            if (!inside || out_again) entered = q.CommittedRayT();
+            inside = true, out_again = false;
+        }
         ray.TMin = q.CommittedRayT() + 1e-3;   // a solid face from behind: on from just past it
     }
     return true;
@@ -614,9 +631,12 @@ float3 truth_ball(float radius, inout uint rng) {   // a random point of a ball 
 // from a turned face's far side (shaded_beyond). `skip_body`: the body that lets it through (a lamp's own:
 // look_lamps.hlsli's lamp_own_body).
 bool truth_blocked(float3 from, float3 way, float reach, float body_gap, inout uint rng, bool beyond = false,
-                   uint skip_body = 0xFFFFFFFF) {
+                   uint skip_body = 0xFFFFFFFF, float dial = 0) {
     const float fade = truth_random(rng) * 255;
-    if (beyond ? shaded_beyond(from, way, reach, PICTURE_RAYS, fade) : shaded(from, way, reach, PICTURE_RAYS, fade)) return true;
+    if (dial > 0) {
+        truth_random(rng);
+        if (shaded_beyond(from, way, reach, PICTURE_RAYS, fade, dial, beyond, rng)) return true;
+    } else if (beyond ? shaded_beyond(from, way, reach, PICTURE_RAYS, fade) : shaded(from, way, reach, PICTURE_RAYS, fade)) return true;
     if (!show.w || reach <= body_gap) return false;
     RayDesc ray;
     ray.Origin = from;
@@ -1172,7 +1192,8 @@ float3 truth_sunlit(uint2 px, Look s, float pixel, inout uint rng) {
         // (Distant Lighting off: past the reach, lit without a ray; over its last 15 % a growing share of the rays left out)
         const float reach = traced_more.x, far = reach > 0 ? saturate((view_w(s.d) - 0.85 * reach) / (0.15 * reach)) : 0;
         if ((far > 0 && truth_random(rng) < far) ||
-            !truth_blocked(s.p + (turned ? -s.face : truth_off(s.face, l, s.marked)) * s.lift, l, 4000, s.marked ? 0.25 : 0, rng, turned))
+            !truth_blocked(s.p + (turned ? -s.face : truth_off(s.face, l, s.marked)) * s.lift, l, 4000, s.marked ? 0.25 : 0, rng, turned,
+                           0xFFFFFFFF, s.marked ? 0 : traced_dials.w))
             sunlit = term * lerp(land_leaves_soft(s.p, rng), 1, far);
     }
     truth_card = 0;

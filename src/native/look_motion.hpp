@@ -104,6 +104,7 @@ struct MotionStats {
 class LookMotion {
 public:
     bool init(Renderer &r);
+    void reload_shaders() { if (camera_pso_) init(*r_); }   // (shader_reload.cpp: the card idle)
     void shutdown();
     void release();   // the pictures and read-backs (motion switched off); the passes stay
     // The motion, kind and depth pictures at the world picture's real size. `made`: they were (re)made, start fresh.

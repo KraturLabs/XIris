@@ -250,6 +250,7 @@ namespace xi12::native
 		D3D12_CPU_DESCRIPTOR_HANDLE hdr_world{};
 		float hdr_tint[3]{1.f, 1.f, 1.f};
 		bool set_hdr(bool on);
+		void reload_screen_pass();   // (shader_reload.cpp)
 		// The finished picture (`picture`: a view on `l`'s shader-visible heap, in PIXEL_SHADER_RESOURCE) drawn as HDR10 into
 		// the swap chain's buffer `target` (in PRESENT, left so), on `l` through the caller's own RTV descriptor `rtv`.
 		// `world` (or {}): the HDR world under it (hdr_world's view, with `tint`), its light above white where the picture is
@@ -302,6 +303,7 @@ namespace xi12::native
 		uint64_t stats_buffer_renames = 0;   // static buffers changed after a draw from them in the same submission
 
 	private:
+		ID3D12PipelineState *screen_pass();   // the HDR pass, made (null: it could not be)
 		HRESULT hdr_space();   // the swap chain's colour space for `hdr`
 		DXGI_SWAP_CHAIN_DESC1 swap_desc_{};   // the last swap chain let go (swap_onto): what the next is made as
 		HRESULT make_swap(ID3D12CommandQueue *onto);   // ... into `swap`, where there is none

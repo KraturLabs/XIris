@@ -2950,6 +2950,7 @@ void helper_slot_fill(look::Slot &slot,UINT w,UINT h,const float (&jitter)[2],bo
     // face's own rock around its edge). The helper skips it where our own light draws.
     slot.sun_turned=look_used_.sun ? 2.f : 0.f;
     slot.sun_soft=slot.sun_own && look_used_.sun_soft ? look_used_.sun_size+(std::max)(0.f,2.f-look_used_.sun_size)*sun_spread_ : 0.f;   // soft shadow edges, with our own light (wide ones through clouds; 2 the helper's most)
+    slot.sun_round=slot.sun_own ? look_used_.rock_soft : 0.f;   // (0 with flat rock: look_effective)
     // Distant Lighting off: the sun's shadows and far cut-outs as far as bounce light's three nearest grids reach.
     slot.sun_reach=look_used_.draw_light ? 0.f : look::bounce_grid_reach(look::bounce_grids_least-1,bounce_spacing_now_>0.f ? bounce_spacing_now_ : 2.f);
     if (scenery_) scenery_->registry.sun_reach=slot.sun_reach;
@@ -4055,7 +4056,7 @@ std::string look_values_state(const LookOptions &want) const {
         // first (a zone that loads late would start a new scene), and a game with 2 GB of address space (issue 26).
         "state_zone_notice="+(scenery_ && scenery_->registry.empty_zone_since && GetTickCount64()-scenery_->registry.empty_zone_since>=5000 ?
             "The zone could not load, likely due to insufficient game memory. Only characters will be visible until you restart "
-                "the game. See xiris.log and the XIris README for details." : "")+"\n"+
+                "the game. See xiris.log and the XIris README for details." : reload_notice())+"\n"+
         "state_memory_notice="+memory_notice_+"\n"+
         // (Expanded Texture Memory: whether it runs, why not, and the size the game has)
         "texture_memory="+(!strcmp(texture_memory::state(),"on") || !strcmp(texture_memory::state(),"other") ? "1" : "0")+"\n"+

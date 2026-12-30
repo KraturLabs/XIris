@@ -194,7 +194,7 @@ LookOptions look_start() {
     o.vr_dlss = DlssBalanced;
     o.aniso = 1;
     o.sun_own = 1;
-    o.rock_soft = 0.1f;
+    o.rock_soft = 1.f;
     o.sun_size = 0.65f;
     o.sun_tilt = 15.f, o.night = 0.5f;
     o.sun_darkness = 0.3f, o.sun_characters_shade = 0.2f;
