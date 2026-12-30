@@ -4,6 +4,8 @@
 #include "xi.hpp"
 #include <chrono>
 #include <cmath>
+#include <algorithm>
+#include <array>
 #include <cfloat>
 #include <cstdint>
 #include <cstring>
@@ -49,6 +51,68 @@ unsigned scenery_lod(const float (&distance)[2], const DirectX::XMFLOAT3 &eye, c
     const auto d2 = x*x + y*y + z*z;
     if (!finite_bits(d2) || !finite_bits(distance[0]) || !finite_bits(distance[1])) return UINT_MAX;
     return d2 > distance[1] ? 0 : d2 > distance[0] ? 1 : 2;
+}
+void scenery_bends(std::vector<ScenerySurface> &surfaces) {
+    struct Corner { std::array<int32_t, 3> at; SceneryVertex *vertex; float normal[3], face[3]; };
+    std::vector<Corner> corners;
+    const auto unit = [](float (&v)[3]) {
+        const float length = std::sqrt(v[0] * v[0] + v[1] * v[1] + v[2] * v[2]);
+        if (!(length > 1e-9f)) return false;
+        for (float &c : v) c /= length;
+        return true;
+    };
+    for (auto &s : surfaces)
+        for (size_t i = 0; i + 2 < s.indices.size(); i += 3) {
+            SceneryVertex *v[3] = {&s.vertices[s.indices[i]], &s.vertices[s.indices[i + 1]], &s.vertices[s.indices[i + 2]]};
+            const auto &a = v[0]->position, &b = v[1]->position, &c = v[2]->position;
+            const float e[3] = {b.x - a.x, b.y - a.y, b.z - a.z}, f[3] = {c.x - a.x, c.y - a.y, c.z - a.z};
+            float face[3] = {e[1] * f[2] - e[2] * f[1], e[2] * f[0] - e[0] * f[2], e[0] * f[1] - e[1] * f[0]};
+            if (!unit(face)) continue;
+            for (SceneryVertex *q : v) {
+                Corner k{{int32_t(std::lround(q->position.x * 256)), int32_t(std::lround(q->position.y * 256)), int32_t(std::lround(q->position.z * 256))},
+                         q, {q->normal.x, q->normal.y, q->normal.z}, {face[0], face[1], face[2]}};
+                if (!(std::fabs(q->position.x) < 1e6f && std::fabs(q->position.y) < 1e6f && std::fabs(q->position.z) < 1e6f) || !unit(k.normal)) continue;
+                q->bend = 1;
+                corners.push_back(k);
+            }
+        }
+    std::sort(corners.begin(), corners.end(), [](const Corner &a, const Corner &b) { return a.at < b.at; });
+    const auto dot = [](const float (&a)[3], const float (&b)[3]) { return a[0] * b[0] + a[1] * b[1] + a[2] * b[2]; };
+    for (size_t first = 0, last; first < corners.size(); first = last) {
+        for (last = first + 1; last < corners.size() && corners[last].at == corners[first].at;) ++last;
+        if (last - first > 64) continue;   // (a point so crowded is no rock: its own faces' answer alone would cost the square)
+        for (size_t i = first; i < last; ++i)
+            for (size_t j = first; j < last; ++j)
+                if (dot(corners[i].normal, corners[j].normal) > 0.98f)   // (the winding is the material's: either side of a face)
+                    corners[i].vertex->bend = (std::min)(corners[i].vertex->bend, std::fabs(dot(corners[i].normal, corners[j].face)));
+    }
+    // Built or grown: the share of the model that is dead flat, its points no bend at all. Bastok's walls are 40 to 70 %,
+    // cliffs and hills 0 to 4 % (La Theine, Sauromugue). A building is rounded only where it is truly round (a tower); on
+    // rock even a crease is.
+    double flat = 0, whole = 0;
+    for (const auto &s : surfaces)
+        for (size_t i = 0; i + 2 < s.indices.size() && !s.blend; i += 3) {
+            const SceneryVertex *v[3] = {&s.vertices[s.indices[i]], &s.vertices[s.indices[i + 1]], &s.vertices[s.indices[i + 2]]};
+            const auto &a = v[0]->position, &b = v[1]->position, &c = v[2]->position;
+            const double e[3] = {double(b.x) - a.x, double(b.y) - a.y, double(b.z) - a.z}, f[3] = {double(c.x) - a.x, double(c.y) - a.y, double(c.z) - a.z};
+            const double x = e[1] * f[2] - e[2] * f[1], y = e[2] * f[0] - e[0] * f[2], z = e[0] * f[1] - e[1] * f[0], area = std::sqrt(x * x + y * y + z * z);
+            if (!(area < 1e12)) continue;
+            whole += 3 * area;
+            for (const SceneryVertex *q : v) if (q->bend > 0.9995f) flat += area;
+        }
+    const auto step = [](float low, float high, float v) { v = std::clamp((v - low) / (high - low), 0.f, 1.f); return v * v * (3 - 2 * v); };
+    const float built = whole > 0 ? step(0.1f, 0.3f, float(flat / whole)) : 1.f;
+    const float low = 0.3f + 0.44f * built, high = 0.55f + 0.35f * built;
+    // (barrels and pots have no flat faces either, but no cliff is under 15 units across)
+    float least[3] = {FLT_MAX, FLT_MAX, FLT_MAX}, most[3] = {-FLT_MAX, -FLT_MAX, -FLT_MAX};
+    for (const auto &s : surfaces)
+        for (const auto &v : s.vertices) {
+            const float p[3] = {v.position.x, v.position.y, v.position.z};
+            for (int k = 0; k < 3; ++k) least[k] = (std::min)(least[k], p[k]), most[k] = (std::max)(most[k], p[k]);
+        }
+    const bool rock = built < 0.5f && (std::max)((std::max)(most[0] - least[0], most[1] - least[1]), most[2] - least[2]) >= 15.f;
+    for (auto &s : surfaces)
+        for (auto &v : s.vertices) v.bend = rock ? step(low, high, v.bend) : -step(low, high, v.bend);
 }
 bool scenery_visible(const CasterBounds &b, const DirectX::XMFLOAT4X4 &m) {
     // Adapted from Vana render/cull.rs + zone.wgsl (MIT; see THIRD_PARTY_NOTICES.md).
@@ -618,6 +682,7 @@ std::shared_ptr<SceneryAsset> read_scenery_asset(uintptr_t a, const WorldCasterL
             result->surfaces.push_back(std::move(surface));
         }
     }
+    scenery_bends(result->surfaces);
     result->covered = true; result->empty = result->surfaces.empty();
     // Issue 46: each model as it becomes ours, once by name, with `dred = 1` (the setting for a lost graphics card).
     static const bool name_models = cfg_int("dred") != 0;

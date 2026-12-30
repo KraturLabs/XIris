@@ -85,7 +85,9 @@ struct LookOptions {
     uint32_t sun_own = 0, sun_rock = 0;
     // Round rock's cut softened, 0 to 1: 0 cuts the rounded light by
     // the triangle's true face (a step along the triangle's edge); toward 1 by the piece's own smooth normal (a fade that
-    // runs across the triangles). Faces turned from the light then keep a share, traced from their far side.
+    // runs across the triangles), where the model bends gently (SceneryVertex::bend: rock, not a wall's square corner).
+    // Faces turned from the light then keep a share, traced from their far side, and the sun's rays pass such faces by
+    // the same rule (look_common.hlsli's rounded_past), so rock throws no straight-edged shadow over itself.
     float rock_soft = 0.f;
     // Soft shadow edges, with our own light: a shadow's edge is crisp where the
     // thing that casts it is close and wider the farther it is, by the light's size `sun_size` in degrees (0.1 to 2; the

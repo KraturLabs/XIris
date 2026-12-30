@@ -2000,6 +2000,7 @@ bool Helper::sun_pass(ID3D12GraphicsCommandList2 *list, Opened &g, const Slot &s
     j.streaks = shafts && slot.streaks > 0.f ? 1.f : 0.f;
     j.halos = shafts && halos ? (slot.halos < 1.f ? slot.halos : 1.f) : 0.f;
     j.reach = slot.sun_reach > 0.f ? slot.sun_reach : 0.f;
+    if (j.casters[0] && slot.sun_own) j.casters[0] = 1u | uint32_t(std::clamp(slot.sun_round, 0.f, 1.f) * 255.f + 0.5f) << 8;   // (beside its bit: the constants are full)
     j.walk_rays = shafts && air_walk(slot) ? 1.f : 0.f;
     if (air_wanted != shaft_said_ && (shaft_said_ = air_wanted, log())) {
         fprintf(log_, "sun: the air's walk (light shafts %.2f, ground mist %.2f, thickness %.2f) %s from hand-off %llu\n",
@@ -2917,6 +2918,7 @@ bool Helper::bounce_pass(ID3D12GraphicsCommandList2 *list, const Slot &slot, uns
     memcpy(&j.traced_more[1], slot.traced_fog, sizeof slot.traced_fog);   // (each area's fog colour, as bits)
     j.traced_more[0] = slot.sun_reach > 0.f ? slot.sun_reach : 0.f;
     j.traced_dials[2] = std::clamp(slot.traced_set[TracedShine], 0.f, 2.f);
+    j.traced_dials[3] = slot.sun_own ? std::clamp(slot.sun_round, 0.f, 1.f) : 0.f;
     if (water_mirror(slot)) {   // water's mirror: on the pieces, on our own water
         const uint32_t count = slot.water_count < 16 ? slot.water_count : 16;
         std::memcpy(j.water_box, slot.water_box, sizeof j.water_box);

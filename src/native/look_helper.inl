@@ -2941,6 +2941,7 @@ void helper_slot_fill(look::Slot &slot,UINT w,UINT h,const float (&jitter)[2],bo
     // face's own rock around its edge). The helper skips it where our own light draws.
     slot.sun_turned=look_used_.sun ? 2.f : 0.f;
     slot.sun_soft=slot.sun_own && look_used_.sun_soft ? look_used_.sun_size+(std::max)(0.f,2.f-look_used_.sun_size)*sun_spread_ : 0.f;   // soft shadow edges, with our own light (wide ones through clouds; 2 the helper's most)
+    slot.sun_round=slot.sun_own ? look_used_.rock_soft : 0.f;   // (0 with flat rock: look_effective)
     // Distant Lighting off: the sun's shadows and far cut-outs as far as bounce light's three nearest grids reach.
     slot.sun_reach=look_used_.draw_light ? 0.f : look::bounce_grid_reach(look::bounce_grids_least-1,bounce_spacing_now_>0.f ? bounce_spacing_now_ : 2.f);
     if (scenery_) scenery_->registry.sun_reach=slot.sun_reach;

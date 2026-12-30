@@ -125,7 +125,7 @@ float sea_sheet_near(float3 view_at, out float over) {
 )"
 #include "look_bounce_read.inc"
 R"(
-struct Input { float3 p:POSITION; float3 n:NORMAL; float4 color:COLOR; float2 uv:TEXCOORD0; float3 t:TANGENT; };
+struct Input { float3 p:POSITION; float3 n:NORMAL; float4 color:COLOR; float2 uv:TEXCOORD0; float3 t:TANGENT; float bend:BEND; };
 struct Vertex { float4 p:SV_Position; float4 color:COLOR; float2 uv:TEXCOORD0; float3 tangent_light:TEXCOORD1;
  float3 direct:TEXCOORD2; float3 indirect:TEXCOORD3; float fog:TEXCOORD4;
  float3 add:TEXCOORD15;   // a draw that adds our sun or moon (own_view.w): its smooth share of it, else 0
@@ -277,7 +277,7 @@ SunOut ps_sun(Vertex v) {
 // the helper's ray, from the exact point, decides the rest. Ambient, the zone's other light, lamps and fog stay the game's.
 // Beside it the depth (the depth buffer's own value: SV_Position.z already carries the draw's bias, pipeline.cpp) and the
 // surface the helper starts its ray from (the exact clip w; the true face normal).
-struct OwnVertex { Vertex v; float4 at:TEXCOORD12; float3 tangent:TEXCOORD13; float3 sun:TEXCOORD14; };
+struct OwnVertex { Vertex v; float4 at:TEXCOORD12; float4 tangent:TEXCOORD13; float3 sun:TEXCOORD14; };   // tangent.w: SceneryVertex::bend
 OwnVertex vs_own(Input i) {
  // The painted colours' dial (own_view.z: how much of their shade is taken out, 0 none to 1 all): a colour painted
  // darker than the game's neutral grey is brightened toward it, its hue kept; a brighter one (a glowing piece) is left
@@ -289,7 +289,7 @@ OwnVertex vs_own(Input i) {
  if(lift>0) { const float l=2*dot(i.color.xyz,float3(.114,.587,.299)); if(l<1) i.color.xyz*=1+lift*(1/max(l,.05)-1); }
  OwnVertex o; o.v=vs_main(i);
  o.at=float4(mul(float4(i.p,1),world_to_view).xyz,o.v.p.w);   // the view-space point; the clip w
- o.tangent=mul(i.t,(float3x3)world_to_view);
+ o.tangent=float4(mul(i.t,(float3x3)world_to_view),i.bend);
  // The plain path's own celestial light before its clamp (vs_main's d and d2 where they are the zone's light), for the
  // sun-only view.
  float3 n=mul(float4(i.n,0),normal_matrix).xyz;
@@ -414,7 +414,9 @@ OwnOut ps_sun_own(OwnVertex o) {
  // added light keeps the true face's cut: softened, a wall turned from the moon near a corner (its smooth normals lean
  // around it) took a share whose ray, from the wall's far side at a grazing angle, changed its answer every frame
  // (the Metalworks' grain).
- const float cut=lerp(ndl,dot(sn,own.xyz),receives ? own_color.w : 0);
+ // Only where the piece bends gently (SceneryVertex::bend): round a square corner, a wall's smooth normals lean far from
+ // it, and a town wall turned from the sun was lit. As look_common.hlsli's round_cut.
+ const float cut=lerp(ndl,dot(sn,own.xyz),receives ? own_color.w*abs(o.tangent.w) : 0);
  // The material maps' relief in our sun or moon: flat, the true face bent by the map lit as the true face is; round, the
  // game's rounded light by how much more or less the bent smooth normal faces the light (0 to twice). `rn` also goes to
  // the lamp surface, so path tracing's lamps, bounces, mirrors and grain remover take the relief. None: as before.
@@ -452,7 +454,7 @@ OwnOut ps_sun_own(OwnVertex o) {
  // the maps alone at 1 % were all but flat (a stone floor became a mirror); from 100 % theirs alone, as before.
  float3 game_rn=sn;
  if(bump) {
-  float3 t=o.tangent-sn*dot(sn,o.tangent);
+  float3 t=o.tangent.xyz-sn*dot(sn,o.tangent.xyz);
   t=dot(t,t)>1e-12 ? normalize(t) : normalize(cross(sn,abs(sn.x)<.9 ? float3(1,0,0) : float3(0,1,0)));
   const float3 g=m.x*t+m.y*own.w*cross(sn,t)+m.z*sn;
   if(dot(g,g)>1e-12) game_rn=normalize(g);
@@ -466,7 +468,7 @@ OwnOut ps_sun_own(OwnVertex o) {
  // made).
  if(bump && mapped) {
   const bool flat=own_view.y>.5; const float3 base=flat ? n : sn,bent=flat ? fn : rn;
-  float3 t=o.tangent-base*dot(base,o.tangent);
+  float3 t=o.tangent.xyz-base*dot(base,o.tangent.xyz);
   t=dot(t,t)>1e-12 ? normalize(t) : normalize(cross(base,abs(base.x)<.9 ? float3(1,0,0) : float3(0,1,0)));
   const float3 theirs=float3(dot(bent,t),dot(bent,own.w*cross(base,t)),dot(bent,base));
   m=fade<1 ? lerp(m,theirs,fade) : theirs;   // (from 100 %: theirs exactly, as before)
@@ -479,7 +481,7 @@ OwnOut ps_sun_own(OwnVertex o) {
  if(receives) {
   if(own_view.y>.5) {   // flat: the brightness of the true face
    if(bump) {   // the normal map on a frame stood on the true face (the game's tangent, its handedness)
-    float3 t=o.tangent-n*dot(n,o.tangent);
+    float3 t=o.tangent.xyz-n*dot(n,o.tangent.xyz);
     t=dot(t,t)>1e-12 ? normalize(t) : normalize(cross(n,abs(n.x)<.9 ? float3(1,0,0) : float3(0,1,0)));
     v.tangent_light=saturate(float3(dot(t,own.xyz),dot(own.w*cross(n,t),own.xyz),ndl)*.5+.5);
     v.direct=cs*v.color.rgb; visibility=soft;
@@ -495,7 +497,7 @@ OwnOut ps_sun_own(OwnVertex o) {
   if(bump) {
    float3 tl=o.sun;
    if(own_view.y>.5) {
-    float3 t=o.tangent-n*dot(n,o.tangent);
+    float3 t=o.tangent.xyz-n*dot(n,o.tangent.xyz);
     t=dot(t,t)>1e-12 ? normalize(t) : normalize(cross(n,abs(n.x)<.9 ? float3(1,0,0) : float3(0,1,0)));
     tl=saturate(float3(dot(t,own.xyz),dot(own.w*cross(n,t),own.xyz),ndl)*.5+.5);
    }
@@ -715,8 +717,9 @@ ID3D12PipelineState *SceneryRenderer::state(DXGI_FORMAT color,DXGI_FORMAT depth,
         {"NORMAL",0,DXGI_FORMAT_R32G32B32_FLOAT,1,12,D3D12_INPUT_CLASSIFICATION_PER_VERTEX_DATA,0},
         {"COLOR",0,DXGI_FORMAT_R8G8B8A8_UNORM,1,24,D3D12_INPUT_CLASSIFICATION_PER_VERTEX_DATA,0},
         {"TEXCOORD",0,DXGI_FORMAT_R32G32_FLOAT,1,28,D3D12_INPUT_CLASSIFICATION_PER_VERTEX_DATA,0},
-        {"TANGENT",0,DXGI_FORMAT_R32G32B32_FLOAT,1,36,D3D12_INPUT_CLASSIFICATION_PER_VERTEX_DATA,0}};
-    p.InputLayout={input,5u}; p.SampleMask=UINT_MAX; p.PrimitiveTopologyType=D3D12_PRIMITIVE_TOPOLOGY_TYPE_TRIANGLE;
+        {"TANGENT",0,DXGI_FORMAT_R32G32B32_FLOAT,1,36,D3D12_INPUT_CLASSIFICATION_PER_VERTEX_DATA,0},
+        {"BEND",0,DXGI_FORMAT_R32_FLOAT,1,48,D3D12_INPUT_CLASSIFICATION_PER_VERTEX_DATA,0}};
+    p.InputLayout={input,6u}; p.SampleMask=UINT_MAX; p.PrimitiveTopologyType=D3D12_PRIMITIVE_TOPOLOGY_TYPE_TRIANGLE;
     p.RasterizerState.FillMode=wire?D3D12_FILL_MODE_WIREFRAME:D3D12_FILL_MODE_SOLID; p.RasterizerState.CullMode=D3D12_CULL_MODE(cull); p.RasterizerState.DepthClipEnable=TRUE;
     p.RasterizerState.DepthBias=-int(bias);
     auto &blend=p.BlendState.RenderTarget[0]; blend.RenderTargetWriteMask=D3D12_COLOR_WRITE_ENABLE_ALL;
