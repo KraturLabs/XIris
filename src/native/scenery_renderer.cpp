@@ -699,8 +699,7 @@ Inspected ps_inspect_cut(Vertex v) {
 }
 )"
 #endif
-R"(
-#endif
+R"(#endif
 )";
 struct Constants {
  XMFLOAT4X4 clip, normal, view;
@@ -1517,7 +1516,7 @@ bool SceneryRenderer::render(const SceneRegistry &scene,const SceneryTarget &tar
         D3D12_GPU_VIRTUAL_ADDRESS bind_constants=0;
         bool renew=fresh || memcmp(&c.maps,&surface_maps,sizeof surface_maps)!=0;
 #ifdef XI12_SHADER_RELOAD
-        if(inspect) { c.layer.z=float(inspect_note(draw,labels,mapped,finish,tile)); renew=true; }
+        if(inspect) { c.layer.z=float(inspect_note(draw,scene.lod(o,eye),labels,mapped,finish,tile)); renew=true; }
 #endif
         if(renew) {
             c.maps=surface_maps;
@@ -1594,12 +1593,11 @@ bool SceneryRenderer::render(const SceneRegistry &scene,const SceneryTarget &tar
 }
 #ifdef XI12_SHADER_RELOAD
 // The draw written down for the inspector (material_inspect.cpp), as this pass has just decided it; its number.
-unsigned SceneryRenderer::inspect_note(const Draw &draw,bool labels,bool mapped,unsigned finish,int tile) {
+unsigned SceneryRenderer::inspect_note(const Draw &draw,unsigned lod,bool labels,bool mapped,unsigned finish,int tile) {
     const SceneObject &o=*draw.object; const ScenerySurface &s=draw.asset->surfaces[draw.surface];
     InspectDraw d;
     memcpy(d.model,draw.asset->name,sizeof d.model);
-    d.surface=draw.surface; d.alpha_mode=unsigned(o.alpha_mode);
-    for(unsigned i=0;i<3;++i) if(o.lods[i].get()==draw.asset) d.lod=i;   // (one model for all three: the near one)
+    d.surface=draw.surface; d.alpha_mode=unsigned(o.alpha_mode); d.lod=lod;
     d.origin[0]=o.origin.x; d.origin[1]=o.origin.y; d.origin[2]=o.origin.z;
     d.bump=s.bump; d.blend=s.blend; d.transport=o.family==SceneFamily::Transport;
     d.water=s.water; d.sea=s.sea; d.water_sheet=s.water_sheet; d.water_picture=s.water_picture;

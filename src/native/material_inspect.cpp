@@ -46,7 +46,7 @@
 //   pixel, window, render_pixel, render_size (the picture before upscaling), frame, world (its place, as !pos has it but
 //   +y down), owner: "scenery", "cut-out", "character", "game" (something the game drew itself, or over ours), "sky", "none"
 //   (`why` says what is missing). For the first two, the draw:
-//     model, surface, lod (far, middle, near), origin
+//     model, surface, lod (far, middle, near: by its distance; one model may stand for more than one), origin
 //     texture   identity and content (the two keys material_label and a pack go by), width, height, format
 //     label     the texture's own: kind, name, roughness, from "texture" (its entry), "model" (one for this model), "none"
 //     grid      tile (one-based; null: none used); for a pixel its cell [column, row] and cell_kind (0: not assigned)

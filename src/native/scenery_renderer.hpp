@@ -284,7 +284,7 @@ private:
 #ifdef XI12_SHADER_RELOAD
     bool inspect_draw_=false;   // state() is asked for the inspector's draw (material_inspect.cpp)
     Microsoft::WRL::ComPtr<ID3DBlob> inspect_ps_[3];
-    unsigned inspect_note(const Draw &draw,bool labels,bool mapped,unsigned finish,int tile);
+    unsigned inspect_note(const Draw &draw,unsigned lod,bool labels,bool mapped,unsigned finish,int tile);
 #endif
     // ours: a draw lit by our own sun light (with it on: not a cut-out).
     ID3D12PipelineState *state(DXGI_FORMAT color, DXGI_FORMAT depth, const ScenerySurface &surface, bool reverse_cull, unsigned bias, bool rigid=false,bool ours=false,bool layer=false);
