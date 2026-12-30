@@ -777,6 +777,15 @@ void LookScene::update(uint64_t completed) {
                 InterlockedExchange(&c_->tlas_instances, LONG(instances_));
             }
         }
+        // The first frame this helper hears of. In a game that has run a while (a helper started again) the shapes come
+        // before it, stamped 0: they count from here on, as the renderer counts them from when it sent them. Else each
+        // one this frame does not name would go below at once, and the renderer, which holds it as sent, sends no other.
+        if (!newest_frame_) {
+            for (auto &s : shapes_)
+                s.second.used = std::max(s.second.used, oldest->frame);
+            for (Pending &p : pending_)
+                p.named = std::max(p.named, oldest->frame);
+        }
         newest_frame_ = oldest->frame > newest_frame_ ? oldest->frame : newest_frame_;
         InterlockedExchange(&oldest->state, rt::SlotFree);
     }
