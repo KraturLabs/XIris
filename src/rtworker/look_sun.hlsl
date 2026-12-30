@@ -402,12 +402,14 @@ float round_dial() { return (casters.x >> 8) / 255.0; }
 // lets the share through that its smooth shape does (rounded_past); behind one, or from a turned face's far side (`away`),
 // the ray is inside the rock and the backs it meets are its way out. Cut-outs, fades and bodies as nearest(). `distance`:
 // to the first that took any light.
-float round_shadow(RayDesc ray, bool away, float footprint, uint2 px, inout uint candidates, inout uint body_rays, out float distance, float body_gap) {
-    const float fade = dither(px, jitter.xy) * 255, start = ray.TMin, dial = round_dial();
+// (round_walk: the scenery's part, what is left of the light. `rock`: what first took any was a cliff's or hill's.)
+float round_walk(RayDesc ray, bool away, float footprint, float fade, inout uint candidates, out float distance, out bool rock) {
+    const float dial = round_dial();
     float left = 1;
     bool inside = away, out_again = !away;
     float entered = 0;
     distance = 0;
+    rock = false;
     for (uint pass = 0; pass <= kRoundPasses && left > 0; ++pass) {
         RayQuery<RAY_FLAG_SKIP_PROCEDURAL_PRIMITIVES> q;
         q.TraceRayInline(scene, RAY_FLAG_NONE, PICTURE_RAYS, ray);
@@ -436,9 +438,29 @@ float round_shadow(RayDesc ray, bool away, float footprint, uint2 px, inout uint
                 inside = true, out_again = false;
             }
         }
-        if (past < 1 && left == 1) distance = q.CommittedRayT();
+        if (past < 1 && left == 1) {
+            distance = q.CommittedRayT();
+            rock = q.CommittedInstanceContributionToHitGroupIndex() == 0 && q.CommittedInstanceID() != 0xFFFFFF &&
+                   is_rock(shapes[NonUniformResourceIndex(q.CommittedInstanceID())], q.CommittedGeometryIndex(), q.CommittedPrimitiveIndex());
+        }
         left *= past;
         ray.TMin = q.CommittedRayT() + 1e-3;
+    }
+    return left;
+}
+float round_shadow(RayDesc ray, bool away, float footprint, uint2 px, inout uint candidates, inout uint body_rays, out float distance, float body_gap, float facing) {
+    const float fade = dither(px, jitter.xy) * 255, start = ray.TMin;
+    bool rock;
+    float left = round_walk(ray, away, footprint, fade, candidates, distance, rock);
+    if (rock && left < 1) {
+        if (kCragTurn > 0) {
+            RayDesc turned = ray;
+            turned.Direction = crag_way(ray.Origin, ray.Direction, facing, distance, footprint);
+            float far;
+            bool other;
+            left = max(left, round_walk(turned, away, footprint, fade, candidates, far, other));
+        }
+        distance *= kRockWide;
     }
     if (casters.y && left > 0) {
         body_rays = 1;
@@ -538,6 +560,7 @@ float2 sun_pixel(uint2 xy) {
             ray.TMin = 0;
             ray.TMax = kLongest;
             float footprint;
+            float facing = 1;    // our scenery's face to the light (a cosine)
             bool away = false;   // our scenery's face turned from the light, with a share all the same (beyond())
             float gap = 0;         // a character's own pixel: its ray passes bodies within 0.25 units (its own limb's facets)
             if (marked) {   // a cut-out's own pixel: off its card, on the light's side; a character's: from its point, along the light
@@ -558,7 +581,8 @@ float2 sun_pixel(uint2 xy) {
                 // Turned from the light: from its far side (its own triangle is not in the way). A wall edge-on to the light
                 // faces it by the stored normal's rounding alone (about 0.001), whose sign changed as the camera turned: it
                 // counts as facing the light, or its shadow came and went.
-                away = dot(n, light.xyz) < -0.002;
+                facing = dot(n, light.xyz);
+                away = facing < -0.002;
                 ray.Origin = p + (away ? -n : n) * (0.02 + 1e-5 * w);
                 footprint = 2 * w * size.w / projection.y * saturate(abs(dot(n, light.xyz))) /
                             max(dot(n, normalize(inverse_view[3].xyz - p)), 0.05);
@@ -577,7 +601,7 @@ float2 sun_pixel(uint2 xy) {
 #else
             if (!marked && casters.x && round_dial() > 0) {
                 float distance;
-                hit = round_shadow(ray, away, footprint, id.xy, candidates, body_rays, distance, gap);
+                hit = round_shadow(ray, away, footprint, id.xy, candidates, body_rays, distance, gap, facing);
                 if (soft) shaded = float2(hit, distance);
             } else
 #endif

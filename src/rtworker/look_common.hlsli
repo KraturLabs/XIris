@@ -87,6 +87,43 @@ float rounded_past(ByteAddressBuffer b, uint part, uint primitive_index, float2 
 // roof of Meriphataud's tunnel). With no way out (a cave's wall is a shell, nothing behind it) none passes.
 float rounded_out(float inside) { return 1 - smoothstep(6, 14, inside); }
 static const uint kRoundPasses = 8;   // the faces of its own rock a ray may pass; more: blocked
+// The edges of shadows that rock casts. The game's cliffs have few corners, so those shadows have ruler-straight edges.
+// Such an edge is as wide as from a light kRockWide times the sun's size, and where rock blocks the light a second ray,
+// turned a little by a pattern fixed to the ground, may still get past: it nibbles at the edge, and only at the edge.
+static const float kRockWide = 3;
+static const float kCragTurn = 0.06, kCragMost = 1.2;   // how far it turns: a share of the way to the rock, and at most these units there
+float2 crag_hash(int3 c) {
+    uint3 u = uint3(c) * uint3(1597334673u, 3812015801u, 2798796415u);
+    uint h = u.x ^ u.y ^ u.z;
+    h = (h ^ (h >> 15)) * 2246822519u;
+    h ^= h >> 13;
+    return float2(h & 65535, h >> 16) / 32767.5 - 1;
+}
+float2 crag_noise(float3 p) {
+    const int3 c = int3(floor(p));
+    float3 f = p - floor(p);
+    f = f * f * (3 - 2 * f);
+    float2 sum = 0;
+    for (uint k = 0; k < 8; ++k) {
+        const int3 o = int3(k & 1, (k >> 1) & 1, k >> 2);
+        const float3 w = lerp(1 - f, f, float3(o));
+        sum += crag_hash(c + o) * (w.x * w.y * w.z);
+    }
+    return sum;
+}
+// The pattern must bend the edge and never get ahead of it, or a pool of light lies alone inside the shadow (Bibiki Bay's
+// seabed): how fast it changes along the ground stays below how fast the ray itself moves. So the fine part is faint, and all
+// of it less where the light grazes the ground (`facing`: the face's cosine to the light), where a step along moves the ray little.
+float3 crag_way(float3 at, float3 way, float facing, float distance, float footprint) {
+    const float2 by = crag_noise(at / 5) + 0.3 * crag_noise(at / 2 + 37) * saturate(2 - 2 * footprint);   // (fine ones not where a pixel is as wide)
+    const float3 a = normalize(cross(way, abs(way.y) < 0.9 ? float3(0, 1, 0) : float3(1, 0, 0))), b = cross(way, a);
+    return normalize(way + (a * by.x + b * by.y) * (saturate(abs(facing)) * min(kCragTurn, kCragMost / max(distance, 1e-3))));
+}
+// Whether a triangle of a shape (as rounded_past's) is a cliff's or hill's: a built model's bend is negative, or -0.
+bool is_rock(ByteAddressBuffer b, uint part, uint primitive_index) {
+    const uint4 r = b.Load4(part * 32);
+    return (b.Load(r.x + b.Load(r.y + primitive_index * 12) * r.z + 48) >> 31) == 0;
+}
 // Land hides the low sun and moon (Slot::sun_real). Our light never comes from lower than 20 degrees, so shadows keep a
 // sensible length; what stands behind a ridge was then lit by a sun that had set behind it. A second ray goes toward the REAL
 // sun or moon (`real`: its way's x and z; 0: none asked), from kLandLift units above the point: whatever stands lower than
