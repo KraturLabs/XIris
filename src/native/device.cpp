@@ -23,6 +23,7 @@
 #include "vr_settings.hpp"
 #include "look_settings.hpp"
 #include "moon_light.hpp"
+#include <chrono>
 #include "lamp_labels.hpp"
 #include "helper_start_note.hpp"
 #include "idle_pictures.hpp"
@@ -1139,6 +1140,7 @@ namespace xi12::native
 				r_.frame_times->poll(r_.frame);
 				r_.frame_times->start(r_.stats_readback_waits, r_.stats_readback_us);
 			}
+			reload_shaders();   // (a developer's build only: shader_reload.cpp)
 			return D3D_OK;
 		}
 
@@ -1148,6 +1150,7 @@ namespace xi12::native
 		uint64_t device_test(const char *what, unsigned value) {
 			const auto is = [what](const char *name) { return !strcmp(what, name); };
 			if (is("frame")) return r_.frame;
+			if (is("passes")) return test_passes(value != 0);   // (shader_reload.inl)
 			if (is("pictures")) return pictures_;
 			if (is("skipped")) return skipped_pictures_;
 			if (is("previous_picture")) return previous_picture_;
@@ -2720,6 +2723,7 @@ namespace xi12::native
 #include "look_helper.inl"
 #include "effect_lights.inl"
 #include "look_eyes.inl"
+#include "shader_reload.inl"
 		static void __fastcall state_pass(uintptr_t renderer,void *) {
 			scene_state_passes.fetch_add(1,std::memory_order_release);
 			reinterpret_cast<void(__thiscall *)(uintptr_t)>(state_pass_routine)(renderer);
@@ -6102,6 +6106,11 @@ namespace xi12::native
 			D3DMATRIX wv;
 			mul(xf_[10], xf_[0], wv);
 			memcpy(c.world_view, &wv, 64);
+			if (sun_copies && cloud_shadow_.w > 0)
+			{
+				memcpy(c.cloud_shadow, &cloud_shadow_, sizeof c.cloud_shadow);
+				memcpy(c.cloud_world, &cloud_world_, sizeof c.cloud_world);
+			}
 			D3DMATRIX projection = xf_[1];
 			// Into the game's shared picture (look_frame.inl): ground circles, drawn from above through the scene's projection,
 			// so their width on the ground follows the screen's shape. The game's 4:3 keeps them as the game made them.
@@ -6650,10 +6659,11 @@ namespace xi12::native
 		struct SkyFrame
 		{
 			float sun[3] = {}, glow[4] = {}, night[4] = {}, moon[4] = {};
-			float low = 0, twilight = 0, lift = 0;
+			float low = 0, twilight = 0, lift = 0, cloud = 0, side = 1;
 			uint64_t frame = UINT64_MAX;
 		} sky_frame_;
 		PSCommon sky_draw_ = {};                 // the sky part of PSCommon for the draw being keyed ...
+		uint64_t sky_cloud_frame_ = UINT64_MAX;
 		bool sky_draw_cloud_ = false;            // ... a cloud layer's (else the dome's) ...
 		uint64_t sky_draw_serial_ = 0;           // ... counted, so the bound constants follow it (pscommon_sky_)
 		uint64_t pscommon_sky_ = 0;              // the sky draw the bound pixel constants carry (0: none)
@@ -6755,12 +6765,17 @@ namespace xi12::native
 			const float hours = environment_.zone_day(day) && day.records <= 1 ? 0.f : 1.f;
 			float c[3];
 			const float peak = sky_glow_colour(sun_glow_, sun_glow_frame_, c);
-			// How clear the sky round the sun is (look_sky_clear): read while the sun is up; held through twilight, when the
-			// game draws no glow.
-			if (height > 0.02f && hours > 0.f)
+			// The weather blend keeps the sky steady even when the sun is behind the camera or has just set.
+			// Where that is unavailable, keep the last daylight reading of the game's sun glow through twilight.
+			if (hours > 0.f)
 			{
-				sky_clear_ = look_sky_clear(peak, f.sun[0] * camera_view_._13 + f.sun[1] * camera_view_._23 +
-					f.sun[2] * camera_view_._33, sky_clear_);   // (the game's view looks along -z: above 0 is behind it)
+				uint32_t from, to;
+				float blend;
+				if (environment_.weather(from, to, blend))
+					sky_clear_ = 1.f - (weather_dull(from) * (1.f - blend) + weather_dull(to) * blend);
+				else if (height > 0.02f)
+					sky_clear_ = look_sky_clear(peak, f.sun[0] * camera_view_._13 + f.sun[1] * camera_view_._23 +
+						f.sun[2] * camera_view_._33, sky_clear_);
 				if (peak > 0.01f) for (int i = 0; i < 3; ++i) sky_clear_hue_[i] = c[i] / peak;
 			}
 			auto clamp01 = [](float v) { return v < 0.f ? 0.f : v > 1.f ? 1.f : v; };
@@ -6775,8 +6790,9 @@ namespace xi12::native
 					if (sky_rings_[i].height < sky_rings_[low].height) low = i;
 				dawn *= look_sky_dawn(sky_rings_[low].colour);
 			}
-			// The low sun (dawn and dusk): from 7 degrees below the horizon to about 27 above, whole from the horizon to 10.
-			f.low = clamp01((height + 0.12f) / 0.12f) * clamp01((0.45f - height) / 0.28f);
+			// The low sun (dawn and dusk): from 12 degrees below the horizon to about 27 above, whole from the horizon to 10.
+			const float set = clamp01((height + 0.21f) / 0.21f);
+			f.low = set * set * (3.f - 2.f * set) * clamp01((0.45f - height) / 0.28f);
 			// The glow's colour: the game's own, turned warmer and redder the lower the sun.
 			const float warm = 0.7f * clamp01(1.f - (height + 0.05f) / 0.3f), deep[3] = { 1.f, 0.42f, 0.12f };
 			for (int i = 0; i < 3; ++i) f.glow[i] = sky_clear_hue_[i] + (deep[i] - sky_clear_hue_[i]) * warm;
@@ -6797,6 +6813,10 @@ namespace xi12::native
 				const uint32_t m = moon_card_, peak = (std::max)((m >> 16) & 255, (std::max)((m >> 8) & 255, m & 255));
 				moon_seen = (std::min)(1.f, float(peak) / 128.f * float(m >> 24) / 128.f);
 			}
+			// The clouds lit from the light's side: whole by a clear sun, less under a dull sky and by the moon; none while the
+			// light changes hands.
+			f.side = height > -0.12f ? 1.f : -1.f;
+			f.cloud = clamp01(fabsf(height + 0.12f) / 0.1f) * (f.side > 0 ? 0.35f + 0.65f * sky_clear_ : 0.4f) * living * hours;
 			f.moon[3] = night * 0.45f * look_used_.sky_glow * (0.4f + 0.6f * sky_clear_) * moon_seen * living;
 		}
 		// A draw of the game's sky: its dome (as sky_dome_strip reads it) or a cloud layer (textured, alpha-blended, its
@@ -6827,11 +6847,12 @@ namespace xi12::native
 			else
 			{
 				const float scale = sqrtf(world._11 * world._11 + world._12 * world._12 + world._13 * world._13);
-				if (!look_used_.sky_living || turns || !rs_[D3DRS_ALPHABLENDENABLE] || rs_[D3DRS_SRCBLEND] != D3DBLEND_SRCALPHA ||
+				if (turns || !rs_[D3DRS_ALPHABLENDENABLE] || rs_[D3DRS_SRCBLEND] != D3DBLEND_SRCALPHA ||
 					rs_[D3DRS_DESTBLEND] != D3DBLEND_INVSRCALPHA || !(vs_ & D3DFVF_TEXCOUNT_MASK) ||
 					((tss_[0][D3DTSS_COLORARG1] & 0xF) != D3DTA_TEXTURE && (tss_[0][D3DTSS_COLORARG2] & 0xF) != D3DTA_TEXTURE) ||
 					scale < 4.f || world._41 * world._41 + world._42 * world._42 + world._43 * world._43 > 100.f * 100.f)
 					return false;
+				sky_cloud_frame_ = r_.frame;
 				// Its points: through its world into the eye's axes (no view), then out of the camera's turn.
 				XMFLOAT4X4 turn;
 				if (sky_dome_turn_frame_ == r_.frame) memcpy(&turn, &sky_dome_turn_, 64);
@@ -6856,7 +6877,7 @@ namespace xi12::native
 			into(kSkyUp, c.sky_up), c.sky_up[3] = sky_draw_cloud_ ? 0.f : f.twilight;
 			memcpy(c.sky_night, f.night, sizeof c.sky_night);
 			memcpy(c.sky_moon, f.moon, sizeof c.sky_moon);
-			c.sky_kind[0] = sky_draw_cloud_ ? 1.f : 0.f, c.sky_kind[1] = f.lift;
+			c.sky_kind[0] = sky_draw_cloud_ ? 1.f : 0.f, c.sky_kind[1] = f.lift, c.sky_kind[2] = f.cloud, c.sky_kind[3] = f.side;
 			++sky_draw_serial_;
 			sky_draw_was_ = true;
 			return true;

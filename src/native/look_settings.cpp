@@ -194,7 +194,7 @@ LookOptions look_start() {
     o.vr_dlss = DlssBalanced;
     o.aniso = 1;
     o.sun_own = 1;
-    o.rock_soft = 0.1f;
+    o.rock_soft = 1.f;
     o.sun_size = 0.65f;
     o.sun_tilt = 15.f, o.night = 0.5f;
     o.sun_darkness = 0.3f, o.sun_characters_shade = 0.2f;
@@ -496,9 +496,7 @@ std::string look_describe(const LookOptions &o) {
     s += o.aniso ? ", 16x texture filtering" : ", the game's texture filtering";
     if (!o.smooth_text) s += ", text with the game's filter";
     if (o.gear_shine) s += ", gear shine as on the PS2";
-    if (look_effective(o).sky_living) s += ", the living sky (a trial: colour " + std::to_string(int(o.sky_colour * 100 + 0.5f)) + " %, glow " +
-                          std::to_string(int(o.sky_glow * 100 + 0.5f)) + " %, sunlight " + std::to_string(int(o.sky_sunlight * 100 + 0.5f)) +
-                          " %, tint " + std::to_string(int(o.sky_tint * 100 + 0.5f)) + " %)";
+    if (look_effective(o).sky_living) s += ", Living Atmosphere (Trial)";
     if (o.mist > 0.f) {
         char mist[48];
         snprintf(mist, sizeof mist, ", ground mist %.0f %%", 100 * o.mist);

@@ -147,12 +147,18 @@ bool GlowPass::ready(Renderer &r, DXGI_FORMAT format) {
     return !failed_;
 }
 
+void GlowPass::reload_shaders() {
+    for (auto &p : pipelines_) r_->release_later(p.state.Detach());
+    pipelines_.clear();
+    if (root_) failed_ = false;
+}
+
 ID3D12PipelineState *GlowPass::pipeline(const char *entry, DXGI_FORMAT format, bool term) {
     for (const auto &p : pipelines_)
         if (!strcmp(p.entry, entry) && p.format == format && p.term == term) return p.state.Get();
     ComPtr<ID3DBlob> vs, ps;
     const auto compile = [&](const char *name, const char *target, ComPtr<ID3DBlob> &out) {   // through the shader cache
-        if ((out = r_->shaders->compile(std::string(shader, sizeof shader - 1), name, target, nullptr, D3DCOMPILE_OPTIMIZATION_LEVEL3)))
+        if ((out = r_->shaders->compile(std::string(shader, sizeof shader - 1), name, target, "body_glow", nullptr, D3DCOMPILE_OPTIMIZATION_LEVEL3)))
             return true;
         log("native: body glow shader %s failed (the compile line before)", name);
         return false;
@@ -183,6 +189,7 @@ ID3D12PipelineState *GlowPass::pipeline(const char *entry, DXGI_FORMAT format, b
     p.VS = {vs->GetBufferPointer(), vs->GetBufferSize()};
     p.PS = {ps->GetBufferPointer(), ps->GetBufferSize()};
     if (FAILED(r_->dev->CreateGraphicsPipelineState(&p, IID_PPV_ARGS(&state)))) {
+        if (shader_refused(*r_, "body_glow")) { reload_shaders(); return pipeline(entry, format, term); }
         log("native: body glow pipeline %s failed (format %u)", entry, format);
         return nullptr;
     }
