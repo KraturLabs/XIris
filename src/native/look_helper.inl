@@ -325,7 +325,7 @@ bool moon_lit_=false;   // our light this frame the moon's
 // sky, by clouds or a new moon (0: none), and the way toward the real sun or moon while
 // it stands low enough for land to hide it (world axes, a unit long; zero: no question asked).
 MoonLook moon_now_{};
-float overcast_kept_=1.f,sun_spread_=0.f,sun_real_[3]{};
+float beam_kept_=1.f,fog_weather_=0.f,overcast_kept_=1.f,sun_spread_=0.f,sun_real_[3]{};
 uint32_t weather_said_=0; int moon_said_=-1;
 uint64_t sky_tint_epoch_=UINT64_MAX;
 // The game's sky this frame as a level floor takes it (look_sky_level); false without a dome this frame.
@@ -364,7 +364,7 @@ void look_sky_tint(const ZoneLight &light,uint64_t epoch,bool own,bool moon) {
 // The moon's phase and day on its light and the night sky's, then grey skies on whichever light is up. `outdoors`: our own
 // light, under the sun and moon. After the sky's colours, which start each frame's factors.
 void look_moon_weather(const ZoneLight &light,const D3DVECTOR &d,bool outdoors) {
-    overcast_kept_=1.f; sun_spread_=0.f;
+    beam_kept_=overcast_kept_=1.f; fog_weather_=sun_spread_=0.f;
     const float open=outdoors ? 1.f-cave_share_ : 0.f;
     float soft=0.f;   // (a new moon's share from the whole sky)
     if (open<=0.f) return;
@@ -396,9 +396,18 @@ void look_moon_weather(const ZoneLight &light,const D3DVECTOR &d,bool outdoors) 
     // The game keeps a clear day's sun in every weather (it casts no shadows with it). Under a grey sky that light comes from
     // the whole sky: what is taken off the sun or moon goes to the ambient, so open ground stays about as bright.
     uint32_t from=0,to=0; float weight=1.f;
-    const bool grey=look_used_.sun_overcast>0.f && environment_.weather(from,to,weight);
+    // Air follows the game's weather blend even when the player wants clear-day lighting on surfaces.
+    const bool distant=look_used_.draw_fog && look_used_.draw_distance>0;
+    const bool weather=(look_used_.sun_overcast>0.f || look_used_.enhanced_shafts || distant) && environment_.weather(from,to,weight);
+    if (weather) {
+        const float start=weather_dull(from);
+        beam_kept_=1.f-(start+(weather_dull(to)-start)*weight)*open;
+        const auto fog=[](uint32_t w) { return !memcmp(&w,"mist",4) || !memcmp(&w,"fogd",4); };
+        fog_weather_=(fog(from) ? 1.f-weight : 0.f)+(fog(to) ? weight : 0.f);
+    }
+    const bool grey=weather && look_used_.sun_overcast>0.f;
     if (!grey && soft<=0.f) return;
-    const float dull=grey ? weather_dull(from)+(weather_dull(to)-weather_dull(from))*weight : 0.f,clouds=dull*look_used_.sun_overcast*open;
+    const float clouds=(1.f-beam_kept_)*look_used_.sun_overcast;
     const float share=1.f-(1.f-clouds)*(1.f-soft);
     const float length=sqrtf(d.x*d.x+d.y*d.y+d.z*d.z),down=length>0.f ? (std::max)(0.3f,d.y/length) : 0.3f;
     for (int i=0;i<3;++i) {
@@ -2961,6 +2970,7 @@ void helper_slot_fill(look::Slot &slot,UINT w,UINT h,const float (&jitter)[2],bo
     slot.paint_out=slot.sun_own ? 1.f-look_used_.paint_shade : 0.f;   // (the rays read the painted colours as the picture draws them)
     slot.traced_flags=(helper_tex_.before!=nullptr && effects_before_frame_==r_.frame ? uint32_t(look::TracedBefore) : 0u) |
                       uint32_t(look::TracedScreen) |
+                      (look_used_.enhanced_shafts ? uint32_t(look::TracedEnhancedShafts) : 0u) |
                       (look_used_.water && slot.sun_own ? uint32_t(look::TracedWaterDepth) : 0u) |   // (our scenery writes it: scenery_renderer.cpp)
                       (sky_cube_frame_==r_.frame ? uint32_t(look::TracedSkyRound) : 0u) |   // (the sky drawn round the eye: sky_cube_draws)
                       (bounce_ff_frame_==r_.frame && bounce_ff_.closed[0]>0 && bounce_ff_.closed[0]<=0.5f ?   // (closed-in places, where drawn so)
@@ -2981,7 +2991,9 @@ void helper_slot_fill(look::Slot &slot,UINT w,UINT h,const float (&jitter)[2],bo
     // Light shafts: the sun's or moon's light in the air, in its colour as we shade with it (a cave's fixed light casts
     // none; during a weather blend toward one, they fade with it).
     const float open=1.f-cave_share_;
-    slot.shaft_strength=slot.sun && sun_celestial_ ? look_used_.shaft_strength*open : 0.f;
+    // Enhanced shafts and streaks fade with the share of direct light that gets through the clouds.
+    const float beam_light=look_used_.enhanced_shafts ? open*beam_kept_ : open;
+    slot.shaft_strength=slot.sun && sun_celestial_ ? look_used_.shaft_strength*beam_light : 0.f;
     for (unsigned i=0;i<3;++i) slot.shaft_colour[i]=sun_light_diffuse_[i]*sun_fade_*night_moon_*sun_tint_[i]/(std::max)(0.05f,overcast_kept_);   // (the air keeps its light under a grey sky)
     // The air: ground mist in the shafts' walk (so it needs the same light: a zone lit by the sun or moon), and how thick
     // the air is: by the dial, the game's own fog range against kAirFogEnd (a clear day's), between a third and four times.
@@ -2994,7 +3006,7 @@ void helper_slot_fill(look::Slot &slot,UINT w,UINT h,const float (&jitter)[2],bo
     }
     // Screen streaks: painted on the picture, not in the world; in the headset each eye gathers its own toward the sun's
     // place in that eye (at the sky's distance the two agree).
-    slot.streaks=slot.sun && sun_celestial_ ? look_used_.streaks*open : 0.f;
+    slot.streaks=slot.sun && sun_celestial_ ? look_used_.streaks*beam_light : 0.f;
     // The game's own sky by height: the rings of the dome it drew this frame (device.cpp's sky_dome_strip), from the
     // horizon up; none without a dome this frame (indoors).
     slot.sky_rings=0;
@@ -3015,7 +3027,10 @@ void helper_slot_fill(look::Slot &slot,UINT w,UINT h,const float (&jitter)[2],bo
         const float peak=sky_glow_colour(sun_glow_,sun_glow_frame_,slot.water_glow);
         if (look_used_.sky_living && sky_frame_.frame==r_.frame) for (int i=0;i<3;++i) slot.water_glow[i]=sky_frame_.glow[i]*peak;
     }
-    if (look_used_.water && scenery_) memcpy(slot.water_fog,scenery_->color.widest_fog(),sizeof slot.water_fog);
+    if (look_used_.water && scenery_) {
+        memcpy(slot.water_fog,scenery_->color.widest_fog(),sizeof slot.water_fog);
+        slot.water_glow[3]=fog_weather_;
+    }
     // Water's mirror for path tracing, and ray tracing's (look_rt_mirrors): the nearest sixteen pieces of the water's surface
     // in reach of the main view.
     slot.water=0.f; slot.water_count=0;
@@ -4344,6 +4359,7 @@ bool look_sun_frame(const SceneRegistry &scene,const DirectX::XMFLOAT3 &eye,cons
     }
     look_sky_tint(light,scene.epoch,own_state==SunOwnOn,moon_lit_);
     look_moon_weather(light,d,own_state==SunOwnOn && (marked || d.z==0.f));
+    scenery_->color.fog_weather(fog_weather_);
     sun_celestial_=sunlike;
     // Without GI, a cave's light is kept as the game draws it from halfway through a blend toward it, and through all of a
     // blend back to the sun (which comes up at its end); with GI, the meters' fill takes it over smoothly.

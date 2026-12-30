@@ -42,6 +42,7 @@ public:
     bool render(const SceneRegistry &scene, const SceneryTarget &target, const DirectX::XMFLOAT4X4 &view_projection,
         const DirectX::XMFLOAT3 &eye, const ZoneLight *light, const DirectX::XMFLOAT4X4 &view);
     void material_state(const D3D12_SAMPLER_DESC (&samplers)[2]) { memcpy(samplers_,samplers,sizeof samplers_); }
+    void fog_weather(float share) { fog_weather_=share; }
     void fog_state(bool enabled) { fog_enabled_=enabled; }
     void fill_state(bool wireframe) { wireframe_=wireframe; }
     // A flat view that is not the game camera (detached inspection camera) takes the independent-view lamp inputs.
@@ -229,7 +230,7 @@ private:
     float ambient_floor_=0;                                 // Ambient Light's level (ambient_floor)
     float sun_tint_[3]{1,1,1};                              // the living sky's colour on the sun or moon (night)
     float sky_tint_[3]{1,1,1};                              // ... and on the ambient, the sky's own light (night)
-    float fog_end_=0.f; bool fog_seen_ok_=false;             // where the last piece's fog ends (fog_range)
+    float fog_weather_=0.f, fog_end_=0.f; bool fog_seen_ok_=false;             // where the last piece's fog ends (fog_range)
     std::vector<Water> water_;
     // The zone's water map as a texture (SceneRegistry::water_map, by its generation), with our own light and water_on.
     // A map of the zone's as a texture (our own water's, the game's sea sheets'), made anew when its generation changes.

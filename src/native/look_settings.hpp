@@ -316,6 +316,7 @@ struct LookOptions {
     // sun or moon reaches it and stays dark behind what blocks it, strongest looking toward the light;
     // `shaft_strength` 0 (off) to 2.
     float shaft_strength = 0.f;
+    uint32_t enhanced_shafts = 0;
     // the sun and moon move smoothly. The game's clock feeds its arc routine in 2.4-second steps; on, that one call
     // gets the same time without the steps, so the game's light (its own lighting of everything, and our shadows with it)
     // creeps instead of jumping. Independent of `sun`; the game's time itself is unchanged. A switch takes effect at the
@@ -510,6 +511,7 @@ inline constexpr LookSetting kLookSettings[] = {
     look_number("ao_radius", "ao radius", "native.rt_ao_radius", &LookOptions::ao_radius, 0.25f, 4),
     look_switch("ao_view", "ao view", nullptr, &LookOptions::ao_view).own(),   // (one view at a time)
     look_number("shaft_strength", "shafts strength", "native.rt_shafts_strength", &LookOptions::shaft_strength, 0, 2),
+    look_switch("enhanced_shafts", "shafts enhanced", "native.rt_shafts_enhanced", &LookOptions::enhanced_shafts),
     look_number("rock_soft", "sun rocksoft", "native.rt_sun_rocksoft", &LookOptions::rock_soft, 0, 1).own(),   // (a slider's 0 is 0)
     look_switch("lamps_balls", "lamps balls", "native.rt_lamps_balls", &LookOptions::lamps_balls),
     look_switch("lamps_heat", "lamps heat", "native.rt_lamps_heat", &LookOptions::lamps_heat),
