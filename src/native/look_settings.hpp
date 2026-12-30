@@ -351,7 +351,7 @@ struct LookOptions {
     uint32_t fps_limit = 1, fps_background = 0;
     uint32_t render_fps = 0, render_background = 0;
     uint32_t camera_antijitter = 0;
-    uint32_t detailed_logging = 0;   // routine statistics, independent of the lighting mode
+    uint32_t detailed_logging = 1;   // routine statistics, independent of the lighting mode
     uint32_t cutscene_speed = 1;   // cutscenes played this many times as fast (1 normal, to 6; game_time.cpp)
     // Frame generation (the helper; flat only): the frames made between each two the game draws, 0 off, 1 2x, 2 3x, 3 4x (no
     // more than the maker allows: fewer then), shown evenly between them, the interface laid over each; the frame limit holds

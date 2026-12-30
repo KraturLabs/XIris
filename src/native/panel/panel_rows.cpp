@@ -764,7 +764,7 @@ std::vector<Row> checks(const C &c) {
             for (const char *k : to_off) set(k, "0");
         }).any_card(),
         toggle("detailed_logging", "Detailed Logging", "Records extra lighting and frame timing details for troubleshooting. "
-            "Turn this on before reproducing a problem. Startup, error, crash and freeze reports stay on.").any_card(),
+            "On by default. If you turn it off, XIris still records startup, errors, crashes and freezes.").any_card(),
         view.check().any_card().vr_note("Path-Traced Reference, Motion Error and Generated Frames Only are unavailable in VR."),
         state(shows ? shows : ""),
         choice("traced_view", "Path Tracing View", { { 0, "Normal Picture" }, { 1, "Direct Light" }, { 2, "Indirect Light" },
