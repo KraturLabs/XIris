@@ -644,6 +644,11 @@ std::string MaterialInspect::pixel_line(const uint32_t *p, unsigned x, unsigned 
     const unsigned rx = (std::min)(unsigned((uint64_t(x) * 2 + 1) * width_ / (2 * uint64_t(frame_.window_width))), width_ - 1);
     const unsigned ry = (std::min)(unsigned((uint64_t(y) * 2 + 1) * height_ / (2 * uint64_t(frame_.window_height))), height_ - 1);
     std::string s;
+    if (x >= frame_.window_width || y >= frame_.window_height) {
+        put(s, "{\"pixel\":[%u,%u],\"window\":[%u,%u],\"frame\":%llu,\"owner\":\"none\",\"why\":\"it lies outside the window\"}", x, y, frame_.window_width,
+            frame_.window_height, static_cast<unsigned long long>(number_));
+        return s;
+    }
     put(s, "{\"pixel\":[%u,%u],\"window\":[%u,%u],\"render_pixel\":[%u,%u],\"render_size\":[%u,%u],\"frame\":%llu,\"owner\":\"%s\"", x, y, frame_.window_width,
         frame_.window_height, rx, ry, width_, height_, static_cast<unsigned long long>(number_), owners[(std::min)(owner, 5u)]);
     const XMMATRIX to_world = XMLoadFloat4x4(&view_to_world_);

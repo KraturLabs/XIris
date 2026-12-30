@@ -834,6 +834,7 @@ void inspector(const std::filesystem::path &live, const std::filesystem::path &p
     s = inspected("31 32");
     s = until("31 32", "\"surface\":0", "the left square's last column");
     s = until("32 32", "\"surface\":1", "the right square's first column");
+    until("64 32", "outside the window", "a pixel that is not there");
     view("class");
     check(at(8, 32) == 0xEDBA40 && at(40, 32) == 0x383838, "the class view: %06llX %06llX", at(8, 32), at(40, 32));
     view("roughness");
