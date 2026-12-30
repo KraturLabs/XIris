@@ -1214,6 +1214,7 @@ void look_lamps_frame(bool own,bool surface) {
         const double passed=lamp_eased_at_.QuadPart ? double(now.QuadPart-lamp_eased_at_.QuadPart)/double(rate.QuadPart) : 1.0;
         lamp_eased_at_=now;
         const float ease=1.f-expf(-float((std::min)((std::max)(passed,0.0),1.0))/0.3f);
+        if (auto *lamps=scenery_->registry.lamps) lamps->read_switches(scenery_->registry.presence.entries,scenery_->registry.presence.limit,float((std::min)((std::max)(passed,0.0),1.0)));
         struct Near { float score; look::Lamp lamp; DirectX::XMFLOAT3 point; uint8_t kind; char what[32]{}; uint32_t key=UINT32_MAX; bool meters=false,zone=false,flame=false; };   // (flame: lit from its lamp's flame)   // point: where the game has it; key: the game's light; what: its label's name (Lights Only)
         static thread_local std::vector<Near> nearest;   // (`near` is a macro of windows.h)
         nearest.clear();
@@ -1749,6 +1750,7 @@ void look_lamps_frame(bool own,bool surface) {
                     const LampLight *light=schedule_of(l);
                     const auto timed=kind_lit_.find(kind_of(first));
                     if (light) share=share_of(*light)*light->level; else if (timed!=kind_lit_.end()) share=timed->second;
+                    const bool put_out=first.switched && first.lamp_switch.out;   // (the server's switch: it fades out, whatever its picture last showed)
                     if (!drawn_once) {   // (as its kind's drawn copies, where there is one)
                         const auto kind=flame_kinds_.find(flame_kind(first));
                         const FlameKind *k=kind!=flame_kinds_.end() && kind->second.drawn ? &kind->second : nullptr;
@@ -1758,6 +1760,7 @@ void look_lamps_frame(bool own,bool surface) {
                         if (!light && timed==kind_lit_.end()) share=k ? k->share : cave_share_>=1.f ? 1.f : night;
                         if (!(l.tint[0]+l.tint[1]+l.tint[2]>0)) memcpy(l.tint,k ? k->tint : light ? light->colour : l.kind_colour[0]>0 ? l.kind_colour : kLampModels[0].colour,sizeof l.tint);   // (a lantern's)
                     }
+                    if (put_out) share=0;
                     if (!(l.tint[0]+l.tint[1]+l.tint[2]>0)) continue;
                     if (!l.placed || d2(own,l.from)>kPlacedAnew*kPlacedAnew) place(l,own);
                     // Its own light, where the game has none for it: its kind's in the whole game, else by its picture's size
@@ -1801,6 +1804,7 @@ void look_lamps_frame(bool own,bool surface) {
                     raw=f.own_power*(f.own_always ? 1.f : share(kind_of(f),twin_share)); reach=f.own_range;
                     colour[0]=f.own_colour[0]; colour[1]=f.own_colour[1]; colour[2]=f.own_colour[2];
                 }
+                if (!f.lit()) raw=0;   // (the server put it out: it fades)
                 const auto found=added_lamp_power_.find(f.id);   // (new: from dark, it fades in; one that takes over from a part's light, at once)
                 float &power=found!=added_lamp_power_.end() ? found->second : (added_lamp_power_[f.id]=added_at_once_.erase(f.id) ? raw : 0.f);
                 power+=(raw-power)*ease;
@@ -1843,7 +1847,7 @@ void look_lamps_frame(bool own,bool surface) {
                 constexpr float kReach=8.f,kPower=4.f;
                 const auto found=added_lamp_power_.find(f.id);
                 float &power=found!=added_lamp_power_.end() ? found->second : (added_lamp_power_[f.id]=0.f);
-                power+=(kPower-power)*ease;
+                power+=((f.lit() ? kPower : 0.f)-power)*ease;
                 if (!(power>1e-4f)) continue;
                 auto colour=crystal_colour(kind_of(f));
                 if (zone_most>0) for (int i=0;i<3;++i) colour[i]=zone_crystals[i]/zone_most;
@@ -1916,7 +1920,7 @@ void look_lamps_frame(bool own,bool surface) {
                         if (g.shown!=f.shown || g.sheet!=f.sheet || g.folder!=f.folder) continue;
                         if (const float d=d2(other.at,at); d<least) { twin=k; least=d; }
                     }
-                    if (twin!=SIZE_MAX) {
+                    if (twin!=SIZE_MAX && !(f.switched && f.lamp_switch.out)) {
                         look::Lamp as=nearest[light_of[twin]].lamp;   // (a copy: the list grows)
                         l.twin=true; l.held=lamp.table_power>0 ? as_kind(l,as) : hold(l.glow,as); l.took_reach=as.reach; l.took_power=(std::max)(as.colour[0],(std::max)(as.colour[1],as.colour[2]));
                         as.at[0]=at.x; as.at[1]=at.y; as.at[2]=at.z; as.size=lamp.width;
@@ -2203,7 +2207,7 @@ void look_lamps_frame(bool own,bool surface) {
                     g.looked_up=true; g.covered=false;
                     for (size_t e=0;e<others && !g.covered;++e) g.covered=d2(nearest[e].point,own)<apart*apart;
                 }
-                const bool on=!g.covered && (!f.switched || f.ran);
+                const bool on=!g.covered && f.lit();
                 g.power+=((on ? glow.power*(glow.night ? night : 1.f) : 0.f)-g.power)*ease;
                 if (!(g.power>0.01f)) continue;
                 float out_x,out_z; window_out(lamp_zone_,f.at.x,f.at.y,f.at.z,out_x,out_z);   // (0 for all but a window)

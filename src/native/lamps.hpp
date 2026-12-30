@@ -47,6 +47,11 @@ struct LampFlame {
     uint32_t tag=0,folder=0,shown=0;   // its own name, its directory's, and what it shows (four characters each)
     bool sheet=false;                  // a picture sheet (a flame); else a flat picture (a halo)
     bool switched=false;               // under the file's `door` directory: the server decides whether it shows
+    uint32_t door=0;                   // (switched) the server's object it belongs to, by the name both have (`_l09`; 0: not known)
+    int32_t object=-1;                 // ... its index among the game's entities (-1: not there)
+    uint32_t object_door=0;            // ... and that object's own name (another's than `door` where only the place agrees)
+    LampSwitch lamp_switch{};
+    bool lit() const { return !switched || (ran && !lamp_switch.out); }   // as far as the server's switch goes
     bool ran=false;                    // the game has run it (or a copy of it) since the zone was entered
     bool learned=false;                // a town part's, and in the file of what earlier sessions learned (or from it)
     uint8_t glow=GlowLamp;             // what it is painted as (LampGlow; a lamp where its file was not read whole)
@@ -84,6 +89,8 @@ public:
     unsigned flames_recalled() const { return recalled_; }   // flames of this zone's parts known from earlier sessions
     // A part's light found to belong to this flame's lamp (look_lamps_frame): remembered with the flame, and kept.
     void flame_light(size_t index,float range,float power,const float colour[3],bool always);
+    // Whether the lamps the server switches are on, by their objects (once a frame; `entries`: the game's entity table).
+    void read_switches(uintptr_t entries,uint32_t limit,float seconds);
     void new_scene();                                 // another zone: its own files
     // Every light of the zone the game holds a record for: f(key, source, light at its own strength, ready this frame).
     template<class F> void each_light(F &&f) const { for(const auto &[key,b]:bound_) if(b.sources==1) f(key,b.source,b.light,b.ready); }
@@ -164,6 +171,7 @@ private:
     // looked up); `lamp` (-1 not yet known): whether it is a placed picture of a scenery data file, for zone_lamp, which lists nothing.
     struct Met { uint32_t tag=0; uintptr_t setup=0; int32_t flame=-1; bool listed=false; int8_t lamp=-1; };
     std::vector<LampFlame> flames_;
+    uint32_t switches_due_=0;   // frames until the switched lamps' objects are looked up again
     std::vector<File> files_;
     std::unordered_map<uintptr_t,Met> met_;
     uintptr_t last_met_=0; int32_t last_flame_=-1;
@@ -186,7 +194,7 @@ private:
     void keep(const LampFlame &flame);
     std::string learned_lines_;   // keep's lines not in the file yet: written together, once a frame, not one open a flame
     void write_learned();
-    int32_t list(uintptr_t root,uint32_t tag,uint32_t folder,uint32_t shown,bool sheet,bool switched,const DirectX::XMFLOAT3 &at,uint8_t glow=GlowLamp);
+    int32_t list(uintptr_t root,uint32_t tag,uint32_t folder,uint32_t shown,bool sheet,bool switched,const DirectX::XMFLOAT3 &at,uint8_t glow=GlowLamp,uint32_t door=0);
     File *file_of(uintptr_t root);
     void drop(size_t file);
     void walk(File &file);
