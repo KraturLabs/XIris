@@ -63,6 +63,7 @@
 #include "rt_assets.hpp"
 #include "effect_kinds.hpp"   // (which effects give light: effect_lights.inl)
 #include "material_reload.hpp"
+#include "material_inspect.hpp"
 #include "rt_pack.hpp"   // (texture_colour: an effect texture's mean colour, effect_lights.inl)
 #include "effect_light_list.hpp"   // (this frame's light from the game's effects, effect_lights.inl)
 #include "look_sun.hpp"
@@ -851,6 +852,9 @@ namespace xi12::native
 				return D3DERR_DEVICELOST;
 			}
 			replay_flush();   // (spells' haze steps held: distort_replay.inl)
+#ifdef XI12_SHADER_RELOAD
+			inspect_show();   // (shader_reload.inl: a view of the materials over the finished picture, under the panel)
+#endif
 			draw_panel();
 			flush_ui();
 			if (skip_ui_ && game_time_.draw_frame()) {
@@ -1143,6 +1147,9 @@ namespace xi12::native
 			}
 			reload_shaders();   // (a developer's build only: shader_reload.cpp)
 			reload_materials();   // (... material_reload.cpp)
+#ifdef XI12_SHADER_RELOAD
+			material_inspect().finish(r_);   // (... material_inspect.cpp: this frame's answers)
+#endif
 			return D3D_OK;
 		}
 
@@ -1154,6 +1161,9 @@ namespace xi12::native
 			if (is("frame")) return r_.frame;
 			if (is("passes")) return test_passes(value != 0);   // (shader_reload.inl)
 			if (is("material")) return test_material(value);
+#ifdef XI12_SHADER_RELOAD
+			if (is("inspect")) return test_material(16 + value);
+#endif
 			if (is("pictures")) return pictures_;
 			if (is("skipped")) return skipped_pictures_;
 			if (is("previous_picture")) return previous_picture_;

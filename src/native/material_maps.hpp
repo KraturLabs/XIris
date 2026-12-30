@@ -185,6 +185,17 @@ class MaterialMaps {
     void take(MaterialIndex &&index, MaterialIndex &&names, MaterialIndex &&finishes, bool roughness);
     void watch();
     const MaterialIndex &index() const { return index_; }
+    // The inspector (material_inspect.cpp): what the pack has for a texture and how far it has come. Nothing is asked for
+    // or changed, but the texture's key, worked out once as ever.
+    struct Facts {
+        enum Match : uint8_t { Unknown, None, Picture, Name } match = Unknown;   // Unknown: no pack open, or the picture has no key now
+        enum State : uint8_t { Absent, Waiting, Ready, Broken, Later } state = Absent;
+        bool open = false, keyed = false, listed = false;   // listed: its channels are the pack's own entry (xiris-finishes.bin)
+        bool finish = false, grain = false;   // a roughness / metal map and ground grain on the card
+        unsigned channels = 0, width = 0, height = 0;
+        uint64_t content = 0, map = 0;
+    };
+    Facts facts(Image &image, uint64_t identity) const;
 #endif
 
   private:
@@ -225,5 +236,7 @@ class MaterialMaps {
 unsigned take_material_changes(MaterialMaps &maps, uint64_t frame);
 // A surface's line of the developer's drawn.txt; empty: its texture has not been drawn with a material so far.
 std::string material_drawn_line(const char (&model)[17], unsigned surface, uint64_t identity, const Image &image, MaterialLabel label);
+// Where material_label finds its answer (material_inspect.cpp): 0 nowhere, 1 the texture's own entry, 2 one for this model.
+unsigned material_label_from(uint64_t identity, const char (&model)[17]);
 #endif
 } // namespace xi12::native

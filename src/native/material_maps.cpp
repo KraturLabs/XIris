@@ -538,6 +538,39 @@ void MaterialMaps::take(MaterialIndex &&index, MaterialIndex &&names, MaterialIn
             watched_[at->second].used = ~0ull;
 }
 
+// ---- what was decided, for the inspector (material_inspect.cpp) --------------------------------------------------------------
+MaterialMaps::Facts MaterialMaps::facts(Image &image, uint64_t identity) const {
+    Facts f;
+    f.open = ready();
+    if (!image.any_dirty && image.faces == 1 && !image.shadow.empty())
+        f.keyed = image_key(image, f.content);
+    if (!f.open || (!f.keyed && !identity))
+        return f;
+    f.match = f.keyed && index_.find(f.content, f.map) ? Facts::Picture : identity && names_.find(identity, f.map) ? Facts::Name : Facts::None;
+    if (f.match == Facts::None)
+        return f;
+    uint64_t selection;
+    f.channels = channels_of(f.map);
+    f.listed = finishes_.find(f.map, selection) && selection <= 7;
+    if (const auto m = maps_.find(f.map); m != maps_.end()) {
+        const D3D12_RESOURCE_DESC d = m->second.res[0]->GetDesc();
+        f.state = Facts::Ready;
+        f.channels = m->second.channels;
+        f.width = unsigned(d.Width), f.height = d.Height;
+        f.finish = m->second.res[1] != nullptr, f.grain = m->second.res[2] != nullptr;
+    } else
+        f.state = bad_.count(f.map) ? Facts::Broken : retry_.waits(f.map, now_) ? Facts::Later : asked_.count(f.map) ? Facts::Waiting : Facts::Absent;
+    return f;
+}
+
+unsigned material_label_from(uint64_t identity, const char (&model)[17]) {
+    uint64_t kind, general;
+    if (!identity || !labels_ready || !labels.find_surface(identity, model, kind))
+        return 0;
+    // (An entry of the texture's own that says the same is told as that one.)
+    return labels.find(identity, general) && general == kind ? 1 : 2;
+}
+
 // How many entries of one table the other has not, or has otherwise.
 static size_t changed_entries(const MaterialIndex &a, const MaterialIndex &b) {
     size_t n = 0, i = 0, j = 0;

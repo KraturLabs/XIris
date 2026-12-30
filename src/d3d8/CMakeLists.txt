@@ -172,12 +172,12 @@ target_sources(d3d8to9 PRIVATE ${XI12_FXC_HEADERS})
 target_compile_definitions(d3d8to9 PRIVATE _CRT_SECURE_NO_WARNINGS)
 target_link_libraries(d3d8to9 d3d12 dxgi d3dcompiler psapi dxguid version winhttp)
 
-# Live reload of the shaders and of the material data, a developer's tool (src/native/shader_reload.cpp and material_reload.cpp
-# say how each is used): never in the build players get.
+# Live reload of the shaders and of the material data, and the material inspector, developers' tools (src/native/shader_reload.cpp,
+# material_reload.cpp and material_inspect.cpp say how each is used): never in the build players get.
 option(XI12_SHADER_RELOAD "Shaders and material data replaced from files while the renderer runs" OFF)
 if(XI12_SHADER_RELOAD)
   target_compile_definitions(d3d8to9 PRIVATE XI12_SHADER_RELOAD)
-  target_sources(d3d8to9 PRIVATE ../native/shader_reload.cpp ../native/material_reload.cpp)
+  target_sources(d3d8to9 PRIVATE ../native/shader_reload.cpp ../native/material_reload.cpp ../native/material_inspect.cpp)
   foreach(file look_motion owned_actor_gpu_skin distort_replay)   # (the programs fxc compiles, their text too)
     set(source "${CMAKE_CURRENT_SOURCE_DIR}/../native/${file}.hlsl")
     file(READ "${source}" text)

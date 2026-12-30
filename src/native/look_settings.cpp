@@ -14,6 +14,9 @@
 
 namespace xi12 { void log(const char *fmt, ...); }   // the renderer's log (src/front/host.cpp)
 namespace xi12::native {
+#ifdef XI12_SHADER_RELOAD
+int material_inspect_command(const char *line);
+#endif
 namespace {
 std::mutex mutex;
 std::atomic<uint32_t> revision{0};
@@ -859,6 +862,10 @@ extern "C" int __cdecl xi12_look_command(const char *line) {
     // "panel", "panel <tab>", "panel character <name>"...: the settings panel's own (panel.cpp)
     if (line && !std::strncmp(line, "panel", 5) && (!line[5] || line[5] == ' '))
         return panel_handler ? panel_handler(line[5] ? line + 6 : "") : 0;
+#ifdef XI12_SHADER_RELOAD
+    // "inspect ...": what material our scenery resolved, for developers (material_inspect.cpp)
+    if (line && !std::strncmp(line, "inspect", 7) && (!line[7] || line[7] == ' ')) return material_inspect_command(line + 7);
+#endif
     std::lock_guard<std::mutex> lock(mutex);
     if (!ready) return 0;
     LookOptions next = current;
