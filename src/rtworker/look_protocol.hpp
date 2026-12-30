@@ -242,6 +242,7 @@ enum : uint32_t { TracedBefore = 1,      // the generation's "before" picture is
                                           // says how deep under the zone's water our scenery lies there, 0 for dry, as
                                           // the root of its 64th; the water's mirror (Slot::water) lies on it
                   TracedSkyRound = 64,    // (48) the generation's "sky" holds the sky the game drew this frame, every way
+                  TracedEnhancedShafts = 128,   // light shafts and sun streaks in all lighting modes
                   TracedClosedShift = 16 };
 enum : uint32_t { TracedBounce = 0,      // the dial on light that reaches a pixel by a bounce (bounce light's strength)
                   TracedBounces,         // 1: the first bounce ends in the light meters; 2, 3: that many bounces traced through

@@ -224,7 +224,7 @@ struct SunJob {
     float streaks;                      // screen streaks from the sun (its `shafts` program): 0 none
     float halos;                        // halos round lamps and torches (`shafts`): their strength, 0 none
     float reach;                        // the shadows' reach (Slot::sun_reach; 0: no limit)
-    float walk_rays;                    // the walk's sun rays (`shafts`): 2 shafts + 1 mist, 0 skipped
+    float walk_rays;                    // the walk's sun rays (`shafts`): 1 original or mist, 2 enhanced, 3 enhanced with mist, 0 skipped
     float real[2];                      // the way toward the real sun or moon while land can hide it (land_way); 0: not asked
 };
 static_assert(sizeof(SunJob) == 204, "look_sun.hlsl's job; the root signature holds it as constants (64 values at most with its other parameters)");
@@ -300,8 +300,9 @@ struct ComposeSteps {
     float air_fog[4], air_up[4], air_sun[4];   // the air (look_soft.hlsl's air_light)
     float hdr[4];                       // an HDR world's dials: the sun's share, the open sky (hdr_dial; 1: as drawn)
     float air_lens[4];                  // the air's view ray: the frustum's skew, the way the camera looks along z
+    float previous_clip[16];           // view space to the previous picture for the shafts
 };
-static_assert(sizeof(ComposeSteps) == 352, "look_soft.hlsl's steps");
+static_assert(sizeof(ComposeSteps) == 416, "look_soft.hlsl's steps");
 constexpr UINT64 kComposeBlock = 512;
 constexpr unsigned kComposeSlots = 6;   // each eye's, its step before lamps that write the picture, and traced_air's
 enum : uint32_t { ComposeOnLit = 1, ComposeSun = 2, ComposeLamps = 4, ComposeAo = 8, ComposeShafts = 16,
@@ -347,22 +348,41 @@ void hdr_dials(const Generation &g, const Slot &slot, float (&to)[4]) {
 float air_walk(const Slot &slot) {
     const bool colour = (slot.shaft_colour[0] > 0.f || slot.shaft_colour[1] > 0.f || slot.shaft_colour[2] > 0.f);
     if (!colour) return 0.f;
-    return (slot.shaft_strength > 0.f ? 2.f : 0.f) + (slot.mist > 0.f ? 1.f : 0.f);
+    if (slot.shaft_strength > 0.f && (slot.traced_flags & TracedEnhancedShafts))
+        return slot.mist > 0.f ? 3.f : 2.f;
+    return slot.shaft_strength > 0.f || slot.mist > 0.f ? 1.f : 0.f;
 }
-void air_steps(const Slot &slot, const SunJob &j, const SoftJob &sj, ComposeSteps &steps) {
+void multiply4(const float *a, const float *b, float *out) {   // row-major, a then b (row vectors)
+    for (unsigned i = 0; i < 4; ++i)
+        for (unsigned j = 0; j < 4; ++j)
+            out[i * 4 + j] = a[i * 4] * b[j] + a[i * 4 + 1] * b[4 + j] + a[i * 4 + 2] * b[8 + j] + a[i * 4 + 3] * b[12 + j];
+}
+void air_steps(const Slot &slot, const SunJob &j, const SoftJob &sj, ComposeSteps &steps, uint64_t &beam_frame) {
     SoftJob hj = sj;
     hj.depth_map[2] = 1.f / j.projection[0];
     hj.depth_map[3] = 1.f / j.projection[1];
     for (int k = 0; k < 3; ++k)   // toward the light, in the view's space (row vectors)
         hj.soft[k] = j.light[0] * slot.view[k] + j.light[1] * slot.view[4 + k] + j.light[2] * slot.view[8 + k];
-    hj.soft[3] = 0.f;
+    const bool enhanced = (slot.traced_flags & TracedEnhancedShafts) != 0;
+    hj.soft[3] = enhanced ? 1.f : 0.f;
     // Keep the middle of the dial useful and roll off the strongest settings.
-    const float strength = j.walk_rays > 1.f ? (std::min)(slot.shaft_strength, 2.f) : 0.f;
-    const float dial = 1.75f * strength / (1.f + 1.5f * strength);
+    const float strength = (std::min)(slot.shaft_strength, 2.f);
+    const float dial = enhanced ? 1.75f * strength / (1.f + 1.5f * strength) : strength;
     for (int k = 0; k < 3; ++k)
-        hj.pixel[k] = slot.shaft_colour[k] > 0.f && std::isfinite(slot.shaft_colour[k]) ? slot.shaft_colour[k] * dial : 0.f;
-    hj.pixel[3] = dial;
+        hj.pixel[k] = slot.shaft_colour[k] > 0.f && std::isfinite(slot.shaft_colour[k]) ? slot.shaft_colour[k] * dial * (enhanced ? 1.f : 0.4f) : 0.f;
+    hj.pixel[3] = j.walk_rays > 1.f ? dial : 0.f;
     steps.shaft = hj;
+    if (j.walk_rays > 1.f) {
+        if (!slot.reset && beam_frame && beam_frame + 1 == slot.n) {
+            float previous[16];
+            multiply4(j.inverse_view, slot.previous_view, previous);
+            multiply4(previous, slot.previous_projection, steps.previous_clip);
+            // Rotation has an exact match. Moving through a shaft changes its apparent depth.
+            const float movement = sqrtf(previous[12] * previous[12] + previous[13] * previous[13] + previous[14] * previous[14]);
+            steps.air_lens[3] = (std::max)(0.f, 0.88f - movement);
+        }
+        beam_frame = slot.n;
+    }
     steps.air_lens[0] = j.depth_map[2] * j.projection[2], steps.air_lens[1] = j.depth_map[2] * j.projection[3], steps.air_lens[2] = j.depth_map[2];
     for (int k = 0; k < 3; ++k) {
         steps.air_fog[k] = float((slot.fog_colour >> (16 - 8 * k)) & 255) / 255.f;   // (D3DCOLOR: red, green, blue)
@@ -425,11 +445,6 @@ bool invert4(const float *m, float *out) {
     return true;
 }
 #ifdef XI12_NGX
-void multiply4(const float *a, const float *b, float *out) {   // row-major, a then b (row vectors)
-    for (unsigned i = 0; i < 4; ++i)
-        for (unsigned j = 0; j < 4; ++j)
-            out[i * 4 + j] = a[i * 4] * b[j] + a[i * 4 + 1] * b[4 + j] + a[i * 4 + 2] * b[8 + j] + a[i * 4 + 3] * b[12 + j];
-}
 // Frame generation's camera from a slot's two (D3D's row vectors, no camera shift in them): this clip to the previous
 // clip through the world, and back; the eye's place and axes from the view's inverse; near, far, the vertical field of
 // view and the aspect from a perspective projection. False: a camera with no inverse (none sent this frame).
@@ -579,6 +594,7 @@ struct Opened {   // one generation's textures, as this process sees them
     // and path tracing's table for its last step (look_soft.hlsl's `air`: the filter's table with DLSS's output as the
     // picture; null: no air under path tracing here).
     ComPtr<ID3D12Resource> shaft_raw, shaft_beams;
+    uint64_t beam_frame = 0;   // shaft_raw's third slice holds this eye's last filtered shafts
     ComPtr<ID3D12DescriptorHeap> air_heap;
     // The true picture's sum of frames, a float4 a pixel (made the first time the view is shown on these pictures).
     ComPtr<ID3D12Resource> truth_sum;
@@ -789,7 +805,15 @@ class Helper {
         turn(list, g.shaft_beams.Get(), read, write);
         list->SetPipelineState(soft_pso_[6].Get());
         list->Dispatch((width + 31) / 32, (height + 31) / 32, 1);
-        turn(list, g.shaft_beams.Get(), write, read);
+        // Save the small filtered picture alongside the two slices the next walk writes.
+        D3D12_TEXTURE_COPY_LOCATION to{}, from{};
+        to.pResource = g.shaft_raw.Get(), to.SubresourceIndex = 2;
+        from.pResource = g.shaft_beams.Get();
+        turn(list, g.shaft_beams.Get(), write, D3D12_RESOURCE_STATE_COPY_SOURCE);
+        turn(list, g.shaft_raw.Get(), read, D3D12_RESOURCE_STATE_COPY_DEST);
+        list->CopyTextureRegion(&to, 0, 0, 0, &from, nullptr);
+        turn(list, g.shaft_raw.Get(), D3D12_RESOURCE_STATE_COPY_DEST, read);
+        turn(list, g.shaft_beams.Get(), D3D12_RESOURCE_STATE_COPY_SOURCE, read);
     }
     bool traced_air(ID3D12GraphicsCommandList2 *list, Opened &g, const Slot &slot, uint32_t width, uint32_t height, unsigned r,
                     ID3D12DescriptorHeap *heap, ID3D12Resource *onto);
@@ -2076,7 +2100,7 @@ bool Helper::sun_pass(ID3D12GraphicsCommandList2 *list, Opened &g, const Slot &s
     aj.soft[3] = j.gate[3];
     ComposeSteps steps{};
     steps.sun = sj, steps.lamp = lsj, steps.ao = aj;
-    air_steps(slot, j, sj, steps);
+    air_steps(slot, j, sj, steps, g.beam_frame);
     if (g.desc.before & GenerationHdr) steps.mask[3] |= 2;   // an HDR world: nothing clipped at white
     hdr_dials(g.desc, slot, steps.hdr);
     // Lamps that write the picture themselves (hard lamp shadows, the lamp ball check) follow the sun's last step; else
@@ -3302,7 +3326,7 @@ bool Helper::traced_air(ID3D12GraphicsCommandList2 *list, Opened &g, const Slot 
     std::memcpy(sj.depth_map, j.depth_map, sizeof sj.depth_map);
     std::memcpy(sj.size, j.size, sizeof sj.size);
     ComposeSteps steps{};
-    air_steps(slot, j, sj, steps);
+    air_steps(slot, j, sj, steps, g.beam_frame);
     if (g.desc.before & GenerationHdr) steps.mask[3] |= 2;   // an HDR world: nothing clipped at white
     steps.mask[1] = width, steps.mask[2] = height;
     const UINT64 offset = (UINT64(r) * kComposeSlots + (g.view & 1) * 3 + 2) * kComposeBlock;   // (this view's own: after the sun pass's two)
@@ -3705,8 +3729,8 @@ HRESULT Helper::open_generation(const Generation &g, Opened &out, unsigned view)
         // Light shafts: the walks' small picture (a quarter of the size each way).
         const UINT sw = (g.render_width + 3) / 4, sh = (g.render_height + 3) / 4;
         if (out.soft_heap && (shaft_pso_ || map_shaft_pso_) &&
-            !(picture(DXGI_FORMAT_R16G16B16A16_FLOAT, sw, sh, out.shaft_raw, 2) &&
-              picture(DXGI_FORMAT_R16G16_FLOAT, sw, sh, out.shaft_beams)))
+            !(picture(DXGI_FORMAT_R16G16B16A16_FLOAT, sw, sh, out.shaft_raw, 3) &&
+              picture(DXGI_FORMAT_R16G16B16A16_FLOAT, sw, sh, out.shaft_beams)))
             out.shaft_raw.Reset();
         if (out.shaft_raw && out.trace_colour && soft_pso_[5] && !table_heap(out.air_heap))
             out.air_heap.Reset();
@@ -3730,15 +3754,15 @@ HRESULT Helper::open_generation(const Generation &g, Opened &out, unsigned view)
                                                  DXGI_FORMAT_R32_FLOAT, DXGI_FORMAT_R16G16_FLOAT, DXGI_FORMAT_R16G16_FLOAT,
                                                  DXGI_FORMAT_R32_UINT, DXGI_FORMAT_R32_UINT, DXGI_FORMAT_R11G11B10_FLOAT,
                                                  DXGI_FORMAT_R16G16_FLOAT, DXGI_FORMAT_R32_UINT, DXGI_FORMAT_R16G16_FLOAT,
-                                                 DXGI_FORMAT_R16G16B16A16_FLOAT, DXGI_FORMAT(g.colour_format), DXGI_FORMAT_R16G16_FLOAT};
+                                                 DXGI_FORMAT_R16G16B16A16_FLOAT, DXGI_FORMAT(g.colour_format), DXGI_FORMAT_R16G16B16A16_FLOAT};
             for (unsigned i = 0; i < 15; ++i, at.ptr += srv_size_) {   // (t2 and t3: this view's slice; t12: the walks and the halos)
                 D3D12_SHADER_RESOURCE_VIEW_DESC sv = i == 2 || i == 3 ? slice_view(read_format[i], view) : i == 12 ? slice_view(read_format[i], 0) : plain_view(read_format[i]);
-                if (i == 12) sv.Texture2DArray.ArraySize = 2;
+                if (i == 12) sv.Texture2DArray.ArraySize = 3;
                 dev_->CreateShaderResourceView(read[i], &sv, at);
             }
             ID3D12Resource *written[5] = {which == 3 ? out.trace_colour.Get() : out.sun_lit.Get(), crossed, tiles, edges, out.shaft_beams.Get()};
             const DXGI_FORMAT written_format[5] = {which == 3 ? DXGI_FORMAT_R16G16B16A16_FLOAT : lit_format(g), DXGI_FORMAT_R16G16_FLOAT,
-                                                   DXGI_FORMAT_R32_UINT, DXGI_FORMAT_R32_UINT, DXGI_FORMAT_R16G16_FLOAT};
+                                                   DXGI_FORMAT_R32_UINT, DXGI_FORMAT_R32_UINT, DXGI_FORMAT_R16G16B16A16_FLOAT};
             D3D12_UNORDERED_ACCESS_VIEW_DESC uv{};
             uv.ViewDimension = D3D12_UAV_DIMENSION_TEXTURE2D;
             for (unsigned i = 0; i < 5; ++i, at.ptr += srv_size_) {

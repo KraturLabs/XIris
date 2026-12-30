@@ -103,7 +103,7 @@ cbuffer job : register(b0) {
     float streaks;           // screen streaks from the sun (`shafts`; flat play): 0 none, else gathered
     float halos;             // halos round lamps and torches (`shafts`): their strength, 0 none
     float reach;             // Distant Lighting off: the shadows' reach in units (Slot::sun_reach; 0: no limit)
-    float walk_rays;         // the walk's sun rays (`shafts`): 2 shafts + 1 mist, 0 skipped
+    float walk_rays;         // the walk's sun rays (`shafts`): 1 original or mist, 2 enhanced, 3 enhanced with mist, 0 skipped
     float2 real;             // the way toward the real sun or moon while land can hide it (land_way); 0: not asked
 };
 // How much of a shadow at view distance `w` fades out by `reach`: none to all over its last 15 % (1: not traced at all).
@@ -1058,7 +1058,8 @@ void shafts(uint3 id : SV_DispatchThreadID) {
         mist += thick;
         const float footprint = 8 * (t / stretch) * size.w / projection.y;
         const float visible = air_sunlight(ray, footprint, px, candidates, body_rays);
-        if (walk_rays > 1 && t < 188) {
+        if (walk_rays == 1) reached += visible;
+        else if (t < 188) {
             const float w = smoothstep(4, 37, t) * (1 - smoothstep(105, 188, t)) * exp(-t * 0.0075);
             const float r = 8 * sqrt(frac(0.57 * i + start));
             ray.Origin += r * (across * offset.x + along * offset.y);
@@ -1088,7 +1089,8 @@ void shafts(uint3 id : SV_DispatchThreadID) {
             streak *= 0.1 * saturate(10 * (w - 0.05));   // (32 steps' weights add up to 12.9: about 1 with open sky all the way)
         }
     }
-    shaft_out[uint3(id.xy, 0)] = float4(reached * reach / stops, walk, contrast * reach / stops, streak);
+    const float lit = walk_rays == 1 ? reached / stops * walk / kShaftFar : reached * reach / stops;
+    shaft_out[uint3(id.xy, 0)] = float4(lit, walk, contrast * reach / stops, streak);
     float3 halo = 0;
     if (halos > 0) {
         for (uint i = 0; i < lamp_set.x; ++i) {

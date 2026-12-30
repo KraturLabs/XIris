@@ -2960,6 +2960,7 @@ void helper_slot_fill(look::Slot &slot,UINT w,UINT h,const float (&jitter)[2],bo
     slot.paint_out=slot.sun_own ? 1.f-look_used_.paint_shade : 0.f;   // (the rays read the painted colours as the picture draws them)
     slot.traced_flags=(helper_tex_.before!=nullptr && effects_before_frame_==r_.frame ? uint32_t(look::TracedBefore) : 0u) |
                       uint32_t(look::TracedScreen) |
+                      (look_used_.enhanced_shafts ? uint32_t(look::TracedEnhancedShafts) : 0u) |
                       (look_used_.water && slot.sun_own ? uint32_t(look::TracedWaterDepth) : 0u) |   // (our scenery writes it: scenery_renderer.cpp)
                       (sky_cube_frame_==r_.frame ? uint32_t(look::TracedSkyRound) : 0u) |   // (the sky drawn round the eye: sky_cube_draws)
                       (bounce_ff_frame_==r_.frame && bounce_ff_.closed[0]>0 && bounce_ff_.closed[0]<=0.5f ?   // (closed-in places, where drawn so)
@@ -2980,8 +2981,9 @@ void helper_slot_fill(look::Slot &slot,UINT w,UINT h,const float (&jitter)[2],bo
     // Light shafts: the sun's or moon's light in the air, in its colour as we shade with it (a cave's fixed light casts
     // none; during a weather blend toward one, they fade with it).
     const float open=1.f-cave_share_;
-    // When the weather scatters direct light across the sky, fade the beams and streaks with the direct share.
-    slot.shaft_strength=slot.sun && sun_celestial_ ? look_used_.shaft_strength*open*overcast_kept_ : 0.f;
+    // Enhanced shafts and streaks fade with the share of direct light that gets through the clouds.
+    const float beam_light=look_used_.enhanced_shafts ? open*overcast_kept_ : open;
+    slot.shaft_strength=slot.sun && sun_celestial_ ? look_used_.shaft_strength*beam_light : 0.f;
     for (unsigned i=0;i<3;++i) slot.shaft_colour[i]=sun_light_diffuse_[i]*sun_fade_*night_moon_*sun_tint_[i]/(std::max)(0.05f,overcast_kept_);   // (the air keeps its light under a grey sky)
     // The air: ground mist in the shafts' walk (so it needs the same light: a zone lit by the sun or moon), and how thick
     // the air is: by the dial, the game's own fog range against kAirFogEnd (a clear day's), between a third and four times.
@@ -2994,7 +2996,7 @@ void helper_slot_fill(look::Slot &slot,UINT w,UINT h,const float (&jitter)[2],bo
     }
     // Screen streaks: painted on the picture, not in the world; in the headset each eye gathers its own toward the sun's
     // place in that eye (at the sky's distance the two agree).
-    slot.streaks=slot.sun && sun_celestial_ ? look_used_.streaks*open*overcast_kept_ : 0.f;
+    slot.streaks=slot.sun && sun_celestial_ ? look_used_.streaks*beam_light : 0.f;
     // The game's own sky by height: the rings of the dome it drew this frame (device.cpp's sky_dome_strip), from the
     // horizon up; none without a dome this frame (indoors).
     slot.sky_rings=0;
