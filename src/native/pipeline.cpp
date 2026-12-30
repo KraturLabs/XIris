@@ -846,10 +846,9 @@ cbuffer VSCommon : register(b3) {
 		// alpha as its colour is; and its smooth normal (view space). The top byte: 255, a fading body's (FADED) 254, by
 		// which path tracing leaves its pixels as the picture has them (what is behind shows through it), and a glowing
 		// body's 128 + 125 times the share of its light that is its own (look_bounce.hlsl keeps that share of the picture's).
-		// In the lowest 4 bits of the normal's first half: the gear's shine here, the share the game adds its reflection
-		// picture by (Device's actor passes: stage 1 adds it by the alpha stage 0 leaves), in quarters (0 to 60 of 255: path
-		// tracing's shine is whole from 64), which path tracing takes as metal and mirrors, as its light cancels the game's
-		// picture (look_bounce.hlsl's truth_pixel); in the second half's: the picture's material there (its kind, 0 to 12).
+		// Low four bits of each half of the normal: the game's shine (stage 1 adds the reflection picture
+		// by the alpha stage 0 leaves, in steps of 4/255) and the material kind (0 to 15). Both traced
+		// modes use these to pick the finish on each part of a character (look_bounce.hlsl).
 		// In the next 4 bits of each half: a target's flash under path tracing, how much brighter it makes the body, 0 to 8
 		// in 255ths (look_bounce.hlsl; the top byte stays as it was, which a pixel taken for a card reads as its fog share).
 		const bool lamp_surface = (k.stage_misc[0] & 128) != 0;

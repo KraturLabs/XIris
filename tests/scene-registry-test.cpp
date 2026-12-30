@@ -835,7 +835,7 @@ int main(int argc,char **argv) {
         put(commands,64,uint16_t(0x54)); put(commands,66,uint16_t(1));
         put(commands,98,uint16_t(0x8010)); put(commands,100,uint32_t(0x80503020)); put(commands,116,.75f);
         put(commands,144,uint16_t(0xffff));
-        const auto bind=[](void *,uint32_t texture)->uint64_t { return texture; };
+        const auto bind=[](void *,uint32_t texture,uint32_t)->uint64_t { return texture; };
         float gain=1.f;
         const auto selected=xi12::scene::resolve_recipes(addr(raw),0,7,bind,nullptr,0,true,0x80808080,gain);
         CHECK(selected.size()==1 && gain==.75f);

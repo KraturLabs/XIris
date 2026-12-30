@@ -114,19 +114,6 @@ static bool image_key(Image &image, uint64_t &key) {
     return image.material_keyed == 1;
 }
 
-uint32_t material_character(Image &image) {
-    if (image.material_picture >= 0) return uint32_t(image.material_picture);
-    // Leave the picture unidentified while loading so its first draw afterwards gets the finish.
-    if (!labels_ready || image.any_dirty || image.shadow.empty() || image.faces != 1) return 0;
-    uint64_t key, kind = 0;
-    image.material_picture = 0;
-    if (image_key(image, key)) {
-        if (!labels.find(key, kind) || kind >= sizeof roughness) kind = 0;
-        image.material_picture = material_grid_tile(image) * 16 + int(kind);
-    }
-    return uint32_t(image.material_picture);
-}
-
 static int grid_tile(uint64_t key) {
     const auto found = std::lower_bound(std::begin(grids), std::end(grids), key,
         [](const Grid &grid, uint64_t k) { return grid.content_key < k; });
@@ -144,6 +131,28 @@ int material_grid_tile(Image &image) {
             image.material_grid = grid_tile(original);
     }
     return image.material_grid;
+}
+
+uint32_t material_character(Image &image) {
+    if (image.material_picture >= 0) return uint32_t(image.material_picture);
+    // Leave the picture unidentified while loading so its first draw afterwards gets the finish.
+    if (!labels_ready || image.any_dirty || image.shadow.empty() || image.faces != 1) return 0;
+    uint64_t key, kind = 0;
+    const bool keyed = image_key(image, key);
+    int tile = material_grid_tile(image);
+    if (!keyed || !labels.find(key, kind)) {
+        // An upscale can name the original in XMGR. Otherwise XMLB links unambiguous
+        // character texture identities to the original picture's content key.
+        uint64_t original;
+        if ((keyed && grid_sources.find(key, original)) ||
+            (image.character_identity && labels.find(image.character_identity, original))) {
+            labels.find(original, kind);
+            if (!tile) tile = grid_tile(original);
+        }
+    }
+    // Four bits, including the character shader's polished metal, leather and faces.
+    image.material_picture = tile * 16 + (kind < 16 ? int(kind) : 0);
+    return uint32_t(image.material_picture);
 }
 
 bool material_grid_has_metal(int tile) {

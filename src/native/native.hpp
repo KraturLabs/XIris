@@ -494,6 +494,7 @@ namespace xi12::native
 		uint8_t material_keyed = 0;   // its top level's key (material_key): 0 not worked out yet, 1 in `material_content`, 2 it has none
 		uint64_t material_content = 0;
 		int material_grid = -1;   // one-based tile; -1 until this top mip has been identified
+		uint64_t character_identity = 0;   // the game picture named by an actor's mesh, independent of any repaint
 		int material_picture = -1;   // a character's picture: material_character's answer; -1 until identified
 		// Its average colour, plain and by alpha (texture_colour, rt_pack.hpp), kept from first use; bit 1 plain, bit 2 by
 		// alpha. Cleared wherever its CPU copy is written. A texture made later at a freed one's address is a new Image.
