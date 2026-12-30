@@ -39,6 +39,7 @@ cbuffer Object : register(b0) {
                     // game's light is kept there (the indoor dial), w: the check view's open sky edge (0: off)
  float4 least;      // bounce light: the least light anywhere, a colour (minimum brightness; 0 none), meters or not
  float4 steady;     // ... held steady where no sky is seen (look_steady): each colour's factor there; w the open sky's edge (0: off)
+ float4 side,facing_side,away_side;   // ... and by the side of the living sky a surface faces (bounce_side)
  float4 maps;       // x: normal strength. y: -1 grain, 1/2 maps/missing, 3 + material class for the check view.
                     // z: roughness byte, class in bits 8..11, authored roughness/metal in bits 12/13.
                     // w: finish grid tile (negative for clamped artwork).
@@ -47,6 +48,7 @@ cbuffer Object : register(b0) {
  float4 water_size; // ... x, y the map's squares each way; z 1: the game's own picture of the water's surface (a sea drawn
                     // as scenery), left to the game's light; w 1: path tracing reads the relief (relief_marked)
  float4 water_sheets; // ... the sea the game draws past it (WaterSheets): x, y its first square's corner, z, w its squares each way (0: none)
+ float4 air_light,cloud_shadow;
  float4 layer;      // x the seed for a ground layer's second draw, y the share of foggy weather
 };
 Texture2D base_map : register(t0); Texture2D normal_map : register(t1);
@@ -125,6 +127,7 @@ float sea_sheet_near(float3 view_at, out float over) {
 )"
 #include "look_bounce_read.inc"
 #include "look_fog.inc"
+#include "look_cloud.inc"
 R"(
 struct Input { float3 p:POSITION; float3 n:NORMAL; float4 color:COLOR; float2 uv:TEXCOORD0; float3 t:TANGENT; float bend:BEND; };
 struct Vertex { float4 p:SV_Position; float4 color:COLOR; float2 uv:TEXCOORD0; float3 tangent_light:TEXCOORD1;
@@ -187,7 +190,6 @@ Vertex vs_main(Input v) {
  o.p.xy+=half_pixel.xy*o.p.w;
  return o;
 }
-float3 fogged(float3 surface,float2 fog) { return fog_colour(surface,fog,fog_color.rgb); }
 // The pixel's colour with the celestial light's visibility given; `shadowed`: the same with that light taken away
 // entirely (the ray-traced sun's term is the difference; ps_main never uses it, and the compiler drops it there).
 // `added`: our sun or moon on a draw that adds it (own_view.w), in the colour only; such a draw's own light is not the
@@ -225,7 +227,8 @@ float4 shade(Vertex v,float visibility,out float3 shadowed,float3 added,bool cut
   met_light=met.rgb;
   alone=met.rgb*bounce.y;
   const float3 held=steady.w>0 ? lerp(1,steady.rgb,bounce_closed(met,sky,steady.w)) : 1;   // (closed in: the day's light, not the hour's)
-  swap=(max(alone,held*max(met.a*bounce.z*ambient.rgb,least.rgb))-met.a*ambient.rgb)*v.color.rgb;
+  const float3 sided=bounce_side(normalize(mul(float4(n,0),view_to_world).xyz),met,sky,side,facing_side.rgb,away_side.rgb);
+  swap=(max(alone,sided*held*max(met.a*bounce.z*ambient.rgb,least.rgb))-met.a*ambient.rgb)*v.color.rgb;
   if(closed.x>0) inside=bounce_closed(met,sky,closed.x);
   if(closed.w>0) no_sky=bounce_closed(met,sky,closed.w);
  }
@@ -244,8 +247,12 @@ float4 shade(Vertex v,float visibility,out float3 shadowed,float3 added,bool cut
  [branch] if(inside>0) { rgb=lerp(rgb,kept,inside); rgb0=lerp(rgb0,kept,inside); }
  float4 color=saturate(float4(rgb,4*texel.a*v.color.a));
  if(cutout && material.y>.5) clip(floor(color.a*255+.5)-96.5);
- color.rgb=fogged(color.rgb,v.fog);
- shadowed=fogged(saturate(rgb0),v.fog);
+ // Only the direct term moves under a cloud. Both paths see the same air and keep the original visibility.
+ if(cloud_shadow.w>0) color.rgb=lerp(color.rgb,saturate(rgb0),cloud_shade(mul(float4(v.view_at,1),view_to_world).xyz,cloud_shadow));
+ float3 air=fog_color.rgb;
+ if(air_light.w>0 && v.fog.x<1) air=sky_air(air,normalize(mul(v.view_at,(float3x3)view_to_world)),v.fog.x,air_light);
+ color.rgb=fog_colour(color.rgb,v.fog,air);
+ shadowed=fog_colour(saturate(rgb0),v.fog,air);
  if(bounce.w>.5) color.rgb=shadowed=saturate(alone);   // the check view: the meters' light alone, as on a white surface
  // The check view of where no sky is seen: violet by how closed in, at the closed-in rule's edge or the fill's.
  if(closed.w>0) color.rgb=shadowed=lerp(color.rgb,float3(.75,.2,.9),.7*no_sky);
@@ -636,8 +643,10 @@ struct Constants {
  XMFLOAT4 closed;   // ... and closed-in places
  XMFLOAT4 least;    // ... and the least light anywhere
  XMFLOAT4 steady;   // ... held steady in closed-in places
+ XMFLOAT4 side[3];  // ... and by the side of the living sky a surface faces
  XMFLOAT4 maps;     // the material maps' strength on this draw (0: none; below 0: their normals alone)
  XMFLOAT4 water,water_size,water_sheets;   // our own water on this draw (zero otherwise)
+ XMFLOAT4 air_light,cloud_shadow;
  XMFLOAT4 layer;              // ground layer seed and foggy weather share
 };
 static_assert(offsetof(Constants,bounce)%16==0 && sizeof(Constants)%16==0,"the shader's Object block");
@@ -1234,6 +1243,10 @@ bool SceneryRenderer::render(const SceneRegistry &scene,const SceneryTarget &tar
             // Distant Fog off already stretched the range above. Lighting Off keeps the game's ramp as well.
             c.fog_color.w=sun_ && c.fog_params.z>fog_end && fog_end>fog_start ? 1.f/(fog_end-fog_start) : 0.f;
             c.layer.y=fog_weather_;
+            if(sun_own_) {
+                if(fog_enabled_) c.air_light=sky_air_;
+                c.cloud_shadow=cloud_shadow_;
+            }
             if(c.fog_params.z>widest_fog_[2]) {
                 widest_fog_[0]=c.fog_params.x; widest_fog_[1]=c.fog_params.y; widest_fog_[2]=c.fog_params.z;
                 const DWORD rgb=environment.fog_color&0xFFFFFF; memcpy(&widest_fog_[3],&rgb,4);
@@ -1371,11 +1384,12 @@ bool SceneryRenderer::render(const SceneRegistry &scene,const SceneryTarget &tar
                 for(unsigned n=0;n<o.local_light_count;++n) {vector("point_position",c.points[n].position); vector("point_diffuse",c.points[n].diffuse); vector("point_attenuation",c.points[n].attenuation); vector("point_ambient",c.points[n].ambient);fputc('\n',trace_);}
             }
 #endif
-            if(maps || bounce || wet || c.fog_color.w>0) c.view_to_world=view_to_world;
+            if(maps || bounce || wet || c.fog_color.w>0 || c.air_light.w>0 || c.cloud_shadow.w>0) c.view_to_world=view_to_world;
             // (Under a fixed light with the game's sky, a named area's pieces keep the game's own fill: the sea floor's blue.)
             if(bounce && !(sun_areas_ && o.area)) {
                 c.bounce={1,bounce_.strength,bounce_.floor,bounce_.alone?1.f:0.f};
                 c.least={bounce_.least[0],bounce_.least[1],bounce_.least[2],0};
+                memcpy(c.side,bounce_.side,sizeof c.side);
                 c.steady={bounce_.steady[0],bounce_.steady[1],bounce_.steady[2],bounce_.steady[3]};
                 memcpy(c.bounce_grid,bounce_.grid,sizeof c.bounce_grid); c.bounce_middle=bounce_.middle;
                 // Closed-in places, where our ray traces the zone's light (a cave's kept light has no piece receiving it).

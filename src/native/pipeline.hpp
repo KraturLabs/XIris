@@ -50,6 +50,7 @@ namespace xi12::native
 		                      // Shadow Darkness under GI; 1); w: the target flash's strength, the flat light pulled toward the game's peak by it;
 		                      // negative under path tracing: the picture drawn at the peak, path tracing keeping that share of it (0)
 		FFLight lights[8];
+		float cloud_shadow[4], cloud_world[16];   // a character in the same drifting shade as the ground
 	};
 	struct VSCommon        // b3
 	{
@@ -68,7 +69,8 @@ namespace xi12::native
 		// sky_sun: toward the sun, w the low sun's weight (dawn and dusk); sky_glow: the glow's colour, w its strength;
 		// sky_up: up, w twilight's weight (the sun just below the horizon); sky_night: the night's tint, w night's
 		// weight; sky_moon: the moon glow's colour, w its strength (toward the moon: -sky_sun); sky_kind: x 1 for clouds
-		// (0 the dome), y the colour lift (vibrance).
+		// (0 the dome), y the colour lift (vibrance), z how much the clouds are lit from the light's side, w 1 the sun's,
+		// -1 the moon's.
 		float sky_sun[4], sky_glow[4], sky_up[4], sky_night[4], sky_moon[4], sky_kind[4];
 	};
 

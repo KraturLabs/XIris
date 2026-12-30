@@ -1083,6 +1083,7 @@ void occlusion(uint3 id : SV_DispatchThreadID) {
 }
 
 // ---- Light shafts --------------------------------------------------------
+#include "look_cloud.hlsli"
 // A quarter of the picture's size each way: each low pixel walks its view ray from the eye to the surface it shows (at
 // most kShaftFar units; the sky: that far), kShaftStops stops, starting at one of 16 sixteenths of a stop by its place
 // in a 4 x 4 block, and at each stop the sun pass's own ray says whether the light reaches that point of air (scenery,
@@ -1150,13 +1151,16 @@ void shafts(uint3 id : SV_DispatchThreadID) {
         const float thick = exp(-0.05 * clamp(3 + eye.y - ray.Origin.y, -40, 400));
         mist += thick;
         const float footprint = 8 * (t / stretch) * size.w / projection.y;
-        const float visible = air_sunlight(ray, footprint, px, candidates, body_rays);
+        // gate holds Slot::cloud_shadow in this pass. The pair shares the broad shade so a
+        // drifting edge does not itself draw a bright beam, only the intervening branches do.
+        const float sunlight = 1 - cloud_shade(ray.Origin, gate);
+        const float visible = air_sunlight(ray, footprint, px, candidates, body_rays) * sunlight;
         if (walk_rays == 1) reached += visible;
         else if (t < 188) {
             const float w = smoothstep(4, 37, t) * (1 - smoothstep(105, 188, t)) * exp(-t * 0.0075);
             const float r = 8 * sqrt(frac(0.57 * i + start));
             ray.Origin += r * (across * offset.x + along * offset.y);
-            const float nearby = air_sunlight(ray, footprint, px, candidates, body_rays);
+            const float nearby = air_sunlight(ray, footprint, px, candidates, body_rays) * sunlight;
             reached += w * visible;
             contrast += w * (visible - nearby);
             offset = float2(-offset.y, offset.x);
