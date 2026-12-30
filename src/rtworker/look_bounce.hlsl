@@ -101,7 +101,7 @@ cbuffer job : register(b0) {
                              // path tracing: an HDR world's dials (1: as the game draws it), y the sun's or moon's share
                              // on a lit surface, z the open sky
     float4 water_sun;        // what the water mirrors (Water (Trial)): toward the sun as the game has it (world, unit),
-    float4 water_glow;       // the colour of the game's glow round it (black: none this frame), and the fog over what is
+    float4 water_glow;       // rgb the game's glow round it, w the share of foggy weather. The fog over what is
     float4 water_fog;        // mirrored: where it starts, ends and is whole (z 0: none), its colour (bits, 0x00RRGGBB)
     float4 land;             // x, y: the way toward the real sun or moon while land can hide it (land_way); 0: not asked
 };
@@ -109,6 +109,7 @@ cbuffer job : register(b0) {
 #include "look_common.hlsli"   // (view_w, point_at, card_shown, unoct, hash, effects; PICTURE_RAYS: the pose the picture shows)
 #include "look_lamps.hlsli"   // the lamps and torches, as the picture has them (b1; the meters' dial: lamp_more.y)
 #include "look_bounce_read.hlsli"
+#include "look_fog.hlsli"
 
 // The game's cut-out rule on a candidate triangle (look_sun.hlsl's `casts`), its texture at the level of `footprint`
 // units across.
@@ -952,13 +953,13 @@ float3 truth_seen(float3 from, float3 way, inout uint rng, out float far, float 
     float3 c = s.colour * (truth_direct(at, s.facing, s.facing, off, false, 0, false, rng) +
                            max(least.w * sun_colour.w * met.rgb, least_at(met, sky)));
     if ((true_job.w & 3) == 3 && truth_shown(at, shown, false)) c += max(view_colour[shown].rgb - view_before[shown].rgb, 0);
-    if (water && water_fog.z > 0) {   // (as our scenery's own, scenery_renderer.cpp: to 80 % at the end, on to whole)
+    if (water && water_fog.z > 0) {
+        // The distance includes the path to the water. Height belongs to the actual land above the eye.
         const float d = lead + s.t;
-        float keep = saturate((water_fog.y - d) / (water_fog.y - water_fog.x));
-        if (water_fog.z > water_fog.y && keep < 0.2)
-            keep = 0.2 * saturate((water_fog.z - d) / (water_fog.z - water_fog.y + 0.2 * (water_fog.y - water_fog.x)));
+        const float inv = water_fog.z > water_fog.y ? 1 / (water_fog.y - water_fog.x) : 0;
+        const float2 fog = scenery_fog(water_fog.xyz, inv, d, d, inverse_view[3].y - at.y, water_glow.w);
         const uint f = asuint(water_fog.w);
-        c = lerp(float3((f >> 16) & 255, (f >> 8) & 255, f & 255) / 255, c, keep);
+        c = fog_colour(c, fog, float3((f >> 16) & 255, (f >> 8) & 255, f & 255) / 255);
     }
     return c;
 }

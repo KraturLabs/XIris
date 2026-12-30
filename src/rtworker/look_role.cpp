@@ -2866,6 +2866,7 @@ bool Helper::bounce_pass(ID3D12GraphicsCommandList2 *list, const Slot &slot, uns
     if (const float *w = slot.water_sun; w[0] * w[0] + w[1] * w[1] + w[2] * w[2] > 1e-12f)
         for (unsigned k = 0; k < 3; ++k)
             j.water_sun[k] = w[k] / sqrtf(w[0] * w[0] + w[1] * w[1] + w[2] * w[2]), j.water_glow[k] = unit(slot.water_glow[k]);
+    j.water_glow[3] = slot.water_glow[3];
     if (slot.water_fog[1] > slot.water_fog[0] && slot.water_fog[2] > 0.f)
         std::memcpy(j.water_fog, slot.water_fog, sizeof j.water_fog);
     j.cave[0] = unit(slot.cave);   // (a cave's light: every spot closed in by that share)

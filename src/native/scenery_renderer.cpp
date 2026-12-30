@@ -47,7 +47,7 @@ cbuffer Object : register(b0) {
  float4 water_size; // ... x, y the map's squares each way; z 1: the game's own picture of the water's surface (a sea drawn
                     // as scenery), left to the game's light; w 1: path tracing reads the relief (relief_marked)
  float4 water_sheets; // ... the sea the game draws past it (WaterSheets): x, y its first square's corner, z, w its squares each way (0: none)
- float4 layer;      // the frame's seed (x) for a ground layer's second draw
+ float4 layer;      // x the seed for a ground layer's second draw, y the share of foggy weather
 };
 Texture2D base_map : register(t0); Texture2D normal_map : register(t1);
 Texture2D mat_normal : register(t2); Texture2D mat_rm : register(t3); Texture2D mat_grain : register(t4);   // the material maps (empty views without)
@@ -124,6 +124,7 @@ float sea_sheet_near(float3 view_at, out float over) {
 }
 )"
 #include "look_bounce_read.inc"
+#include "look_fog.inc"
 R"(
 struct Input { float3 p:POSITION; float3 n:NORMAL; float4 color:COLOR; float2 uv:TEXCOORD0; float3 t:TANGENT; };
 struct Vertex { float4 p:SV_Position; float4 color:COLOR; float2 uv:TEXCOORD0; float3 tangent_light:TEXCOORD1;
@@ -138,21 +139,9 @@ Vertex vs_main(Input v) {
  Vertex o; o.p=mul(float4(v.p,1),world_to_clip); o.color=v.color.bgra; o.uv=v.uv;
  o.view_at=mul(float4(v.p,1),world_to_view).xyz;
  float fd=material.x>.5 ? o.p.w : abs(o.view_at.z);
- // The game's fog, from fog_params.x to .y; .z: 0 no fog, else where it is whole. Beyond .y (Draw Distance): the
- // game's own ramp to 80 % fog, then on from there to whole fog at .z, so far land shows through it and fades at the edge.
- float fog=saturate((fog_params.y-fd)/(fog_params.y-fog_params.x));
- if(fog_params.z>fog_params.y && fog<.2) { float knee=fog_params.y-.2*(fog_params.y-fog_params.x); fog=.2*saturate((fog_params.z-fd)/(fog_params.z-knee)); }
- o.fog=float2(fog_params.z>0 ? fog : 1,0);
- // Distant Fog under our light: a gradual fade by distance from the eye, with a stronger fade high above it.
- // Ease in as Draw Distance extends beyond the game's range. Return to the original tail before the draw edge.
- if(fog_color.w>0) {
-  const float d=length(o.view_at),end=min(500,fog_params.z),inv=fog_color.w;
-  const float q=max(0,(d-fog_params.x)*inv),height=-mul(o.view_at,(float3x3)view_to_world).y*inv;
-  const float high=smoothstep(.35,1.12,height)*smoothstep(.9,1.9,q);
-  const float keep=(.04+.96*exp(-.99*pow(q,1.42)))*(1-.9*high);
-  const float weight=smoothstep(0,1,(fog_params.z-fog_params.y)*inv)*smoothstep(0,.15,(fd-fog_params.x)*inv)*(1-smoothstep(.5*end,end,d));
-  o.fog=float2(lerp(fog,keep,weight),.52*weight*pow(4*keep*(1-keep),1.25));
- }
+ o.fog=float2(1,0);
+ if(fog_params.z>0)
+  o.fog=scenery_fog(fog_params.xyz,fog_color.w,fd,length(o.view_at),-mul(o.view_at,(float3x3)view_to_world).y,layer.y);
  float3 local=0;
  float3 point_position=material.x>.5 ? v.p : mul(float4(v.p,1),world_to_view).xyz;
  float3 point_normal=material.x>.5 ? v.n : mul(float4(v.n,0),normal_matrix).xyz;
@@ -198,17 +187,7 @@ Vertex vs_main(Input v) {
  o.p.xy+=half_pixel.xy*o.p.w;
  return o;
 }
-// Preserve some of the surface's hue where it would otherwise turn grey. Its brightness and the area's
-// own fog colour stay as they are. The second weight vanishes both in clear air and in full fog.
-float3 fogged(float3 surface,float2 fog) {
- float3 result=lerp(fog_color.rgb,surface,saturate(fog.x));
- if(fog.y>0) {
-  const float3 luma=float3(.2126,.7152,.0722);
-  const float y=dot(surface,luma);
-  result=saturate(result+(surface-y)*(fog.y*dot(result,luma)/(y+33./255)));
- }
- return result;
-}
+float3 fogged(float3 surface,float2 fog) { return fog_colour(surface,fog,fog_color.rgb); }
 // The pixel's colour with the celestial light's visibility given; `shadowed`: the same with that light taken away
 // entirely (the ray-traced sun's term is the difference; ps_main never uses it, and the compiler drops it there).
 // `added`: our sun or moon on a draw that adds it (own_view.w), in the colour only; such a draw's own light is not the
@@ -657,7 +636,7 @@ struct Constants {
  XMFLOAT4 steady;   // ... held steady in closed-in places
  XMFLOAT4 maps;     // the material maps' strength on this draw (0: none; below 0: their normals alone)
  XMFLOAT4 water,water_size,water_sheets;   // our own water on this draw (zero otherwise)
- XMFLOAT4 layer;              // a ground layer's surface draw (zero otherwise)
+ XMFLOAT4 layer;              // ground layer seed and foggy weather share
 };
 static_assert(offsetof(Constants,bounce)%16==0 && sizeof(Constants)%16==0,"the shader's Object block");
 XMFLOAT4 unpack_color(DWORD value) { return {float((value>>16)&255)/255,float((value>>8)&255)/255,float(value&255)/255,float(value>>24)/255}; }
@@ -1241,6 +1220,7 @@ bool SceneryRenderer::render(const SceneRegistry &scene,const SceneryTarget &tar
             c.fog_params={fog_start,fog_end,fog_enabled_?(std::max)(fog_end,scene.far_distance):0.f,o.normalize_normals?1.f:0.f};
             // Distant Fog off already stretched the range above. Lighting Off keeps the game's ramp as well.
             c.fog_color.w=sun_ && c.fog_params.z>fog_end && fog_end>fog_start ? 1.f/(fog_end-fog_start) : 0.f;
+            c.layer.y=fog_weather_;
             if(c.fog_params.z>widest_fog_[2]) {
                 widest_fog_[0]=c.fog_params.x; widest_fog_[1]=c.fog_params.y; widest_fog_[2]=c.fog_params.z;
                 const DWORD rgb=environment.fog_color&0xFFFFFF; memcpy(&widest_fog_[3],&rgb,4);

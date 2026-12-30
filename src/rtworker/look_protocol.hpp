@@ -451,7 +451,7 @@ struct alignas(8) Slot {
     // raised and turned, look_shape_sun) and `water_glow` the colour of the game's glow round it this frame (black: none
     // drawn), for the sun in the water, which the sky round the eye lacks: the game's bright sun is a flare laid on the
     // screen. `water_fog`: the farthest-reaching fog our scenery drew with, where it starts, ends and is whole (0: none),
-    // and its colour (a float's bits, 0x00RRGGBB), over what is mirrored. The fourths of the first two: unused.
+    // and its colour (a float's bits, 0x00RRGGBB), over what is mirrored. water_glow[3] is the share of foggy weather.
     float water_sun[4], water_glow[4], water_fog[4];
     // Each lamp's ceiling (58): the most of its brightest colour a surface takes from it, in 255ths (0: 1, the usual). A
     // job emote's light, a unit over the floor, lit it at its full colour, pure white or solid gold (effect_lights.inl).

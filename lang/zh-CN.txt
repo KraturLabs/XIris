@@ -312,7 +312,7 @@ Sky Tint=天空色调
 Allows sky colors to tint indirect skylight and moonlight without changing their brightness. Requires Ray Tracing or Path Tracing.=让天空颜色为间接天光和月光染色，而不改变其亮度。需要光线追踪或路径追踪。
 Extends how far away scenery is drawn. Higher values reveal more of the zone but can reduce performance. Values from 0 to 100 retain the game's original draw distance; this setting cannot shorten it. Adjust distant fog and lighting on their respective pages.=延长场景的绘制距离。较高的值可显示区域中更远的部分，但可能降低性能。0 到 100 保持游戏原版绘制距离；此设置无法缩短距离。远景雾和远景光照请在各自的页面调整。
 Distant Fog=远景雾
-Preserves the original fog nearby when extending draw distance, while fading distant scenery into the fog. Turn off for clearer distant views and less nearby haze.=延长绘制距离时保留近处的原版雾效，并让远处场景逐渐融入雾中。关闭可让远景更清晰，近处雾霭也会减少。
+Fades distant scenery into the zone's fog as Draw Distance increases. With lighting on, more color shows through in clear weather. Turn off to stretch the fog to your Draw Distance.=延长绘制距离时，让远处的景物逐渐融入区域的雾气中。开启光照后，晴天时远景的色彩更鲜明。关闭此选项可将雾的范围延伸到设定的绘制距离。
 Distant Lighting=远景光照
 Extends shadows and global illumination across the visible scenery. When off, distant scenery loses these effects beyond roughly 350 game units, improving performance.=将阴影和全局光照扩展到整个可见场景。关闭后，约 350 游戏单位以外的远处场景会失去这些效果，从而提升性能。
 DLSS 5 (Trial)=DLSS 5（试验）
@@ -456,7 +456,7 @@ Adjusts how strongly water reflects its surroundings. At 0%, water has no reflec
 Volumetric Lighting=体积光 (Volumetric Lighting)
 Adjusts visible shafts of sunlight and moonlight through trees, arches and openings. Unavailable in caves and fixed-light interiors.=调整穿过树木、拱门和开口的可见日光与月光光束。在洞穴和固定光照的室内不可用。
 Enhanced Light Shafts=增强光束 (Enhanced Light Shafts)
-Makes beams stand out against shaded air and limits glare around the sun. Use Volumetric Lighting to adjust beam strength.=让光束在阴影中更加鲜明，并减弱太阳周围的眩光。可通过「体积光」调整光束强度。
+Makes beams stand out in clear weather and softens them under clouds, rain and fog. Limits glare around the sun. Adjust beam strength with Volumetric Lighting.=晴天时突出光束，阴天、下雨和起雾时减弱光束，同时减弱太阳周围的眩光。可通过「体积光」调整光束强度。
 Ground Mist=地面薄雾
 Adds low-lying mist using the zone's original fog color.=以区域原有的雾色添加低垂的薄雾。
 Weather-Based Fog=天气联动雾效

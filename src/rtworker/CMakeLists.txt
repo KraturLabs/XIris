@@ -106,7 +106,7 @@ if(XI12_DXC)
     set(header "${CMAKE_CURRENT_BINARY_DIR}/look_bounce_${entry}_cs.h")
     add_custom_command(OUTPUT "${header}"
       COMMAND "${XI12_DXC}" -T cs_6_5 -E ${entry} -HV 2021 -O3 -Fh "${header}" -Vn kLookBounce_${entry} "${CMAKE_CURRENT_SOURCE_DIR}/look_bounce.hlsl"
-      DEPENDS look_bounce.hlsl look_common.hlsli look_bounce_read.hlsli look_lamps.hlsli VERBATIM)
+      DEPENDS look_bounce.hlsl look_common.hlsli look_bounce_read.hlsli look_fog.hlsli look_lamps.hlsli VERBATIM)
     list(APPEND XI12_BOUNCE_HEADERS "${header}")
   endforeach()
   # Path tracing's own grain remover (look_clean.hlsl), the same way.

@@ -313,8 +313,8 @@ std::vector<Row> display(const C &c) {
             "reveal more of the zone but can reduce performance. Values from 0 to 100 retain the game's original "
             "draw distance; this setting cannot shorten it. Adjust distant fog and lighting on their respective "
             "pages."),
-        toggle("draw_fog", "Distant Fog", "Preserves the original fog nearby when extending draw distance, while fading distant "
-            "scenery into the fog. Turn off for clearer distant views and less nearby haze.").off(c.num("draw_distance") == 0).needs(f(tr("Requires %s"), tr("Draw Distance"))),
+        toggle("draw_fog", "Distant Fog", "Fades distant scenery into the zone's fog as Draw Distance increases. With lighting on, "
+            "more color shows through in clear weather. Turn off to stretch the fog to your Draw Distance.").off(c.num("draw_distance") == 0).needs(f(tr("Requires %s"), tr("Draw Distance"))),
         toggle("draw_light", "Distant Lighting", "Extends shadows and global illumination across the visible scenery. When off, "
             "distant scenery loses these effects beyond roughly 350 game units, improving performance."),
     };
@@ -684,8 +684,8 @@ std::vector<Row> effects(const C &c) {
         slider("shaft_strength", "Volumetric Lighting", 0, 200, PCT, 100, "Adjusts visible shafts of sunlight and moonlight "
             "through trees, arches and openings. Unavailable in caves and fixed-light "
             "interiors.").off(!sun),
-        toggle("enhanced_shafts", "Enhanced Light Shafts", "Makes beams stand out against shaded air and limits glare "
-            "around the sun. Use Volumetric Lighting to adjust beam strength.").off(!sun),
+        toggle("enhanced_shafts", "Enhanced Light Shafts", "Makes beams stand out in clear weather and softens them under clouds, rain and fog. Limits "
+            "glare around the sun. Adjust beam strength with Volumetric Lighting.").off(!sun),
         slider("mist", "Ground Mist", 0, 100, PCT, 100, "Adds low-lying mist using the zone's original fog color.").off(!sun),
         slider("air_fog", "Weather-Based Fog", 0, 100, PCT, 100, "Controls how closely volumetric lighting and ground mist "
             "respond to the game's weather-related fog. At 0%, atmospheric density no longer varies with the game's "

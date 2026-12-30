@@ -312,7 +312,7 @@ Sky Tint=空の色合い
 Allows sky colors to tint indirect skylight and moonlight without changing their brightness. Requires Ray Tracing or Path Tracing.=明るさを変えずに、空の色を間接的な空の光と月光に反映させます。レイトレーシングまたはパストレーシングが必要です。
 Extends how far away scenery is drawn. Higher values reveal more of the zone but can reduce performance. Values from 0 to 100 retain the game's original draw distance; this setting cannot shorten it. Adjust distant fog and lighting on their respective pages.=背景が描画される距離を延ばします。値を大きくするとエリアをより遠くまで見渡せますが、パフォーマンスが低下することがあります。0～100 ではゲーム本来の描画距離のままです。この設定で距離を短くすることはできません。遠景の霧とライティングは、それぞれのページで調整します。
 Distant Fog=遠景の霧
-Preserves the original fog nearby when extending draw distance, while fading distant scenery into the fog. Turn off for clearer distant views and less nearby haze.=描画距離を延ばしても近くの霧はゲーム本来のまま保ち、遠くの背景を霧に溶け込ませます。オフにすると遠景がはっきり見え、近くのかすみも薄くなります。
+Fades distant scenery into the zone's fog as Draw Distance increases. With lighting on, more color shows through in clear weather. Turn off to stretch the fog to your Draw Distance.=描画距離を延ばすと、遠くの背景がエリアの霧に徐々に溶け込みます。ライティングがオンの場合、晴天時には遠景の色がより鮮やかに見えます。オフにすると、霧の範囲を設定した描画距離まで引き延ばします。
 Distant Lighting=遠景のライティング
 Extends shadows and global illumination across the visible scenery. When off, distant scenery loses these effects beyond roughly 350 game units, improving performance.=影と大域照明 (GI) を、見える背景全体に広げます。オフにすると、およそ 350（ゲーム内単位）より遠い背景ではこれらの効果がなくなり、パフォーマンスが向上します。
 DLSS 5 (Trial)=DLSS 5（試験）
@@ -456,7 +456,7 @@ Adjusts how strongly water reflects its surroundings. At 0%, water has no reflec
 Volumetric Lighting=ボリューメトリックライト
 Adjusts visible shafts of sunlight and moonlight through trees, arches and openings. Unavailable in caves and fixed-light interiors.=木々、アーチ、隙間から差し込む太陽光と月光の筋を調整します。洞窟や固定照明の屋内では使用できません。
 Enhanced Light Shafts=光の筋を強調
-Makes beams stand out against shaded air and limits glare around the sun. Use Volumetric Lighting to adjust beam strength.=日陰との明暗差で光の筋を際立たせ、太陽の周りのまぶしさを抑えます。光の筋の強さは「ボリューメトリックライト」で調整できます。
+Makes beams stand out in clear weather and softens them under clouds, rain and fog. Limits glare around the sun. Adjust beam strength with Volumetric Lighting.=晴天時は光の筋を際立たせ、曇り、雨、霧のときは弱めます。太陽の周りのまぶしさも抑えます。光の筋の強さは「ボリューメトリックライト」で調整できます。
 Ground Mist=地霧
 Adds low-lying mist using the zone's original fog color.=エリア本来の霧の色で、低く漂う霧を加えます。
 Weather-Based Fog=天候連動フォグ

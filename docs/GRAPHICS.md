@@ -108,9 +108,15 @@ tracing runs in them too.
 
 ## Atmosphere
 
-**Volumetric Lighting** controls light shafts in sunlit zones. **Sun Glare** adds streaks around the sun when you face it.
-It starts at 0% (off) and works independently of Volumetric Lighting. Ground mist, weather-based fog and light halos
-are also available. These effects require lighting to be on.
+**Volumetric Lighting** controls beams of sunlight and moonlight. **Enhanced Light Shafts** (off by default)
+brings out the beams between trees and under arches. They fade as clouds, rain or fog move in, even at 0% Overcast Light.
+**Sun Glare** adds streaks around the sun when you face it. It starts at 0%. Enhanced Light Shafts limits the glare.
+
+With lighting on and **Draw Distance** extended beyond the zone's fog range, **Distant Fog** keeps more of the scenery's
+color visible in clear weather. Mist and fog bring back more of the zone's original haze. Turning off Distant Fog
+stretches the fog to your Draw Distance.
+
+Ground Mist, Weather-Based Fog and light halos are also available with lighting on.
 
 ## Reflections and materials
 
