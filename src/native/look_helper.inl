@@ -3238,7 +3238,7 @@ void effects_mask_pass() {
 // game's own, into the six faces round the eye, so a mirror ray meets the sky as the game drew it whichever way it goes
 // (look_bounce.hlsl's truth_sky_shown). Before, it met the picture's own sky pixel where the picture had one and an
 // estimate elsewhere, and the two did not match: blocks and streaks in the water at night. The faces are cleared at the
-// frame's first sky draw. Only with path tracing and our water. True: the draw is done.
+// frame's first sky draw. Only reflection rays read the cube. Diffuse bounces use the sky colours directly. True: the draw is done.
 uint64_t sky_cube_frame_=UINT64_MAX, sky_turn_frame_=UINT64_MAX, sky_rtv_generation_=0;
 UINT sky_rtv_[6]{UINT_MAX,UINT_MAX,UINT_MAX,UINT_MAX,UINT_MAX,UINT_MAX};
 SceneryTarget sky_faces_[6];
@@ -3253,7 +3253,8 @@ const uint8_t *stream_vertices(UINT first,UINT count) const {
 }
 template<class Draw> bool sky_cube_draws(Draw draw,const uint8_t *v,UINT stride,UINT count) {
     if (sky_cube_drawing_ || independent_view_target_ || recording_ || ui_count_ || !helper_tex_.sky || r_.look_link.in_first_run() || !(look_traced_wanted() || look_rt_mirrors()) ||
-        !look_used_.water || !v || stride<12 || !count || (vs_&0x80000000) || (vs_&D3DFVF_POSITION_MASK)!=D3DFVF_XYZ ||
+        !look_used_.water || (!look_used_.traced_shine && !(look_used_.traced_water>0.f)) ||
+        !v || stride<12 || !count || (vs_&0x80000000) || (vs_&D3DFVF_POSITION_MASK)!=D3DFVF_XYZ ||
         rs_[D3DRS_ZWRITEENABLE] || rs_[D3DRS_FOGENABLE] || !rt_ || !(rt_->img==world_picture_ || (stereo_.mode && rt_==stereo_scene_.Get())))
         return false;
     const D3DMATRIX &view=xf_[0];
@@ -4198,7 +4199,8 @@ bool look_sun_frame(const SceneRegistry &scene,const DirectX::XMFLOAT3 &eye,cons
         // (the mirror ray reads textures: for the water's mirror too, with Surface Reflections off)
         sun_assets_->ray_textures((look_traced_wanted() || look_rt_mirrors()) &&
                                   (look_used_.traced_shine || look_used_.traced_water>0));
-        sun_stats_=sun_assets_->publish_sun(scene,sun_service_,eye,scenery_->color.base_sampler(false,look_main_shift().bias,false));   // (rays: no anisotropy)
+        sun_stats_=sun_assets_->publish_sun(scene,sun_service_,eye,scenery_->color.base_sampler(false,look_main_shift().bias,false),
+                                            look_used_.traced_water>0.f);   // (rays: no anisotropy)
         if (look_.detailed_logging) {
             QueryPerformanceCounter(&ended);
             const double ms=double(ended.QuadPart-started.QuadPart)*tick_ms;

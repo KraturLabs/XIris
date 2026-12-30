@@ -237,7 +237,7 @@ RtAssets::Model &RtAssets::model(const ScenePiece &piece, unsigned lod, bool alp
     return m;
 }
 RtAssets::SunStats RtAssets::publish_sun(const SceneRegistry &scene, RtService &service, const DirectX::XMFLOAT3 &eye,
-                                         const D3D12_SAMPLER_DESC &sampler) {
+                                         const D3D12_SAMPLER_DESC &sampler, bool water_mirror) {
     SunStats stats{};
     auto *control = service.control();
     if (!control)
@@ -380,8 +380,8 @@ RtAssets::SunStats RtAssets::publish_sun(const SceneRegistry &scene, RtService &
         SunRecords::Fed fed;
         fed.piece = o.object;
         fed.serial = shared->serial;
-        // (bit 1: water does not mirror what the view leaves out; asked only while our water reads it)
-        fed.flags = (o.reverse_cull ? 1u : 0u) | (scene.water_wanted && !scene.view_admits(o, drawn, eye) ? 2u : 0u);
+        // (bit 1: water does not mirror what the view leaves out; only water reflection rays use this bit)
+        fed.flags = (o.reverse_cull ? 1u : 0u) | (water_mirror && scene.water_wanted && !scene.view_admits(o, drawn, eye) ? 2u : 0u);
         fed.pose = c.pose;
         if (o.area_input)   // its area's light, packed when the area was read (scenery_assets.cpp pack_fill)
             fed.fill = o.area_input->fill, fed.fill_light = o.area_input->fill_light;

@@ -33,7 +33,7 @@ class RtAssets {
     // of rt::max_placements; the shapes they still lack, nearest first, opaque before cut-outs, as many as the ring has
     // free slots; and `sampler` (the main view's, for the texture level's bias).
     SunStats publish_sun(const SceneRegistry &scene, RtService &service, const DirectX::XMFLOAT3 &eye,
-                         const D3D12_SAMPLER_DESC &sampler);
+                         const D3D12_SAMPLER_DESC &sampler, bool water_mirror);
 
   private:
     // source, revision, textures (texture_version), pose (the sun's: every pose in one shape), alpha
