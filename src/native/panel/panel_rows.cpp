@@ -313,8 +313,8 @@ std::vector<Row> display(const C &c) {
             "reveal more of the zone but can reduce performance. Values from 0 to 100 retain the game's original "
             "draw distance; this setting cannot shorten it. Adjust distant fog and lighting on their respective "
             "pages."),
-        toggle("draw_fog", "Distant Fog", "Preserves the original fog nearby when extending draw distance, while fading distant "
-            "scenery into the fog. Turn off for clearer distant views and less nearby haze.").off(c.num("draw_distance") == 0).needs(f(tr("Requires %s"), tr("Draw Distance"))),
+        toggle("draw_fog", "Distant Fog", "Fades distant scenery into the zone's fog as Draw Distance increases. With lighting on, "
+            "more color shows through in clear weather. Turn off to stretch the fog to your Draw Distance.").off(c.num("draw_distance") == 0).needs(f(tr("Requires %s"), tr("Draw Distance"))),
         toggle("draw_light", "Distant Lighting", "Extends shadows and global illumination across the visible scenery. When off, "
             "distant scenery loses these effects beyond roughly 350 game units, improving performance."),
     };
@@ -684,11 +684,13 @@ std::vector<Row> effects(const C &c) {
         slider("shaft_strength", "Volumetric Lighting", 0, 200, PCT, 100, "Adjusts visible shafts of sunlight and moonlight "
             "through trees, arches and openings. Unavailable in caves and fixed-light "
             "interiors.").off(!sun),
+        toggle("enhanced_shafts", "Enhanced Light Shafts", "Makes beams stand out in clear weather and softens them under clouds, rain and fog. Limits "
+            "glare around the sun. Adjust beam strength with Volumetric Lighting.").off(!sun),
         slider("mist", "Ground Mist", 0, 100, PCT, 100, "Adds low-lying mist using the zone's original fog color.").off(!sun),
         slider("air_fog", "Weather-Based Fog", 0, 100, PCT, 100, "Controls how closely volumetric lighting and ground mist "
             "respond to the game's weather-related fog. At 0%, atmospheric density no longer varies with the game's "
             "fog.").off(!sun),
-        slider("streaks", "God Rays", 0, 100, PCT, 100, "Adjusts the streaks of light around the sun when it is in front of the "
+        slider("streaks", "Sun Glare", 0, 100, PCT, 100, "Adjusts the streaks of light around the sun when it is in front of the "
             "camera. This screen-space effect is separate from Volumetric Lighting.").off(!sun),
         heading("Cel Shading"),
         toggle("cel", "Cel Shading (Toon)", "Gives the game an illustrated look with outlines and flat shading. Menus and nameplates are unaffected.").vr_why(CEL_VR).any_card(),
@@ -895,7 +897,7 @@ const std::vector<Page> &layout() {
               "Pet and trust effects produce light if either Your Effects or Other Players' Effects is enabled." },
             { "Range & Performance", nullptr, { "spell_reach", "spell_most" } } } },
         { "sky", "Atmosphere", nullptr, {
-            { "Atmospheric Lighting", nullptr, { "shaft_strength", "streaks" } },
+            { "Atmospheric Lighting", nullptr, { "shaft_strength", "enhanced_shafts", "streaks" } },
             { "Fog & Mist", nullptr, { "mist", "air_fog", "draw_fog" } } } },
         { "surfaces", "Surfaces & Water", nullptr, {
             { "Materials", nullptr, { "material_maps" } },
@@ -1041,7 +1043,7 @@ std::vector<std::vector<Row>> all_rows(const Values &v) {
     const auto settle = [&](Row &r, const std::string &from, const Row *under) {
         const bool lighting_own = from == "sun" || from == "bounce" || from == "shade" || from == "lamps" || from == "traced";
         const bool needs_own = (lighting_own && from != "sun") || from == "experimental";
-        const bool air = r.key == "shaft_strength" || r.key == "mist" || r.key == "air_fog" || r.key == "streaks";
+        const bool air = r.key == "shaft_strength" || r.key == "enhanced_shafts" || r.key == "mist" || r.key == "air_fog" || r.key == "streaks";
         const bool soft = r.key == "sun_soft" || r.key == "sun_size";
         const bool missing = features && ((soft && !(features & look::SunSoft))
             || (air && !(features & (maps ? look::MapShafts : look::RayShafts))));
@@ -1180,6 +1182,7 @@ std::vector<Row> usable(const std::vector<Row> &page) {
 namespace {
 // What settings were called before: the search still finds them by it.
 const std::unordered_map<std::string, const char *> OLD_NAMES = {
+    { "streaks", "God Rays" },
     { "hdr_white", "Brightness (Paper White)" }, { "sun_tilt", "Sun & Moon Path Tilt" }, { "sun_size", "Sun & Moon Size" },
     { "paint_shade", "Baked Shading" }, { "bounce_lamp_strength", "Lamp GI Intensity" }, { "lamp_size", "Lamp Size" },
     { "lamps_own", "Ray-Traced Lamps\nRealistic Light Sources (Trial)\nFlame-First Lamps (Trial)\nCrystal Lighting\nCrystals Give Light" }, { "lamps_body", "Lanterns Glow From Within" }, { "spell_most", "Most Effect Lights" },
@@ -1243,7 +1246,7 @@ const std::vector<std::string> &order() {
         "traced_bounces", "traced_bodies", "traced_lamps", "traced_preset", "traced_shine", "traced_strength",
         "traced", "effect_light", "spell_light", "ability_light", "skill_light", "monster_light", "pet_light", "item_light",
         "craft_light", "weapon_light", "emote_light", "effect_mine", "effect_players", "effect_others", "spell_reach", "spell_most", "paint_shade", "air_fog", "streaks", "halos", "mist",
-        "traced_water", "traced_regen", "material_maps", "ao", "shaft_strength",
+        "traced_water", "traced_regen", "material_maps", "ao", "shaft_strength", "enhanced_shafts",
         "sun_own",
         "sun_strength", "sun_darkness", "sun_characters_shade", "sun", "upscaler", "dlss", "vr_dlss", "vr_edge", "vr_spacewarp", "vr_ahead", "framegen_by",
         "framegen", "dlss5_preset", "dlss5_mix", "dlss5_model", "dlss5_passes", "dlss5_size", "dlss5_look", "dlss5_amount", "dlss5_tone", "dlss5_detail", "dlss5_automask", "dlss5_skin", "dlss5_keep", "dlss5_colors",
