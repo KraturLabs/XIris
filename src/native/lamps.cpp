@@ -505,10 +505,11 @@ static int8_t glow_number(const LampFlame &f) {
     return k ? int8_t(k->kind) : int8_t(-1);
 }
 // One flame for a place and a kind; returns its number in the list.
-int32_t LampRegistry::list(uintptr_t root,uint32_t tag,uint32_t folder,uint32_t shown,bool sheet,bool switched,const DirectX::XMFLOAT3 &at,uint8_t glow) {
+int32_t LampRegistry::list(uintptr_t root,uint32_t tag,uint32_t folder,uint32_t shown,bool sheet,bool switched,const DirectX::XMFLOAT3 &at,uint8_t glow,uint32_t door) {
     for(size_t i=0;i<flames_.size();++i) {
         LampFlame &f=flames_[i];
         if(f.shown==shown && f.sheet==sheet && f.at.x==at.x && f.at.y==at.y && f.at.z==at.z) {
+            if(!f.door) f.door=door;   // (one recalled from an earlier session has none until it is met)
             if(glow!=GlowLamp && f.glow!=glow) { f.glow=glow;++flames_version_; }   // (first met as the game ran it, then read whole)
             // (recalled from an earlier session without its names, then met in its part's file: its names now)
             if(f.folder==fourcc("lrnd") && folder!=f.folder) { f.tag=tag;f.folder=folder;f.lamp=flame_is_lamp(shown,sheet,folder);f.glow_kind=glow_number(f);++flames_version_; }
@@ -516,7 +517,7 @@ int32_t LampRegistry::list(uintptr_t root,uint32_t tag,uint32_t folder,uint32_t 
         }
     }
     LampFlame f;
-    f.id=++next_flame_;f.root=root;f.tag=tag;f.folder=folder;f.shown=shown;f.sheet=sheet;f.switched=switched;f.at=at;f.glow=glow;
+    f.id=++next_flame_;f.root=root;f.tag=tag;f.folder=folder;f.shown=shown;f.sheet=sheet;f.switched=switched;f.at=at;f.glow=glow;f.door=door;
     f.lamp=flame_is_lamp(shown,sheet,folder);f.glow_kind=glow_number(f);
     flames_.push_back(f);++flames_version_;
     return int32_t(flames_.size()-1);
@@ -533,7 +534,55 @@ int32_t LampRegistry::flame(uintptr_t root,const uint32_t tags[8],unsigned level
     if(!picture_tags(tags,levels)) return -1;
     const uint32_t under=tags[levels-2];
     const bool copy=tags[0]==fourcc("clon") && levels>=4;   // (named by the generator it copies)
-    return list(root,tags[copy ? 1 : 0],tags[copy ? 2 : 1],shown,sheet,under==fourcc("door"),at,glow);
+    return list(root,tags[copy ? 1 : 0],tags[copy ? 2 : 1],shown,sheet,under==fourcc("door"),at,glow,under==fourcc("door") ? tags[levels-3] : 0);
+}
+// A switched lamp's object: an entity of the game's of the kind doors are (+0xEE: 3), its name in the zone's file at
+// +0xF8, its place at +0x04, the state the server gave it at +0x170. A flame's object is the one of its name, unless that
+// one stands elsewhere and another where the flame is (Castle Oztroja: two torches of two objects, both flames under the
+// name of one). With another layout none is found, and the lamp stays lit once run, as one without an object does.
+void LampRegistry::read_switches(uintptr_t entries,uint32_t limit,float seconds) {
+    if(!entries || !flames_confirmed()) return;
+    constexpr uint32_t kPlace=0x04,kKind=0xEE,kDoor=0xF8,kState=0x170;
+    constexpr float kThere=1.5f;   // (an object and its flame stand within about 0.7)
+    const auto object_at=[&](uint32_t i) {
+        const auto e=rd<uintptr_t>(entries+i*4);
+        return e && rd<uint8_t>(e+kKind)==3 ? e : uintptr_t(0);
+    };
+    if(!switches_due_--) {
+        switches_due_=30;
+        struct Nearest { int32_t object=-1; float apart=kThere*kThere; };
+        static thread_local std::vector<Nearest> nearest;
+        nearest.assign(flames_.size(),{});
+        for(LampFlame &f:flames_) f.object=-1;
+        for(uint32_t i=0;i<(std::min)(limit,0x400u);++i) if(const auto e=object_at(i)) {   // (the zone's own objects come first in the table)
+            const auto door=rd<uint32_t>(e+kDoor);
+            if(!door) continue;
+            const float x=rd<float>(e+kPlace),y=rd<float>(e+kPlace+4),z=rd<float>(e+kPlace+8);
+            for(size_t n=0;n<flames_.size();++n) {
+                LampFlame &f=flames_[n];
+                if(!f.switched || !f.door) continue;
+                if(f.door==door) f.object=f.object==-1 ? int32_t(i) : -2;   // (-2: two of one name, not known which)
+                const float dx=f.at.x-x,dy=f.at.y-y,dz=f.at.z-z,apart=dx*dx+dy*dy+dz*dz-(f.door==door ? kThere*kThere : 0.f);   // (its own name first)
+                if(apart<nearest[n].apart) nearest[n]={int32_t(i),apart};
+            }
+        }
+        for(size_t n=0;n<flames_.size();++n) {
+            LampFlame &f=flames_[n];
+            if(nearest[n].object>=0) f.object=nearest[n].object;
+            f.object_door=f.object>=0 ? rd<uint32_t>(object_at(uint32_t(f.object))+kDoor) : 0;
+        }
+    }
+    const auto frame=renderer_ ? renderer_->frame : 0;
+    for(LampFlame &f:flames_) {
+        if(!f.switched || !f.door) continue;
+        const auto e=f.object>=0 ? object_at(uint32_t(f.object)) : 0;
+        const bool was=f.lamp_switch.out;
+        f.lamp_switch.step(e && rd<uint32_t>(e+kDoor)==f.object_door ? rd<uint32_t>(e+kState) : 0,f.ran && f.seen_frame+2>=frame,seconds);   // allow(frame-number): the game runs its flames in every update
+        if(was!=f.lamp_switch.out) {
+            char a[5],b[5];name(f.object_door ? f.object_door : f.door,a);name(f.shown,b);
+            log("native: lamps you see: the server switched %s %s: its %s at %.1f %.1f %.1f",a,was ? "on" : "off",b,f.at.x,f.at.y,f.at.z);
+        }
+    }
 }
 // A scenery data file read whole (once, when the game has run its lights): every placed picture of it is listed at
 // once, wherever the character stands and whatever the game is running. Before its pictures count, every light of the
