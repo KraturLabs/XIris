@@ -253,7 +253,10 @@ float land_leaves(float3 p) {
 float truth_random(inout uint state);
 // `dial` (rounded rock, look_sun.hlsl's round_shadow): a solid face met from its front lets the ray through as often as its
 // smooth shape lets light through; `inside`: the ray starts in its own rock.
+// `truth_rock`: how far off the rock is that blocked it (0: something else did, or nothing).
+static float truth_rock = 0;
 bool shaded_beyond(float3 from, float3 way, float reach, uint mask, float fade = 127.5, float dial = 0, bool inside = true, uint rng = 0) {
+    truth_rock = 0;
     RayDesc ray;
     ray.Origin = from;
     ray.Direction = way;
@@ -275,13 +278,22 @@ bool shaded_beyond(float3 from, float3 way, float reach, uint mask, float fade =
         if (pass == most || q.CommittedInstanceContributionToHitGroupIndex() != 0)
             return true;
         if (!q.CommittedTriangleFrontFace()) {
-            if (!inside || (dial > 0 && truth_random(rng) >= rounded_out(q.CommittedRayT() - entered))) return true;
+            if (!inside || (dial > 0 && truth_random(rng) >= rounded_out(q.CommittedRayT() - entered))) {
+                if (dial > 0 && q.CommittedInstanceID() != 0xFFFFFF &&
+                    is_rock(shapes[NonUniformResourceIndex(q.CommittedInstanceID())], q.CommittedGeometryIndex(), q.CommittedPrimitiveIndex()))
+                    truth_rock = q.CommittedRayT();
+                return true;
+            }
             out_again = true;
         } else {
             if (dial <= 0 || q.CommittedInstanceID() == 0xFFFFFF ||
                 truth_random(rng) >= rounded_past(shapes[NonUniformResourceIndex(q.CommittedInstanceID())], q.CommittedGeometryIndex(),
-                    q.CommittedPrimitiveIndex(), q.CommittedTriangleBarycentrics(), q.CommittedObjectToWorld4x3(), way, dial))
+                    q.CommittedPrimitiveIndex(), q.CommittedTriangleBarycentrics(), q.CommittedObjectToWorld4x3(), way, dial)) {
+                if (dial > 0 && q.CommittedInstanceID() != 0xFFFFFF &&
+                    is_rock(shapes[NonUniformResourceIndex(q.CommittedInstanceID())], q.CommittedGeometryIndex(), q.CommittedPrimitiveIndex()))
+                    truth_rock = q.CommittedRayT();
                 return true;
+            }
             if (!inside || out_again) entered = q.CommittedRayT();
             inside = true, out_again = false;
         }
@@ -1190,9 +1202,13 @@ float3 truth_sunlit(uint2 px, Look s, float pixel, inout uint rng) {
         if (!s.marked) shadow_footprint = pixel * saturate(abs(dot(s.face, l))) / max(dot(s.face, normalize(inverse_view[3].xyz - s.p)), 0.05);
         // (Distant Lighting off: past the reach, lit without a ray; over its last 15 % a growing share of the rays left out)
         const float reach = traced_more.x, far = reach > 0 ? saturate((view_w(s.d) - 0.85 * reach) / (0.15 * reach)) : 0;
-        if ((far > 0 && truth_random(rng) < far) ||
-            !truth_blocked(s.p + (turned ? -s.face : truth_off(s.face, l, s.marked)) * s.lift, l, 4000, s.marked ? 0.25 : 0, rng, turned,
-                           0xFFFFFFFF, s.marked ? 0 : traced_dials.w))
+        const float3 from = s.p + (turned ? -s.face : truth_off(s.face, l, s.marked)) * s.lift;
+        const float gap = s.marked ? 0.25 : 0, dial = s.marked ? 0 : traced_dials.w;
+        bool free = (far > 0 && truth_random(rng) < far) || !truth_blocked(from, l, 4000, gap, rng, turned, 0xFFFFFFFF, dial);
+        if (!free && dial > 0 && truth_rock > 0)   // a rock's shadow: its edge wide and craggy, as the sun pass's round_shadow()
+            free = !truth_blocked(from, truth_cone(crag_way(s.p, sun.xyz, dot(s.face, sun.xyz), truth_rock, shadow_footprint), kRockWide * asfloat(true_job.y), rng),
+                                  4000, gap, rng, turned, 0xFFFFFFFF, dial);
+        if (free)
             sunlit = term * lerp(land_leaves_soft(s.p, rng), 1, far);
     }
     truth_card = 0;
