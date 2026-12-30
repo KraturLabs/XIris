@@ -2,14 +2,17 @@
 // (hidden) window, draws a few dozen frames through the ordinary Direct3D 8 calls and reads the colours back. Then what no
 // other test reaches: a Reset, a Reset that fails, a window whose swap chain cannot be made, a drawing limit below the
 // update rate, copies that cannot be made, a buffer locked while the card may read it, a second device after the first is
-// released, what a released device leaves in memory, and textures and buffers used after their device. There is no
+// released, what a released device leaves in memory, textures and buffers used after their device, and shaders edited while
+// it draws (src/native/shader_reload.cpp; everything before that part runs without its folder, so with it off), and the
+// material data changed while it draws (src/native/material_reload.cpp). There is no
 // FFXiMain.dll here: every search of the game's code finds nothing, and the renderer runs without it.
 //
 // Colours are read in the middle of shapes, with a margin, and never whole pictures (drivers differ in the last digit). Time
 // is only ever checked from below (a wait that did not happen), so a slow PC fails nothing.
 //
 // It works in device-test\ beside itself (a copy of the DLL, its xiris.ini, its xiris.log): the log stays there to be read.
-// Usage: device-tests <d3d8.dll> [--warp]   (--warp: Windows' software card, for a PC without a graphics card)
+// Usage: device-tests <d3d8.dll> [--warp] [--no-reload]   (--warp: Windows' software card, for a PC without a graphics card;
+// --no-reload: a DLL built without XI12_SHADER_RELOAD, whose folders of shaders and material data must do nothing)
 #include "d3d8.hpp"
 #include <dxgi1_4.h>
 #include <algorithm>
@@ -630,6 +633,238 @@ void loader_lock(Game &g) {
     released("the fourth device, under the loader lock,", true);
 }
 
+// ---- 8. shaders edited while the renderer runs (src/native/shader_reload.cpp) ---------------------------------------------
+bool g_reload = true;                       // (--no-reload)
+std::vector<std::pair<size_t, size_t>> g_meant;   // the log's parts where Direct3D is meant to complain, from and to
+DWORD red_place(Game &g) {   // the triangles from memory (five)
+    IDirect3DSurface8 *back = nullptr;
+    D3DLOCKED_RECT r{};
+    DWORD got = 0;
+    if (SUCCEEDED(g.device->GetBackBuffer(0, D3DBACKBUFFER_TYPE_MONO, &back)) && back) {
+        if (SUCCEEDED(back->LockRect(&r, nullptr, D3DLOCK_READONLY))) { got = pixel(r, LONG(.25f * kWide), LONG(.25f * kHigh)); back->UnlockRect(); }
+        back->Release();
+    }
+    return got;
+}
+// Frames until `done`, ten seconds at most; how long it took, or below 0.
+double frames_until(Game &g, const std::function<bool()> &done) {
+    bool ok = false;
+    const double took = seconds_of([&] {
+        for (const uint64_t end = GetTickCount64() + 10000; !ok && GetTickCount64() < end;) { g.frame(kWhite); ok = done(); OK(g.present()); }
+    });
+    return ok ? took : -1;
+}
+void write(const std::filesystem::path &p, const std::string &text) { std::ofstream(p, std::ios::binary) << text; }
+std::string read(const std::filesystem::path &p) {
+    std::ifstream f(p, std::ios::binary);
+    return std::string(std::istreambuf_iterator<char>(f), {});
+}
+std::string swapped(std::string s, const std::string &a, const std::string &b) {
+    const size_t at = s.rfind(a);
+    check(at != std::string::npos, "a shader's text has \"%s\"", a.c_str());
+    return at == std::string::npos ? s : s.replace(at, a.size(), b);
+}
+bool live_shaders(Game &g) {
+    namespace fs = std::filesystem;
+    const fs::path folder = g_folder / L"xiris" / L"shaders", builtin = folder / L"builtin";
+    check(!logged("shader reload"), "without its folder the live reload does nothing");
+    fs::create_directories(folder);
+    if (!g.open(kWide, kHigh) || !g.make_art() || !draws(g, "with the shader folder")) return false;
+    if (!g_reload) {
+        check(!logged("shader reload") && !fs::exists(builtin), "a build without the live reload takes no notice of the folder");
+        close(g, "the device beside a shader folder");
+        fs::remove_all(folder);
+        return true;
+    }
+    IDirect3DDevice8 *const same = g.device;
+    // The game's own draws: every fixed-function pixel shader these frames use, its red and blue exchanged.
+    std::vector<fs::path> pixels;
+    NEED(fs::exists(builtin), "the built-in shaders are written out");
+    for (const auto &f : fs::directory_iterator(builtin))
+        if (f.path().filename().wstring().rfind(L"fixed_ps_", 0) == 0) pixels.push_back(f.path().filename());
+    NEED(!pixels.empty(), "the game's pixel shaders are among them");
+    const auto put = [&](const std::function<std::string(std::string)> &edit) { for (const auto &p : pixels) write(folder / p, edit(read(builtin / p))); };
+    const DWORD exchanged = (kRed & 0xFF00FF00) | (kRed & 0xFF) << 16 | (kRed >> 16 & 0xFF);
+    check(ask("passes", 1) == 15, "our own passes are made");
+    g.frame(kWhite);
+    check(near_to(red_place(g), kRed), "before an edit the picture is as built");
+    put([](std::string s) { return swapped(s, "return cur;", "return cur.bgra;"); });
+    double took = frames_until(g, [&] { return near_to(red_place(g), exchanged); });
+    check(took >= 0, "an edited shader shows (%06lX, not %06lX)", red_place(g) & 0xFFFFFF, exchanged & 0xFFFFFF);
+    std::printf("an edit of the game's pixel shader shows after %.2f s\n", took);
+    // One that does not compile, then one that compiles and fits no pipeline: said, and the picture stays.
+    const auto stays = [&](const char *what) {
+        const size_t from = log_text().size();
+        const char *const word = "does not work, its last text that did stays in use";
+        unsigned wrong = 0;
+        check(frames_until(g, [&] { wrong += !near_to(red_place(g), exchanged); return logged(word, from); }) >= 0, "%s is said in the log", what);
+        for (int i = 0; i < 40; ++i) { g.frame(kWhite); wrong += !near_to(red_place(g), exchanged); OK(g.present()); }
+        check(!wrong, "%s: the last picture that worked stays (%u frames did not)", what, wrong);
+    };
+    put([](const std::string &s) { return s + "\nthis is no shader\n"; });
+    stays("a broken shader");
+    check(logged("error X3000"), "with the compiler's own words");
+    const size_t meant = log_text().size();
+    put([](const std::string &s) { return "Texture2D nowhere : register(t77);\n" + swapped(s, "return cur;", "return cur + nowhere.Load(0);"); });
+    stays("a shader that fits no pipeline");
+    g_meant.emplace_back(meant, log_text().size());
+    put([](std::string s) { return swapped(s, "return cur;", "return cur.grba;"); });
+    const DWORD turned = (kRed & 0xFF0000FF) | (kRed >> 8 & 0xFF) << 16 | (kRed >> 16 & 0xFF) << 8;
+    check(frames_until(g, [&] { return near_to(red_place(g), turned); }) >= 0, "a mended shader shows");
+
+    // Our own passes and the programs the build compiles: each edited, broken and put back. (Their pictures need the game's
+    // world: here, that they are made anew and stay whole.)
+    for (const std::string name : {"look_passes", "body_glow", "scenery", "look_motion", "screen_hdr", "owned_actor_gpu_skin"}) {
+        const fs::path file = folder / (name + ".hlsl");
+        const std::string text = read(builtin / (name + ".hlsl")), place = name + ".hlsl in place";
+        size_t from = log_text().size();
+        check(!text.empty(), "%s is written out", name.c_str());
+        write(file, text + "\n// edited\n");
+        took = frames_until(g, [&] { ask("passes"); return logged(place.c_str(), from) && logged("compiled in", from); });
+        const std::string log = log_text();
+        check(took >= 0 && log.find(name + ".hlsl", log.find("compiled in", from) - 60) != std::string::npos && !logged("does not work", from), "%s edited is made anew", name.c_str());
+        const size_t at = log.find(place, from);
+        std::printf("%s after %.2f s\n", at == std::string::npos ? place.c_str() : log.substr(at, log.find_first_of("\r\n", at) - at).c_str(), took);
+        check(ask("passes") == 15, "%s edited: our passes are whole", name.c_str());
+        from = log_text().size();
+        write(file, text + "\nthis is no shader\n");
+        check(frames_until(g, [&] { ask("passes"); return logged((name + ".hlsl does not work").c_str(), from) && logged(place.c_str(), from); }) >= 0, "%s broken is said", name.c_str());
+        check(ask("passes") == 15, "%s broken: our passes are whole", name.c_str());
+        if (name == "look_passes" || name == "body_glow") {
+            const size_t before = log_text().size();
+            write(file, swapped(text, "register(t0)", "register(t77)"));
+            check(frames_until(g, [&] { return ask("passes") && logged("Direct3D makes no pipeline", before); }) >= 0, "%s that fits no pipeline is said", name.c_str());
+            check(ask("passes") == 15, "%s that fits no pipeline: our passes are whole", name.c_str());
+            g.frame(kWhite); OK(g.present());
+            g_meant.emplace_back(before, log_text().size());
+        }
+        fs::remove(file);
+        check(frames_until(g, [&] { return logged((name + ".hlsl is gone").c_str(), from); }) >= 0, "%s taken away is said", name.c_str());
+    }
+    for (const auto &p : pixels) fs::remove(folder / p);
+    check(frames_until(g, [&] { return near_to(red_place(g), kRed); }) >= 0, "without the files the built-in shaders are back");
+    check(g.device == same && g.device->TestCooperativeLevel() == D3D_OK, "all on one device");
+    if (!draws(g, "after the edited shaders")) return false;
+    close(g, "the device with edited shaders");
+    fs::remove_all(folder);
+    return true;
+}
+
+// ---- 9. the material data changed while the renderer runs (src/native/material_reload.cpp) ------------------------------------
+// The renderer draws two squares for us, each with a texture of its own, and says what material each shows at its left and
+// its right half (device_test's "material", shader_reload.inl).
+std::string table(const char *magic, const std::vector<std::pair<uint64_t, uint64_t>> &pairs) {
+    std::string b(magic, 4);
+    const uint32_t n = uint32_t(pairs.size());
+    b.append(reinterpret_cast<const char *>(&n), 4);
+    for (const auto &p : pairs) b.append(reinterpret_cast<const char *>(&p.first), 8).append(reinterpret_cast<const char *>(&p.second), 8);
+    return b;
+}
+uint64_t ground_key(unsigned square) {   // the content key of a square's texture (material_pack.cpp's material_key)
+    constexpr uint64_t prime = 0x100000001B3ull;
+    uint64_t h = 0xCBF29CE484222325ull;
+    const auto mix = [&](uint64_t v) { h = (h ^ v) * prime; };
+    mix(8ull << 32 | 8); mix(1);
+    for (int b = 0; b < 4; ++b) mix(0x84108410ull + square * 0x10001ull);
+    h = (h ^ (h >> 30)) * 0xBF58476D1CE4E5B9ull;
+    h = (h ^ (h >> 27)) * 0x94D049BB133111EBull;
+    return h ^ (h >> 31);
+}
+std::string grid_text(uint64_t key, char left, char right) {
+    char head[40];
+    snprintf(head, sizeof head, "{0x%016llxull,\n", key);
+    std::string s = head;
+    for (int y = 0; y < 32; ++y) s += " \"" + std::string(16, left) + std::string(16, right) + (y < 31 ? "\"\n" : "\"},\n");
+    return s;
+}
+bool live_materials(Game &g) {
+    namespace fs = std::filesystem;
+    const fs::path live = g_folder / L"xiris" / L"materials-live", pack = g_folder / L"materials", labels = live / L"material-labels.bin",
+                   grids = live / L"material_grids.inc";
+    const auto look = [&](unsigned what = 0) { return ask("material", what); };
+    const auto seen = [](uint64_t a, uint64_t b, uint64_t c, uint64_t d) { return a | b << 8 | c << 16 | d << 24; };
+    // The reload is on or off for a process as its first device finds the folder, so prepare() has made it.
+    if (!g.open(kWide, kHigh) || !g.make_art() || !draws(g, "with the material folder")) return false;
+    IDirect3DDevice8 *const same = g.device;
+    const uint64_t none = seen(0, 0, 0, 0);
+    check(look() == none, "the test's ground has no material to begin with (%llX)", look());
+    const auto shows = [&](uint64_t want, const char *what, unsigned view = 0) {
+        const double took = frames_until(g, [&] { return look(view) == want; });
+        check(took >= 0, "%s: %llX, not %llX", what, look(view), want);
+        if (took >= 0) std::printf("%s after %.2f s\n", what, took);
+    };
+    // `broken` written: said in the log, and what was in use stays on the screen.
+    const auto stays = [&](uint64_t want, const char *word, const char *what, const fs::path &file, const std::string &broken, unsigned view = 0) {
+        const size_t from = log_text().size();
+        unsigned wrong = 0;
+        write(file, broken);
+        check(frames_until(g, [&] { wrong += look(view) != want; return logged(word, from); }) >= 0, "%s is said in the log", what);
+        for (int i = 0; i < 40; ++i) { g.frame(kWhite); wrong += look(view) != want; OK(g.present()); }
+        check(!wrong, "%s: what was in use stays (%u frames did not)", what, wrong);
+    };
+    write(labels, table("XMLB", {{0x1001, 4}, {0x1002, 5}}));
+    if (!g_reload) {
+        write(grids, grid_text(ground_key(0), '1', '0'));
+        for (int i = 0; i < 100; ++i) { g.frame(kWhite); OK(g.present()); }
+        check(look() == none && !logged("material reload") && !fs::exists(live / L"drawn.txt"), "a build without the live reload takes no notice of the files (%llX)", look());
+    } else {
+        check(logged("material reload on"), "the live reload is on");
+        shows(seen(4, 4, 5, 5), "a file of labels shows");
+        write(labels, table("XMLB", {{0x1001, 6}, {0x1002, 5}}));
+        shows(seen(6, 6, 5, 5), "one changed label shows, its neighbour's the same");
+        // (the squares' keys in order, as the table must be)
+        const uint64_t other = ground_key(0) ^ 1;
+        const auto two = [&](char left, char right) {
+            const std::string a = grid_text(ground_key(0), left, right), b = grid_text(other, '2', '2');
+            return ground_key(0) < other ? a + b : b + a;
+        };
+        write(grids, two('1', '0'));
+        shows(seen(1, 6, 5, 5), "a file of grids changes half of one texture");
+        write(grids, two('1', '9'));
+        shows(seen(1, 9, 5, 5), "... then its other half");
+        stays(seen(1, 9, 5, 5), "material_grids.inc is not taken", "a broken file of grids", grids, two('4', '4').substr(0, 2000));
+        stays(seen(1, 9, 5, 5), "material-labels.bin is not taken", "a broken file of labels", labels, "XMLB");
+        write(grids, two('1', '3'));
+        shows(seen(1, 3, 5, 5), "a mended file of grids shows");
+        fs::remove(grids);
+        shows(seen(6, 6, 5, 5), "without its file the compiled-in grids are back");
+        // A pack beside the DLL: one texture's map, then both, then a broken map in place of a whole one.
+        std::string vmat = "VMAT";
+        for (const uint32_t v : {1u, 4u, 4u, 1u}) vmat.append(reinterpret_cast<const char *>(&v), 4);
+        vmat.append(32, char(0x80));
+        const auto map = [&](unsigned square) { char n[24]; snprintf(n, sizeof n, "%016llx.vmat", ground_key(square)); return pack / L"maps" / std::string(n, 2) / n; };
+        const auto index = [&](bool both) {
+            std::vector<std::pair<uint64_t, uint64_t>> p{{ground_key(0), ground_key(0)}};
+            if (both) p.emplace_back(ground_key(1), ground_key(1));
+            std::sort(p.begin(), p.end());
+            return table("VMIX", p);
+        };
+        check(look(1) == seen(253, 253, 253, 253), "no pack to begin with (%llX)", look(1));
+        for (unsigned i = 0; i < 2; ++i) { fs::create_directories(map(i).parent_path()); write(map(i), vmat); }
+        write(pack / L"index.bin", index(false));
+        shows(seen(254, 254, 253, 253), "a pack that was not there before shows", 1);
+        write(pack / L"index.bin", index(true));
+        shows(seen(254, 254, 254, 254), "a pack's index changed shows", 1);
+        size_t from = log_text().size();
+        write(map(1), vmat + vmat);   // (a map file may have more behind it)
+        check(frames_until(g, [&] { look(1); return logged(".vmat in place", from); }) >= 0, "a changed map is read again");
+        stays(seen(254, 254, 254, 254), ".vmat is not taken", "a broken map", map(1), vmat.substr(0, 30), 1);
+        stays(seen(254, 254, 254, 254), "the material pack is not taken", "a broken index", pack / L"index.bin", "VMIX", 1);
+        write(pack / L"index.bin", index(false));
+        shows(seen(254, 254, 253, 253), "a mended index shows", 1);
+        const std::string list = read(live / L"drawn.txt");
+        check(list.find("test ground") != std::string::npos && list.find("0000000000001001") != std::string::npos, "what is drawn is listed for the tool");
+        fs::remove(labels);
+    }
+    look(2);
+    check(g.device == same && g.device->TestCooperativeLevel() == D3D_OK, "all on one device");
+    if (!draws(g, "after the changed materials")) return false;
+    close(g, "the device with changed materials");
+    std::error_code e;
+    fs::remove_all(pack, e);
+    return true;
+}
+
 bool play(Game &g) {
     g_before = memory_now();
     if (!g.open(kWide, kHigh) || !g.make_art() || !draws(g, "without the game")) return false;
@@ -646,6 +881,8 @@ bool play(Game &g) {
     IDirect3DDevice8 *none = nullptr;
     check(FAILED(g.d3d->CreateDevice(0, D3DDEVTYPE_HAL, pp.hDeviceWindow, D3DCREATE_HARDWARE_VERTEXPROCESSING, &pp, &none)) && !none, "a device without a window is refused");
     released("a device that could not be made");
+    if (!live_shaders(g) || !live_materials(g)) return false;
+    // (without the folder again: an edited shader kept in the shader cache would show in the devices from here on)
     if (!g.open(kWide, kHigh) || !g.make_art() || !draws(g, "a fourth device")) return false;
     loader_lock(g);
     if (!g.open(kWide, kHigh) || !g.make_art() || !draws(g, "a fifth device")) return false;
@@ -661,7 +898,7 @@ bool prepare(const std::filesystem::path &dll, bool warp) {
     GetModuleFileNameW(nullptr, self, MAX_PATH);
     g_folder = std::filesystem::path(self).parent_path() / L"device-test";
     std::filesystem::remove_all(g_folder, e);
-    std::filesystem::create_directories(g_folder, e);
+    std::filesystem::create_directories(g_folder / L"xiris" / L"materials-live", e);   // (empty until live_materials)
     std::filesystem::copy_file(dll, g_folder / L"d3d8.dll", e);
     NEED(!e, "the DLL is copied into the test's folder");
     std::ofstream(g_folder / L"xiris.ini") << "native.fps_limit = " << kLimit << "\nd3d12_debug = 1\n" << (warp ? "native.test_warp = 1\n" : "");
@@ -683,7 +920,8 @@ int wmain(int argc, wchar_t **argv) {
         std::printf("FAIL: the test hangs (three minutes)\n");
         TerminateProcess(GetCurrentProcess(), 99);
     }).detach();
-    const bool warp = argc > 2 && !wcscmp(argv[2], L"--warp");
+    bool warp = false;
+    for (int i = 2; i < argc; ++i) { warp |= !wcscmp(argv[i], L"--warp"); g_reload &= wcscmp(argv[i], L"--no-reload") != 0; }
     if (prepare(argv[1], warp)) {
         WNDCLASSW wc{};
         wc.lpfnWndProc = DefWindowProcW; wc.hInstance = GetModuleHandleW(nullptr); wc.lpszClassName = L"XIrisDeviceTest";
@@ -696,7 +934,8 @@ int wmain(int argc, wchar_t **argv) {
         double took = 0;
         if (g.window && g.d3d) took = seconds_of([&] { check(play(g), "every part was reached"); });
         // Direct3D's own checks (its debug layer, on where Windows has it): no error of ours in any of the above.
-        const std::string log = log_text();
+        std::string log = log_text();
+        for (auto m = g_meant.rbegin(); m != g_meant.rend(); ++m) log.erase(m->first, m->second - m->first);   // (a shader that fits no pipeline, on purpose)
         for (const char *severity : {"d3d12 debug [sev 0", "d3d12 debug [sev 1"})
             if (const size_t at = log.find(severity); at != std::string::npos) check(false, "%s", log.substr(at, log.find('\n', at) - at).c_str());
         check(log.find("device lost") == std::string::npos, "the graphics card was not lost");

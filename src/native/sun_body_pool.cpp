@@ -180,6 +180,7 @@ struct SunBodyPool::Sink {
         r.list->CopyBufferRegion(pool.pool_.Get(), at, up.res, up.offset, bytes);
         std::swap(b.Transition.StateBefore, b.Transition.StateAfter);
         r.list->ResourceBarrier(1, &b);
+        ++pool.lists_;
         mirror::mark(pool.rows_, mirror::row_texels * 4, at, bytes);
         return true;
     }
@@ -199,8 +200,8 @@ struct SunBodyPool::Sink {
 void SunBodyPool::frame(Renderer &r, LookLink &link, OwnedActorRenderer &actors, const SceneRegistry &scene,
                         const DirectX::XMFLOAT3 &eye, look::Slot &slot, uint64_t picture) try {
     static const double tick_ms = [] { LARGE_INTEGER f; QueryPerformanceFrequency(&f); return 1000.0 / double(f.QuadPart); }();
-    LARGE_INTEGER started, ended;
-    QueryPerformanceCounter(&started);
+    LARGE_INTEGER started{}, ended;
+    if (slot.log_stats()) QueryPerformanceCounter(&started);
     ++stats_.frames;
     slot.bodies_pool = 0;
     slot.bodies = 0;
@@ -231,6 +232,7 @@ void SunBodyPool::frame(Renderer &r, LookLink &link, OwnedActorRenderer &actors,
         copies_.clear();
         Sink sink{*this, r, slot};
         ledger_.frame(picture + 1, ins_, sink);   // (frame numbers from 1: a new record holds 0)
+        slot.body_lists = lists_;
         // The positions copies, on the open list (after any submission the uploads made): the pool and each skin output
         // ready for them, and back.
         if (!copies_.empty()) {
@@ -258,6 +260,7 @@ void SunBodyPool::frame(Renderer &r, LookLink &link, OwnedActorRenderer &actors,
         sources_.clear();   // nothing of this frame's bodies kept past the cut
         ins_.clear();
     }
+    if (!slot.log_stats()) return;
     QueryPerformanceCounter(&ended);
     const double ms = double(ended.QuadPart - started.QuadPart) * tick_ms;
     stats_.ms += ms;

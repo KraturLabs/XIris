@@ -58,7 +58,7 @@ uintptr_t g_scale, g_scale_out, g_accessor, g_d8c, g_d88, g_effects, g_counter_f
 float g_ground_reach = 1, g_call_step = 1, g_web0 = 1;
 float g_shove_pass = 1;   // what a knockback's loop takes off its tick each pass: `n` passes for the frame's `s` 60ths
 uint32_t g_ent_frame = 0;
-uint8_t g_glow_on, g_net_icon_on, g_history_on, g_obstruction_on, g_trail_on, g_counter_on, g_gust_on;
+uint8_t g_glow_on, g_net_icon_on, g_history_on, g_obstruction_on, g_lock_wall_on, g_trail_on, g_counter_on, g_gust_on;
 int32_t g_glow_counter = 0;
 double g_glow_ticks = 0, g_ui_carry = 0;
 uint64_t g_ui_total = 0;   // whole native frames elapsed, fractions carried, none skipped
@@ -74,7 +74,7 @@ enum Group : uint8_t {
     LightBlend, ShadowDirection, CastBar, ActorState, WorldPhase, Trails, EventWalk, EventMove, EventTimedMove, SoundGrace,
     MouseRepeat, HelpDesk, ConnectionRetry, ActorCounters, PreviewCamera, WindGusts, HoldBar, PlayerGravity, EffectSound,
     EffectSkeleton, MovedFlag, GroundSweep, ScheduleMoves, MapWindow, ModelTurn, HeadTurn, WindowSlide, MapFade, Knockback,
-    TimedPush, kGroups
+    TimedPush, LockWall, kGroups
 };
 uint8_t g_on[kGroups] = {};
 bool g_found[kGroups] = {};
@@ -338,20 +338,28 @@ uint32_t __fastcall history_due(void *h) {
     obj[next] = h; frame[next] = g_ui_total; next = (next + 1) % 4;
     return 1;
 }
-// The camera against a wall: on a frame shorter than native, the test reaches 0.55 past the eye (the snap's 0.5 and a
-// margin); the eye is put back on a miss. Not while its recovery would run (hold 0 and four samples in the history).
-uint32_t __fastcall obstruction_test(void *world, int, float *start, float *eye, float *hit) {
-    using Test = uint32_t(__fastcall *)(void *, int, float *, float *, float *);
-    const auto original = reinterpret_cast<Test>(g_segment);
-    const uint8_t count = *reinterpret_cast<const uint8_t *>(reinterpret_cast<uintptr_t>(eye) - 0x44 + 0xF0);
-    if (*reinterpret_cast<const int32_t *>(g_recovery_hold) == 0 && count >= 4) return original(world, 0, start, eye, hit);
+using SegmentTestFn = uint32_t(__fastcall *)(void *, int, float *, float *, float *);
+// The world's segment test, `reach` past the eye; the eye is put back on a miss.
+uint32_t reach_past_eye(void *world, float *start, float *eye, float *hit, float reach) {
+    const auto original = reinterpret_cast<SegmentTestFn>(g_segment);
     const float dx = eye[0] - start[0], dy = eye[1] - start[1], dz = eye[2] - start[2], len = std::sqrt(dx * dx + dy * dy + dz * dz);
     if (!(len > 1e-4f)) return original(world, 0, start, eye, hit);
-    const float k = 0.55f / len, saved[3] = {eye[0], eye[1], eye[2]};
+    const float k = reach / len, saved[3] = {eye[0], eye[1], eye[2]};
     eye[0] += dx * k; eye[1] += dy * k; eye[2] += dz * k;
     const uint32_t result = original(world, 0, start, eye, hit);
     if (!(result & 0xFF)) { eye[0] = saved[0]; eye[1] = saved[1]; eye[2] = saved[2]; }
     return result;
+}
+// The camera against a wall with a target locked: a test of its own, which leaves the eye 0.2 off the wall. The lock-on
+// step then moves it back by less than that, the next test misses, and the camera went to and fro on successive frames.
+uint32_t __fastcall lock_wall_test(void *world, int, float *start, float *eye, float *hit) { return reach_past_eye(world, start, eye, hit, 0.25f); }
+// The camera against a wall: on a frame shorter than native, the test reaches 0.55 past the eye (the snap's 0.5 and a
+// margin); the eye is put back on a miss. Not while its recovery would run (hold 0 and four samples in the history).
+uint32_t __fastcall obstruction_test(void *world, int, float *start, float *eye, float *hit) {
+    const auto original = reinterpret_cast<SegmentTestFn>(g_segment);
+    const uint8_t count = *reinterpret_cast<const uint8_t *>(reinterpret_cast<uintptr_t>(eye) - 0x44 + 0xF0);
+    if (*reinterpret_cast<const int32_t *>(g_recovery_hold) == 0 && count >= 4) return original(world, 0, start, eye, hit);
+    return reach_past_eye(world, start, eye, hit, 0.55f);
 }
 // The ground under your character: on a short frame a grounded drop is tiny and the native sweep can miss the floor; then a
 // sweep 2 / s as long, taking only its height (no shove: stairs stay climbable).
@@ -775,6 +783,19 @@ __declspec(naked) void obstruction_stub() {
         jmp dword ptr [g_segment]
     }
 }
+__declspec(naked) void lock_wall_stub() {
+    __asm {
+        cmp byte ptr [g_lock_wall_on], 0
+        je original
+        push dword ptr [esp + 12]
+        push dword ptr [esp + 12]
+        push dword ptr [esp + 12]
+        call lock_wall_test
+        ret 12
+    original:
+        jmp dword ptr [g_segment]
+    }
+}
 __declspec(naked) void ground_sweep_stub() {
     __asm {
         push dword ptr [esp + 12]
@@ -883,7 +904,7 @@ enum class Kind : uint8_t {
     Byte,         // the first byte as `new_byte`
     Disp8,        // a `jle disp8`'s displacement as `new_byte` (the original in float2_bits)
 };
-enum class Target : uint8_t { None, Scale, ScaleOut, StepAccessor, FrameCounter, NetIconFn, HistoryWriter, SegmentTest, TrailStep, JobWalker, Sweep, Lerp, Add };
+enum class Target : uint8_t { None, Scale, ScaleOut, StepAccessor, FrameCounter, NetIconFn, HistoryWriter, SegmentTest, LockSegmentTest, TrailStep, JobWalker, Sweep, Lerp, Add };
 enum class Global : uint8_t { None, D8C, D88, EffectsObj };
 enum class Band : uint8_t { Exact, UnitPositive, UnitNegative };
 struct SiteSpec {
@@ -955,6 +976,7 @@ constexpr const char *kLocKnockSlow = "57 53 E8 ?? ?? ?? ?? 83 C4 08 8B 96 40 01
 constexpr const char *kLocTimedPush = "51 56 57 8B F9 E8 ?? ?? ?? ?? D9 87 18 01 00 00 D8 E1";
 constexpr const char *kLocPushOn = "56 57 E8 ?? ?? ?? ?? D9 44 24 10 D8 25 ?? ?? ?? ?? 83 C4 08 D9 54 24 08";
 constexpr const char *kLocPushEnd = "56 53 E8 ?? ?? ?? ?? D9 44 24 14 D8 25 ?? ?? ?? ?? 83 C4 08 D9 54 24 0C";
+constexpr const char *kLocLockWall = "8D 44 24 28 8D 4C 24 38 8D 7B 44 50 57 51 8B 0D ?? ?? ?? ?? E8 ?? ?? ?? ?? 84 C0 0F 84";
 constexpr SiteSpec kSites[] = {
     // 0 the look-at follow loop (0x1F5D9)
     {"look-at factor call", kLocLookAt, 0, "68 ?? ?? ?? ?? 52", -6, Kind::CallToStub, 5, 0, 0, 0, 0, Target::Scale, Global::None, 0, &scale_stub_lookat, nullptr, nullptr, 0, Band::Exact, -5, &g_lookat_bits},
@@ -1067,6 +1089,8 @@ constexpr SiteSpec kSites[] = {
     {"timed push pass", kLocPushOn, 11, nullptr, 0, Kind::SwapImm, 6, 2, kBits1, 0, 0, Target::None, Global::None, 0, nullptr, &g_shove_pass, nullptr, 0, Band::Exact, 0, nullptr},
     {"timed push last move", kLocPushEnd, 2, nullptr, 0, Kind::CallToStub, 5, 0, 0, 0, 0, Target::Add, Global::None, 0, &shove_steady_stub, nullptr, nullptr, 0, Band::Exact, 0, nullptr},
     {"timed push last pass", kLocPushEnd, 11, nullptr, 0, Kind::SwapImm, 6, 2, kBits1, 0, 0, Target::None, Global::None, 0, nullptr, &g_shove_pass, nullptr, 0, Band::Exact, 0, nullptr},
+    // 80 the camera against walls with a target locked (0x206DF)
+    {"lock-on wall test", kLocLockWall, 20, nullptr, 0, Kind::CallToStub, 5, 0, 0, 0, 0, Target::LockSegmentTest, Global::None, 0, &lock_wall_stub, nullptr, nullptr, 0, Band::Exact, 0, nullptr},
 };
 constexpr size_t kSiteCount = sizeof kSites / sizeof kSites[0];
 constexpr size_t kSpringSite = 6;
@@ -1147,6 +1171,7 @@ const GroupSpec kGroupSpecs[kGroups] = {
     // The scheduler's other two moves: a knockback's slide, and a push for a set time.
     {"knockback", 71, 5, kLocKnockback, 13, 0xaab8d, {{0xaab8d, S, "D9 86 44 01 00 00 8B 86 44 01 00 00"}}, 1},
     {"timed push", 76, 4, kLocTimedPush, 10, 0xaae0a, {{0xaae0a, S, "D9 87 18 01 00 00 D8 E1"}}, 1},
+    {"camera wall contact, target locked", 80, 1, kLocLockWall, 20, 0x206df, {}, 0},
 };
 
 constexpr const char *kFtol = "55 8B EC 83 C4 F4 9B D9 7D FE 9B 66 8B 45 FE 80 CC 0C 66 89 45 FC D9 6D FC DF 7D F4 D9 6D FE 8B 45 F4 8B 55 F8 C9 C3";
@@ -1280,6 +1305,7 @@ bool locate(const Image &im, Searched &searched, const SiteSpec &spec, const uin
             if (ok) f.recovery_hold = hold;
             break;
         }
+        case Target::LockSegmentTest: ok = ok && im.at(target, kSegmentTestFn) && known(f.segment, true, "the world's segment test"); break;
         case Target::Sweep: ok = ok && im.at(target, kSweepFn) && known(f.sweep, true, "the ground sweep"); break;
         case Target::HistoryWriter: ok = ok && im.at(target, kHistoryFn) && known(f.history, true, "the camera's history writer"); break;
         case Target::JobWalker: ok = ok && im.at(target, kJobWalkerFn) && known(f.job_walker, true, "the job walker"); break;
@@ -1551,7 +1577,7 @@ void smooth_frame(double s, double whole, double carry_before, double real, bool
             g_fl04 = fb(kBits04); g_fl004 = fb(kBits004); g_fsound = 1; g_call_step = g_shove_pass = 1; g_six_degree = fb(kBitsSixDeg);
             g_lookat_k = fb(g_lookat_bits); g_recenter_k = fb(g_recenter_bits); g_reset_k = g_reset_f = fb(g_reset_bits); g_first_k = fb(g_first_bits);
             g_model_k = fb(g_model_bits); g_head_k = fb(g_head_bits);
-            g_glow_on = g_net_icon_on = g_history_on = g_obstruction_on = g_trail_on = g_counter_on = g_gust_on = 0;
+            g_glow_on = g_net_icon_on = g_history_on = g_obstruction_on = g_lock_wall_on = g_trail_on = g_counter_on = g_gust_on = 0;
             g_move_real = false;
             g_was_on = false;
         }
@@ -1615,7 +1641,7 @@ void smooth_frame(double s, double whole, double carry_before, double real, bool
     g_six_degree = fb(kBitsSixDeg) * g_native_real / float(kNative);
     g_ui_carry = (std::max)(0.0, g_ui_carry - native);
     g_glow_on = g_on[Glow]; g_net_icon_on = g_on[NetIcon]; g_history_on = g_on[History];
-    g_obstruction_on = g_on[Obstruction] && short_frame; g_trail_on = g_on[Trails]; g_counter_on = g_on[ActorCounters];
+    g_obstruction_on = g_on[Obstruction] && short_frame; g_lock_wall_on = g_on[LockWall] && (short_frame || g_wall_snap); g_trail_on = g_on[Trails]; g_counter_on = g_on[ActorCounters];
     g_gust_on = g_on[WindGusts];
     g_move_real = g_on[LookAt] && g_on[Eye];   // your character moves smoothly only while the camera follows smoothly
 }

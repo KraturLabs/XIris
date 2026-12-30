@@ -84,40 +84,55 @@ ScreenHdr ScreenWatch::now(HWND window) {
     return s;
 }
 
+ID3D12PipelineState *Renderer::screen_pass() {
+    const D3D12_DESCRIPTOR_RANGE range[2]{{D3D12_DESCRIPTOR_RANGE_TYPE_SRV, 1, 0, 0, 0}, {D3D12_DESCRIPTOR_RANGE_TYPE_SRV, 1, 1, 0, 0}};
+    D3D12_ROOT_PARAMETER params[3]{};
+    params[0].ParameterType = D3D12_ROOT_PARAMETER_TYPE_32BIT_CONSTANTS;
+    params[0].Constants.Num32BitValues = 6;
+    params[0].ShaderVisibility = D3D12_SHADER_VISIBILITY_PIXEL;
+    for (int i = 1; i < 3; ++i) {   // t0 the picture, t1 the HDR world
+        params[i].ParameterType = D3D12_ROOT_PARAMETER_TYPE_DESCRIPTOR_TABLE;
+        params[i].DescriptorTable = {1, &range[i - 1]};
+        params[i].ShaderVisibility = D3D12_SHADER_VISIBILITY_PIXEL;
+    }
+    const D3D12_ROOT_SIGNATURE_DESC desc{3, params, 0, nullptr, D3D12_ROOT_SIGNATURE_FLAG_NONE};
+    Microsoft::WRL::ComPtr<ID3DBlob> blob, error;
+    ID3DBlob *vs = shaders ? shaders->compile(kShader, "vs_main", "vs_5_0", "screen_hdr", nullptr, D3DCOMPILE_OPTIMIZATION_LEVEL3) : nullptr;
+    ID3DBlob *ps = shaders ? shaders->compile(kShader, "ps_main", "ps_5_0", "screen_hdr", nullptr, D3DCOMPILE_OPTIMIZATION_LEVEL3) : nullptr;
+    D3D12_GRAPHICS_PIPELINE_STATE_DESC p{};
+    ID3D12PipelineState *made = nullptr;
+    if (vs && ps && (screen_root_ || (SUCCEEDED(D3D12SerializeRootSignature(&desc, D3D_ROOT_SIGNATURE_VERSION_1, &blob, &error)) &&
+        SUCCEEDED(dev->CreateRootSignature(0, blob->GetBufferPointer(), blob->GetBufferSize(), IID_PPV_ARGS(&screen_root_)))))) {
+        p.pRootSignature = screen_root_;
+        p.VS = {vs->GetBufferPointer(), vs->GetBufferSize()};
+        p.PS = {ps->GetBufferPointer(), ps->GetBufferSize()};
+        p.SampleMask = UINT_MAX;
+        p.RasterizerState.FillMode = D3D12_FILL_MODE_SOLID;
+        p.RasterizerState.CullMode = D3D12_CULL_MODE_NONE;
+        p.BlendState.RenderTarget[0].RenderTargetWriteMask = D3D12_COLOR_WRITE_ENABLE_ALL;
+        p.PrimitiveTopologyType = D3D12_PRIMITIVE_TOPOLOGY_TYPE_TRIANGLE;
+        p.NumRenderTargets = 1;
+        p.RTVFormats[0] = DXGI_FORMAT_R10G10B10A2_UNORM;
+        p.SampleDesc.Count = 1;
+        dev->CreateGraphicsPipelineState(&p, IID_PPV_ARGS(&made));
+    }
+    return !made && shader_refused(*this, "screen_hdr") ? screen_pass() : made;
+}
+
+void Renderer::reload_screen_pass() {
+#ifdef XI12_SHADER_RELOAD
+    ID3D12PipelineState *made = screen_pso_ ? screen_pass() : nullptr;
+    if (!made) return;
+    shaders->keep(screen_pso_);   // (frame generation's thread may be drawing with it)
+    screen_pso_ = made;
+#endif
+}
+
 bool Renderer::set_hdr(bool on) {
     if (on == hdr) return true;
     if (!swap) return false;
     if (on && !screen_pso_) {   // the pass, once
-        const D3D12_DESCRIPTOR_RANGE range[2]{{D3D12_DESCRIPTOR_RANGE_TYPE_SRV, 1, 0, 0, 0}, {D3D12_DESCRIPTOR_RANGE_TYPE_SRV, 1, 1, 0, 0}};
-        D3D12_ROOT_PARAMETER params[3]{};
-        params[0].ParameterType = D3D12_ROOT_PARAMETER_TYPE_32BIT_CONSTANTS;
-        params[0].Constants.Num32BitValues = 6;
-        params[0].ShaderVisibility = D3D12_SHADER_VISIBILITY_PIXEL;
-        for (int i = 1; i < 3; ++i) {   // t0 the picture, t1 the HDR world
-            params[i].ParameterType = D3D12_ROOT_PARAMETER_TYPE_DESCRIPTOR_TABLE;
-            params[i].DescriptorTable = {1, &range[i - 1]};
-            params[i].ShaderVisibility = D3D12_SHADER_VISIBILITY_PIXEL;
-        }
-        const D3D12_ROOT_SIGNATURE_DESC desc{3, params, 0, nullptr, D3D12_ROOT_SIGNATURE_FLAG_NONE};
-        Microsoft::WRL::ComPtr<ID3DBlob> blob, error;
-        ID3DBlob *vs = shaders ? shaders->compile(kShader, "vs_main", "vs_5_0", nullptr, D3DCOMPILE_OPTIMIZATION_LEVEL3) : nullptr;
-        ID3DBlob *ps = shaders ? shaders->compile(kShader, "ps_main", "ps_5_0", nullptr, D3DCOMPILE_OPTIMIZATION_LEVEL3) : nullptr;
-        D3D12_GRAPHICS_PIPELINE_STATE_DESC p{};
-        if (vs && ps && SUCCEEDED(D3D12SerializeRootSignature(&desc, D3D_ROOT_SIGNATURE_VERSION_1, &blob, &error)) &&
-            SUCCEEDED(dev->CreateRootSignature(0, blob->GetBufferPointer(), blob->GetBufferSize(), IID_PPV_ARGS(&screen_root_)))) {
-            p.pRootSignature = screen_root_;
-            p.VS = {vs->GetBufferPointer(), vs->GetBufferSize()};
-            p.PS = {ps->GetBufferPointer(), ps->GetBufferSize()};
-            p.SampleMask = UINT_MAX;
-            p.RasterizerState.FillMode = D3D12_FILL_MODE_SOLID;
-            p.RasterizerState.CullMode = D3D12_CULL_MODE_NONE;
-            p.BlendState.RenderTarget[0].RenderTargetWriteMask = D3D12_COLOR_WRITE_ENABLE_ALL;
-            p.PrimitiveTopologyType = D3D12_PRIMITIVE_TOPOLOGY_TYPE_TRIANGLE;
-            p.NumRenderTargets = 1;
-            p.RTVFormats[0] = DXGI_FORMAT_R10G10B10A2_UNORM;
-            p.SampleDesc.Count = 1;
-            dev->CreateGraphicsPipelineState(&p, IID_PPV_ARGS(&screen_pso_));
-        }
+        screen_pso_ = screen_pass();
         if (!screen_pso_) { log("native: HDR: its pass could not be made; the picture stays SDR"); return false; }
         screen_srv_ = srv_cpu.alloc();
         screen_rtv_ = rtv_cpu.alloc();

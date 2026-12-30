@@ -82,6 +82,7 @@ class SunBodyPool {
     };
     std::vector<Copy> copies_;
     std::vector<D3D12_RESOURCE_BARRIER> barriers_;
+    uint32_t lists_ = 0;   // revisions follow writes even across log resets and skipped hand-offs
     Stats stats_;
 };
 }

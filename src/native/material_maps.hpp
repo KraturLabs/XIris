@@ -11,6 +11,7 @@
 #include <deque>
 #include <mutex>
 #include <string>
+#include <string_view>
 #include <thread>
 #include <unordered_map>
 #include <unordered_set>
@@ -128,6 +129,18 @@ int material_publish(uint64_t frame, bool active, uint64_t &published, uint64_t 
 // the maps its next frames need.
 bool material_unused(uint64_t used_ms, uint64_t now_ms, uint64_t used_pass, uint64_t pass);
 
+// One picture's finish grid (material_grids.inc).
+struct MaterialGrid {
+    uint64_t content_key;
+    char cells[1025];   // rows of material IDs, in native texture order
+    // Known at build time. The first cut-out used to scan every grid even with reflections off.
+    bool metal = std::string_view(cells, 1024).find('3') != std::string_view::npos;
+};
+constexpr size_t kMaterialKinds = 13;   // (material_maps.cpp's roughness names them)
+// The grids lie in columns of 512 (32 cells a side each; scenery_renderer.cpp's ps_sun_own finds grid t at column
+// t / 512, row t % 512): Direct3D 12's 16384 a side holds 512 columns of them.
+constexpr size_t kMaterialGridColumn = 512, kMaterialGridsMost = kMaterialGridColumn * (D3D12_REQ_TEXTURE2D_U_OR_V_DIMENSION / 32);
+
 struct Image;
 class Device;
 int material_grid_tile(Image &image);
@@ -135,8 +148,8 @@ int material_grid_tile(Image &image);
 // then (scenery_renderer.cpp's ps_sun_cut marks its metal alone).
 bool material_grid_has_metal(int tile);
 // A character's picture (gear, a face, an NPC, a monster: a body draw's texture): its material by its content, from
-// the same label tables (their entries keyed by a picture's content key, besides scenery's by model and identity) and
-// the finish grids, once per picture. 0: none known; else the grid's one-based tile (0: none) times 16, plus the kind.
+// the same label tables and finish grids, once per picture. Repaints can use the original picture by its identity.
+// 0: none known, else the grid's one-based tile (0: none) times 16, plus the kind.
 uint32_t material_character(Image &image);
 void prepare_material_grids(Image &atlas, Device *device);
 class Renderer;
@@ -166,6 +179,13 @@ class MaterialMaps {
     // The frame's draws of our own light (for the log): all, the game's bump pieces, cut-outs, those without a texture.
     void census(unsigned draws, unsigned bump, unsigned cut, unsigned plain) { census_[0] = draws, census_[1] = bump, census_[2] = cut, census_[3] = plain; }
     void close(Renderer &r);
+#ifdef XI12_SHADER_RELOAD
+    // Live reload (material_reload.cpp), between two frames: the pack's tables as read anew; and its map files looked at, some
+    // a frame, a changed one read again and put in its old one's place (begin).
+    void take(MaterialIndex &&index, MaterialIndex &&names, MaterialIndex &&finishes, bool roughness);
+    void watch();
+    const MaterialIndex &index() const { return index_; }
+#endif
 
   private:
     struct Map {
@@ -175,6 +195,7 @@ class MaterialMaps {
         uint64_t used_ms = 0, used_pass = 0;   // when a draw last needed it (material_unused)
     };
     bool upload(Renderer &r, const MaterialFile &mat, Map &out);
+    unsigned channels_of(uint64_t key) const;
     void drop(Renderer &r, Map &m);
     MaterialIndex index_, names_, finishes_;
     std::wstring dir_;
@@ -189,5 +210,20 @@ class MaterialMaps {
     uint64_t pass_ = 0;     // this pass, counted
     uint64_t spent_ = 0, frame_ = 0, swept_ = 0 /* (ms) */, published_ = ~0ull, active_ = 0;
     unsigned known_ = 0, by_name_ = 0, unknown_ = 0, failed_ = 0, logged_ = 0, census_[4]{}, waiting_ = 0;
+#ifdef XI12_SHADER_RELOAD
+    struct Watched { uint64_t key, seen, used; };
+    std::vector<Watched> watched_;                       // every map asked for since the pack was opened
+    std::unordered_map<uint64_t, size_t> watched_at_;    // ... each one's place there
+    size_t watch_next_ = 0;
+    uint64_t watch_round_ = 0;   // (ms) when this round of looks began
+    void watch_map(uint64_t key);
+#endif
 };
+#ifdef XI12_SHADER_RELOAD
+// Between two frames (shader_reload.inl): changed files taken into use. Bit 0: the labels are others, bit 1: the grids,
+// bit 2: the pack's tables.
+unsigned take_material_changes(MaterialMaps &maps, uint64_t frame);
+// A surface's line of the developer's drawn.txt; empty: its texture has not been drawn with a material so far.
+std::string material_drawn_line(const char (&model)[17], unsigned surface, uint64_t identity, const Image &image, MaterialLabel label);
+#endif
 } // namespace xi12::native

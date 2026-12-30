@@ -36,11 +36,22 @@ class SceneryRenderer {
 public:
     void init(Device &device, Renderer &renderer) { device_ = &device; r_ = &renderer; }
     void shutdown();
+    void reload_shaders();   // (shader_reload.cpp: the shaders at once, the pipelines as they are asked for)
+#ifdef XI12_SHADER_RELOAD
+    // (material_reload.cpp: what changed, as take_material_changes says; the grids' picture is made anew at the next draw)
+    unsigned reload_materials() {
+        const unsigned changed=take_material_changes(materials_,r_->frame);
+        if(changed&2) material_grids_.destroy(device_);
+        return changed;
+    }
+#endif
     bool render(const SceneRegistry &scene, Image &color, Image &depth, const DirectX::XMFLOAT4X4 &view_projection,
         const DirectX::XMFLOAT3 &eye, const ZoneLight *light, const DirectX::XMFLOAT4X4 &view, const LookShift &shift = {});
     bool render(const SceneRegistry &scene, const SceneryTarget &target, const DirectX::XMFLOAT4X4 &view_projection,
         const DirectX::XMFLOAT3 &eye, const ZoneLight *light, const DirectX::XMFLOAT4X4 &view);
     void material_state(const D3D12_SAMPLER_DESC (&samplers)[2]) { memcpy(samplers_,samplers,sizeof samplers_); }
+    void atmosphere(DirectX::XMFLOAT4 air,DirectX::XMFLOAT4 cloud) { sky_air_=air; cloud_shadow_=cloud; }
+    void fog_weather(float share) { fog_weather_=share; }
     void fog_state(bool enabled) { fog_enabled_=enabled; }
     void fill_state(bool wireframe) { wireframe_=wireframe; }
     // A flat view that is not the game camera (detached inspection camera) takes the independent-view lamp inputs.
@@ -149,6 +160,8 @@ public:
         // Closed-in places' steady light (look_steady): each colour's factor on the least light there; w the open sky's
         // edge (0: off).
         float steady[4]{};
+        // The living sky's light by side on the least light (bounce_side): the way, a wall facing it, one facing away.
+        float side[3][4]{};
         // Path tracing reads the relief's share of the meters' light from the lamp surface (scenery_renderer.cpp's
         // relief_marked).
         bool relief=false;
@@ -219,6 +232,7 @@ private:
     Microsoft::WRL::ComPtr<ID3DBlob> own_vs_,own_ps_,layer_ps_;   // our own sun light's shaders (null: unavailable)
     Microsoft::WRL::ComPtr<ID3DBlob> cut_ps_;           // ... and a cut-out's, writing the lamp surface (null: cut-outs write none)
     bool sun_=false,sun_cutouts_=false;           // the next render writes the sun term and its depth (sun_targets)
+    DirectX::XMFLOAT4 sky_air_{},cloud_shadow_{};
     bool sun_own_=false,sun_only_=false,sun_flat_=false;   // ... lit by our own sun light (sun_targets)
     float rock_soft_=0;                                     // ... round rock's cut softened (rock_soft)
     MaterialMaps materials_; float material_strength_=0; bool material_check_=false, material_labels_=false;
@@ -228,7 +242,7 @@ private:
     float ambient_floor_=0;                                 // Ambient Light's level (ambient_floor)
     float sun_tint_[3]{1,1,1};                              // the living sky's colour on the sun or moon (night)
     float sky_tint_[3]{1,1,1};                              // ... and on the ambient, the sky's own light (night)
-    float fog_end_=0.f; bool fog_seen_ok_=false;             // where the last piece's fog ends (fog_range)
+    float fog_weather_=0.f, fog_end_=0.f; bool fog_seen_ok_=false;             // where the last piece's fog ends (fog_range)
     std::vector<Water> water_;
     // The zone's water map as a texture (SceneRegistry::water_map, by its generation), with our own light and water_on.
     // A map of the zone's as a texture (our own water's, the game's sea sheets'), made anew when its generation changes.

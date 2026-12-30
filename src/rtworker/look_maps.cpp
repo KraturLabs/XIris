@@ -456,9 +456,8 @@ D3D12_GPU_VIRTUAL_ADDRESS LookMaps::draw(ID3D12GraphicsCommandList *list, const 
     list->ResourceBarrier(kCascades, b);
     reading_ = true;
     std::memcpy(info_values_ + r * kInfoStride, &info, sizeof info);
-    draws_ += draws;
-    placed_ += placed;
-    if (++jobs_ % kLogJobs == 0 && log) {
+    if (slot.log_stats()) draws_ += draws, placed_ += placed;
+    if (slot.log_stats() && ++jobs_ % kLogJobs == 0 && log) {
         fprintf(log, "sun: shadow maps: %llu jobs; the last %llu drew %.0f parts and %.0f placements a job on average (%zu placements sent)\n",
                 static_cast<unsigned long long>(jobs_), static_cast<unsigned long long>(kLogJobs), double(draws_) / kLogJobs,
                 double(placed_) / kLogJobs, count);

@@ -325,7 +325,7 @@ bool moon_lit_=false;   // our light this frame the moon's
 // sky, by clouds or a new moon (0: none), and the way toward the real sun or moon while
 // it stands low enough for land to hide it (world axes, a unit long; zero: no question asked).
 MoonLook moon_now_{};
-float overcast_kept_=1.f,sun_spread_=0.f,sun_real_[3]{};
+float beam_kept_=1.f,fog_weather_=0.f,overcast_kept_=1.f,sun_spread_=0.f,sun_real_[3]{};
 uint32_t weather_said_=0; int moon_said_=-1;
 uint64_t sky_tint_epoch_=UINT64_MAX;
 // The game's sky this frame as a level floor takes it (look_sky_level); false without a dome this frame.
@@ -361,10 +361,11 @@ void look_sky_tint(const ZoneLight &light,uint64_t epoch,bool own,bool moon) {
         for (int i=0;i<3;++i) sun_tint_[i]*=f[i];
     }
 }
+float broken_cloud_=0.f;
 // The moon's phase and day on its light and the night sky's, then grey skies on whichever light is up. `outdoors`: our own
 // light, under the sun and moon. After the sky's colours, which start each frame's factors.
 void look_moon_weather(const ZoneLight &light,const D3DVECTOR &d,bool outdoors) {
-    overcast_kept_=1.f; sun_spread_=0.f;
+    beam_kept_=overcast_kept_=1.f; fog_weather_=sun_spread_=broken_cloud_=0.f;
     const float open=outdoors ? 1.f-cave_share_ : 0.f;
     float soft=0.f;   // (a new moon's share from the whole sky)
     if (open<=0.f) return;
@@ -396,9 +397,21 @@ void look_moon_weather(const ZoneLight &light,const D3DVECTOR &d,bool outdoors) 
     // The game keeps a clear day's sun in every weather (it casts no shadows with it). Under a grey sky that light comes from
     // the whole sky: what is taken off the sun or moon goes to the ambient, so open ground stays about as bright.
     uint32_t from=0,to=0; float weight=1.f;
-    const bool grey=look_used_.sun_overcast>0.f && environment_.weather(from,to,weight);
+    // Air follows the game's weather blend even when the player wants clear-day lighting on surfaces.
+    const bool distant=look_used_.draw_fog && look_used_.draw_distance>0;
+    const bool weather=(look_used_.sun_overcast>0.f || look_used_.enhanced_shafts || distant || look_used_.sky_living) && environment_.weather(from,to,weight);
+    if (weather) {
+        const float start=weather_dull(from);
+        // Only the broken-cloud weather can have sunlit gaps. The fully overcast sky already softens the sun everywhere.
+        if (look_used_.sky_living && !steady_sky)
+            broken_cloud_=(!memcmp(&from,"suny",4) ? 1.f-weight : 0.f)+(!memcmp(&to,"suny",4) ? weight : 0.f);
+        beam_kept_=1.f-(start+(weather_dull(to)-start)*weight)*open;
+        const auto fog=[](uint32_t w) { return !memcmp(&w,"mist",4) || !memcmp(&w,"fogd",4); };
+        fog_weather_=(fog(from) ? 1.f-weight : 0.f)+(fog(to) ? weight : 0.f);
+    }
+    const bool grey=weather && look_used_.sun_overcast>0.f;
     if (!grey && soft<=0.f) return;
-    const float dull=grey ? weather_dull(from)+(weather_dull(to)-weather_dull(from))*weight : 0.f,clouds=dull*look_used_.sun_overcast*open;
+    const float clouds=(1.f-beam_kept_)*look_used_.sun_overcast;
     const float share=1.f-(1.f-clouds)*(1.f-soft);
     const float length=sqrtf(d.x*d.x+d.y*d.y+d.z*d.z),down=length>0.f ? (std::max)(0.3f,d.y/length) : 0.3f;
     for (int i=0;i<3;++i) {
@@ -414,6 +427,36 @@ void look_moon_weather(const ZoneLight &light,const D3DVECTOR &d,bool outdoors) 
         log("native: the weather %.4s: %.0f %% of the sun's or moon's light from the whole sky at frame %llu",reinterpret_cast<const char *>(&to),
             100.0*weather_dull(to)*look_used_.sun_overcast,static_cast<unsigned long long>(r_.frame));
     }
+}
+float sky_sides_[6][4]{};   // light by side, for bounce light and the least light
+DirectX::XMFLOAT4 sky_air_{},cloud_shadow_{};
+DirectX::XMFLOAT4X4 cloud_world_{};
+bool cloud_layer_=false;
+std::chrono::steady_clock::time_point cloud_start_=std::chrono::steady_clock::now();
+// One projection for the ground, actors and the shafts between them. A layer seen in this sunny spell stays
+// known when turning under cover. Clear weather and zone changes forget it.
+void look_atmosphere(bool outdoors) {
+    const SkyFrame &f=sky_frame_;
+    const bool on=look_used_.sky_living && outdoors && f.frame!=UINT64_MAX && r_.frame-f.frame<=2;
+    const float open=on ? 1.f-cave_share_ : 0.f;
+    const float sun=on ? f.low*f.glow[3] : 0.f,moon=on ? f.moon[3] : 0.f,turn=sun>=moon ? 1.f : -1.f;
+    const float toward[3]{turn*f.sun[0],turn*f.sun[1],turn*f.sun[2]};
+    look_sky_sides(toward,sun>=moon ? f.glow : f.moon,(sun>=moon ? sun : moon)*open,sky_sides_);
+    sky_air_={}; cloud_shadow_={};
+    cloud_layer_=broken_cloud_>0.f && (cloud_layer_ || (sky_cloud_frame_!=UINT64_MAX && r_.frame-sky_cloud_frame_<=1));
+    const float height=-f.sun[1];
+    if (open>0 && height>-.24f) {
+        // Follow the horizon colour of this zone at low sun, then ease back to the daylight tint.
+        const float warmth=1.f-f.low+sun/.9f;
+        if (look_used_.draw_fog) sky_air_={f.sun[0],f.sun[1],f.sun[2],.55f*beam_kept_*open*warmth};
+        if (cloud_layer_ && height>.035f && !moon_lit_) {
+            const float t=(std::min)(1.f,(height-.035f)/.405f), slope=1.f/(std::max)(.35f,height);
+            const float seconds=std::chrono::duration<float>(std::chrono::steady_clock::now()-cloud_start_).count();
+            cloud_shadow_={f.sun[0]*slope,f.sun[2]*slope,5.76f*seconds,.45f*open*broken_cloud_*t*t*(3-2*t)};
+            DirectX::XMStoreFloat4x4(&cloud_world_,DirectX::XMMatrixInverse(nullptr,DirectX::XMLoadFloat4x4(reinterpret_cast<const DirectX::XMFLOAT4X4 *>(&xf_[0]))));
+        }
+    }
+    scenery_->color.atmosphere(sky_air_,cloud_shadow_);
 }
 bool sun_ray_shaped_=false;
 uint32_t sun_shape_serial_=0;    // counts every change of the three, for the constants built from them
@@ -792,7 +835,7 @@ uint32_t bounce_since_=0;   // the first hand-off (Slot::n, low 32 bits) of the 
 const char *bounce_why_="off";                    // what bounce light is doing (one log line at each change)
 // For the game's own lit draws that read the meters (pipeline.cpp's FFBounce, b4): the main view's space to the world's,
 // on / strength / least light, the grids; the frame they are for, and where this list's copy of them is.
-struct BounceFF { float view_to_world[16]; float bounce[4]; float grid[look::bounce_grids][4]; float middle[4]; float closed[4]; float least[4]; float steady[4]; };
+struct BounceFF { float view_to_world[16]; float bounce[4]; float grid[look::bounce_grids][4]; float middle[4]; float closed[4]; float least[4]; float steady[4]; float side[3][4]; };
 BounceFF bounce_ff_{};
 uint64_t bounce_ff_frame_=UINT64_MAX;
 D3D12_GPU_VIRTUAL_ADDRESS bounce_ff_addr_=0;
@@ -903,6 +946,7 @@ void look_bounce_frame(const SceneRegistry &scene,const ZoneLight &light,bool ow
         b.middle={bounce_middle_[0],bounce_middle_[1],bounce_middle_[2],bounce_middle_[3]};
         b.strength=look_used_.bounce_strength; b.floor=look_used_.bounce_floor; b.alone=look_used_.view==ViewBounce;
         memcpy(b.least,bounce_least_,sizeof b.least);
+        memcpy(b.side[0],sky_sides_[0],sizeof b.side[0]); memcpy(b.side[1],sky_sides_[4],2*sizeof b.side[0]);
         look_steady();
         const float steady_edge=look_used_.bounce_ours ? look_fill_edge() : 0.f;
         b.steady[0]=steady_[0]; b.steady[1]=steady_[1]; b.steady[2]=steady_[2]; b.steady[3]=steady_edge;
@@ -934,6 +978,7 @@ void look_bounce_frame(const SceneRegistry &scene,const ZoneLight &light,bool ow
         memcpy(bounce_ff_.middle,bounce_middle_,sizeof bounce_ff_.middle);
         bounce_ff_.closed[0]=b.closed_edge; bounce_ff_.closed[1]=1; bounce_ff_.closed[2]=0; bounce_ff_.closed[3]=0;
         bounce_ff_.least[0]=b.least[0]; bounce_ff_.least[1]=b.least[1]; bounce_ff_.least[2]=b.least[2]; bounce_ff_.least[3]=0;
+        memcpy(bounce_ff_.side,b.side,sizeof bounce_ff_.side);
         bounce_ff_.steady[0]=steady_actor_[0]; bounce_ff_.steady[1]=steady_actor_[1]; bounce_ff_.steady[2]=steady_actor_[2]; bounce_ff_.steady[3]=steady_edge;
         bounce_ff_addr_=0;
         if (!b.alone) bounce_ff_frame_=r_.frame;
@@ -1027,7 +1072,7 @@ void look_glow_view() {
     glow_view_=xf_[0]; glow_projection_=xf_[1]; glow_view_frame_=r_.frame;
     if (r_.frame<glow_logged_frame_+600) return;
     glow_logged_frame_=r_.frame;
-    if (glow_hidden_ || glow_waiting_)
+    if (look_.detailed_logging && (glow_hidden_ || glow_waiting_))
         log("native: far glows: since the last line %llu big glow cards given no size (hidden, %.1f a frame), "
             "%llu left as the game turns them (not yet seen standing still); the last one changed stands at %.1f %.1f %.1f, %.1f units "
             "wide and %.1f tall",static_cast<unsigned long long>(glow_hidden_),double(glow_hidden_)/600,
@@ -1169,6 +1214,7 @@ void look_lamps_frame(bool own,bool surface) {
         const double passed=lamp_eased_at_.QuadPart ? double(now.QuadPart-lamp_eased_at_.QuadPart)/double(rate.QuadPart) : 1.0;
         lamp_eased_at_=now;
         const float ease=1.f-expf(-float((std::min)((std::max)(passed,0.0),1.0))/0.3f);
+        if (auto *lamps=scenery_->registry.lamps) lamps->read_switches(scenery_->registry.presence.entries,scenery_->registry.presence.limit,float((std::min)((std::max)(passed,0.0),1.0)));
         struct Near { float score; look::Lamp lamp; DirectX::XMFLOAT3 point; uint8_t kind; char what[32]{}; uint32_t key=UINT32_MAX; bool meters=false,zone=false,flame=false; };   // (flame: lit from its lamp's flame)   // point: where the game has it; key: the game's light; what: its label's name (Lights Only)
         static thread_local std::vector<Near> nearest;   // (`near` is a macro of windows.h)
         nearest.clear();
@@ -1191,8 +1237,6 @@ void look_lamps_frame(bool own,bool surface) {
             if (scenery_->registry.lamps && scenery_->registry.lamps->light(key>>16,key&0xFFFF,own_strength) &&
                 own_strength.Type==D3DLIGHT_POINT && own_strength.Range>0) { kind=1; lamp_kept_[key]=own_strength; }
             else if (const auto kept=lamp_kept_.find(key); kept!=lamp_kept_.end()) { kind=2; own_strength=kept->second; }
-            ++kinds[kind-1];
-            if (uint8_t &was=lamp_kind_[key]; was!=kind) { if (was) ++lamp_kind_changes_; was=kind; }
             if (kind!=3) {
                 // (Dimmed: by its whole light, colour times power; the game dims some lamps by their colour alone.)
                 const auto whole=[&](const D3DLIGHT8 &x) { return (std::max)(x.Diffuse.r,(std::max)(x.Diffuse.g,x.Diffuse.b))*power_of(x); };
@@ -1203,11 +1247,16 @@ void look_lamps_frame(bool own,bool surface) {
             // path's copy of it otherwise.
             const float raw=power_of(l);
             if (l.Type!=D3DLIGHT_POINT || !(l.Range>0) || !std::isfinite(raw)) return;
-            if (auto &last=lamp_last_[key]; last.second>0) {   // (the largest step from one frame to the next, for the log)
-                lamp_step_most_[0]=(std::max)(lamp_step_most_[0],fabsf(raw-last.first)/(std::max)((std::max)(raw,last.first),1e-6f));
-                lamp_step_most_[1]=(std::max)(lamp_step_most_[1],fabsf(l.Range-last.second)/(std::max)(l.Range,last.second));
+            if (look_.detailed_logging) {
+                ++kinds[kind-1];
+                if (uint8_t &was=lamp_kind_[key]; was!=kind) { if (was) ++lamp_kind_changes_; was=kind; }
+                auto &last=lamp_last_[key];
+                if (last.second>0) {
+                    lamp_step_most_[0]=(std::max)(lamp_step_most_[0],fabsf(raw-last.first)/(std::max)((std::max)(raw,last.first),1e-6f));
+                    lamp_step_most_[1]=(std::max)(lamp_step_most_[1],fabsf(l.Range-last.second)/(std::max)(l.Range,last.second));
+                }
                 last={raw,l.Range};
-            } else last={raw,l.Range};
+            }
             const auto found=bounce_lamp_power_.find(key);
             float &power=found!=bounce_lamp_power_.end() ? found->second : (bounce_lamp_power_[key]=raw);
             power+=(raw-power)*ease;
@@ -1235,7 +1284,7 @@ void look_lamps_frame(bool own,bool surface) {
             else continue;
             take(key,own_strength);
         }
-        for (unsigned k=0;k<3;++k) { lamp_kinds_least_[k]=(std::min)(lamp_kinds_least_[k],kinds[k]); lamp_kinds_most_[k]=(std::max)(lamp_kinds_most_[k],kinds[k]); }
+        if (look_.detailed_logging) for (unsigned k=0;k<3;++k) { lamp_kinds_least_[k]=(std::min)(lamp_kinds_least_[k],kinds[k]); lamp_kinds_most_[k]=(std::max)(lamp_kinds_most_[k],kinds[k]); }
         const size_t game_lights=nearest.size();   // (the list so far: the game's lights, each at the game's own place)
         // The lamps you can see, with lamps as our own lights. The game's
         // data names every lamp's flame and glow (the lamp registry's flames: the placed pictures of the zone's scenery
@@ -1412,8 +1461,12 @@ void look_lamps_frame(bool own,bool surface) {
                 uint64_t(lights_with_flame_.size()),uint64_t(added_lamps_.size()+1),uint64_t(zone_places.size()),uint64_t(lamp_zone_+1),lamp_pairs_,uint64_t(dark)}) inputs=(inputs^v)*1099511628211ull;
             if (piece_lamps_inputs_!=inputs) {
                 piece_lamps_inputs_=inputs;
-                LARGE_INTEGER started; QueryPerformanceCounter(&started);
-                ULONG64 cycles_from=0; QueryThreadCycleTime(GetCurrentThread(),&cycles_from);   // (its own work, apart from waits for the processor)
+                LARGE_INTEGER started{};
+                ULONG64 cycles_from=0;
+                if (look_.detailed_logging) {
+                    QueryPerformanceCounter(&started);
+                    QueryThreadCycleTime(GetCurrentThread(),&cycles_from);
+                }
                 static thread_local std::vector<LampModelPiece> pieces;
                 static thread_local std::vector<uint64_t> keys;
                 static thread_local std::vector<DirectX::XMFLOAT3> lit,all_flames,lights;
@@ -1450,7 +1503,8 @@ void look_lamps_frame(bool own,bool surface) {
                     PieceLamp l{keys[m.piece],twins[m.twin],m.at};
                     strncpy_s(l.model,pieces[m.piece].model,_TRUNCATE);
                     for (size_t k=strlen(l.model);k && l.model[k-1]==' ';--k) l.model[k-1]=0;   // (the game pads its names)
-                    piece_lamps_.push_back(l); ++models[l.model];
+                    piece_lamps_.push_back(l);
+                    if (look_.detailed_logging) ++models[l.model];
                 }
                 // The game's flame in them: the pictures of the lit copy each copies (within 1 unit of its lamp: a lantern's
                 // flame and glow card stand 0 to 1 unit apart, mostly within 0.5), at the same place of the dark copy.
@@ -1467,17 +1521,19 @@ void look_lamps_frame(bool own,bool surface) {
                         ++copied;
                     }
                 }
-                LARGE_INTEGER ended,rate; QueryPerformanceCounter(&ended); QueryPerformanceFrequency(&rate);
-                ULONG64 cycles_to=0; QueryThreadCycleTime(GetCurrentThread(),&cycles_to);
-                const double took=double(ended.QuadPart-started.QuadPart)*1000.0/double(rate.QuadPart);
-                ++piece_lamps_runs_; piece_lamps_most_ms_=(std::max)(piece_lamps_most_ms_,took);
-                std::string which;
-                for (const auto &[name,count]:models) which+=(which.empty() ? "" : ", ")+name+" x"+std::to_string(count);
-                if (which!=piece_lamps_said_) {   // (once a zone, and again when they change)
-                    log("native: lamps you see: %zu lamps the game leaves dark on copies of a lamp's model given a light%s%s, and the game's flame "
-                        "as their lit copies' (%zu copies of %zu pictures) (of %zu pieces and %zu lit lamps, in %.2f ms, %.2f million processor cycles of its own)",
-                        found.size(),which.empty() ? "" : ": ",which.c_str(),copied,flame_copies_.size(),pieces.size(),lit.size(),took,double(cycles_to-cycles_from)/1e6);
-                    piece_lamps_said_=which;
+                if (look_.detailed_logging) {
+                    LARGE_INTEGER ended,rate; QueryPerformanceCounter(&ended); QueryPerformanceFrequency(&rate);
+                    ULONG64 cycles_to=0; QueryThreadCycleTime(GetCurrentThread(),&cycles_to);
+                    const double took=double(ended.QuadPart-started.QuadPart)*1000.0/double(rate.QuadPart);
+                    ++piece_lamps_runs_; piece_lamps_most_ms_=(std::max)(piece_lamps_most_ms_,took);
+                    std::string which;
+                    for (const auto &[name,count]:models) which+=(which.empty() ? "" : ", ")+name+" x"+std::to_string(count);
+                    if (which!=piece_lamps_said_) {   // (once a zone, and again when they change)
+                        log("native: lamps you see: %zu lamps the game leaves dark on copies of a lamp's model given a light%s%s, and the game's flame "
+                            "as their lit copies' (%zu copies of %zu pictures) (of %zu pieces and %zu lit lamps, in %.2f ms, %.2f million processor cycles of its own)",
+                            found.size(),which.empty() ? "" : ": ",which.c_str(),copied,flame_copies_.size(),pieces.size(),lit.size(),took,double(cycles_to-cycles_from)/1e6);
+                        piece_lamps_said_=which;
+                    }
                 }
             }
             // The light whose schedule a lamp here follows by the rules above: the game's nearest within 4 units that is no
@@ -1694,6 +1750,7 @@ void look_lamps_frame(bool own,bool surface) {
                     const LampLight *light=schedule_of(l);
                     const auto timed=kind_lit_.find(kind_of(first));
                     if (light) share=share_of(*light)*light->level; else if (timed!=kind_lit_.end()) share=timed->second;
+                    const bool put_out=first.switched && first.lamp_switch.out;   // (the server's switch: it fades out, whatever its picture last showed)
                     if (!drawn_once) {   // (as its kind's drawn copies, where there is one)
                         const auto kind=flame_kinds_.find(flame_kind(first));
                         const FlameKind *k=kind!=flame_kinds_.end() && kind->second.drawn ? &kind->second : nullptr;
@@ -1703,6 +1760,7 @@ void look_lamps_frame(bool own,bool surface) {
                         if (!light && timed==kind_lit_.end()) share=k ? k->share : cave_share_>=1.f ? 1.f : night;
                         if (!(l.tint[0]+l.tint[1]+l.tint[2]>0)) memcpy(l.tint,k ? k->tint : light ? light->colour : l.kind_colour[0]>0 ? l.kind_colour : kLampModels[0].colour,sizeof l.tint);   // (a lantern's)
                     }
+                    if (put_out) share=0;
                     if (!(l.tint[0]+l.tint[1]+l.tint[2]>0)) continue;
                     if (!l.placed || d2(own,l.from)>kPlacedAnew*kPlacedAnew) place(l,own);
                     // Its own light, where the game has none for it: its kind's in the whole game, else by its picture's size
@@ -1746,6 +1804,7 @@ void look_lamps_frame(bool own,bool surface) {
                     raw=f.own_power*(f.own_always ? 1.f : share(kind_of(f),twin_share)); reach=f.own_range;
                     colour[0]=f.own_colour[0]; colour[1]=f.own_colour[1]; colour[2]=f.own_colour[2];
                 }
+                if (!f.lit()) raw=0;   // (the server put it out: it fades)
                 const auto found=added_lamp_power_.find(f.id);   // (new: from dark, it fades in; one that takes over from a part's light, at once)
                 float &power=found!=added_lamp_power_.end() ? found->second : (added_lamp_power_[f.id]=added_at_once_.erase(f.id) ? raw : 0.f);
                 power+=(raw-power)*ease;
@@ -1788,7 +1847,7 @@ void look_lamps_frame(bool own,bool surface) {
                 constexpr float kReach=8.f,kPower=4.f;
                 const auto found=added_lamp_power_.find(f.id);
                 float &power=found!=added_lamp_power_.end() ? found->second : (added_lamp_power_[f.id]=0.f);
-                power+=(kPower-power)*ease;
+                power+=((f.lit() ? kPower : 0.f)-power)*ease;
                 if (!(power>1e-4f)) continue;
                 auto colour=crystal_colour(kind_of(f));
                 if (zone_most>0) for (int i=0;i<3;++i) colour[i]=zone_crystals[i]/zone_most;
@@ -1861,7 +1920,7 @@ void look_lamps_frame(bool own,bool surface) {
                         if (g.shown!=f.shown || g.sheet!=f.sheet || g.folder!=f.folder) continue;
                         if (const float d=d2(other.at,at); d<least) { twin=k; least=d; }
                     }
-                    if (twin!=SIZE_MAX) {
+                    if (twin!=SIZE_MAX && !(f.switched && f.lamp_switch.out)) {
                         look::Lamp as=nearest[light_of[twin]].lamp;   // (a copy: the list grows)
                         l.twin=true; l.held=lamp.table_power>0 ? as_kind(l,as) : hold(l.glow,as); l.took_reach=as.reach; l.took_power=(std::max)(as.colour[0],(std::max)(as.colour[1],as.colour[2]));
                         as.at[0]=at.x; as.at[1]=at.y; as.at[2]=at.z; as.size=lamp.width;
@@ -2148,7 +2207,7 @@ void look_lamps_frame(bool own,bool surface) {
                     g.looked_up=true; g.covered=false;
                     for (size_t e=0;e<others && !g.covered;++e) g.covered=d2(nearest[e].point,own)<apart*apart;
                 }
-                const bool on=!g.covered && (!f.switched || f.ran);
+                const bool on=!g.covered && f.lit();
                 g.power+=((on ? glow.power*(glow.night ? night : 1.f) : 0.f)-g.power)*ease;
                 if (!(g.power>0.01f)) continue;
                 float out_x,out_z; window_out(lamp_zone_,f.at.x,f.at.y,f.at.z,out_x,out_z);   // (0 for all but a window)
@@ -2453,7 +2512,7 @@ uint64_t body_copy_misses_=0,body_miss_near_=0,body_zone_dim_=0;
 float body_miss_least_=FLT_MAX,body_miss_most_=0.f,body_miss_off_=360.f,body_miss_share_=0.f;
 unsigned body_miss_lights_=0;
 void count_sun_draw() {
-    if (!sun_draw_kind_) return;
+    if (!look_.detailed_logging || !sun_draw_kind_) return;
     if (sun_layer_) { if (sun_draw_kind_==SunDrawShare) ++sun_layer_draws_; return; }
     ++sun_body_draws_[sun_draw_kind_];
     if (sun_draw_kind_==SunDrawShare && !independent_view_target_) ++sun_body_stock_draws_;
@@ -2482,6 +2541,7 @@ template<class Tint> uint32_t sun_body_material_copies(const scene::Material &m,
     }
     const SunBodyLight zone=sun_body_zone();
     const uint32_t copies=sun_body_copies(set,n,zone,sun_own_state_==SunOwnOn ? SunCopyTest::Loose : SunCopyTest::Body);
+    if (!look_.detailed_logging) return copies;
     if (!sun_zone_dim()) {   // (for the log: how near the copies' brightness is to the limits, and what a body without one had)
         const double zb=(std::max)(sun_body_brightness(zone.diffuse),1e-6);
         for (unsigned i=0;i<n;++i) if (copies>>i&1) {
@@ -2608,7 +2668,7 @@ uint32_t sun_layer_draw(const VertexDecl &decl,bool translated,bool &kind) {
     SunBodyLight zone=sun_body_zone();
     for (unsigned i=0;i<3;++i) zone.direction[i]=sun_light_view_[i];
     uint32_t copies=sun_body_copies(set,n,zone);
-    if (!copies && !sun_zone_dim()) {   // (for the log: a draw of this kind with no copy, and how near its nearest directional light came)
+    if (look_.detailed_logging && !copies && !sun_zone_dim()) {   // (for the log: a draw of this kind with no copy, and how near its nearest directional light came)
         ++sun_layer_misses_;
         double off,share;
         if (sun_body_nearest(set,n,zone,off,share) && off<sun_layer_miss_off_) { sun_layer_miss_off_=float(off); sun_layer_miss_share_=float(share); }
@@ -2941,6 +3001,7 @@ void helper_slot_fill(look::Slot &slot,UINT w,UINT h,const float (&jitter)[2],bo
     // face's own rock around its edge). The helper skips it where our own light draws.
     slot.sun_turned=look_used_.sun ? 2.f : 0.f;
     slot.sun_soft=slot.sun_own && look_used_.sun_soft ? look_used_.sun_size+(std::max)(0.f,2.f-look_used_.sun_size)*sun_spread_ : 0.f;   // soft shadow edges, with our own light (wide ones through clouds; 2 the helper's most)
+    slot.sun_round=slot.sun_own ? look_used_.rock_soft : 0.f;   // (0 with flat rock: look_effective)
     // Distant Lighting off: the sun's shadows and far cut-outs as far as bounce light's three nearest grids reach.
     slot.sun_reach=look_used_.draw_light ? 0.f : look::bounce_grid_reach(look::bounce_grids_least-1,bounce_spacing_now_>0.f ? bounce_spacing_now_ : 2.f);
     if (scenery_) scenery_->registry.sun_reach=slot.sun_reach;
@@ -2960,6 +3021,8 @@ void helper_slot_fill(look::Slot &slot,UINT w,UINT h,const float (&jitter)[2],bo
     slot.paint_out=slot.sun_own ? 1.f-look_used_.paint_shade : 0.f;   // (the rays read the painted colours as the picture draws them)
     slot.traced_flags=(helper_tex_.before!=nullptr && effects_before_frame_==r_.frame ? uint32_t(look::TracedBefore) : 0u) |
                       uint32_t(look::TracedScreen) |
+                      (look_used_.enhanced_shafts ? uint32_t(look::TracedEnhancedShafts) : 0u) |
+                      uint32_t(look_.detailed_logging ? look::TracedSampleSun : look::TracedNoStats) |
                       (look_used_.water && slot.sun_own ? uint32_t(look::TracedWaterDepth) : 0u) |   // (our scenery writes it: scenery_renderer.cpp)
                       (sky_cube_frame_==r_.frame ? uint32_t(look::TracedSkyRound) : 0u) |   // (the sky drawn round the eye: sky_cube_draws)
                       (bounce_ff_frame_==r_.frame && bounce_ff_.closed[0]>0 && bounce_ff_.closed[0]<=0.5f ?   // (closed-in places, where drawn so)
@@ -2980,7 +3043,9 @@ void helper_slot_fill(look::Slot &slot,UINT w,UINT h,const float (&jitter)[2],bo
     // Light shafts: the sun's or moon's light in the air, in its colour as we shade with it (a cave's fixed light casts
     // none; during a weather blend toward one, they fade with it).
     const float open=1.f-cave_share_;
-    slot.shaft_strength=slot.sun && sun_celestial_ ? look_used_.shaft_strength*open : 0.f;
+    // Enhanced shafts and streaks fade with the share of direct light that gets through the clouds.
+    const float beam_light=look_used_.enhanced_shafts ? open*beam_kept_ : open;
+    slot.shaft_strength=slot.sun && sun_celestial_ ? look_used_.shaft_strength*beam_light : 0.f;
     for (unsigned i=0;i<3;++i) slot.shaft_colour[i]=sun_light_diffuse_[i]*sun_fade_*night_moon_*sun_tint_[i]/(std::max)(0.05f,overcast_kept_);   // (the air keeps its light under a grey sky)
     // The air: ground mist in the shafts' walk (so it needs the same light: a zone lit by the sun or moon), and how thick
     // the air is: by the dial, the game's own fog range against kAirFogEnd (a clear day's), between a third and four times.
@@ -2993,7 +3058,7 @@ void helper_slot_fill(look::Slot &slot,UINT w,UINT h,const float (&jitter)[2],bo
     }
     // Screen streaks: painted on the picture, not in the world; in the headset each eye gathers its own toward the sun's
     // place in that eye (at the sky's distance the two agree).
-    slot.streaks=slot.sun && sun_celestial_ ? look_used_.streaks*open : 0.f;
+    slot.streaks=slot.sun && sun_celestial_ ? look_used_.streaks*beam_light : 0.f;
     // The game's own sky by height: the rings of the dome it drew this frame (device.cpp's sky_dome_strip), from the
     // horizon up; none without a dome this frame (indoors).
     slot.sky_rings=0;
@@ -3014,7 +3079,13 @@ void helper_slot_fill(look::Slot &slot,UINT w,UINT h,const float (&jitter)[2],bo
         const float peak=sky_glow_colour(sun_glow_,sun_glow_frame_,slot.water_glow);
         if (look_used_.sky_living && sky_frame_.frame==r_.frame) for (int i=0;i<3;++i) slot.water_glow[i]=sky_frame_.glow[i]*peak;
     }
-    if (look_used_.water && scenery_) memcpy(slot.water_fog,scenery_->color.widest_fog(),sizeof slot.water_fog);
+    memcpy(slot.cloud_shadow,&cloud_shadow_,sizeof slot.cloud_shadow);
+    memcpy(slot.sky_air,&sky_air_,sizeof slot.sky_air);
+    memcpy(slot.sky_side,sky_sides_,sizeof slot.sky_side);   // the living sky's light by side
+    if (look_used_.water && scenery_) {
+        memcpy(slot.water_fog,scenery_->color.widest_fog(),sizeof slot.water_fog);
+        slot.water_glow[3]=fog_weather_;
+    }
     // Water's mirror for path tracing, and ray tracing's (look_rt_mirrors): the nearest sixteen pieces of the water's surface
     // in reach of the main view.
     slot.water=0.f; slot.water_count=0;
@@ -3212,7 +3283,8 @@ void effects_mask_pass() {
         invalidate_owned_state();
     }
     if (!drawn) { const float zero[4]{}; r_.list->ClearRenderTargetView(rtv,zero,0,nullptr); }
-    effects_masked_+=drawn; if (++effects_handoffs_==600) {
+    if (look_.detailed_logging) effects_masked_+=drawn;
+    if (look_.detailed_logging && ++effects_handoffs_==600) {
         log("native: DLSS effects mask: %u of the last 600 hand-offs had effects (a mask drawn)",effects_masked_);
         effects_masked_=effects_handoffs_=0;
     }
@@ -3225,7 +3297,7 @@ void effects_mask_pass() {
 // game's own, into the six faces round the eye, so a mirror ray meets the sky as the game drew it whichever way it goes
 // (look_bounce.hlsl's truth_sky_shown). Before, it met the picture's own sky pixel where the picture had one and an
 // estimate elsewhere, and the two did not match: blocks and streaks in the water at night. The faces are cleared at the
-// frame's first sky draw. Only with path tracing and our water. True: the draw is done.
+// frame's first sky draw. Only reflection rays read the cube. Diffuse bounces use the sky colours directly. True: the draw is done.
 uint64_t sky_cube_frame_=UINT64_MAX, sky_turn_frame_=UINT64_MAX, sky_rtv_generation_=0;
 UINT sky_rtv_[6]{UINT_MAX,UINT_MAX,UINT_MAX,UINT_MAX,UINT_MAX,UINT_MAX};
 SceneryTarget sky_faces_[6];
@@ -3240,7 +3312,8 @@ const uint8_t *stream_vertices(UINT first,UINT count) const {
 }
 template<class Draw> bool sky_cube_draws(Draw draw,const uint8_t *v,UINT stride,UINT count) {
     if (sky_cube_drawing_ || independent_view_target_ || recording_ || ui_count_ || !helper_tex_.sky || r_.look_link.in_first_run() || !(look_traced_wanted() || look_rt_mirrors()) ||
-        !look_used_.water || !v || stride<12 || !count || (vs_&0x80000000) || (vs_&D3DFVF_POSITION_MASK)!=D3DFVF_XYZ ||
+        !look_used_.water || (!look_used_.traced_shine && !(look_used_.traced_water>0.f)) ||
+        !v || stride<12 || !count || (vs_&0x80000000) || (vs_&D3DFVF_POSITION_MASK)!=D3DFVF_XYZ ||
         rs_[D3DRS_ZWRITEENABLE] || rs_[D3DRS_FOGENABLE] || !rt_ || !(rt_->img==world_picture_ || (stereo_.mode && rt_==stereo_scene_.Get())))
         return false;
     const D3DMATRIX &view=xf_[0];
@@ -3286,7 +3359,7 @@ template<class Draw> bool sky_cube_draws(Draw draw,const uint8_t *v,UINT stride,
     if (sky_cube_frame_!=r_.frame) {
         const float none[4]{};
         for (const SceneryTarget &f:sky_faces_) r_.list->ClearRenderTargetView(f.rtv,none,0,nullptr);
-        if (r_.frame%600==0) log("native: the sky round the eye: %u of the game's sky draws last frame",sky_cube_draws_);
+        if (look_.detailed_logging && r_.frame%600==0) log("native: the sky round the eye: %u of the game's sky draws last frame",sky_cube_draws_);
         sky_cube_frame_=r_.frame; sky_cube_draws_=0;
     }
     const D3DMATRIX old_view=xf_[0],old_projection=xf_[1];
@@ -3639,7 +3712,7 @@ void framegen_present(Image *bb, VrProducer *producer) {
     if (framegen_made_only_ && shown) { real_res=made_res[shown-1]; shown_worlds.real=shown_worlds.made[shown-1]; }
     const double interval=game_time_.interval();
     r_.present_shown([&](uint64_t ready) { presenter_.show(made_res,shown,real_res,ready,interval,skip,shown_worlds); });
-    if (r_.frame-framegen_logged_>=3600) {   // once a minute at 60 (the counts since it started)
+    if (look_.detailed_logging && r_.frame-framegen_logged_>=3600) {   // once a minute at 60 (the counts since it started)
         framegen_logged_=r_.frame;
         log("native: frame generation: %llu frames shown since it started, %llu of them made; %llu made frames skipped (the screen behind), %llu withheld (NVIDIA's word);"
             " the interface over made frames from its layers %llu times (%llu draws into them), from the difference %llu times;"
@@ -4040,7 +4113,7 @@ std::string look_values_state(const LookOptions &want) const {
         // first (a zone that loads late would start a new scene), and a game with 2 GB of address space (issue 26).
         "state_zone_notice="+(scenery_ && scenery_->registry.empty_zone_since && GetTickCount64()-scenery_->registry.empty_zone_since>=5000 ?
             "The zone could not load, likely due to insufficient game memory. Only characters will be visible until you restart "
-                "the game. See xiris.log and the XIris README for details." : "")+"\n"+
+                "the game. See xiris.log and the XIris README for details." : reload_notice())+"\n"+
         "state_memory_notice="+memory_notice_+"\n"+
         // (Expanded Texture Memory: whether it runs, why not, and the size the game has)
         "texture_memory="+(!strcmp(texture_memory::state(),"on") || !strcmp(texture_memory::state(),"other") ? "1" : "0")+"\n"+
@@ -4179,23 +4252,26 @@ bool look_sun_frame(const SceneRegistry &scene,const DirectX::XMFLOAT3 &eye,cons
     }
     {
         static const double tick_ms=[] { LARGE_INTEGER f; QueryPerformanceFrequency(&f); return 1000.0/double(f.QuadPart); }();
-        LARGE_INTEGER started,ended;
-        QueryPerformanceCounter(&started);
+        LARGE_INTEGER started{},ended;
+        if (look_.detailed_logging) QueryPerformanceCounter(&started);
         // The texture level's bias the helper takes for cut-outs: our cut-outs' own sampler, this frame's bias.
         // (the mirror ray reads textures: for the water's mirror too, with Surface Reflections off)
         sun_assets_->ray_textures((look_traced_wanted() || look_rt_mirrors()) &&
                                   (look_used_.traced_shine || look_used_.traced_water>0));
-        sun_stats_=sun_assets_->publish_sun(scene,sun_service_,eye,scenery_->color.base_sampler(false,look_main_shift().bias,false));   // (rays: no anisotropy)
-        QueryPerformanceCounter(&ended);
-        const double ms=double(ended.QuadPart-started.QuadPart)*tick_ms;
-        sun_publish_ms_+=ms; sun_publish_most_=(std::max)(sun_publish_most_,ms); ++sun_publish_frames_;
-        if (sun_stats_.overflow) { sun_overflow_most_=(std::max)(sun_overflow_most_,sun_stats_.overflow); ++sun_overflow_frames_; }
-        // How long a zone's start (or the sun switched on) leaves casters without their shape: until then they cast nothing.
-        if (sun_stats_.missing && !sun_missing_frame_) { sun_missing_frame_=scene.frame; sun_missing_tick_=started.QuadPart; }
-        else if (!sun_stats_.missing && sun_missing_frame_) {
-            log("native: sun: every caster's shape sent %llu frames (%.2f s) after some first went without; %u casters",
-                static_cast<unsigned long long>(scene.frame-sun_missing_frame_),double(ended.QuadPart-sun_missing_tick_)*tick_ms/1000,sun_stats_.sent);
-            sun_missing_frame_=0;
+        sun_stats_=sun_assets_->publish_sun(scene,sun_service_,eye,scenery_->color.base_sampler(false,look_main_shift().bias,false),
+                                            look_used_.traced_water>0.f);   // (rays: no anisotropy)
+        if (look_.detailed_logging) {
+            QueryPerformanceCounter(&ended);
+            const double ms=double(ended.QuadPart-started.QuadPart)*tick_ms;
+            sun_publish_ms_+=ms; sun_publish_most_=(std::max)(sun_publish_most_,ms); ++sun_publish_frames_;
+            if (sun_stats_.overflow) { sun_overflow_most_=(std::max)(sun_overflow_most_,sun_stats_.overflow); ++sun_overflow_frames_; }
+            // How long a zone's start (or the sun switched on) leaves casters without their shape: until then they cast nothing.
+            if (sun_stats_.missing && !sun_missing_frame_) { sun_missing_frame_=scene.frame; sun_missing_tick_=started.QuadPart; }
+            else if (!sun_stats_.missing && sun_missing_frame_) {
+                log("native: sun: every caster's shape sent %llu frames (%.2f s) after some first went without; %u casters",
+                    static_cast<unsigned long long>(scene.frame-sun_missing_frame_),double(ended.QuadPart-sun_missing_tick_)*tick_ms/1000,sun_stats_.sent);
+                sun_missing_frame_=0;
+            }
         }
     }
     sun_scene_frame_=scene.frame;
@@ -4260,7 +4336,7 @@ bool look_sun_frame(const SceneRegistry &scene,const DirectX::XMFLOAT3 &eye,cons
     look_lamps_frame(into.lamps(r_.frame) && look_used_.lights_own,into.lamps(r_.frame));
     sun_body_shade_=own_state==SunOwnOn ? look_used_.sun_characters_shade : 0.f;
     sun_game_light_off_=own_state==SunOwnOn && !look_used_.game_light;   // (with it made ours too: the meters light them)
-    if (sun_sky_epoch_!=scene.epoch) { sun_sky_epoch_=scene.epoch; sun_sky_seen_=false; }
+    if (sun_sky_epoch_!=scene.epoch) { sun_sky_epoch_=scene.epoch; sun_sky_seen_=cloud_layer_=false; }
     if (sky_rings_frame_==picture_frame() && sky_ring_count_>=2) sun_sky_seen_=true;   // (the dome draws before our scenery)
     // The zone's light: the game's own word on it (a cave's fixed light, the sun and moon, or a weather blend between
     // them), or where its marker was not found, the light itself: on the game's arc or under its sky, the sun or moon.
@@ -4343,6 +4419,8 @@ bool look_sun_frame(const SceneRegistry &scene,const DirectX::XMFLOAT3 &eye,cons
     }
     look_sky_tint(light,scene.epoch,own_state==SunOwnOn,moon_lit_);
     look_moon_weather(light,d,own_state==SunOwnOn && (marked || d.z==0.f));
+    scenery_->color.fog_weather(fog_weather_);
+    look_atmosphere(own_state==SunOwnOn && (!light_day_ok_ || light_day_.records>1));
     sun_celestial_=sunlike;
     // Without GI, a cave's light is kept as the game draws it from halfway through a blend toward it, and through all of a
     // blend back to the sun (which comes up at its end); with GI, the meters' fill takes it over smoothly.
@@ -4364,8 +4442,7 @@ bool look_sun_frame(const SceneRegistry &scene,const DirectX::XMFLOAT3 &eye,cons
         log("native: sun: our own sun light %s from frame %llu",said[own_state],static_cast<unsigned long long>(r_.frame));
     }
     sun_light_frame_=r_.frame;
-    if (r_.frame>=sun_logged_frame_+600) {   // every 600 frames: what was sent, the light, what the helper has and traced
-        sun_logged_frame_=r_.frame;
+    if (look_.detailed_logging && r_.frame>=sun_logged_frame_+600) {   // every 600 frames: what was sent, the light, what the helper has and traced
         long state; unsigned result,casters,assets;
         link.sun_status(state,result,casters,assets);
         uint64_t now[3],since[3];   // passes, rays, candidates: the helper's running totals, then since the last line
@@ -4378,13 +4455,12 @@ bool look_sun_frame(const SceneRegistry &scene,const DirectX::XMFLOAT3 &eye,cons
             "over the limit (at most %u, in %u of the %u frames since the last line), %u without their shape yet, %u cut-out models "
             "waiting for their textures, %u models whose shape could not be sent; choosing them took %.3f ms on average, %.3f ms at "
             "most; light (%.3f %.3f %.3f), the helper traces %u with %u shapes built (%ld failed so far), %llu frames traced so far; "
-            "%.0f rays a pass, %.2f cut-out candidates a ray",static_cast<unsigned long long>(r_.frame),s.sent,
+            "%.0f rays a sampled pass, %.2f cut-out candidates a ray",static_cast<unsigned long long>(r_.frame),s.sent,
             static_cast<unsigned long long>(scene.frame),s.opaque,s.cutouts,s.sent_cutouts,s.overflow,sun_overflow_most_,
             sun_overflow_frames_,sun_publish_frames_,s.missing,s.waiting,s.refused,
             sun_publish_frames_ ? sun_publish_ms_/sun_publish_frames_ : 0.0,sun_publish_most_,d.x,d.y,d.z,casters,assets,failures,
             static_cast<unsigned long long>(sun_frames_),since[0] ? double(since[1])/double(since[0]) : 0.0,
             since[1] ? double(since[2])/double(since[1]) : 0.0);
-        sun_publish_ms_=sun_publish_most_=0; sun_publish_frames_=sun_overflow_most_=sun_overflow_frames_=0;
         if (look_used_.sun)   // what took its share since the last line
             log("native: sun: characters: %llu lit character draws took their sun share since the last line (%llu of them the "
                 "game's own); more into the world picture were drawn as before: %llu after the cut, %llu without the sun's "
@@ -4400,8 +4476,6 @@ bool look_sun_frame(const SceneRegistry &scene,const DirectX::XMFLOAT3 &eye,cons
                 sun_all_on_ ? "ours added" : "the game's light kept",static_cast<unsigned long long>(body_miss_near_),
                 body_miss_near_ ? body_miss_least_ : 0.f,body_miss_most_,body_miss_off_<360.f ? body_miss_off_ : 0.f,body_miss_share_,
                 body_miss_lights_,static_cast<unsigned long long>(body_zone_dim_));
-        body_copy_least_=body_miss_least_=FLT_MAX; body_copy_most_=body_miss_most_=body_miss_share_=0.f; body_miss_off_=360.f;
-        body_copy_misses_=body_miss_near_=body_zone_dim_=0; body_miss_lights_=0;
         if (look_used_.sun_bounce && sun_assets_)   // bounce light: what it is doing, its light, the surface colours it bounces off
         {
             log("native: bounce light: %s; the sun or moon (%.3f %.3f %.3f), the sky (%.3f %.3f %.3f); the finest grid's first cell "
@@ -4418,7 +4492,6 @@ bool look_sun_frame(const SceneRegistry &scene,const DirectX::XMFLOAT3 &eye,cons
                 log("native: every lamp in view: since the last line at most %u lamps in view (their light within %.0f units of the "
                     "character), %u lit then; %u frames had more in view than were lit (the limit is %u)",lamps_in_range_most_,
                     kLampsRange,lamps_lit_then_,lamps_over_frames_,look::max_lamps);
-                lamps_in_range_most_=lamps_lit_then_=lamps_over_frames_=0;
             }
             if (lamp_kinds_least_[0]!=UINT32_MAX)
                 log("native: our lamps: since the last line, in a frame %u to %u lamps came at their own strength from the lamp registry, %u to %u "
@@ -4426,8 +4499,6 @@ bool look_sun_frame(const SceneRegistry &scene,const DirectX::XMFLOAT3 &eye,cons
                     "(no record of their own yet); a lamp changed between these %u times; from one frame to the next a lamp's strength "
                     "stepped by at most %.1f %% and its reach by %.1f %%",lamp_kinds_least_[0],lamp_kinds_most_[0],lamp_kinds_least_[1],
                     lamp_kinds_most_[1],lamp_kinds_least_[2],lamp_kinds_most_[2],lamp_kind_changes_,100.f*lamp_step_most_[0],100.f*lamp_step_most_[1]);
-            for (unsigned k=0;k<3;++k) { lamp_kinds_least_[k]=UINT32_MAX; lamp_kinds_most_[k]=0; }
-            lamp_kind_changes_=0; lamp_step_most_[0]=lamp_step_most_[1]=0;
             if (scenery_ && scenery_->registry.lamps && look_used_.lamps_own) {
                 const auto *lamps=scenery_->registry.lamps;
                 if (!lamps->flames_confirmed())
@@ -4449,7 +4520,6 @@ bool look_sun_frame(const SceneRegistry &scene,const DirectX::XMFLOAT3 &eye,cons
                     "of them were lit at their flame, at most %u with the game's own light moved there; the game has drawn %zu of their "
                     "pictures in this zone, %zu with a size read from the draw; at most %u pictures in view were run and not drawn (off)",
                     flame_lamps_.size(),flame_lamps_least_,flame_lamps_most_,flame_lamps_took_most_,drawn,sized,flame_off_most_);
-                flame_lamps_least_=UINT32_MAX; flame_lamps_most_=flame_lamps_took_most_=flame_off_most_=0;
             }
             if (piece_lamps_runs_) log("native: lamps you see: %zu lamps the game leaves dark on copies of a lamp's model have a light; worked out %u "
                 "times since the last line, the slowest in %.2f ms",piece_lamps_.size(),piece_lamps_runs_,piece_lamps_most_ms_);
@@ -4459,11 +4529,7 @@ bool look_sun_frame(const SceneRegistry &scene,const DirectX::XMFLOAT3 &eye,cons
                 static_cast<unsigned long long>(flame_copy_draws_),double(flame_copy_draws_)/600,static_cast<unsigned long long>(flame_copy_sources_),
                 static_cast<unsigned long long>(flame_copy_unmoved_),static_cast<unsigned long long>(flame_copy_unseen_),
                 static_cast<unsigned long long>(flame_copy_put_back_),static_cast<unsigned long long>(flame_copy_pushed_));
-            piece_lamps_runs_=0; piece_lamps_most_ms_=0; flame_copy_draws_=flame_copy_sources_=flame_copy_unmoved_=flame_copy_unseen_=0;
-            flame_copy_put_back_=flame_copy_pushed_=0;
-            lamps_moved_least_=lamps_added_least_=UINT32_MAX; lamps_moved_most_=lamps_added_most_=0;
             lamp_list_due_=look_used_.lamps_balls!=0;
-            light_centre_switches_=bounce_cells_moved_=0;
         }
         if (sun_own_state_==SunOwnOn && look_used_.sun_own)   // the game's sun-lit scenery layers that took their share since the last line
             log("native: sun: layers: %llu of the game's sun-lit scenery layer draws took their sun share since the last line; %llu more "
@@ -4496,10 +4562,6 @@ bool look_sun_frame(const SceneRegistry &scene,const DirectX::XMFLOAT3 &eye,cons
                 body_out_sample_[0],body_out_sample_[1],body_out_sample_[2],body_out_sample_[3],body_out_sample_[4],body_out_sample_[5],
                 static_cast<unsigned long long>(body_kept_),body_kept_sample_[0],body_kept_sample_[1],body_kept_sample_[2],
                 body_kept_sample_[3],body_kept_sample_[4],body_kept_sample_[5]);
-        body_roof_out_=body_other_out_=body_kept_=0;
-        lamp_ff_out_=lamp_ff_kept_=0;
-        memset(sun_body_draws_,0,sizeof sun_body_draws_); sun_body_stock_draws_=0; sun_layer_draws_=0;
-        sun_layer_misses_=0; sun_layer_miss_off_=360.f; sun_layer_miss_share_=0.f;
         if (look_used_.sun) {   // what cast since the last line, what was left out and why, the helper's builds
             const SunBodyPool::Stats &b=sun_body_pool_.stats();
             const SunBodyLedger::Stats &l=sun_body_pool_.ledger();
@@ -4512,7 +4574,7 @@ bool look_sun_frame(const SceneRegistry &scene,const DirectX::XMFLOAT3 &eye,cons
                 "for theirs, %llu with no room in the pool; %llu new triangle lists (%llu triangles), %llu pose copies (%.1f MB), "
                 "%llu bodies' blocks given up for nearer ones; the pool %.1f of %u MB in use, %zu bodies' records; %.3f ms a frame "
                 "on the render thread on average, %.3f ms at most; the helper: %llu builds, %.3f ms of GPU time each on average "
-                "(%.3f ms the longest so far), %llu bodies' rays, the last build %u bodies and %u triangles",
+                "(%.3f ms the longest so far), %llu bodies' rays in sampled passes, the last build %u bodies and %u triangles",
                 b.frames ? double(l.cast)/double(b.frames) : 0.0,static_cast<unsigned long long>(b.frames),
                 static_cast<unsigned long long>(l.left[SunBodyLedger::LeftCap]),kSunBodyCap,
                 static_cast<unsigned long long>(b.stale),static_cast<unsigned long long>(b.reposed),
@@ -4524,10 +4586,29 @@ bool look_sun_frame(const SceneRegistry &scene,const DirectX::XMFLOAT3 &eye,cons
                 static_cast<unsigned long long>(built),built ? (total-sun_bodies_ms_)/double(built) : 0.0,most,
                 static_cast<unsigned long long>(rays-sun_bodies_rays_),bodies,triangles);
             sun_bodies_seen_=builds; sun_bodies_ms_=total; sun_bodies_rays_=rays;
-            sun_body_pool_.reset_stats();
         }
+        reset_sun_stats();
     }
     return true;
+}
+void reset_sun_stats() {
+    sun_logged_frame_=r_.frame;
+    sun_publish_ms_=sun_publish_most_=0; sun_publish_frames_=sun_overflow_most_=sun_overflow_frames_=0;
+    body_copy_least_=body_miss_least_=FLT_MAX; body_copy_most_=body_miss_most_=body_miss_share_=0.f; body_miss_off_=360.f;
+    body_copy_misses_=body_miss_near_=body_zone_dim_=0; body_miss_lights_=0;
+    lamps_in_range_most_=lamps_lit_then_=lamps_over_frames_=0;
+    for (unsigned k=0;k<3;++k) { lamp_kinds_least_[k]=UINT32_MAX; lamp_kinds_most_[k]=0; }
+    lamp_kind_changes_=0; lamp_step_most_[0]=lamp_step_most_[1]=0;
+    flame_lamps_least_=UINT32_MAX; flame_lamps_most_=flame_lamps_took_most_=flame_off_most_=0;
+    piece_lamps_runs_=0; piece_lamps_most_ms_=0; flame_copy_draws_=flame_copy_sources_=flame_copy_unmoved_=flame_copy_unseen_=0;
+    flame_copy_put_back_=flame_copy_pushed_=0;
+    lamps_moved_least_=lamps_added_least_=UINT32_MAX; lamps_moved_most_=lamps_added_most_=0;
+    light_centre_switches_=bounce_cells_moved_=0;
+    body_roof_out_=body_other_out_=body_kept_=0;
+    lamp_ff_out_=lamp_ff_kept_=0;
+    memset(sun_body_draws_,0,sizeof sun_body_draws_); sun_body_stock_draws_=0; sun_layer_draws_=0;
+    sun_layer_misses_=0; sun_layer_miss_off_=360.f; sun_layer_miss_share_=0.f;
+    sun_body_pool_.reset_stats();
 }
 void helper_teardown() {   // after the renderer's wait_idle
     // (Started ahead and never wanted, with no logged-in character to say so: not started ahead next time.)

@@ -313,8 +313,8 @@ std::vector<Row> display(const C &c) {
             "reveal more of the zone but can reduce performance. Values from 0 to 100 retain the game's original "
             "draw distance; this setting cannot shorten it. Adjust distant fog and lighting on their respective "
             "pages."),
-        toggle("draw_fog", "Distant Fog", "Preserves the original fog nearby when extending draw distance, while fading distant "
-            "scenery into the fog. Turn off for clearer distant views and less nearby haze.").off(c.num("draw_distance") == 0).needs(f(tr("Requires %s"), tr("Draw Distance"))),
+        toggle("draw_fog", "Distant Fog", "Fades distant scenery into the zone's fog as Draw Distance increases. With lighting on, "
+            "more color shows through in clear weather. Turn off to stretch the fog to your Draw Distance.").off(c.num("draw_distance") == 0).needs(f(tr("Requires %s"), tr("Draw Distance"))),
         toggle("draw_light", "Distant Lighting", "Extends shadows and global illumination across the visible scenery. When off, "
             "distant scenery loses these effects beyond roughly 350 game units, improving performance."),
     };
@@ -591,17 +591,8 @@ std::vector<Row> experimental(const C &c) {
     const bool nr_no = c.is("state_dlss5_available", "no"), nr_off = nr_no || !c.on("dlss5");   // DLSS 5 cannot run here; its dials greyed
     const bool nr_mix_off = nr_off || !c.on("dlss5_mix");   // XIris's own mixing off: its tools greyed (they do nothing)
     return {
-        toggle("sky_living", "Living Sky (Trial)", "Enhances the original sky with richer colors, sunrise and sunset glows, and "
-            "cooler moonlit nights while retaining the original moon, stars and weather character. Also adjusts "
-            "sunlight and moonlight colors; disabling Living Sky or XIris lighting restores the original sky.").any_card(),
-        slider("sky_colour", "Sky Color", 0, 200, PCT, 100, "Adjusts the richness of the sky's colors.").off(!c.on("sky_living")).any_card(),
-        slider("sky_glow", "Sunset Glow", 0, 200, PCT, 100, "Adjusts the glow around the sun and moon, illuminated clouds and "
-            "the twilight horizon.").off(!c.on("sky_living")).any_card(),
-        slider("sky_sunlight", "Sunlight Color", 0, 200, PCT, 100, "Controls how warm sunlight becomes near sunrise and sunset "
-            "and how cool moonlight appears.").off(!c.on("sky_living")).any_card(),
-        slider("sky_tint", "Sky Tint", 0, 100, PCT, 100, "Allows sky colors to tint indirect skylight and moonlight without "
-            "changing their brightness. Requires Ray Tracing or Path Tracing.")
-            .off(!c.on("sky_living")).any_card(),
+        toggle("sky_atmosphere", "Living Atmosphere (Trial)", "Adds moving cloud shadows and colors the sky and distant fog with the changing light. "
+            "With Ray Tracing or Path Tracing, surfaces also pick up color from the side of the sky they face.").any_card(),
         // DLSS 5: any lighting, any upscaler; NVIDIA's file for it is the player's own to add (look_helper.inl's dlss5_why).
         toggle("dlss5", "DLSS 5 (Trial)", "Uses NVIDIA's neural rendering to change lighting and surface detail. Requires an RTX "
             "50 GPU and a separately obtained nvngx_dlssnr.dll in the xiris folder, followed by a game restart. "
@@ -684,11 +675,13 @@ std::vector<Row> effects(const C &c) {
         slider("shaft_strength", "Volumetric Lighting", 0, 200, PCT, 100, "Adjusts visible shafts of sunlight and moonlight "
             "through trees, arches and openings. Unavailable in caves and fixed-light "
             "interiors.").off(!sun),
+        toggle("enhanced_shafts", "Enhanced Light Shafts", "Makes beams stand out in clear weather and softens them under clouds, rain and fog. Limits "
+            "glare around the sun. Adjust beam strength with Volumetric Lighting.").off(!sun),
         slider("mist", "Ground Mist", 0, 100, PCT, 100, "Adds low-lying mist using the zone's original fog color.").off(!sun),
         slider("air_fog", "Weather-Based Fog", 0, 100, PCT, 100, "Controls how closely volumetric lighting and ground mist "
             "respond to the game's weather-related fog. At 0%, atmospheric density no longer varies with the game's "
             "fog.").off(!sun),
-        slider("streaks", "God Rays", 0, 100, PCT, 100, "Adjusts the streaks of light around the sun when it is in front of the "
+        slider("streaks", "Sun Glare", 0, 100, PCT, 100, "Adjusts the streaks of light around the sun when it is in front of the "
             "camera. This screen-space effect is separate from Volumetric Lighting.").off(!sun),
         heading("Cel Shading"),
         toggle("cel", "Cel Shading (Toon)", "Gives the game an illustrated look with outlines and flat shading. Menus and nameplates are unaffected.").vr_why(CEL_VR).any_card(),
@@ -739,7 +732,7 @@ std::vector<Row> checks(const C &c) {
     const std::string on = c.str("check_on", ""), off = c.str("check_off", "");
     // (what Turn All Diagnostics Off puts back, from the values as they are now)
     std::vector<const char *> to_off;
-    for (const char *k : { "lamps_balls", "lamps_heat", "material_check", "sun_stage", "sun_run", "moon_stage" }) if (c.on(k)) to_off.push_back(k);
+    for (const char *k : { "detailed_logging", "lamps_balls", "lamps_heat", "material_check", "sun_stage", "sun_run", "moon_stage" }) if (c.on(k)) to_off.push_back(k);
     R view = row(Kind::View, "view", "Lighting View", "Displays a diagnostic view of part of the rendering process. Only one "
         "lighting, Path Tracing or AO view can be active at a time. Path Tracing pauses during these views except GI "
         "Only.");
@@ -758,11 +751,13 @@ std::vector<Row> checks(const C &c) {
         state("Diagnostic views temporarily enable the features they need without changing saved settings. They return to normal when disabled or the game restarts."),
         state(on != "" ? f(tr("Temporarily enabled: %s"), names_said(on).c_str()) : ""),
         state(off != "" ? f(tr("Temporarily disabled: %s"), names_said(off).c_str()) : ""),
-        button("Turn All Diagnostics Off", "Restores normal rendering and disables diagnostic views, overlays and time-of-day "
-            "overrides on this page. DLSS 5's split-screen comparison is unaffected.", [to_off](const Set &set, const Send &send) {
+        button("Turn All Diagnostics Off", "Turns off detailed logging, diagnostic views, overlays and time-of-day overrides "
+            "on this page. DLSS 5's split-screen comparison is unaffected.", [to_off](const Set &set, const Send &send) {
             send("view off");   // (the Path Tracing View and AO Only with it: one view at a time)
             for (const char *k : to_off) set(k, "0");
         }).any_card(),
+        toggle("detailed_logging", "Detailed Logging", "Records extra lighting and frame timing details for troubleshooting. "
+            "On by default. If you turn it off, XIris still records startup, errors, crashes and freezes.").any_card(),
         view.check().any_card().vr_note("Path-Traced Reference, Motion Error and Generated Frames Only are unavailable in VR."),
         state(shows ? shows : ""),
         choice("traced_view", "Path Tracing View", { { 0, "Normal Picture" }, { 1, "Direct Light" }, { 2, "Indirect Light" },
@@ -858,7 +853,7 @@ bool needs_rays(const Row &r, const std::string &from) {
 
 // The pages (the sidebar) and their sections: each section's settings by key, in order (">" before a key: under the one
 // before it; "@<maker>": that row maker's lines before its first setting). `head`: the switch the section is, on its
-// heading. Every setting is on one page, but the living sky's (not finished: look_effective holds it off).
+// heading. Each visible setting is on one page.
 struct Section { const char *title, *head; std::vector<const char *> keys; const char *note = nullptr; };
 struct Page { const char *word, *title, *group; std::vector<Section> sections; };   // group: on the first page of one
 const std::vector<Page> &layout() {
@@ -895,7 +890,8 @@ const std::vector<Page> &layout() {
               "Pet and trust effects produce light if either Your Effects or Other Players' Effects is enabled." },
             { "Range & Performance", nullptr, { "spell_reach", "spell_most" } } } },
         { "sky", "Atmosphere", nullptr, {
-            { "Atmospheric Lighting", nullptr, { "shaft_strength", "streaks" } },
+            { "Sky", "sky_atmosphere", {} },
+            { "Atmospheric Lighting", nullptr, { "shaft_strength", "enhanced_shafts", "streaks" } },
             { "Fog & Mist", nullptr, { "mist", "air_fog", "draw_fog" } } } },
         { "surfaces", "Surfaces & Water", nullptr, {
             { "Materials", nullptr, { "material_maps" } },
@@ -911,6 +907,7 @@ const std::vector<Page> &layout() {
             { "Panel", nullptr, { "panel_size", "panel_lang", "update_check" } },
             { "Game", nullptr, { "texture_memory" } } } },
         { "checks", "Diagnostics", nullptr, {
+            { "Logging", nullptr, { "detailed_logging" } },
             { "Views", nullptr, { "@checks", "view", "traced_view", "ao_view", "lamps_balls", "lamps_heat", "material_check" } },
             { "Time of Day", nullptr, { "sun_stage", ">sun_hour", "sun_run", ">sun_day_minutes", "moon_stage", ">moon_day", ">moon_lit" } } } },
         { "vr", "VR", nullptr, {
@@ -1041,7 +1038,7 @@ std::vector<std::vector<Row>> all_rows(const Values &v) {
     const auto settle = [&](Row &r, const std::string &from, const Row *under) {
         const bool lighting_own = from == "sun" || from == "bounce" || from == "shade" || from == "lamps" || from == "traced";
         const bool needs_own = (lighting_own && from != "sun") || from == "experimental";
-        const bool air = r.key == "shaft_strength" || r.key == "mist" || r.key == "air_fog" || r.key == "streaks";
+        const bool air = r.key == "shaft_strength" || r.key == "enhanced_shafts" || r.key == "mist" || r.key == "air_fog" || r.key == "streaks";
         const bool soft = r.key == "sun_soft" || r.key == "sun_size";
         const bool missing = features && ((soft && !(features & look::SunSoft))
             || (air && !(features & (maps ? look::MapShafts : look::RayShafts))));
@@ -1180,6 +1177,7 @@ std::vector<Row> usable(const std::vector<Row> &page) {
 namespace {
 // What settings were called before: the search still finds them by it.
 const std::unordered_map<std::string, const char *> OLD_NAMES = {
+    { "streaks", "God Rays" }, { "sky_atmosphere", "Living Sky" },
     { "hdr_white", "Brightness (Paper White)" }, { "sun_tilt", "Sun & Moon Path Tilt" }, { "sun_size", "Sun & Moon Size" },
     { "paint_shade", "Baked Shading" }, { "bounce_lamp_strength", "Lamp GI Intensity" }, { "lamp_size", "Lamp Size" },
     { "lamps_own", "Ray-Traced Lamps\nRealistic Light Sources (Trial)\nFlame-First Lamps (Trial)\nCrystal Lighting\nCrystals Give Light" }, { "lamps_body", "Lanterns Glow From Within" }, { "spell_most", "Most Effect Lights" },
@@ -1238,16 +1236,16 @@ const std::vector<std::string> &order() {
         "rock_soft", "sun_size", "sun_soft", "sun_maps", "sun_tilt", "sun_overcast", "moon_phase", "moon_tint", "night",
         "bounce_strength", "bounce_sky", "bounce_back", "bounce_colour", "bounce_lamp_strength",
         "cave_light", "min_light", "glow_light", "sun_bounce", "lamp_strength", "lamp_reach", "lamp_size", "lamps_far",
-        "lamps_dark", "lamps_body", "lamps_all", "sky_living", "sky_colour", "sky_glow", "sky_sunlight", "sky_tint", "draw_distance", "draw_fog", "draw_light",
+        "lamps_dark", "lamps_body", "lamps_all", "sky_atmosphere", "sky_colour", "sky_glow", "sky_sunlight", "sky_tint", "draw_distance", "draw_fog", "draw_light",
         "lamps_own", "ao_strength", "ao_radius",
         "traced_bounces", "traced_bodies", "traced_lamps", "traced_preset", "traced_shine", "traced_strength",
         "traced", "effect_light", "spell_light", "ability_light", "skill_light", "monster_light", "pet_light", "item_light",
         "craft_light", "weapon_light", "emote_light", "effect_mine", "effect_players", "effect_others", "spell_reach", "spell_most", "paint_shade", "air_fog", "streaks", "halos", "mist",
-        "traced_water", "traced_regen", "material_maps", "ao", "shaft_strength",
+        "traced_water", "traced_regen", "material_maps", "ao", "shaft_strength", "enhanced_shafts",
         "sun_own",
         "sun_strength", "sun_darkness", "sun_characters_shade", "sun", "upscaler", "dlss", "vr_dlss", "vr_edge", "vr_spacewarp", "vr_ahead", "framegen_by",
         "framegen", "dlss5_preset", "dlss5_mix", "dlss5_model", "dlss5_passes", "dlss5_size", "dlss5_look", "dlss5_amount", "dlss5_tone", "dlss5_detail", "dlss5_automask", "dlss5_skin", "dlss5_keep", "dlss5_colors",
-        "dlss5_lights", "dlss5_brighten", "dlss5_darken", "dlss5_characters", "dlss5_effects", "dlss5_sky", "dlss5", "show_fps", "show_times", "panel_size", "update_check" };
+        "dlss5_lights", "dlss5_brighten", "dlss5_darken", "dlss5_characters", "dlss5_effects", "dlss5_sky", "dlss5", "show_fps", "show_times", "panel_size", "update_check", "detailed_logging" };
     return list;
 }
 bool remembered(const std::string &key) { return std::find(order().begin(), order().end(), key) != order().end(); }
@@ -1255,7 +1253,7 @@ bool local(const std::string &key) { return key == "show_fps" || key == "show_ti
 // What a settings code carries: the look. Left out: this PC's own (`own`: its frame rate, upscaling and VR settings, and
 // HDR's switch and two brightness values, which describe the player's screen; the two HDR look dials are shared).
 bool shared(const std::string &key) {
-    static const std::vector<std::string> own = { "vsync", "camera_antijitter", "hdr", "hdr_white", "hdr_peak", "fps_limit", "fps_background", "render_fps", "render_background", "upscaler", "dlss",
+    static const std::vector<std::string> own = { "detailed_logging", "vsync", "camera_antijitter", "hdr", "hdr_white", "hdr_peak", "fps_limit", "fps_background", "render_fps", "render_background", "upscaler", "dlss",
         "vr_dlss", "vr_edge", "vr_spacewarp", "vr_ahead", "framegen_by", "framegen" };
     return remembered(key) && !local(key) && std::find(own.begin(), own.end(), key) == own.end();
 }

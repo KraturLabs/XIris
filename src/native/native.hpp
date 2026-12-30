@@ -43,7 +43,7 @@ namespace xi12::native
 	}
 	struct WordHash { size_t operator()(const std::string &s) const noexcept { return hash_words(s.data(), s.size()); } };
 
-	// ---- long-frame breakdown (always on; finer with native.frame_times) ----------------------------------------
+	// ---- long-frame breakdown (Detailed Logging or native.frame_times) ----------------------------------------
 	// Where one frame's time went inside our renderer, logged at Present for a frame well over the typical one (a hitch,
 	// not every frame of a slow run): a quarter second or more, at most one line a second; with native.frame_times from
 	// 8 ms, every one, and into the recorder's row (FrameTimes::Ours) too. The rest of the frame is the game and whatever
@@ -250,6 +250,7 @@ namespace xi12::native
 		D3D12_CPU_DESCRIPTOR_HANDLE hdr_world{};
 		float hdr_tint[3]{1.f, 1.f, 1.f};
 		bool set_hdr(bool on);
+		void reload_screen_pass();   // (shader_reload.cpp)
 		// The finished picture (`picture`: a view on `l`'s shader-visible heap, in PIXEL_SHADER_RESOURCE) drawn as HDR10 into
 		// the swap chain's buffer `target` (in PRESENT, left so), on `l` through the caller's own RTV descriptor `rtv`.
 		// `world` (or {}): the HDR world under it (hdr_world's view, with `tint`), its light above white where the picture is
@@ -302,6 +303,7 @@ namespace xi12::native
 		uint64_t stats_buffer_renames = 0;   // static buffers changed after a draw from them in the same submission
 
 	private:
+		ID3D12PipelineState *screen_pass();   // the HDR pass, made (null: it could not be)
 		HRESULT hdr_space();   // the swap chain's colour space for `hdr`
 		DXGI_SWAP_CHAIN_DESC1 swap_desc_{};   // the last swap chain let go (swap_onto): what the next is made as
 		HRESULT make_swap(ID3D12CommandQueue *onto);   // ... into `swap`, where there is none
@@ -492,6 +494,10 @@ namespace xi12::native
 		uint8_t material_keyed = 0;   // its top level's key (material_key): 0 not worked out yet, 1 in `material_content`, 2 it has none
 		uint64_t material_content = 0;
 		int material_grid = -1;   // one-based tile; -1 until this top mip has been identified
+		uint64_t character_identity = 0;   // the game picture named by an actor's mesh, independent of any repaint
+#ifdef XI12_SHADER_RELOAD
+		uint32_t material_data = 0;   // the material data all of these were found in (material_maps.cpp's still_known)
+#endif
 		int material_picture = -1;   // a character's picture: material_character's answer; -1 until identified
 		// Its average colour, plain and by alpha (texture_colour, rt_pack.hpp), kept from first use; bit 1 plain, bit 2 by
 		// alpha. Cleared wherever its CPU copy is written. A texture made later at a freed one's address is a new Image.

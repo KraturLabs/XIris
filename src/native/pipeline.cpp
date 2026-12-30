@@ -46,11 +46,12 @@ cbuffer VSCommon : register(b3) {
 	// The living sky over the game's own colour, steered by it (PSCommon's sky part; its weights are 0 when it is off):
 	// on the dome a colour lift that lifts the palest most and leaves the horizon (where the land's fog meets it) as the
 	// game drew it, twilight's pink band opposite the sun, and the low sun's glow, a wide fan along the horizon (the game's
-	// own glow is the bright core round the sun), screened over the sky so it never burns out; on the clouds, gold on the low sun's side. At night the sky
+	// own glow is the bright core round the sun), screened over the sky; on the clouds, gold on the low sun's side. At night the sky
 	// and clouds take the moon's cool light and a soft glow round the moon.
-	static void emit_sky(std::ostringstream &s)
+	static void emit_sky(std::ostringstream &s, bool lit_clouds)   // (`lit_clouds`: the first stage reads a flat picture)
 	{
 		s << " { float3 sk_w = normalize(i.t[7].xyz); float sk_e = dot(sk_w, sky_up.xyz); float sk_d = dot(sk_w, sky_sun.xyz);\n"
+		     "   float3 sk_base = cur.rgb;\n"
 		     "   float sk_h = 1 - saturate(abs(sk_e) * 2.5); float sk_l = dot(cur.rgb, float3(0.2126, 0.7152, 0.0722));\n"
 		     "   if (sky_kind.x < 0.5) {\n"
 		     "     float sk_s = max(cur.r, max(cur.g, cur.b)) - min(cur.r, min(cur.g, cur.b));\n"
@@ -58,12 +59,36 @@ cbuffer VSCommon : register(b3) {
 		     "     cur.rgb = max(0, sk_l + (cur.rgb - sk_l) * (1 + sk_v));\n"
 		     "     float sk_t = (sk_e - 0.1) / 0.09; float sk_b = exp(-sk_t * sk_t) * saturate(0.2 - 0.8 * sk_d) * sky_up.w;\n"
 		     "     cur.rgb = lerp(cur.rgb, cur.rgb * float3(1.2, 0.82, 1.05) + float3(0.05, 0.015, 0.04), saturate(sk_b));\n"
-		     "     float sk_g = 0.6 * pow(saturate(sk_d * 0.5 + 0.5), 4) * sk_h * sky_sun.w * sky_glow.w;\n"
-		     "     cur.rgb = 1 - (1 - saturate(cur.rgb)) * (1 - saturate(sky_glow.rgb * sk_g));\n"
+		     // (away from the low sun the sky turns cooler; the glow redder the higher it reaches, and golden close round the sun)
+		     "     cur.rgb *= lerp(1, float3(0.78, 0.9, 1.12), saturate(0.35 - 0.65 * sk_d) * sky_sun.w * sky_glow.w);\n"
+		     "     float sk_n = saturate(sk_d * 0.5 + 0.5);\n"
+		     "     float3 sk_c = lerp(sky_glow.rgb, sky_glow.rgb * float3(1, 0.55, 0.9), smoothstep(0.03, 0.3, sk_e));\n"
+		     "     float3 sk_a = sk_c * (0.85 * pow(sk_n, 4) * sk_h) + sky_glow.rgb * float3(1, 1.15, 1) * (0.30 * pow(sk_n, 24) * sk_h);\n"
+		     "     cur.rgb = 1 - (1 - saturate(cur.rgb)) * (1 - saturate(sk_a * sky_sun.w * sky_glow.w));\n"
 		     "   } else {\n"
 		     "     float sk_g = pow(saturate(sk_d * 0.5 + 0.5), 3) * sky_sun.w * sky_glow.w;\n"
 		     "     cur.rgb = lerp(cur.rgb, cur.rgb * sky_glow.rgb * 1.6, saturate(sk_g * 0.6));\n"
+		  << (lit_clouds ?
+		     // The cloud between here and the light: its own picture read four steps along the sky toward it (how the picture
+		     // lies on the sky from this pixel's neighbours). Behind much cloud, dark; thin edges near the light, bright.
+		     "     float3 sk_o = sky_sun.xyz * sky_kind.w, sk_x = ddx(sk_w), sk_y = ddy(sk_w);\n"
+		     "     float2 sk_u = i.t[0].xy, sk_ux = ddx(sk_u), sk_uy = ddy(sk_u);\n"
+		     "     float sk_q = dot(sk_w, sk_o); float3 sk_r = sk_o - sk_w * sk_q; sk_r *= 1 / max(length(sk_r), 0.15);\n"
+		     "     float sk_xx = dot(sk_x, sk_x), sk_yy = dot(sk_y, sk_y), sk_xy = dot(sk_x, sk_y), sk_det = sk_xx * sk_yy - sk_xy * sk_xy;\n"
+		     "     float2 sk_m = float2(dot(sk_r, sk_x), dot(sk_r, sk_y));\n"
+		     "     float2 sk_to = sk_det > 1e-24 ? (sk_ux * (sk_yy * sk_m.x - sk_xy * sk_m.y) + sk_uy * (sk_xx * sk_m.y - sk_xy * sk_m.x)) / sk_det : 0;\n"
+		     "     sk_to *= 0.02; sk_to *= min(1, 0.03 / max(length(sk_to), 1e-6));\n"
+		     "     float sk_f = 0; for (int sk_i = 1; sk_i <= 4; ++sk_i) sk_f += tex2d0.SampleGrad(samp0, sk_u + sk_to * sk_i, sk_ux, sk_uy).a * 0.25;\n"
+		     "     float sk_lit = exp(-1.6 * sk_f), sk_rim = pow(saturate(sk_q), 10) * saturate(4 * cur.a * (1 - cur.a));\n"
+		     "     float3 sk_shade = lerp(float3(0.62, 0.66, 0.76), 1.12, saturate((sk_lit - 0.2) / 0.7));\n"
+		     "     cur.rgb *= lerp(1, sk_shade, sky_kind.z);\n"
+		     "     cur.rgb += lerp(1, sky_glow.rgb, sky_sun.w) * (0.35 * sk_rim * sky_kind.z * (sky_kind.w > 0 ? 1 : 0.4));\n" : "")
+		  <<
 		     "   }\n"
+		     // The game adds its sun over both sky and clouds. Leave room for it within 6 degrees,
+		     // easing back to full strength by 26 degrees. The cloud light fades to zero at the
+		     // handover to the moon and stays off in zones with a fixed sky.
+		     "   if (sky_kind.w > 0) cur.rgb -= max(cur.rgb - sk_base, 0) * (sky_kind.z * smoothstep(0.90, 0.995, sk_d));\n"
 		     "   cur.rgb = lerp(cur.rgb, sk_l * sky_night.rgb, sky_night.w);\n"
 		     // (the moon's glow 60 % as strong within about 6 degrees of it, eased up to whole by 12 (less left a dark patch): the game adds its moon
 		     // over the dome, and light behind it washed its picture out into a white ball)
@@ -76,8 +101,8 @@ cbuffer VSCommon : register(b3) {
 	// `pixel` (FFVS_SUN_PIXEL): the per-pixel light's inputs: the view-space normal and its length (D3D8 lights with the
 	// normal's own length unless NORMALIZENORMALS), the view-space position, the diffuse and specular material (a vertex
 	// colour or the material) and the bounce light's closed-in share (w).
-	// `term` (FFVS_SUN_TERM): the colours without the sun copies' light (shade_diffuse, shade_specular). shadow_pos is
-	// read by nothing; it stays so these shaders' text, and with it their place in the shader cache, does not change.
+	// `term` (FFVS_SUN_TERM): the colours without the sun copies' light (shade_diffuse, shade_specular). cloud is
+	// the part of that light blocked by passing cloud, sampled per vertex on bodies.
 	static void emit_shadow_contract(std::ostringstream &s, bool term, bool lamps = false, bool pixel = false)
 	{
 		if (!term)
@@ -88,7 +113,7 @@ cbuffer VSCommon : register(b3) {
 		const std::string_view contract(kHlslContract);
 		const auto end = contract.find("};");
 		s << contract.substr(0, end)
-		  << "float3 shadow_pos : TEXCOORD9; float3 shade_diffuse : TEXCOORD10; float3 shade_specular : TEXCOORD11; "
+		  << "float cloud : TEXCOORD9; float3 shade_diffuse : TEXCOORD10; float3 shade_specular : TEXCOORD11; "
 		  << (lamps ? "float4 lamp_unit : TEXCOORD12; float4 lamp_n : TEXCOORD13;" : "")
 		  << (pixel ? "float4 pp_n : TEXCOORD14; float3 pp_p : TEXCOORD15; float4 pp_md : TEXCOORD16; float3 pp_ms : TEXCOORD17; " : "")
 		  << contract.substr(end);
@@ -240,6 +265,9 @@ cbuffer VSCommon : register(b3) {
 		}
 		pack_ = CreateFileW(path.c_str(), FILE_APPEND_DATA, share, nullptr, OPEN_ALWAYS, FILE_ATTRIBUTE_NORMAL, nullptr);
 		log("native: shader cache %ls: %zu shaders loaded%s", path.substr(path.find_last_of(L"\\/") + 1).c_str(), disk_.size(), clean ? "" : " (damaged tail dropped, file rewritten)");
+#ifdef XI12_SHADER_RELOAD
+		live.start();
+#endif
 		return d3dcompile_ != nullptr;
 	}
 
@@ -252,6 +280,11 @@ cbuffer VSCommon : register(b3) {
 			if (b.second) b.second->Release();
 		blobs_.clear();
 		disk_.clear();
+#ifdef XI12_SHADER_RELOAD
+		live_blobs_.clear();
+		live_users_.clear();
+		live_kept_.clear();
+#endif
 		dxc_.Reset();
 		stream_device_.Reset();
 		if (pack_ != INVALID_HANDLE_VALUE)
@@ -315,8 +348,15 @@ cbuffer VSCommon : register(b3) {
 		return hr;
 	}
 
-	ID3DBlob *Pipeline::compile(const std::string &src, const char *entry, const char *target, const wchar_t *dxil_target, UINT flags)
+	ID3DBlob *Pipeline::compile(const std::string &src, const char *entry, const char *target, const char *name, const wchar_t *dxil_target, UINT flags)
 	{
+#ifdef XI12_SHADER_RELOAD
+		if (live.on())
+			if (ID3DBlob *b = compile_live(src, entry, target, dxil_target, flags, name))
+				return b;
+#else
+		(void)name;
+#endif
 		uint64_t h = fnv1a(src.data(), src.size());
 		h = fnv1a(entry, strlen(entry), h);
 		h = fnv1a(target, strlen(target), h);
@@ -416,7 +456,12 @@ cbuffer VSCommon : register(b3) {
 		s << (k.stereo || k.name_card ? kStereoVSCommon : kVSCommon);
 		s << "struct Light { float4 diffuse, specular, ambient, position, direction, rfa, acc; };\n"
 			 "cbuffer FFVS : register(b0) { row_major float4x4 world_view; row_major float4x4 proj; row_major float4x4 normal_m; "
-			 "row_major float4x4 texm[4]; float4 mat_diffuse, mat_ambient, mat_specular, mat_emissive, global_ambient, misc, body; Light lights[8]; };\n";
+			 "row_major float4x4 texm[4]; float4 mat_diffuse, mat_ambient, mat_specular, mat_emissive, global_ambient, misc, body; Light lights[8]; "
+		  << (term ? "float4 cloud_shadow; row_major float4x4 cloud_world;" : "") << " };\n";
+		if (term)
+			s <<
+#include "look_cloud.inc"
+				;
 		if (k.stage_misc[0] & 16) s << "ByteAddressBuffer eye_flare : register(t10);\n";
 		// Bounce light (stage_misc[0] bit 6): a lit draw of the game's own
 		// (a character, one of its see-through scenery layers) reads the helper's light meters at each vertex, and their
@@ -428,7 +473,7 @@ cbuffer VSCommon : register(b3) {
 		if (bounce)
 			s << "Texture2D<float4> bounce_light : register(t11); Texture2D<float2> bounce_reach : register(t12);\n"
 			     "SamplerState bounce_linear : register(s5);\n"
-			     "cbuffer FFBounce : register(b4) { row_major float4x4 view_to_world; float4 bounce; float4 bounce_grid[5]; float4 bounce_middle; float4 closed; float4 least; float4 steady; };\n"
+			     "cbuffer FFBounce : register(b4) { row_major float4x4 view_to_world; float4 bounce; float4 bounce_grid[5]; float4 bounce_middle; float4 closed; float4 least; float4 steady; float4 side[3]; };\n"
 			  << kBounceRead;
 		s << "struct VSIn {";
 		uint32_t present = 0;
@@ -537,7 +582,7 @@ cbuffer VSCommon : register(b3) {
 				s << " { float3 wn = normalize(mul(float4(dot(N, N) > 0 ? normalize(N) : float3(0, 0, -1), 0), view_to_world).xyz);\n"
 				     "   float sky; float4 met = bounce_read(mul(float4(P, 1), view_to_world).xyz, wn, wn, sky);\n"
 				     "   float inside = closed.x > 0 ? bounce_closed(met, sky, closed.x) : 0;\n"
-				     "   float3 flat = met.a * global_ambient.rgb, peak = amb - global_ambient.rgb + min(1, 220.0 / 255 * body.x); amb += (lerp(max(max(met.rgb * bounce.y, least.rgb * (steady.w > 0 ? lerp(1, steady.rgb, bounce_closed(met, sky, steady.w)) : 1)) * body.x * body.z, bounce.z * flat), flat, body.y) - flat) * (1 - inside);\n"
+				     "   float3 flat = met.a * global_ambient.rgb, peak = amb - global_ambient.rgb + min(1, 220.0 / 255 * body.x); amb += (lerp(max(max(met.rgb * bounce.y, least.rgb * bounce_side(wn, met, sky, side[0], side[1].rgb, side[2].rgb) * (steady.w > 0 ? lerp(1, steady.rgb, bounce_closed(met, sky, steady.w)) : 1)) * body.x * body.z, bounce.z * flat), flat, body.y) - flat) * (1 - inside);\n"
 				     // (the target flash, as the game pulls its flat light toward 220, times the body's light factor, by the flash's
 				     // strength; under path tracing (body.w negative) none: path tracing lights it, so mirrors never show it)
 				     "   amb = lerp(amb, peak, max(body.w, 0));\n"
@@ -558,7 +603,7 @@ cbuffer VSCommon : register(b3) {
 				     " o.shade_specular = saturate(ms.rgb * (spe - sun_spe));\n";
 			}
 			if (term)
-				s << " o.shadow_pos = 0;\n";
+				s << " o.cloud = cloud_shade(mul(float4(P, 1), cloud_world).xyz, cloud_shadow);\n";
 			// (a body's own brightness factor, body.x, as the game gives its lights; w: the share of its light path tracing
 			// keeps as drawn, a glowing body's own light, body.y; lamp_n.w: a target's flash under path tracing, an eighth of how
 			// much brighter the game's flash makes this light, as GI shows it)
@@ -569,7 +614,7 @@ cbuffer VSCommon : register(b3) {
 		{
 			s << " o.d0 = vd; o.d1 = vsp;\n";
 			if (term)   // unlit: nothing to take off
-				s << " o.shade_diffuse = o.d0.rgb; o.shade_specular = o.d1.rgb; o.shadow_pos = 0;\n";
+				s << " o.shade_diffuse = o.d0.rgb; o.shade_specular = o.d1.rgb; o.cloud = 0;\n";
 			if (lamp_surface)   // ... and no light to give
 				s << " o.lamp_unit = 0; o.lamp_n = 0;\n";
 		}
@@ -801,10 +846,9 @@ cbuffer VSCommon : register(b3) {
 		// alpha as its colour is; and its smooth normal (view space). The top byte: 255, a fading body's (FADED) 254, by
 		// which path tracing leaves its pixels as the picture has them (what is behind shows through it), and a glowing
 		// body's 128 + 125 times the share of its light that is its own (look_bounce.hlsl keeps that share of the picture's).
-		// In the lowest 4 bits of the normal's first half: the gear's shine here, the share the game adds its reflection
-		// picture by (Device's actor passes: stage 1 adds it by the alpha stage 0 leaves), in quarters (0 to 60 of 255: path
-		// tracing's shine is whole from 64), which path tracing takes as metal and mirrors, as its light cancels the game's
-		// picture (look_bounce.hlsl's truth_pixel); in the second half's: the picture's material there (its kind, 0 to 12).
+		// Low four bits of each half of the normal: the game's shine (stage 1 adds the reflection picture
+		// by the alpha stage 0 leaves, in steps of 4/255) and the material kind (0 to 15). Both traced
+		// modes use these to pick the finish on each part of a character (look_bounce.hlsl).
 		// In the next 4 bits of each half: a target's flash under path tracing, how much brighter it makes the body, 0 to 8
 		// in 255ths (look_bounce.hlsl; the top byte stays as it was, which a pixel taken for a card reads as its fog share).
 		const bool lamp_surface = (k.stage_misc[0] & 128) != 0;
@@ -856,7 +900,7 @@ cbuffer VSCommon : register(b3) {
 		emit_alpha_test(s, k);
 		emit_panel_alpha(s, k);
 		emit_eye_label_coverage(s, k);
-		s << " SunOut o; o.colour = cur; o.term = float4(max(cur.rgb - shaded, 0), " << term_alpha << ");\n"
+		s << " cur.rgb = lerp(cur.rgb, shaded, i.cloud); SunOut o; o.colour = cur; o.term = float4(max(cur.rgb - shaded, 0), " << term_alpha << ");\n"
 			 " o.depth = -saturate(i.pos.z);\n";
 		if (lamp_surface)
 			s << " const uint3 lq = uint3(unit * 255 + .5);\n"
@@ -909,7 +953,7 @@ cbuffer VSCommon : register(b3) {
 		s << " float4 cur = i.d0; float4 temp = 0; float4 tex;\n";
 		emit_stages(s, k);
 		if (k.ff_vs & FFVS_SKY)
-			emit_sky(s);
+			emit_sky(s, k.stage_type[0] == 1 && !(k.stage_misc[0] & 2));
 		emit_fog_alpha(s, k);
 		emit_panel_alpha(s, k);
 		emit_eye_label_coverage(s, k);
@@ -1023,10 +1067,20 @@ cbuffer VSCommon : register(b3) {
 			return nullptr;
 
 		short_of_memory_ = false;
+		const bool sky = (k.ff_vs & FFVS_SKY) != 0, sunlit = (k.ff_vs & FFVS_SUN_TERM) != 0;
 		ID3DBlob *vsb = compile(vs ? vs_wrapper(k, vs) : ff_vs_source(k, decl), "vs_main",
-			k.stereo ? "vs_6_1" : "vs_5_0", k.stereo ? L"vs_6_1" : nullptr);
+			k.stereo ? "vs_6_1" : "vs_5_0", vs ? "program_vs_" : sky ? "sky_vs_" : sunlit ? "sunlit_vs_" : "fixed_vs_", k.stereo ? L"vs_6_1" : nullptr);
+#ifdef XI12_SHADER_RELOAD
+		const std::string vs_file = live_file_;
+#endif
 		ID3DBlob *psb = compile(ps ? ps_wrapper(k, ps) : ff_ps_source(k), "ps_main",
-			k.stereo ? "ps_6_1" : "ps_5_0", k.stereo ? L"ps_6_1" : nullptr);
+			k.stereo ? "ps_6_1" : "ps_5_0", ps ? "program_ps_" : sky ? "sky_ps_" : sunlit ? "sunlit_ps_" : "fixed_ps_", k.stereo ? L"ps_6_1" : nullptr);
+#ifdef XI12_SHADER_RELOAD
+		const std::string ps_file = live_file_;
+		if (live.on())
+			for (const std::string *file : { &vs_file, &ps_file })
+				live_users_[*file].push_back(k);
+#endif
 		if (!vsb || !psb)
 		{
 			if (short_of_memory_)
@@ -1144,6 +1198,10 @@ cbuffer VSCommon : register(b3) {
 		QueryPerformanceCounter(&t1);
 		QueryPerformanceFrequency(&qf);
 		pso_ms += 1000.0 * static_cast<double>(t1.QuadPart - t0.QuadPart) / static_cast<double>(qf.QuadPart);
+#ifdef XI12_SHADER_RELOAD
+		if (FAILED(hr) && (int(shader_refused(*r_, vs_file.c_str())) | int(shader_refused(*r_, ps_file.c_str()))))
+			return get(k, decl, vs, ps);   // (with the text before)
+#endif
 		if (FAILED(hr))
 		{
 			static int logged = 0;

@@ -627,7 +627,7 @@ void eyes_effects_mask() {
         }
         if (!drawn) { const float zero[4]{}; r_.list->ClearRenderTargetView(rtv,zero,0,nullptr); }
         r_.transition(sets[i]->effects.Get(),mask,D3D12_RESOURCE_STATE_COMMON);
-        if (i==0) { effects_masked_+=drawn; ++effects_handoffs_; }
+        if (i==0 && look_.detailed_logging) { effects_masked_+=drawn; ++effects_handoffs_; }
     }
     invalidate_owned_state();
     if (effects_handoffs_>=600) {
