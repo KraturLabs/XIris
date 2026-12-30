@@ -690,7 +690,7 @@ std::vector<Row> effects(const C &c) {
         slider("air_fog", "Weather-Based Fog", 0, 100, PCT, 100, "Controls how closely volumetric lighting and ground mist "
             "respond to the game's weather-related fog. At 0%, atmospheric density no longer varies with the game's "
             "fog.").off(!sun),
-        slider("streaks", "God Rays", 0, 100, PCT, 100, "Adjusts the streaks of light around the sun when it is in front of the "
+        slider("streaks", "Sun Glare", 0, 100, PCT, 100, "Adjusts the streaks of light around the sun when it is in front of the "
             "camera. This screen-space effect is separate from Volumetric Lighting.").off(!sun),
         heading("Cel Shading"),
         toggle("cel", "Cel Shading (Toon)", "Gives the game an illustrated look with outlines and flat shading. Menus and nameplates are unaffected.").vr_why(CEL_VR).any_card(),
@@ -1182,6 +1182,7 @@ std::vector<Row> usable(const std::vector<Row> &page) {
 namespace {
 // What settings were called before: the search still finds them by it.
 const std::unordered_map<std::string, const char *> OLD_NAMES = {
+    { "streaks", "God Rays" },
     { "hdr_white", "Brightness (Paper White)" }, { "sun_tilt", "Sun & Moon Path Tilt" }, { "sun_size", "Sun & Moon Size" },
     { "paint_shade", "Baked Shading" }, { "bounce_lamp_strength", "Lamp GI Intensity" }, { "lamp_size", "Lamp Size" },
     { "lamps_own", "Ray-Traced Lamps\nRealistic Light Sources (Trial)\nFlame-First Lamps (Trial)\nCrystal Lighting\nCrystals Give Light" }, { "lamps_body", "Lanterns Glow From Within" }, { "spell_most", "Most Effect Lights" },

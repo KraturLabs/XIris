@@ -108,8 +108,9 @@ tracing runs in them too.
 
 ## Atmosphere
 
-Volumetric lighting (light shafts), god rays, optional ground mist, weather-based fog and light halos. Volumetric lighting
-works in sunlit zones. These need a lighting mode other than Off.
+**Volumetric Lighting** controls light shafts in sunlit zones. **Sun Glare** adds streaks around the sun when you face it.
+It starts at 0% (off) and works independently of Volumetric Lighting. Ground mist, weather-based fog and light halos
+are also available. These effects require lighting to be on.
 
 ## Reflections and materials
 

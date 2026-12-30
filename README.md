@@ -49,7 +49,7 @@ Open the settings panel with `/xiris` in Ashita or `//xiris` in Windower. Switch
 - **[Lamps, windows and crystals](docs/GRAPHICS.md#environmental-lighting)** light the streets and rooms around them.
 - **[Spells, abilities and glowing weapons](docs/GRAPHICS.md#effect-lighting)** cast colored light. This works, but is still being refined.
 - **[Day and night](docs/GRAPHICS.md#day-night-and-caves)** bring smooth sunrises and sunsets, shadows that move with the time of day, and adjustable night darkness.
-- **[Light shafts, god rays, mist and fog](docs/GRAPHICS.md#atmosphere)** follow the time of day and the weather.
+- **[Light shafts, sun glare, mist and fog](docs/GRAPHICS.md#atmosphere)** follow the time of day and the weather.
 - **[Reflections](docs/GRAPHICS.md#reflections-and-materials)** on shiny armor and selected scenery, and on [water](docs/GRAPHICS.md#water) in supported areas.
 - **[NVIDIA DLSS and AMD FSR](docs/GRAPHICS.md#upscaling-and-anti-aliasing)** for smoother edges or more performance. FSR works on any Direct3D 12 card.
 - **[Frame generation](docs/GRAPHICS.md#frame-generation)** from NVIDIA on RTX 40 and 50 cards, or from AMD on any Direct3D 12 card.
