@@ -62,6 +62,7 @@
 #include "rt_service.hpp"
 #include "rt_assets.hpp"
 #include "effect_kinds.hpp"   // (which effects give light: effect_lights.inl)
+#include "material_reload.hpp"
 #include "rt_pack.hpp"   // (texture_colour: an effect texture's mean colour, effect_lights.inl)
 #include "effect_light_list.hpp"   // (this frame's light from the game's effects, effect_lights.inl)
 #include "look_sun.hpp"
@@ -1141,6 +1142,7 @@ namespace xi12::native
 				r_.frame_times->start(r_.stats_readback_waits, r_.stats_readback_us);
 			}
 			reload_shaders();   // (a developer's build only: shader_reload.cpp)
+			reload_materials();   // (... material_reload.cpp)
 			return D3D_OK;
 		}
 
@@ -1151,6 +1153,7 @@ namespace xi12::native
 			const auto is = [what](const char *name) { return !strcmp(what, name); };
 			if (is("frame")) return r_.frame;
 			if (is("passes")) return test_passes(value != 0);   // (shader_reload.inl)
+			if (is("material")) return test_material(value);
 			if (is("pictures")) return pictures_;
 			if (is("skipped")) return skipped_pictures_;
 			if (is("previous_picture")) return previous_picture_;
@@ -1863,6 +1866,13 @@ namespace xi12::native
                 ActorHandoff::scene_material_tick(scenery_->registry);
             }
         }
+		void label_scenery()
+		{
+			for (const auto &[key, asset] : scenery_->registry.surface_assets)
+				if (asset)
+					for (auto &surface : asset->surfaces)
+						surface.label = material_label(surface.texture_identity, asset->name);
+		}
 		// The one frame entry (zone environment hook): the scene snapshot, then our scenery. A released device has no
 		// scene state and publishes nothing.
 		void zone_light_frame(const ZoneLight &light)
@@ -1870,12 +1880,7 @@ namespace xi12::native
 			if (!scenery_) return;
 			// A slow read can finish after the first snapshot. Update just the retained labels,
 			// before any view draws this frame. Later models get them when first read.
-			if (publish_material_labels()) {
-				for (const auto &[key, asset] : scenery_->registry.surface_assets)
-					if (asset)
-						for (auto &surface : asset->surfaces)
-							surface.label = material_label(surface.texture_identity, asset->name);
-			}
+			if (publish_material_labels()) label_scenery();
 			if (r_.frame_times) {   // the recorder's light columns, only while it is on
 				const auto &l = light.light;
 				const float direction[3]{l.Direction.x, l.Direction.y, l.Direction.z}, diffuse[3]{l.Diffuse.r, l.Diffuse.g, l.Diffuse.b};

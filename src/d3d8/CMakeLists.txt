@@ -172,11 +172,12 @@ target_sources(d3d8to9 PRIVATE ${XI12_FXC_HEADERS})
 target_compile_definitions(d3d8to9 PRIVATE _CRT_SECURE_NO_WARNINGS)
 target_link_libraries(d3d8to9 d3d12 dxgi d3dcompiler psapi dxguid version winhttp)
 
-# Live shader reload, a developer's tool (src/native/shader_reload.cpp says how it is used): never in the build players get.
-option(XI12_SHADER_RELOAD "Shaders replaced from files while the renderer runs" OFF)
+# Live reload of the shaders and of the material data, a developer's tool (src/native/shader_reload.cpp and material_reload.cpp
+# say how each is used): never in the build players get.
+option(XI12_SHADER_RELOAD "Shaders and material data replaced from files while the renderer runs" OFF)
 if(XI12_SHADER_RELOAD)
   target_compile_definitions(d3d8to9 PRIVATE XI12_SHADER_RELOAD)
-  target_sources(d3d8to9 PRIVATE ../native/shader_reload.cpp)
+  target_sources(d3d8to9 PRIVATE ../native/shader_reload.cpp ../native/material_reload.cpp)
   foreach(file look_motion owned_actor_gpu_skin distort_replay)   # (the programs fxc compiles, their text too)
     set(source "${CMAKE_CURRENT_SOURCE_DIR}/../native/${file}.hlsl")
     file(READ "${source}" text)
@@ -240,8 +241,9 @@ if(XI12_SCENE_DEBUG)
   target_include_directories(rt-pack-tests PRIVATE source ../front ../native)
   target_compile_definitions(rt-pack-tests PRIVATE _CRT_SECURE_NO_WARNINGS)
   #: the material pack's keys, index and map files (Vana Client's), offline.
-  add_executable(material-maps-tests ../../tests/material-maps-test.cpp ../native/material_pack.cpp)
-  target_include_directories(material-maps-tests PRIVATE ../native)
+  add_executable(material-maps-tests ../../tests/material-maps-test.cpp ../native/material_pack.cpp ../native/material_reload.cpp)
+  target_include_directories(material-maps-tests PRIVATE source ../native ../front)
+  target_compile_definitions(material-maps-tests PRIVATE XI12_SHADER_RELOAD)
   #: which casters go to the sun's helper (every opaque one, the nearest cut-outs), offline.
   add_executable(sun-casters-tests ../../tests/sun-casters-test.cpp)
   target_include_directories(sun-casters-tests PRIVATE ../native)
