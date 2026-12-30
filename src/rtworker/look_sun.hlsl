@@ -398,16 +398,47 @@ bool beyond(RayDesc ray, float footprint, uint2 px, inout uint candidates, inout
 }
 // The dial of rounded rock (Slot::sun_round), beside the scenery's bit.
 float round_dial() { return (casters.x >> 8) / 255.0; }
+// The edges of shadows that rock casts. The game's cliffs have few corners, so those shadows have ruler-straight edges.
+// Such an edge is as wide as from a light kRockWide times the sun's size, and where rock blocks the light a second ray,
+// turned a little by a pattern fixed to the ground, may still get past: it nibbles at the edge, and only at the edge.
+static const float kRockWide = 3;
+static const float kCragTurn = 0.06, kCragMost = 1.2;   // how far it turns: a share of the way to the rock, and at most these units there
+float2 crag_hash(int3 c) {
+    uint3 u = uint3(c) * uint3(1597334673u, 3812015801u, 2798796415u);
+    uint h = u.x ^ u.y ^ u.z;
+    h = (h ^ (h >> 15)) * 2246822519u;
+    h ^= h >> 13;
+    return float2(h & 65535, h >> 16) / 32767.5 - 1;
+}
+float2 crag_noise(float3 p) {
+    const int3 c = int3(floor(p));
+    float3 f = p - floor(p);
+    f = f * f * (3 - 2 * f);
+    float2 sum = 0;
+    for (uint k = 0; k < 8; ++k) {
+        const int3 o = int3(k & 1, (k >> 1) & 1, k >> 2);
+        const float3 w = lerp(1 - f, f, float3(o));
+        sum += crag_hash(c + o) * (w.x * w.y * w.z);
+    }
+    return sum;
+}
+float3 crag_way(float3 at, float3 way, float distance, float footprint) {
+    float2 by = crag_noise(at / 3) + 0.6 * crag_noise(at / 1.1 + 37) * saturate(2 - 4 * footprint);   // (fine ones not where a pixel is as wide)
+    const float3 a = normalize(cross(way, abs(way.y) < 0.9 ? float3(0, 1, 0) : float3(1, 0, 0))), b = cross(way, a);
+    return normalize(way + (a * by.x + b * by.y) * min(kCragTurn, kCragMost / max(distance, 1e-3)));
+}
 // Our own light's ray where rock is rounded: how much of the light is kept off, 0 to 1. A solid face met from its front
 // lets the share through that its smooth shape does (rounded_past); behind one, or from a turned face's far side (`away`),
 // the ray is inside the rock and the backs it meets are its way out. Cut-outs, fades and bodies as nearest(). `distance`:
 // to the first that took any light.
-float round_shadow(RayDesc ray, bool away, float footprint, uint2 px, inout uint candidates, inout uint body_rays, out float distance, float body_gap) {
-    const float fade = dither(px, jitter.xy) * 255, start = ray.TMin, dial = round_dial();
+// (round_walk: the scenery's part, what is left of the light. `rock`: what first took any was a cliff's or hill's.)
+float round_walk(RayDesc ray, bool away, float footprint, float fade, inout uint candidates, out float distance, out bool rock) {
+    const float dial = round_dial();
     float left = 1;
     bool inside = away, out_again = !away;
     float entered = 0;
     distance = 0;
+    rock = false;
     for (uint pass = 0; pass <= kRoundPasses && left > 0; ++pass) {
         RayQuery<RAY_FLAG_SKIP_PROCEDURAL_PRIMITIVES> q;
         q.TraceRayInline(scene, RAY_FLAG_NONE, PICTURE_RAYS, ray);
@@ -436,9 +467,32 @@ float round_shadow(RayDesc ray, bool away, float footprint, uint2 px, inout uint
                 inside = true, out_again = false;
             }
         }
-        if (past < 1 && left == 1) distance = q.CommittedRayT();
+        if (past < 1 && left == 1) {
+            distance = q.CommittedRayT();
+            if (q.CommittedInstanceContributionToHitGroupIndex() == 0 && q.CommittedInstanceID() != 0xFFFFFF) {
+                ByteAddressBuffer b = shapes[NonUniformResourceIndex(q.CommittedInstanceID())];
+                const uint4 r = b.Load4(q.CommittedGeometryIndex() * 32);
+                rock = (b.Load(r.x + b.Load(r.y + q.CommittedPrimitiveIndex() * 12) * r.z + 48) >> 31) == 0;   // (a built model's bend is negative, or -0)
+            }
+        }
         left *= past;
         ray.TMin = q.CommittedRayT() + 1e-3;
+    }
+    return left;
+}
+float round_shadow(RayDesc ray, bool away, float footprint, uint2 px, inout uint candidates, inout uint body_rays, out float distance, float body_gap) {
+    const float fade = dither(px, jitter.xy) * 255, start = ray.TMin;
+    bool rock;
+    float left = round_walk(ray, away, footprint, fade, candidates, distance, rock);
+    if (rock && left < 1) {
+        if (kCragTurn > 0) {
+            RayDesc turned = ray;
+            turned.Direction = crag_way(ray.Origin, ray.Direction, distance, footprint);
+            float far;
+            bool other;
+            left = max(left, round_walk(turned, away, footprint, fade, candidates, far, other));
+        }
+        distance *= kRockWide;
     }
     if (casters.y && left > 0) {
         body_rays = 1;
