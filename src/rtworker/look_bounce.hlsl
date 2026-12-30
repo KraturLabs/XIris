@@ -1289,6 +1289,8 @@ struct Shine {
     float3 n;      // the mirror's normal
     float3 face;   // the face its ray leaves by
     float3 tint;   // a metal's own colour (1: none)
+    float3 hue;    // ... and what gives its surroundings in it their whole hue (a character's metal; else 1)
+    float plain;   // how far those surroundings turn to light and dark alone (0: they keep their own colours)
 };
 Shine truth_shine_at(Look s, float3 toward) {
     Shine h;
@@ -1331,6 +1333,20 @@ Shine truth_shine_at(Look s, float3 toward) {
     // The tint on brass, copper and iron includes painted shadows. Using the full shading here as well as
     // on the base almost erased the reflection on dark iron.
     h.tint = shiny && metal > 0 ? lerp(1, sqrt(saturate(s.own)), gear ? 0.78 : metal) : 1;
+    // That brightens a dark metal's tint but also washes out its hue: under a blue sky red plate turned
+    // purple and gold trim silver. What gear mirrors takes the metal's own hue, as bright as the tint in
+    // its strongest colour, and the stronger that hue, the more it shows them as light and dark alone. The
+    // highlights of the lights keep the paler tint. Steel, iron and white plate are nearly grey: they stay as
+    // they are. The hue also fades near black, where it is mostly rounding.
+    h.hue = 1;
+    h.plain = 0;
+    if (gear && shiny) {
+        const float3 own = saturate(s.own) + 0.04;
+        const float strongest = max(own.r, max(own.g, own.b));
+        const float vivid = 1 - min(own.r, min(own.g, own.b)) / strongest, coloured = smoothstep(0.1, 0.3, vivid);
+        h.hue = lerp(1, own * max(h.tint.r, max(h.tint.g, h.tint.b)) / (strongest * h.tint), coloured);
+        h.plain = vivid * coloured;
+    }
     // A grazing look's rise toward a full mirror, capped by the roughness (as Lagarde's Fresnel with roughness): a rough
     // board's tiny faces turn every way, so it stays near its straight-down share; a polished one keeps the whole rise.
     h.share = shiny ? saturate(shine * lerp(0.25, max(1 - h.rough, 0.25), pow(1 - saturate(dot(h.n, toward)), 5))) : 0;
@@ -1390,6 +1406,7 @@ float3 truth_shine_seen(Look s, Shine h, float3 toward, inout uint rng, out floa
         if (dot(r, h.face) <= 0) r = reflect(r, h.face);
         seen = truth_seen(s.p + h.face * s.lift, r, rng, far, max(2 * size.w / projection.y, 0.5 * h.rough * h.rough),
                           length(inverse_view[3].xyz - s.p), closed);
+        seen = lerp(seen, dot(seen, float3(0.2126, 0.7152, 0.0722)), h.plain) * h.hue;
         if (!closed && lamp_set.x && h.rough < 0.70) seen += truth_lamp_glints(s.p, h, toward, far);
         seen /= odds;
     }
@@ -1464,7 +1481,7 @@ bool truth_pixel(uint2 px, inout uint rng, uint bounces, bool cached, out float3
     const float3 eye = inverse_view[3].xyz, toward = normalize(eye - p);
     const Shine h = truth_shine_at(s, toward);
     const bool shiny = h.share > 0;
-    const float3 tint = h.tint;
+    const float3 tint = h.tint * h.hue;
     const float shine_share = h.share, shine_rough = h.rough;
     const bool pick = shiny && !closed;
     const float mirror_odds = pick ? clamp(shine_share / (shine_share + 0.4 * (1 - shine_share)), 0.1, 0.9) : 1;
