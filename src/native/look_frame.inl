@@ -197,6 +197,9 @@ bool look_copy_draw(D3DPRIMITIVETYPE type,UINT prims,const void *data,UINT strid
         if ((diffuse&0xffffff)!=0x808080) ++look_tinted_copies_;
         if (look_used_.look && r_.frame_times) { flush_ui(); r_.gpu_mark(FrameTimes::CutBegin); }   // the cut's GPU work from here
         if (look_used_.look && world_depth_) motion_frame();   // the world picture is complete here
+#ifdef XI12_SHADER_RELOAD
+        inspect_cut();   // (shader_reload.inl: before the helper takes what our scenery wrote)
+#endif
         helper_handed_=helper_between_shown_=helper_between_made_=framegen_cut_=false; framegen_count_=0;
         if (look_used_.look && look_used_.helper) helper_round_trip();   // out to the helper and back
         if (look_used_.look && (look_used_.resize || (look_used_.names_after && names_drawn_) || body_drawn_ || motion_view_srv_.ptr || look_used_.helper || look_used_.cel_outline>0.f || look_used_.cel_shade>0.f || rings_frame_==r_.frame ||

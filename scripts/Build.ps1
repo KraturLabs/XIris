@@ -4,14 +4,14 @@ param(
     [string]$Config = 'RelWithDebInfo',
     [switch]$Reconfigure,
     [switch]$Tests,          # the offline test programs too (scripts\Test.ps1 builds them this way and runs them)
-    [switch]$ShaderReload,   # a developer's renderer too, whose shaders and material data can be edited while it runs (src\native\shader_reload.cpp, material_reload.cpp)
+    [switch]$ShaderReload,   # a developer's renderer too, whose shaders and material data can be edited while it runs and which says what material each pixel got (src\native\shader_reload.cpp, material_reload.cpp, material_inspect.cpp)
     [switch]$HelperOnly      # only xiris-helper.exe, into build\helper\<Config>: after an edit of its shaders, seconds
 )
 # Builds, with Visual Studio 2022 (C++ tools) and the Windows SDK 10.0.26100 (or, without it, the newest installed):
 #   build\renderer\<Config>\d3d8.dll          the renderer, 32-bit
 #   build\renderer\<Config>\xiris-helper.exe  ray-traced lighting, DLSS and FSR, 64-bit, beside it
 #   build\renderer-tests\<Config>\...         -Tests: the test programs (and a renderer with inspection commands)
-#   build\renderer-reload\<Config>\...        -ShaderReload: the renderer with live reload of shaders and material data, never the one released
+#   build\renderer-reload\<Config>\...        -ShaderReload: the renderer with live reload of shaders and material data and the material inspector, never the one released
 $ErrorActionPreference = 'Stop'
 [System.Diagnostics.Process]::GetCurrentProcess().PriorityClass = 'BelowNormal'
 $repo = Split-Path $PSScriptRoot -Parent

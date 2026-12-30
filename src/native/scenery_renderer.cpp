@@ -5,6 +5,7 @@
 #include "rt_assets.hpp"
 #include "look_motion.hpp"
 #include "look_settings.hpp"
+#include "material_inspect.hpp"
 #include <d3dcompiler.h>
 #include <algorithm>
 #include <cfloat>
@@ -352,7 +353,13 @@ float2 grid_finish(int2 at,float2 fallback) {
  return v.x>0 ? float2(v.x,uint(v.y*255+.5)==1 ? 1 : 0) : fallback;
 }
 struct OwnOut { float4 color:SV_Target0; float4 term:SV_Target1; float depth:SV_Target2; uint2 surface:SV_Target3; uint2 lamps:SV_Target4; float4 paint:SV_Target5; };
-OwnOut ps_sun_own(OwnVertex o) {
+)"
+#ifdef XI12_SHADER_RELOAD
+R"(// (material_inspect.cpp, a developer's: what the two programs below worked out on the way, for ps_inspect alone)
+static uint inspect_word,inspect_cell,inspect_game; static uint3 inspect_true; static float inspect_rough,inspect_base,inspect_deep; static float2 inspect_tilt;
+)"
+#endif
+R"(OwnOut ps_sun_own(OwnVertex o) {
  // The material maps' slopes and texels before any branch (they take derivatives): the map's tilt at the draw's
  // strength, less its average tilt (its last level: ground tiles laid at different turns lit each tile apart, Vana's
  // checkerboard), and never past 72 degrees. Empty views (no maps) give none. A bump piece (material.x) takes them at
@@ -374,7 +381,12 @@ OwnOut ps_sun_own(OwnVertex o) {
   const int2 at=min(int2(uv*32),31);
   const uint cell=uint(finish_grids.Load(int3(at.x+left,at.y+top,0)).a*255+.5);
   if(cell) kind=cell;
-  const float2 f=uv*32-.5,w=f-floor(f);
+)"
+#ifdef XI12_SHADER_RELOAD
+R"(  inspect_cell=uint(at.x)|(uint(at.y)<<5)|(cell<<10);
+)"
+#endif
+R"(  const float2 f=uv*32-.5,w=f-floor(f);
   int2 lo=int2(floor(f)),hi=lo+1;
   if(maps.w<0) { lo=clamp(lo,0,31); hi=clamp(hi,0,31); } else { lo&=31; hi&=31; }
   const float2 base=finish_mix.x>0 ? finish_mix : float2(authored.g>=.5/15 ? 77./255 : 1,0);
@@ -528,7 +540,12 @@ OwnOut ps_sun_own(OwnVertex o) {
  // known throughout: its unassigned cells are matte by their roughness, which fades softly into their neighbours.
  // Paving and rough hillsides share a label. Grade by the game's smooth slope before the bumps are added.
  // Using the plane of each triangle drew bright diagonal edges across the ground in South Gustaberg.
- const bool custom_rough=(channels&1)!=0;
+)"
+#ifdef XI12_SHADER_RELOAD
+R"( inspect_base=(channels&1) ? authored.r : finish_mix.x;
+)"
+#endif
+R"( const bool custom_rough=(channels&1)!=0;
  if(custom_rough) finish_mix.x=authored.r;
  else if(finish_mix.y>0) {
   const float up=-mul(float4(sn,0),view_to_world).y;
@@ -587,7 +604,13 @@ OwnOut ps_sun_own(OwnVertex o) {
  if(water.w>.5 && depth_q) r.surface.x=(r.surface.x&~63u)|(uint(clamp(code*255,1,254)*16)&63u);
  r.paint=float4(saturate(own_colour),water.w>.5 ? (deep<-1.5 ? 1./255 : deep<0 ? 1 : depth_q/255.) : r.color.a);
  if(water.w>.5) r.color.a=0;   // (none of the game's water over it yet: its sheets add how much of each shows, DrawKey::own_alpha)
- return r;
+)"
+#ifdef XI12_SHADER_RELOAD
+R"( inspect_word=kind|(type<<4)|(metal<<6)|(channels<<10); inspect_rough=finish_mix.x; inspect_deep=deep;
+ inspect_true=uint3(oct16(rn),oct16(sn),oct16(n)); inspect_game=oct16(game_rn); inspect_tilt=mapped ? tilt : 0;
+)"
+#endif
+R"( return r;
 }
 )" R"(
 // Only the ground layer's second draw can discard. Keep the solid shader free to test depth early.
@@ -626,12 +649,57 @@ CutOut ps_sun_cut(Vertex v) {
   const int2 at=min(int2(frac(v.uv)*32),31);
   const uint cell=uint(finish_grids.Load(int3(at.x+(t>>9)*32,at.y+(t&511)*32,0)).a*255+.5);
   if(cell) kind=cell;
- }
- // (the normal's bits 4 to 7 and 20 to 23 left clear: path tracing reads a target's flash there on every marked pixel,
+)"
+#ifdef XI12_SHADER_RELOAD
+R"(  inspect_cell=uint(at.x)|(uint(at.y)<<5)|(cell<<10);
+)"
+#endif
+R"( }
+)"
+#ifdef XI12_SHADER_RELOAD
+R"( inspect_word=kind|(kind==3 ? (2u<<4)|(15u<<6) : 0); inspect_true=uint3(oct16(n),oct16(n),oct16(card));
+)"
+#endif
+R"( // (the normal's bits 4 to 7 and 20 to 23 left clear: path tracing reads a target's flash there on every marked pixel,
  // look_bounce.hlsl; a cut-out's own bits read as a flash of up to 8 lit whole trees and grass)
  o.lamps=uint2(q.x|(q.y<<8)|(q.z<<16)|(uint(saturate(v.fog.x)*255+.5)<<24),fog_marked(oct16(n)&0xFF0FFF0Bu)|(kind==3 ? 4u : 0u));
  return o;
 }
+)"
+#ifdef XI12_SHADER_RELOAD
+R"(
+// The inspector's (material_inspect.cpp): the programs above run as they are, and what they decided handed out. `a`: the
+// draw, inspect_word with bit 12 a grid, 13 a label's roughness, 14 to 27 the grid's cell and its kind, 30 a cut-out, 31 a
+// layer; the roughness as used and before the slope's; surface.y. `b`: the bent, smooth and true normal, the solid draw
+// with bit 30 the pack's normal map, 31 the game's bump map. `c`: the bump map's normal, the texture's place, the tilt, water.
+struct Inspected { uint4 a:SV_Target0; uint4 b:SV_Target1; uint4 c:SV_Target2; };
+Inspected inspected(uint surface,float2 uv,uint more) {
+ Inspected i; const uint draw=uint(layer.z+.5); const float2 at=frac(uv);
+ i.a=uint4(draw,inspect_word|(maps.w!=0 ? 1u<<12 : 0)|((uint(maps.z)&255) ? 1u<<13 : 0)|(inspect_cell<<14)|more,
+           uint(saturate(inspect_rough)*65535+.5)|(uint(saturate(inspect_base)*65535+.5)<<16),surface);
+ const bool cut=(more>>30)==1;
+ i.b=uint4(inspect_true,draw|(!cut && maps.x!=0 ? 1u<<30 : 0)|(!cut && material.x>.5 ? 1u<<31 : 0));
+ i.c=uint4(inspect_game,f32tof16(at.x)|(f32tof16(at.y)<<16),f32tof16(inspect_tilt.x)|(f32tof16(inspect_tilt.y)<<16),asuint(inspect_deep));
+ return i;
+}
+Inspected ps_inspect(OwnVertex o) {
+ inspect_cell=0;
+ const OwnOut r=ps_sun_own(o);
+ return inspected(r.surface.y,o.v.uv,0);
+}
+Inspected ps_inspect_layer(OwnVertex o) {
+ inspect_cell=0;
+ const uint2 s=ps_layer(o);
+ return inspected(s.y,o.v.uv,1u<<31);
+}
+Inspected ps_inspect_cut(Vertex v) {
+ inspect_cell=0; inspect_rough=inspect_base=inspect_deep=0; inspect_game=0; inspect_tilt=0;
+ const CutOut r=ps_sun_cut(v);
+ return inspected(r.surface.y,v.uv,1u<<30);
+}
+)"
+#endif
+R"(
 #endif
 )";
 struct Constants {
@@ -647,7 +715,7 @@ struct Constants {
  XMFLOAT4 maps;     // the material maps' strength on this draw (0: none; below 0: their normals alone)
  XMFLOAT4 water,water_size,water_sheets;   // our own water on this draw (zero otherwise)
  XMFLOAT4 air_light,cloud_shadow;
- XMFLOAT4 layer;              // ground layer seed and foggy weather share
+ XMFLOAT4 layer;              // ground layer seed and foggy weather share (z: the inspector's number of the draw)
 };
 static_assert(offsetof(Constants,bounce)%16==0 && sizeof(Constants)%16==0,"the shader's Object block");
 XMFLOAT4 unpack_color(DWORD value) { return {float((value>>16)&255)/255,float((value>>8)&255)/255,float(value&255)/255,float(value>>24)/255}; }
@@ -703,6 +771,9 @@ void SceneryRenderer::reload_shaders() {
     if(!root_) { pipeline_attempted_=false; return; }
     for(auto &[key,p]:pipelines_) r_->release_later(p.Detach());
     pipelines_.clear();
+#ifdef XI12_SHADER_RELOAD
+    for(auto &ps:inspect_ps_) ps.Reset();
+#endif
     const auto root=root_;   // (kept: a list may have it bound)
     root_.Reset(); pipeline_attempted_=false; pipeline();
     root_=root;
@@ -716,7 +787,10 @@ ID3D12PipelineState *SceneryRenderer::state(DXGI_FORMAT color,DXGI_FORMAT depth,
     const bool paint=lamps && sun_paint_;  // ... and the layered own colour as a sixth
     const bool wire=wireframe_;   // Ashita's /fillmode
     layer=layer && ours && surface.blend && !rigid;   // a ground layer's surface draw: the surface target alone
-    const uint64_t key=unsigned(color)|(uint64_t(unsigned(depth))<<16)|(uint64_t(cull)<<32)|(uint64_t(surface.blend)<<36)|(uint64_t(bias)<<40)|(uint64_t(rigid)<<49)|(uint64_t(sun)<<50)|(uint64_t(own)<<51)|(uint64_t(ours)<<52)|(uint64_t(lamps)<<53)|(uint64_t(paint)<<54)|(uint64_t(wire)<<55)|(uint64_t(layer)<<56);
+    uint64_t key=unsigned(color)|(uint64_t(unsigned(depth))<<16)|(uint64_t(cull)<<32)|(uint64_t(surface.blend)<<36)|(uint64_t(bias)<<40)|(uint64_t(rigid)<<49)|(uint64_t(sun)<<50)|(uint64_t(own)<<51)|(uint64_t(ours)<<52)|(uint64_t(lamps)<<53)|(uint64_t(paint)<<54)|(uint64_t(wire)<<55)|(uint64_t(layer)<<56);
+#ifdef XI12_SHADER_RELOAD
+    key|=uint64_t(inspect_draw_)<<57;
+#endif
     auto found=pipelines_.find(key); if(found!=pipelines_.end()) return found->second.Get();
     D3D12_GRAPHICS_PIPELINE_STATE_DESC p{};
     p.pRootSignature=root_.Get(); p.VS={vs_->GetBufferPointer(),vs_->GetBufferSize()}; p.PS={ps_->GetBufferPointer(),ps_->GetBufferSize()};
@@ -777,6 +851,21 @@ ID3D12PipelineState *SceneryRenderer::state(DXGI_FORMAT color,DXGI_FORMAT depth,
         p.BlendState.IndependentBlendEnable=TRUE;
         for(unsigned i=0;i<p.NumRenderTargets;++i) { p.BlendState.RenderTarget[i].BlendEnable=FALSE; p.BlendState.RenderTarget[i].RenderTargetWriteMask=i==3 ? D3D12_COLOR_WRITE_ENABLE_GREEN : 0; }
     }
+#ifdef XI12_SHADER_RELOAD
+    if(inspect_draw_) {   // the inspector's (material_inspect.cpp): the same draw over the depth it left, into its own pictures
+        static constexpr const char *entries[]{"ps_inspect","ps_inspect_layer","ps_inspect_cut"};
+        const unsigned which=layer ? 1u : ours ? 0u : 2u;
+        auto &ps=inspect_ps_[which];
+        if(!ps) ps=r_->shaders->compile("#define XI12_OWN 1\n"+std::string(shader),entries[which],"ps_5_0","scenery",nullptr,D3DCOMPILE_OPTIMIZATION_LEVEL3);
+        if(!ps) return nullptr;
+        p.PS={ps->GetBufferPointer(),ps->GetBufferSize()};
+        p.BlendState={}; p.BlendState.IndependentBlendEnable=TRUE;
+        p.DepthStencilState.DepthWriteMask=D3D12_DEPTH_WRITE_MASK_ZERO;
+        p.NumRenderTargets=MaterialInspect::kTargets;
+        for(unsigned i=0;i<8;++i) p.RTVFormats[i]=i<p.NumRenderTargets ? MaterialInspect::kFormat : DXGI_FORMAT_UNKNOWN;
+        for(unsigned i=0;i<p.NumRenderTargets;++i) p.BlendState.RenderTarget[i].RenderTargetWriteMask=!layer || !i ? D3D12_COLOR_WRITE_ENABLE_ALL : 0;
+    }
+#endif
     ComPtr<ID3D12PipelineState> result;
     // A failure is kept as well, and said once: every draw with this key would ask for it again, every frame.
     if(const HRESULT built=r_->dev->CreateGraphicsPipelineState(&p,IID_PPV_ARGS(&result));FAILED(built)) {
@@ -1026,6 +1115,10 @@ void SceneryRenderer::dump_views(FILE *file) const {
 void SceneryRenderer::shutdown() {
     if(!r_) return;
     materials_.close(*r_);
+#ifdef XI12_SHADER_RELOAD
+    material_inspect().release(*r_);
+    for(auto &ps:inspect_ps_) ps.Reset();
+#endif
     map_release(water_tex_); map_release(sheets_tex_); map_release(inside_tex_);
     material_grids_.destroy(device_);
     for(auto &[a,c]:assets_) r_->buffer_free(c.memory);
@@ -1111,6 +1204,11 @@ bool SceneryRenderer::render(const SceneRegistry &scene,const SceneryTarget &tar
     const bool inside=wet && map.inside.size()==map.level.size() && map_upload(inside_tex_,scene.water_generation,map.width,map.height,DXGI_FORMAT_R8_UNORM,[&](uint32_t *row,UINT y) {
         memcpy(row,&map.inside[size_t(y)*map.width],size_t(map.width));
     });
+#ifdef XI12_SHADER_RELOAD
+    const bool inspect=sun_own_ && target.view_id==0 && !independent_view_ && material_inspect().begin(*r_,target.width,target.height,view);
+    struct Again { ID3D12PipelineState *pso; D3D12_GPU_VIRTUAL_ADDRESS constants; D3D12_GPU_DESCRIPTOR_HANDLE table; int clamp; D3D12_VERTEX_BUFFER_VIEW streams[2]; const D3D12_INDEX_BUFFER_VIEW *indices; UINT count; };
+    std::vector<Again> inspected;
+#endif
     // The two sampler tables (wrap, and clamp for alpha mode 2), before anything is bound: a full sampler heap starts over on
     // a new list. (The first again: where the second has filled the heap, the first one's place is another's.)
     D3D12_GPU_DESCRIPTOR_HANDLE sampler_tables[2]{};
@@ -1417,7 +1515,11 @@ bool SceneryRenderer::render(const SceneRegistry &scene,const SceneryTarget &tar
             bound_glass=glass;
         }
         D3D12_GPU_VIRTUAL_ADDRESS bind_constants=0;
-        if(fresh || memcmp(&c.maps,&surface_maps,sizeof surface_maps)!=0) {
+        bool renew=fresh || memcmp(&c.maps,&surface_maps,sizeof surface_maps)!=0;
+#ifdef XI12_SHADER_RELOAD
+        if(inspect) { c.layer.z=float(inspect_note(draw,labels,mapped,finish,tile)); renew=true; }
+#endif
+        if(renew) {
             c.maps=surface_maps;
             const auto constants=r_->upload(sizeof c,256);
             if(!constants.cpu) {bound_object=nullptr;complete=false;continue;}
@@ -1441,6 +1543,12 @@ bool SceneryRenderer::render(const SceneRegistry &scene,const SceneryTarget &tar
         if(draw.pose>=b.positions.size()) {complete=false;continue;}
         const D3D12_VERTEX_BUFFER_VIEW streams[]{b.positions[draw.pose],b.attributes};
         r_->list->IASetVertexBuffers(0,2,streams); r_->list->IASetIndexBuffer(&b.indices); r_->list->DrawIndexedInstanced(b.count,1,0,0,0);
+#ifdef XI12_SHADER_RELOAD
+        if(inspect && !s.blend) {
+            inspect_draw_=true; auto *once=state(target.color,target.depth,s,o.reverse_cull,bias,rigid,o.alpha_mode!=1); inspect_draw_=false;
+            if(once) inspected.push_back({once,bind_constants,table.gpu,clamp,{streams[0],streams[1]},&b.indices,b.count});
+        }
+#endif
         // A ground layer with a material of its own (a label, a finish grid or material maps) under our own light: again,
         // its surface alone (Constants::layer), so path tracing's shine takes the layer's material where the layer shows,
         // not the solid piece's under it. (A layer without one, and the sky's and the effects' layers, are left as before.)
@@ -1455,6 +1563,12 @@ bool SceneryRenderer::render(const SceneRegistry &scene,const SceneryTarget &tar
                     if(surface_pso!=bound_pso) {r_->list->SetPipelineState(surface_pso); bound_pso=surface_pso;}
                     r_->list->SetGraphicsRootConstantBufferView(0,again.gpu);
                     r_->list->DrawIndexedInstanced(b.count,1,0,0,0);
+#ifdef XI12_SHADER_RELOAD
+                    if(inspect) {
+                        inspect_draw_=true; auto *once=state(target.color,target.depth,s,o.reverse_cull,bias,rigid,true,true); inspect_draw_=false;
+                        if(once) inspected.push_back({once,again.gpu,table.gpu,clamp,{streams[0],streams[1]},&b.indices,b.count}), material_inspect().layer();
+                    }
+#endif
                 }
             }
         }
@@ -1462,9 +1576,46 @@ bool SceneryRenderer::render(const SceneRegistry &scene,const SceneryTarget &tar
         if(motion_ && (o.family==SceneFamily::Fixed || o.family==SceneFamily::Transport || o.moving || b.positions.size()>1) && (!s.blend || rigid))
             record_motion(o,draw,b,bias,textures[0]);
     }
+#ifdef XI12_SHADER_RELOAD
+    if(inspect && !inspected.empty()) {   // the draws that wrote the surface picture once more, in their order, over the depth they left
+        D3D12_CPU_DESCRIPTOR_HANDLE told[MaterialInspect::kTargets]; material_inspect().targets(*r_,told);
+        r_->list->OMSetRenderTargets(MaterialInspect::kTargets,told,FALSE,&target.dsv);
+        for(const Again &a:inspected) {
+            r_->list->SetPipelineState(a.pso);
+            r_->list->SetGraphicsRootConstantBufferView(0,a.constants);
+            r_->list->SetGraphicsRootDescriptorTable(1,a.table); r_->list->SetGraphicsRootDescriptorTable(2,sampler_tables[a.clamp]);
+            r_->list->IASetVertexBuffers(0,2,a.streams); r_->list->IASetIndexBuffer(a.indices);
+            r_->list->DrawIndexedInstanced(a.count,1,0,0,0);
+        }
+    }
+#endif
     if(sun_) r_->list->OMSetRenderTargets(1,&target.rtv,FALSE,&target.dsv);   // the sun's two targets go with our scenery
     return complete;
 }
+#ifdef XI12_SHADER_RELOAD
+// The draw written down for the inspector (material_inspect.cpp), as this pass has just decided it; its number.
+unsigned SceneryRenderer::inspect_note(const Draw &draw,bool labels,bool mapped,unsigned finish,int tile) {
+    const SceneObject &o=*draw.object; const ScenerySurface &s=draw.asset->surfaces[draw.surface];
+    InspectDraw d;
+    memcpy(d.model,draw.asset->name,sizeof d.model);
+    d.surface=draw.surface; d.alpha_mode=unsigned(o.alpha_mode);
+    for(unsigned i=0;i<3;++i) if(o.lods[i].get()==draw.asset) d.lod=i;   // (one model for all three: the near one)
+    d.origin[0]=o.origin.x; d.origin[1]=o.origin.y; d.origin[2]=o.origin.z;
+    d.bump=s.bump; d.blend=s.blend; d.transport=o.family==SceneFamily::Transport;
+    d.water=s.water; d.sea=s.sea; d.water_sheet=s.water_sheet; d.water_picture=s.water_picture;
+    d.identity=s.texture_identity; d.label=s.label; d.label_from=material_label_from(s.texture_identity,draw.asset->name);
+    d.labels=labels; d.reflections=material_labels_; d.grid=tile;
+    if(s.texture) {
+        Image &image=static_cast<Texture8 *>(s.texture.Get())->img;
+        d.textured=true; d.width=image.width; d.height=image.height; d.format=unsigned(image.format);
+        d.grid_known=material_grid_tile(image);
+        d.pack=materials_.facts(image,s.texture_identity);
+    }
+    if(s.normal_map) { const Image &image=static_cast<Texture8 *>(s.normal_map.Get())->img; d.bump_width=image.width; d.bump_height=image.height; }
+    d.mapped=mapped && material_strength_>0; d.finish=finish; d.strength=material_strength_; d.check=material_check_;
+    return material_inspect().add(d);
+}
+#endif
 // Where the piece was last frame: a moving-zone piece from the zone's matrix then (drawn last frame or not); any other
 // from what the main view showed of it last frame. Its pose then only when it is the same level of detail (each level
 // has its own poses): otherwise the pose now. A piece first shown, or a new level of a still piece: camera motion only.

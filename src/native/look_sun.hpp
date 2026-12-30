@@ -56,7 +56,23 @@ public:
     // they go to COMMON for the helper's job (every slice at once).
     bool hand_over(uint64_t generation, UINT width, UINT height, uint64_t frame);
     void release();
+#ifdef XI12_SHADER_RELOAD
+    // The inspector (material_inspect.cpp), just before the cut: this frame's surface, lamp surface and our depth, readable
+    // (`readable`) and then as they were. False: this frame's scenery wrote no surface.
+    bool inspect(uint64_t frame, bool readable, ID3D12Resource *(&out)[3]) {
+        if (slices_ != 1 || !drawn_own(frame, readable)) return false;
+        Picture *const all[3]{&surface_, &lamps_, &depth_};
+        for (unsigned i = 0; i < 3; ++i) {
+            out[i] = i == 1 && !lamps(frame) ? nullptr : all[i]->res.Get();
+            if (out[i]) r_->transition(out[i], all[i]->state, readable ? D3D12_RESOURCE_STATE_PIXEL_SHADER_RESOURCE | D3D12_RESOURCE_STATE_NON_PIXEL_SHADER_RESOURCE : D3D12_RESOURCE_STATE_RENDER_TARGET);
+        }
+        return true;
+    }
+#endif
 private:
+#ifdef XI12_SHADER_RELOAD
+    bool drawn_own(uint64_t frame, bool readable) const { return own(frame) && (!readable || drawable(frame)); }
+#endif
     struct Picture {
         Microsoft::WRL::ComPtr<ID3D12Resource> res;
         D3D12_RESOURCE_STATES state = D3D12_RESOURCE_STATE_COMMON;

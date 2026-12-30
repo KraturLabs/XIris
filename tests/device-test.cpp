@@ -4,7 +4,8 @@
 // update rate, copies that cannot be made, a buffer locked while the card may read it, a second device after the first is
 // released, what a released device leaves in memory, textures and buffers used after their device, and shaders edited while
 // it draws (src/native/shader_reload.cpp; everything before that part runs without its folder, so with it off), and the
-// material data changed while it draws (src/native/material_reload.cpp). There is no
+// material data changed while it draws (src/native/material_reload.cpp), and what the material inspector says of it, by pixel
+// and through each view (src/native/material_inspect.cpp). There is no
 // FFXiMain.dll here: every search of the game's code finds nothing, and the renderer runs without it.
 //
 // Colours are read in the middle of shapes, with a margin, and never whole pictures (drivers differ in the last digit). Time
@@ -51,6 +52,7 @@ void check(bool ok, const char *what, ...) {
 std::filesystem::path g_folder;
 uint64_t(__cdecl *g_device)(const char *, unsigned) = nullptr;   // the inspection build's xi12_device_test (device.cpp)
 int(__cdecl *g_look)(const char *) = nullptr;                    // the add-ons' way to the settings
+unsigned(__cdecl *g_inspect)(const char *, char *, unsigned) = nullptr;   // the material inspector's answers (material_inspect.cpp)
 uint64_t ask(const char *what, unsigned value = 0) { return g_device(what, value); }
 
 std::string log_text() {
@@ -777,6 +779,146 @@ std::string grid_text(uint64_t key, char left, char right) {
     for (int y = 0; y < 32; ++y) s += " \"" + std::string(16, left) + std::string(16, right) + (y < 31 ? "\"\n" : "\"},\n");
     return s;
 }
+// ---- 10. the material inspector (src/native/material_inspect.cpp) --------------------------------------------------------------
+// The same two squares, drawn as in the game: 64 x 64 pixels, the left one 0 to 31 across. What is asked by pixel and what the
+// views show must be the tables' and the pack's own numbers. `pack`: its folder; the files are the caller's to take away.
+std::string inspected(const char *what) {
+    ask("inspect");
+    std::string s(g_inspect(what, nullptr, 0), '\0');
+    if (s.empty()) return s;
+    s.resize(s.size() + 1);
+    s.resize(g_inspect(what, s.data(), unsigned(s.size())));
+    return s;
+}
+double number_in(const std::string &json, const char *field, size_t from = 0) {   // the first number after "field":
+    const size_t at = json.find("\"" + std::string(field) + "\":", from);
+    if (at == std::string::npos) return -999;
+    return atof(json.c_str() + json.find(':', at) + 1 + (json[json.find(':', at) + 1] == '['));
+}
+void inspector(const std::filesystem::path &live, const std::filesystem::path &pack, Game &g) {
+    namespace fs = std::filesystem;
+    const auto until = [&](const char *pixel, const char *has, const char *what) {   // asked again until the changed files are in use
+        std::string s;
+        const double took = frames_until(g, [&] { g_look(("inspect " + std::string(pixel)).c_str()); s = inspected(pixel); return s.find(has) != std::string::npos; });
+        check(took >= 0, "%s: no %s in %s", what, has, s.c_str());
+        return s;
+    };
+    const auto has = [](const std::string &s, const char *part, const char *what) { check(s.find(part) != std::string::npos, "%s: no %s in %s", what, part, s.c_str()); };
+    const auto near_ = [](double a, double b, double by, const char *what) { check(fabs(a - b) <= by, "%s: %.4f, not %.4f", what, a, b); };
+    const auto at = [](unsigned x, unsigned y) { return ask("inspect", y * 64 + x); };
+    const auto view = [&](const char *name) { check(g_look(("inspect view " + std::string(name)).c_str()) == 1, "the view %s is known", name); };
+    check(!g_look("inspect 5") && !g_look("inspect view nothing") && !g_look("inspect 5 x") && !g_look("inspect 70000 1"), "a command that is none is refused");
+    check(!fs::exists(g_folder / L"xiris-inspect.json"), "nothing is written before anything is asked");
+    const uint64_t plain[2] = {at(8, 32), at(40, 32)};
+
+    // Labels: sand on the left (its own entry), and nothing on the right. No pack entry for either.
+    fs::remove(live / L"material_grids.inc");
+    write(pack / L"index.bin", table("VMIX", {{0x77, 0x77}}));
+    write(live / L"material-labels.bin", table("XMLB", {{0x1001, 4}}));
+    until("40 32", "\"no map in the pack\"", "a pack without the texture");
+    std::string s = until("8 32", "\"label\":\"sand\"", "a label");
+    has(s, "\"model\":\"test ground\",\"surface\":0", "the draw");
+    has(s, "\"identity\":\"0000000000001001\"", "the texture");
+    has(s, "\"width\":8,\"height\":8,\"format\":\"DXT1\"", "the texture's size");
+    has(s, "\"from\":\"texture\"", "the label's source");
+    has(s, "\"source\":\"label default\",\"normal_source\":\"smooth\"", "the values' sources");
+    has(s, "\"matched\":\"none\"", "the pack has nothing for it");
+    has(s, "\"agrees\":true", "the helper's words are this surface's");
+    near_(number_in(s, "roughness", s.find("\"resolved\"")), 211 / 255., .0001, "sand's roughness");
+    near_(number_in(s, "roughness", s.find("\"stored\"")), 52 / 63., .0001, "... as the helper reads it, in 63rds");
+    has(s, "\"normal\":[0.0000,0.0000,-1.0000]", "the normal");
+    s = until("40 32", "\"surface\":1", "the other square");
+    has(s, "\"label\":\"none\"", "no label");
+    has(s, "\"source\":\"no label\"", "no label's source");
+    has(s, "\"no label\"", "no label is flagged");
+    s = inspected("31 32");
+    s = until("31 32", "\"surface\":0", "the left square's last column");
+    s = until("32 32", "\"surface\":1", "the right square's first column");
+    view("class");
+    check(at(8, 32) == 0xEDBA40 && at(40, 32) == 0x383838, "the class view: %06llX %06llX", at(8, 32), at(40, 32));
+    view("roughness");
+    check(at(8, 32) == 0xD3D3D3 && at(40, 32) == 0, "the roughness view: %06llX %06llX", at(8, 32), at(40, 32));
+    view("source");
+    check(at(8, 32) == 0x000055 && at(40, 32) == 0x550000, "the source view: %06llX %06llX", at(8, 32), at(40, 32));
+    view("normals");
+    check(at(8, 32) == 0x808000 && at(40, 32) == 0x808000, "the normals view: %06llX", at(8, 32));
+
+    // A grid on the left square: metal in its left half (cells 0 to 15), nothing assigned in the right one. A cell is a pixel.
+    write(live / L"material_grids.inc", grid_text(ground_key(0), '3', '0'));
+    s = until("15 32", "\"source\":\"grid cell\"", "a grid");
+    has(s, "\"label\":\"metal\"", "the last metal cell");
+    has(s, "\"cell\":[15,16],\"cell_kind\":3", "the last metal cell's place");
+    has(s, "\"metal\":1.0000", "metal");
+    s = until("16 32", "\"cell\":[16,16],\"cell_kind\":0", "the first cell after the boundary");
+    has(s, "\"label\":\"sand\"", "... has the texture's label");
+    has(s, "\"source\":\"label default\"", "... and says so");
+    view("class");
+    const uint64_t whole = 0x1FC7ED, part = 0x1795B1;   // (metal, and three quarters of it)
+    check((at(14, 32) == whole && at(15, 32) == part) || (at(14, 32) == part && at(15, 32) == whole), "the cells show: %06llX %06llX", at(14, 32), at(15, 32));
+    check(at(16, 32) == 0xEDBA40 || at(16, 32) == 0xB18B30, "the boundary is where the grid has it: %06llX", at(16, 32));
+    view("metal");
+    check(at(15, 32) == 0xFFFFFF && at(16, 32) == 0, "the metal view: %06llX %06llX", at(15, 32), at(16, 32));
+    view("roughness");
+    check(at(8, 32) == 0x4D4D4D, "metal's roughness: %06llX", at(8, 32));
+
+    // A map on the right square: roughness 64, metal 255 and a normal leaning toward +u (its smallest level is flat). First as
+    // the pack's index has it alone (roughness counts, metal does not), then with the pack's own word for metal too.
+    std::string vmat = "VMAT";
+    for (const uint32_t v : {1u, 8u, 8u, 2u}) vmat.append(reinterpret_cast<const char *>(&v), 4);
+    const auto blocks = [&](int n, int red, int green) { for (int i = 0; i < n; ++i) { vmat += char(red); vmat += char(red); vmat.append(6, 0); vmat += char(green); vmat += char(green); vmat.append(6, 0); } };
+    blocks(4, 200, 128); blocks(1, 128, 128); blocks(5, 64, 255);
+    char name[24]; snprintf(name, sizeof name, "%016llx.vmat", ground_key(1) ^ 5);
+    const fs::path file = pack / L"maps" / std::string(name, 2) / name;
+    fs::create_directories(file.parent_path());
+    write(pack / L"index.bin", table("VMIX", {{ground_key(1), ground_key(1) ^ 5}}));
+    s = until("40 32", "\"state\":\"broken\"", "a map whose file is missing");
+    has(s, "\"what\":\"pack maps\",\"why\":\"the map's file is missing", "... is told as ignored, and why");
+    has(s, "\"normal\":null,\"roughness\":null,\"metal\":null", "... and nothing of it is bound");
+    write(file, vmat);
+    s = until("40 32", "\"source\":\"pack map\"", "a pack's map");
+    has(s, "\"matched\":\"picture\"", "how the pack found it");
+    has(s, "\"normal\":[8,8],\"roughness\":[8,8],\"metal\":null", "what is bound");
+    has(s, "\"what\":\"pack metal\"", "its metal is told as ignored");
+    near_(number_in(s, "roughness", s.find("\"resolved\"")), 64 / 255., .0001, "the map's roughness");
+    near_(number_in(s, "metal", s.find("\"resolved\"")), 0, 0, "its metal is not taken");
+    near_(number_in(s, "tilt"), 2 * 72 / 255., .002, "the map's tilt");
+    near_(number_in(s, "normal", s.find("\"resolved\"")), 2 * 72 / 255., .002, "the normal leans as the map says");
+    near_(number_in(s, "relief_degrees"), 34.38, .1, "the relief");
+    has(s, "\"normal_smooth\":[0.0000,0.0000,-1.0000]", "the normal before the map");
+    has(s, "\"relief_depth\":null", "there is no depth");
+    write(pack / L"xiris-finishes.bin", table("XMFI", {{ground_key(1) ^ 5, 3}}));
+    s = until("40 32", "\"metal\":[8,8]", "a map with its own metal");
+    has(s, "\"listed\":true", "the pack's own entry");
+    near_(number_in(s, "metal", s.find("\"resolved\"")), 1, 0, "its metal is taken");
+    view("roughness");
+    check(at(40, 32) == 0x404040, "the map in the roughness view: %06llX", at(40, 32));
+    view("relief");
+    check(at(40, 32) == 0x616161 && at(8, 32) == 0, "the relief view: %06llX %06llX", at(40, 32), at(8, 32));
+    view("source");
+    check(at(40, 32) == 0x00FF00 && at(8, 32) == 0x005555, "the map in the source view: %06llX %06llX", at(40, 32), at(8, 32));
+    view("normals");
+    check(((at(40, 32) >> 16) == 199 || (at(40, 32) >> 16) == 200) && (at(40, 32) & 0xFFFF) == 0x8016, "the map in the normals view: %06llX", at(40, 32));
+
+    // Everything drawn.
+    check(g_look("inspect list") == 1, "the list is known");
+    s = inspected("list");
+    check(std::count(s.begin(), s.end(), '\n') == 2, "two surfaces in the list: %s", s.c_str());
+    size_t from = 0;
+    for (int i = 0; i < 2; ++i) { near_(number_in(s, "pixels", from), 2048, 0, "a square's pixels"); near_(number_in(s, "placements", from), 1, 0, "one placement"); from = s.find('\n', from) + 1; }
+    std::string written = read(g_folder / L"xiris-inspect.json"), listed = read(g_folder / L"xiris-inspect-list.json"), legend = read(g_folder / L"xiris-inspect-legend.json");
+    check(written.find("\"pixel\":[40,32]") != std::string::npos && listed == s && legend.find("\"view\":\"normals\"") != std::string::npos, "the files are written");
+
+    // Off: the picture is the plain one again, and nothing is written any more.
+    check(g_look("inspect off") == 1, "off is known");
+    for (const wchar_t *f : {L"xiris-inspect.json", L"xiris-inspect-list.json", L"xiris-inspect-legend.json"}) fs::remove(g_folder / f);
+    fs::remove(pack / L"xiris-finishes.bin");
+    fs::remove(live / L"material_grids.inc");
+    write(pack / L"index.bin", table("VMIX", {{0x77, 0x77}}));
+    write(live / L"material-labels.bin", table("XMLB", {{0x1001, 6}, {0x1002, 5}}));
+    for (int i = 0; i < 40; ++i) { g.frame(kWhite); at(0, 0); OK(g.present()); }
+    check(at(8, 32) == plain[0] && at(40, 32) == plain[1], "off, the picture is as before: %06llX %06llX", at(8, 32), at(40, 32));
+    check(!fs::exists(g_folder / L"xiris-inspect.json"), "off, nothing is written");
+}
 bool live_materials(Game &g) {
     namespace fs = std::filesystem;
     const fs::path live = g_folder / L"xiris" / L"materials-live", pack = g_folder / L"materials", labels = live / L"material-labels.bin",
@@ -807,6 +949,7 @@ bool live_materials(Game &g) {
         write(grids, grid_text(ground_key(0), '1', '0'));
         for (int i = 0; i < 100; ++i) { g.frame(kWhite); OK(g.present()); }
         check(look() == none && !logged("material reload") && !fs::exists(live / L"drawn.txt"), "a build without the live reload takes no notice of the files (%llX)", look());
+        check(!g_inspect && !g_look("inspect list") && !g_look("inspect 5 5"), "... and has no material inspector");
     } else {
         check(logged("material reload on"), "the live reload is on");
         shows(seen(4, 4, 5, 5), "a file of labels shows");
@@ -852,6 +995,7 @@ bool live_materials(Game &g) {
         stays(seen(254, 254, 254, 254), "the material pack is not taken", "a broken index", pack / L"index.bin", "VMIX", 1);
         write(pack / L"index.bin", index(false));
         shows(seen(254, 254, 253, 253), "a mended index shows", 1);
+        inspector(live, pack, g);
         const std::string list = read(live / L"drawn.txt");
         check(list.find("test ground") != std::string::npos && list.find("0000000000001001") != std::string::npos, "what is drawn is listed for the tool");
         fs::remove(labels);
@@ -906,6 +1050,7 @@ bool prepare(const std::filesystem::path &dll, bool warp) {
     NEED(m, "the DLL loads");
     g_device = reinterpret_cast<decltype(g_device)>(GetProcAddress(m, "xi12_device_test"));
     g_look = reinterpret_cast<decltype(g_look)>(GetProcAddress(m, "xi12_look_command"));
+    g_inspect = reinterpret_cast<decltype(g_inspect)>(GetProcAddress(m, "xi12_inspect"));
     NEED(g_device && g_look, "the DLL is the inspection build (build\\renderer-tests)");
     return true;
 }
