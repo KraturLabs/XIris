@@ -227,7 +227,7 @@ Enhanced lighting unavailable. Using original sunlight; see xiris.log for detail
 Shadow Strength=影の濃さ（簡易モード）
 Controls how much original sunlight is blocked by shadows in Shadow Maps mode when Enhanced Sun & Moon Lighting is off. With enhanced lighting enabled, use Shadow Darkness instead.=「強化太陽・月ライティング」がオフのシャドウマップモードで、ゲーム本来の太陽光を影がどれだけ遮るかを調整します。強化ライティングが有効なときは、代わりに「影の暗さ」を使用してください。
 Terrain Shadow Smoothing=地形シャドウの滑らかさ
-Smooths lighting transitions across rocks and uneven ground. Lower values reveal individual polygon faces; higher values create smoother shading.=岩や起伏のある地面で、光の移り変わりを滑らかにします。低くするとポリゴンの面が目立ち、高くすると滑らかな陰影になります。
+Smooths lighting transitions across rocks and uneven ground. Lower values reveal individual polygon faces; higher values create smoother shading. Has no effect in towns or on buildings.=岩や起伏のある地面で、光の移り変わりを滑らかにします。低くするとポリゴンの面が目立ち、高くすると滑らかな陰影になります。街の中と建物には効きません。
 Sun & Moon Light Angle=太陽・月光の角度
 Tilts the direction of sunlight and moonlight southward, changing the angle of shadows without moving the visible sun or moon.=太陽光と月光の向きを南側へ傾け、見える太陽や月を動かさずに影の角度を変えます。
 Overcast Light=曇り空の光

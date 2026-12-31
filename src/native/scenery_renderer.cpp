@@ -437,9 +437,10 @@ R"(  const float2 f=uv*32-.5,w=f-floor(f);
  // added light keeps the true face's cut: softened, a wall turned from the moon near a corner (its smooth normals lean
  // around it) took a share whose ray, from the wall's far side at a grazing angle, changed its answer every frame
  // (the Metalworks' grain).
- // Only where the piece bends gently (SceneryVertex::bend): round a square corner, a wall's smooth normals lean far from
- // it, and a town wall turned from the sun was lit. As look_common.hlsli's round_cut.
- const float cut=lerp(ndl,dot(sn,own.xyz),receives ? own_color.w*abs(o.tangent.w) : 0);
+ // Only on rock, and where it bends gently (SceneryVertex::bend): round a square corner, a wall's smooth normals lean far
+ // from it, and a town wall turned from the sun was lit. A built model (below 0) keeps the true face's cut: the rays take
+ // it as it stands, so its panels were lit where its shape said shade (Lower Jeuno's auction house). As look_common.hlsli's rounded_past.
+ const float cut=lerp(ndl,dot(sn,own.xyz),receives ? own_color.w*max(o.tangent.w,0) : 0);
  // The material maps' relief in our sun or moon: flat, the true face bent by the map lit as the true face is; round, the
  // game's rounded light by how much more or less the bent smooth normal faces the light (0 to twice). `rn` also goes to
  // the lamp surface, so path tracing's lamps, bounces, mirrors and grain remover take the relief. None: as before.

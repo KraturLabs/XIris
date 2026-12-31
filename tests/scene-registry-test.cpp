@@ -2522,6 +2522,9 @@ int main(int argc,char **argv) {
             CHECK(zone_here(700).number==256 && zone_here(701).number==257 && lamp_places_in(256).size()==165 && lamp_places_in(257).size()==257);
             for (const WindowSide &w:kWindowSides) CHECK(w.zone!=zone_here(256).number);
             CHECK(zone_here(ZoneLightKind{}).number==-1 && !zone_here(ZoneLightKind{}).room);
+            // Towns, where rock is not rounded: by their own numbers and the game's, the Mog Houses' rooms with them.
+            for (int raw : {26,48,50,53,80,87,94,185,188,199,214,230,235,243,245,250,252,256,289,617,700,701,727,738,745}) CHECK(zone_town(zone_here(raw)));
+            for (int raw : {-1,0,33,100,102,103,120,125,139,184,189,220,229,251,253,725,742}) CHECK(!zone_town(zone_here(raw)));
             CHECK(zone_rule(zone_here(33).number).open && zone_rule(zone_here(251).number).dry && !zone_rule(103).open && !zone_rule(103).dry);
             copy[0]=0x04; k=zone_light_kind(uintptr_t(object)); CHECK(k.known && !k.blending && k.fixed==0.f);   // (bit 2: a blended copy)
             put(object,0x10,blender);
