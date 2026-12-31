@@ -1059,7 +1059,7 @@ float3 truth_seen(float3 from, float3 way, inout uint rng, out float far, float 
 }
 // The same labels as scenery, then polished weapons, leather and faces (skin and hair). A body has no use for four of
 // the ground's: sand is mail and dark or battered iron here, soil rough hide, snow silk, water polished leather and
-// lacquer. A shell, horn or bone (ceramic) is less glossy than a floor tile.
+// lacquer, dry shell, horn and chitin; ceramic is wet or slimy skin, less glossy than a floor tile; stone is bone too.
 // Plate and blades need a broader highlight than a mirror. Most blades have just two flat faces.
 static const uint kCharacterRough[16] = {0, 107, 142, 81, 122, 166, 128, 235, 235, 197, 20, 48, 72, 60, 126, 180};
 // Water over the point `p` as the eye at `eye` sees it (the water's mirror, water_set.y): the eye above one of the frame's
