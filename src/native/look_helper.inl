@@ -2682,6 +2682,36 @@ uint32_t sun_body_draw(const VertexDecl &decl,bool translated) {
     sun_draw_kind_=copies ? SunDrawShare : SunDrawNone;
     return copies;
 }
+// The picture starts in shade: whatever stores its sun share beside its colour leaves the share out of the colour, and the
+// helper adds the sun that arrives. (With the sun in it and the blocked sun taken away afterwards, a flame's glow over sunlit
+// ground passed white, was cut off there and lost its red: it burnt green or blue.) The helper knows by the stored share's
+// alpha, which nothing but this clear writes (`share`: its view, just cleared). Not while the helper might not add the sun
+// (the last picture did not go to it, or it has no casters yet), nor where nothing is cut off at white (an HDR world).
+bool shade_first_=false;
+uint64_t shade_handed_frame_=UINT64_MAX;
+void shade_first_frame(D3D12_CPU_DESCRIPTOR_HANDLE share) {
+    long state; unsigned result,casters,assets;
+    r_.look_link.sun_status(state,result,casters,assets);
+    shade_first_=sun_targets_.own(r_.frame) && shade_handed_frame_==previous_picture_ && casters &&
+        world_picture_->res->GetDesc().Format!=DXGI_FORMAT_R16G16B16A16_FLOAT;
+    const float marked[4]{0,0,0,1};
+    if (shade_first_) r_.list->ClearRenderTargetView(share,marked,0,nullptr);
+}
+// In prepare, when the draw stores no share: whether it lies over our scenery in the world picture and takes some of the
+// colour under it away, so the share there goes with it (DrawKey::share). Not the game's copies of the world drawn back over
+// it (heat haze; a fading body's own picture, whose share its pass laid down): the copy holds that place's own light. Not
+// under path tracing once its picture before the effects is taken: the helper lays those over the light by itself.
+bool share_draw_=false,share_bound_=false;   // this draw's answer; the share is bound as the second target
+bool share_under() {
+    if (sun_light_frame_!=r_.frame || independent_view_target_ || stereo_.mode || label_layer_ || !scenery_ || scenery_->rendered_frame!=r_.frame ||
+        !rt_ || rt_!=scenery_->reference.Get() || !sun_targets_.drawable(r_.frame) || !(rs_[D3DRS_COLORWRITEENABLE]&7) ||
+        rt_->img->real_width()!=sun_targets_.width() || rt_->img->real_height()!=sun_targets_.height()) return false;
+    if (look_traced_wanted() && effects_before_frame_==r_.frame) return false;
+    D3D12_BLEND source,under;
+    if (!share_blend(rs_[D3DRS_ALPHABLENDENABLE]!=0,rs_[D3DRS_SRCBLEND],rs_[D3DRS_DESTBLEND],rs_[D3DRS_BLENDOP],source,under)) return false;
+    const Image *shown=image_of(tex_[0]);
+    return !(shown && shown->rt);
+}
 // In prepare, when the draw is no character's: its sun copies when it is one of the game's sun-lit scenery layers while our
 // own light is in use and the sun's pictures are open this frame; else 0. A layer: a lit fixed-function draw of the
 // game's own into the world picture and its depth, outside any body, laid over the picture by its alpha, depth tested and
@@ -3508,6 +3538,7 @@ void helper_round_trip() {
         helper_handed_=r_.hand_off(slot);
         r_.ensure_open();
         if (helper_handed_) helper_after_hand_off(slot);
+        if (helper_handed_ && slot.sun_own) shade_handed_frame_=r_.frame;
         else if (link.in_first_run()) helper_meters_asked(slot);
         long between_state; unsigned between_result;
         link.between_status(between_state,between_result);

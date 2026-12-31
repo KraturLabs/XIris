@@ -27,6 +27,8 @@ float3 unoct(uint q) {
 // thousandth, whole trees and patches of grass came out up to a hundredth off in some frames while walking, were taken
 // for characters, and flashed to the picture without path tracing.
 bool card_shown(float exact, float w) { return abs(exact - w) <= 0.02 * w; }
+// The game's picture starts in shade: the stored sun share is not in its colour (src/native/look_helper.inl's shade_first_).
+bool in_shade(float4 term) { return term.a > 0.5; }
 // The game's effects at pixel `px` laid over light `light` that is not the game's (path tracing's, grain removal's), from
 // the game's picture `colour` and the same before its effects `before`: what they added, as light (exact for an effect
 // that adds light, a spell's glow), and what they darkened, by the share they darkened it (exact for one that darkens,

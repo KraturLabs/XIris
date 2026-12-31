@@ -2980,6 +2980,7 @@ namespace xi12::native
 				motion_sink_.moving(s.registry.moving_world);
 				s.color.motion(&motion_sink_);
 			}
+			shade_first_=false;
 			// the ray-traced sun: the term and our depth beside the colour, and with our own sun light its surface.
 			D3D12_CPU_DESCRIPTOR_HANDLE sun_targets[4]{};
 			if(draw_flat && !look_in_eyes() && look_sun_frame(s.registry,eye,light,color,sun_targets))
@@ -2989,13 +2990,15 @@ namespace xi12::native
 				s.color.sun_targets(sun_targets,true,look_used_.view==ViewSunOnly,look_used_.sun_rock==RockFlat,look_used_.sun_darkness,
 					look_used_.game_light!=0,1.f-look_used_.paint_shade,sun_all_on_,sun_fixed_kept_,
 					sun_fixed_kept_ ? look_used_.cave_light : 1.f,sun_areas_);
+				shade_first_frame(sun_targets[0]);
+				s.color.shade_first(shade_first_);
 				s.color.sun_shape(sun_fade_,sun_ray_shaped_ ? sun_ray_ : nullptr);
 				s.color.sun_lamp_points(lamps_lit_ ? &frame_lamp_lookup_ : nullptr,lamps_marked_);
 				s.color.water_on(look_used_.water!=0);
 				s.color.sun_paint(sun_targets_.paint(r_.frame) ? sun_targets_.paint_view() : D3D12_CPU_DESCRIPTOR_HANDLE{});
 			}
 			const bool rendered=!draw_flat || s.color.render(s.registry,color,depth,vp,eye,&light,view,look_main_shift());
-			s.color.sun_targets(nullptr);
+			s.color.sun_targets(nullptr); s.color.shade_first(false);
 			s.color.sun_shape(1.f,nullptr);
 			s.color.bounce(nullptr);   // (look_sun_frame set it for this draw)
 			s.color.motion(nullptr);
@@ -5159,7 +5162,7 @@ namespace xi12::native
                     if(sun) { sun_draw_mask_=0; sun_draw_kind_=SunDrawMissed; sun_draw_lamps_=false; }
                     r_.list->OMSetRenderTargets(1,&target.rtv,FALSE,target.depth==DXGI_FORMAT_UNKNOWN?nullptr:&target.dsv);
                 }
-                sun_bound_=sun && sun_draw_mask_!=0;
+                sun_bound_=sun && sun_draw_mask_!=0; share_bound_=false;
                 bound_rtv_format_=target.color;bound_dsv_format_=target.depth;
                 D3D12_VIEWPORT viewport{0,0,float(target.width),float(target.height),0,1};
                 D3D12_RECT scissor{0,0,LONG(target.width),LONG(target.height)};
@@ -5174,7 +5177,7 @@ namespace xi12::native
                 r_.list->RSSetViewports(1,&viewport);r_.list->RSSetScissorRects(1,&scissor);
                 dirty_&=~(DIRTY_RT|DIRTY_VP);return;
             }
-			if (sun || sun_bound_)   // the sun's pictures are bound for this draw only
+			if (sun || sun_bound_ || share_bound_ != share_draw_)   // the sun's pictures are bound for this draw only
 				dirty_ |= DIRTY_RT;
 			if (dirty_ & DIRTY_RT)
 			{
@@ -5206,8 +5209,11 @@ namespace xi12::native
 						sun_draw_kind_ = SunDrawMissed;
 						sun_draw_lamps_ = false;
 					}
-					r_.list->OMSetRenderTargets(1, &rtv, FALSE, use_ds ? &dsv : nullptr);
+					D3D12_CPU_DESCRIPTOR_HANDLE rtvs[3]{rtv};
+					if (share_draw_) sun_targets_.views(rtvs + 1);   // (the share alone of the two)
+					r_.list->OMSetRenderTargets(share_draw_ ? 2 : 1, rtvs, FALSE, use_ds ? &dsv : nullptr);
 				}
+				share_bound_ = share_draw_ && !sun_draw_mask_;
 				sun_bound_ = sun && sun_draw_mask_ != 0;
 				bound_dsv_format_ = use_ds ? res_dsv_format(ds) : DXGI_FORMAT_UNKNOWN;
 				bound_dsv_ = use_ds ? dsv : D3D12_CPU_DESCRIPTOR_HANDLE{};
@@ -5402,6 +5408,7 @@ namespace xi12::native
 				sun_draw_mask_ = sun_layer_draw(*decl, vso != nullptr, layer_kind);
 			// Outside shadow maps (ray and path tracing): a draw of the layers' kind is not drawn at all.
 			if (!look_used_.sun_maps && layer_kind) { sun_layer_ = false; sun_draw_mask_ = 0; sun_draw_kind_ = SunDrawNone; ++layers_hidden_; return false; }
+			share_draw_ = !sun_draw_mask_ && share_under();   // (it dims the sun share under it)
 			// Lamps and torches as our own lights on characters: such a draw (never a layer) writes the lamp surface too.
 			sun_draw_lamps_ = sun_draw_mask_ && !sun_layer_ && lamps_marked_ && frame_lamps_frame_ == r_.frame &&
 				(independent_view_target_ ? sun_targets_for(*independent_view_target_) : sun_targets_).lamps(r_.frame);
@@ -5693,6 +5700,7 @@ namespace xi12::native
 			k.fill = static_cast<uint8_t>(rs_[D3DRS_FILLMODE]);
 			k.topology = static_cast<uint8_t>(type == D3DPT_POINTLIST ? D3D12_PRIMITIVE_TOPOLOGY_TYPE_POINT
 				: (type == D3DPT_LINELIST || type == D3DPT_LINESTRIP) ? D3D12_PRIMITIVE_TOPOLOGY_TYPE_LINE : D3D12_PRIMITIVE_TOPOLOGY_TYPE_TRIANGLE);
+			k.share = share_draw_ ? 1 : 0;
 			if (sun_draw_mask_)
 			{
 				// the ray-traced sun's share and depth beside the colour. A fading body's offscreen pass, below full
@@ -5750,6 +5758,7 @@ namespace xi12::native
 			{
 				auto eye_key = k;
 				eye_key.stereo = stereo_.mode;
+				eye_key.share = 0;
 				if (eye_layer_ && sun_draw_mask_) eye_key.ff_vs |= FFVS_SUN_TERM;   // The look in the eyes: the layer's share there
                 if(screen_overlay) eye_key.dsv=stereo_.depth_format();
 				if (stereo_.format != DXGI_FORMAT_UNKNOWN)
@@ -5988,6 +5997,7 @@ namespace xi12::native
 					c.alpha_ref[1] = term_fade;
 				if (char_material_ && !drawing_halo_)   // a character's picture's material (pipeline.cpp's lamp surface)
 					c.alpha_ref[2] = float(char_material_);
+				c.shade[0] = shade_first_ ? 1.f : 0.f;
 				pscommon_fade_ = term_fade;
 				UploadAlloc a = r_.upload(sizeof(c), 256);
 				memcpy(a.cpu, &c, sizeof(c));

@@ -182,7 +182,7 @@ ID3D12PipelineState *GlowPass::pipeline(const char *entry, DXGI_FORMAT format, b
         b.SrcBlend = b.SrcBlendAlpha = D3D12_BLEND_ONE;
         b.DestBlend = b.DestBlendAlpha = D3D12_BLEND_INV_SRC_ALPHA;
         b.BlendOp = b.BlendOpAlpha = D3D12_BLEND_OP_ADD;
-        b.RenderTargetWriteMask = D3D12_COLOR_WRITE_ENABLE_ALL;
+        b.RenderTargetWriteMask = i ? kShareWrites : D3D12_COLOR_WRITE_ENABLE_ALL;
     }
     ComPtr<ID3D12PipelineState> state;
     if (!compile("vs_main", "vs_5_0", vs) || !compile(glow && term ? "ps_glow_term" : entry, "ps_5_0", ps)) return nullptr;

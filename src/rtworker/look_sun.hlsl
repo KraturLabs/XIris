@@ -538,7 +538,9 @@ float2 sun_pixel(uint2 xy) {
     const bool soft = gate.y > 0 && casters.w && casters.z == 0;   // soft edges: the filter writes the picture
     float4 c = soft ? float4(0, 0, 0, 0) : colour[id.xy];           // (so this pass never reads the colour then)
     const float d = depth[id.xy];
-    const float3 term = sun_term[uint3(id.xy, 0)].rgb;
+    const float4 stored = sun_term[uint3(id.xy, 0)];
+    const float3 term = stored.rgb;
+    if (!soft && in_shade(stored)) c.rgb += term;   // (the picture starts in shade here: whole again, before the shadow)
     const float sd = sun_depth[uint3(id.xy, 0)];
     uint rays = 0, candidates = 0, body_rays = 0;
     uint view_class = 0;      // the check view's: what the pass did here (0: left alone)
@@ -753,7 +755,7 @@ float2 sun_pixel(uint2 xy) {
         }
     }
     if (casters.z == 1) {   // the check view: the class's colour at the pixel's own brightness (so shapes stay readable), counted
-        const float3 own = colour[id.xy].rgb;
+        const float3 own = colour[id.xy].rgb + (in_shade(stored) ? term : 0);
         c.rgb = view_class == 0 ? own * 0.3
                                 : lerp(kViewColour[view_class], float3(1, 1, 1), 1 - view_weight) *
                                       (0.35 + 0.65 * dot(own, float3(0.2126, 0.7152, 0.0722)));
