@@ -1,5 +1,85 @@
 # Changes
 
+## 1.0.22
+
+### Cliffs, tunnels and distance
+
+- **Cliffs and hills no longer break into dark blocks.** With Ray Tracing and Path Tracing, sunlit and moonlit rock is
+  shaded as the rounded shape it is meant to be, and its shadows have softer, less ruler-straight edges. Shadow Maps
+  improves too, but some blocks remain there.
+- **Terrain Shadow Smoothing** (Light & Shadow, Sun & Moon) now starts at 100 % instead of 10 %. If you set it yourself,
+  your value stays: move it to 100 % for the new look. It has no effect on buildings, or in towns other than Windurst.
+- **Weeds and small scenery no longer vanish at mid distance** with Draw Distance on. They disappeared between about 50
+  and 100 steps away and popped back in as you came closer.
+- **Tunnels and doorways blend into the area outside again** in Ray Tracing with Global Illumination (GI) off. Some had a
+  hard-edged bright patch at the entrance, as in Yhoator Jungle.
+- **Cave Brightness also changes the light at tunnel entrances** in caves, in Shadow Maps and in Ray Tracing with GI off.
+  Changing it could leave a glowing rim, as in Tavnazian Safehold.
+
+### Reflections and materials
+
+- **Weapons and armor catch the light.** With Surface Reflections on, blades, shields and plate pick up the sun, the moon
+  and nearby lamps and spells as you turn. Leather, cloth, fur and skin stay matte beside them, and red or gold metal
+  keeps its color.
+- **Surface Reflections suit each material.** Dry stone looks less wet, grass loses its stray glints, and polished floors
+  and metal catch the light more evenly.
+- **No more shiny patches on dirt, sand and rock** in about 60 zones. Bare rock and Al'Taieu's coral no longer gleam like
+  paving, and roof tiles no longer look wet in Bastok, Adoulin and the desert outposts.
+- San d'Oria's plank floors no longer shine like stone. Its pots, stoves and armor stands reflect as metal, and the
+  Château d'Oraguille's patterned floors are polished. Polished palace floors are polished all the way across.
+- **Reflection Strength** goes from 10 % to 200 % and starts at 100 %, also if you used reflections before. Switching
+  reflections off remembers it. The **Surface Roughness** slider is gone. Whether Surface Reflections is on stays as you
+  had it, and it is off at first for new settings.
+- **Material Detail** lights rotated tiles more evenly.
+- For texture pack makers: roughness and metallic maps can be given separately on solid scenery, and packs can carry fine
+  grain across sand and snow tiles. Material Detail has to be above 0 % for them.
+- **If you use NextHD, copy `material-labels-NextHD.bin` over `material-labels.bin` again** after updating.
+
+### Lamps and fires
+
+- **Steadier lamp light on walls.** Walls around many lanterns no longer flicker, speckle or show a hard dark edge as you
+  turn the camera. Some are a little brighter. In Metalworks, the dark patches beside the lanterns are gone.
+- **Lanterns no longer light their surroundings twice.** Some did, as in Metalworks and Garlaige Citadel [S], so those
+  places are noticeably darker.
+- **Lamps that go out take their light with them.** Walls stayed lit after Lower Jeuno's street lamps or Castle Oztroja's
+  torches went out.
+- **Fires, braziers and lantern glass keep their warm color by day.** Out of the sun they turned green or blue.
+- **Misareaux Coast's three campfires** light the camp from the fire itself, without flickering, and give no light by day
+  when they are not burning.
+
+### Sky and fog
+
+- **Distant scenery keeps more of its color.** With Draw Distance set beyond the zone's fog, far-off land fades into the
+  fog's color, more in mist and less in clear weather. This is **Distant Fog** on the Atmosphere page, on at first.
+- **Living Atmosphere (Trial)**, on the Atmosphere page and off at first, lights the sky and clouds as the day changes and
+  adds passing cloud shadows in partly cloudy weather. With Ray Tracing and Path Tracing, surfaces also take on color from
+  the part of the sky they face.
+- **Enhanced Light Shafts**, on the Atmosphere page and off at first, brings out beams of sun and moonlight through trees
+  and arches. Raise Volumetric Lighting to see them.
+- **God Rays is now called Sun Glare.** Your strength is kept, and searching for the old name still finds it.
+
+### Path Tracing
+
+- **Walls no longer flicker with dark bands around sunrise and sunset**, or while the moon is low (#415).
+- **Skin no longer turns green in the sun** with Skylight Intensity or Minimum Brightness raised. Pale hair and armor get
+  their full sunlight there, so they look a little brighter.
+- **Dark spell smoke hides what is behind it.** A character's hair used to glow through it.
+
+### Fixes
+
+- **Fewer crashes with HD texture packs in busy areas.** Expanded Texture Memory lets the game use freed space again for
+  textures and models of the same size (#394).
+- **The locked-on camera no longer shakes against walls**, with Camera Anti-Jitter on or off (#373).
+- **Item icons and characters still load when the display changes** under a running game, as when a remote desktop
+  connects (#388).
+- **Shadows stay complete after lighting restarts.** Some buildings, trees or rocks lost theirs for a while.
+- **Fewer drops to the plain picture when you arrive in a zone** on a busy PC, as with several games open or a recording
+  running.
+- Trees seen through water lose a blue tint.
+- **Detailed Logging**, under Help & Diagnostics and on at first, can be turned off for less routine logging. Errors and
+  crashes are still recorded.
+- `xiris-helper.log` says what it waits for when NVIDIA's DLSS takes more than 5 seconds to start.
+
 ## 1.0.21
 
 ### Moon, weather and hills
