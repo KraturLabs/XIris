@@ -851,6 +851,8 @@ cbuffer VSCommon : register(b3) {
 		// modes use these to pick the finish on each part of a character (look_bounce.hlsl).
 		// In the next 4 bits of each half: a target's flash under path tracing, how much brighter it makes the body, 0 to 8
 		// in 255ths (look_bounce.hlsl; the top byte stays as it was, which a pixel taken for a card reads as its fog share).
+		// A colour of 0 leaves the pixel to the game's picture (an unlit draw). A lit draw's black texels take 1 of 255
+		// instead, or they got no reflection: a jagged dark patch on a Quadav's blade.
 		const bool lamp_surface = (k.stage_misc[0] & 128) != 0;
 		const bool over = k.blend && k.src == D3DBLEND_SRCALPHA && k.dst == D3DBLEND_INVSRCALPHA && k.op == D3DBLENDOP_ADD;
 		s << " return cur;\n}\n";
@@ -903,7 +905,8 @@ cbuffer VSCommon : register(b3) {
 		s << " cur.rgb = lerp(cur.rgb, shaded, i.cloud); SunOut o; o.colour = cur; o.term = float4(max(cur.rgb - shaded, 0), " << term_alpha << ");\n"
 			 " o.depth = -saturate(i.pos.z);\n";
 		if (lamp_surface)
-			s << " const uint3 lq = uint3(unit * 255 + .5);\n"
+			s << " uint3 lq = uint3(unit * 255 + .5);\n"
+				 " if (!any(lq) && any(i.lamp_unit.rgb > 0)" << (over ? " && cur.a >= .5" : "") << ") lq = 1;\n"
 				 " const uint fq = uint(round(saturate(i.lamp_n.w) * 255)), flash_q = ((fq & 15) << 4) | ((fq >> 4) << 20);\n"
 				 " const float3 ln = dot(i.lamp_n.xyz, i.lamp_n.xyz) > 0 ? normalize(i.lamp_n.xyz) : float3(0, 0, -1);\n"
 			  << (gear_shine ? " const uint gs = uint(round(saturate(ff_shine(i)) * 255));\n" : " const uint gs = 0;\n")
