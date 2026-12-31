@@ -1328,7 +1328,8 @@ Shine truth_shine_at(Look s, float3 toward) {
         const float paint = smoothstep(0.38, 0.58, min(s.own.r, min(s.own.g, s.own.b)));
         const float worn = smoothstep(0.35, 0.45, h.rough);   // mail and dark iron: a duller, wider sheen than plate's
         h.sheen = (s.gear > 0 ? 1.55 : lerp(0.73, 0.5, worn)) * (1 - 0.98 * paint);
-        gloss = (s.gear > 0 ? 0.35 + 2.8 * s.gear : lerp(0.63, 0.42, worn)) * (1 - 0.35 * paint);
+        // (1.15: the owner's choice by eye: every metal at 100% as strong as 115% showed it before)
+        gloss = 1.15 * (s.gear > 0 ? 0.35 + 2.8 * s.gear : lerp(0.63, 0.42, worn)) * (1 - 0.35 * paint);
     } else {
         gloss = lerp(lerp(0.68, 0.265, matte), 0.86, metal) * (1 - h.rough);
     }
