@@ -2523,6 +2523,7 @@ float sun_body_shade_=0.f, ff_shade_bound_=0.f;
 // ambient and directional light it keeps (Cave Brightness); 1 for any other draw. And as bound.
 float ff_fixed_bound_=1.f;
 float ff_ambient_bound_=0.f;   // Ambient Light's level the fixed-function constants were made with
+bool ff_layer_fixed_bound_=false;   // ... and whether for a painted daylight layer at Cave Brightness (layer_fixed_)
 float ff_cave_bound_=1.f,ff_dial_bound_=1.f;   // ... and what a cave leaves of a character's own lights, and Character Brightness
 // Whether this draw is a character's, in a frame of our own light.
 bool body_in_our_light() const {
@@ -2567,7 +2568,8 @@ static constexpr uint32_t kSunBodyAdd=0x80000000u;
 static constexpr uint32_t kSunNoCopy=0x40000000u;
 bool sun_zone_dim() const { return sun_body_brightness(sun_light_diffuse_)<kSunZoneFloor; }
 bool sun_layer_=false;
-uint64_t layers_hidden_=0;   // (outside shadow maps: draws of the layers' kind not drawn since the last line)
+uint64_t layers_hidden_=0;   // (with GI: draws of the layers' kind not drawn since the last line)
+bool layer_fixed_=false;     // this draw is a painted daylight layer in a zone whose fixed light the game keeps: it takes Cave Brightness
 bool eye_layer_=false;   // ... in VR: its copy into both eyes takes the share (the draw into the game's own picture none)
 bool sun_game_light_off_=false, ff_layer_off_bound_=false;
 float sun_layer_darkness_=0.f;
@@ -2733,12 +2735,33 @@ uint8_t share_under() {
     if (!look_traced_wanted() || effects_before_frame_!=r_.frame) return 1;
     return share_by_alpha(source,under) ? 2 : 0;
 }
+// A painted daylight layer: a see-through copy of the floor and walls at a doorway, cave mouth or tunnel. Its see-through
+// comes from the model's painted corners times a fixed factor, never the texture (the zone files' "ignore texture alpha"
+// makers). Water, sand, smoke and the like take it from the texture. Their factor is half at most; a solid piece drawn the
+// same way has it full (the airships' masts in Sealion's Den).
+bool painted_layer_states() const {
+    return rs_[D3DRS_LIGHTING] && rs_[D3DRS_ALPHABLENDENABLE] && rs_[D3DRS_SRCBLEND]==D3DBLEND_SRCALPHA &&
+        rs_[D3DRS_DESTBLEND]==D3DBLEND_INVSRCALPHA && rs_[D3DRS_BLENDOP]==D3DBLENDOP_ADD && rs_[D3DRS_ZENABLE] && !rs_[D3DRS_ZWRITEENABLE] &&
+        tss_[0][D3DTSS_ALPHAOP]==D3DTOP_MODULATE4X && tss_[0][D3DTSS_ALPHAARG1]==D3DTA_DIFFUSE &&
+        tss_[0][D3DTSS_ALPHAARG2]==D3DTA_TFACTOR && (rs_[D3DRS_TEXTUREFACTOR]>>24)<=0x80;
+}
+// Whether a light's way (the view's space, one long) is the zone light's.
+bool along_zone_light(const float *way) const {
+    const float *z=sun_light_view_,len=sqrtf(z[0]*z[0]+z[1]*z[1]+z[2]*z[2]);
+    return len>0 && way[0]*z[0]+way[1]*z[1]+way[2]*z[2]>=0.9998f*len;   // (about a degree)
+}
+// Such a layer in a cave without GI, where our scenery shows the zone's fixed light at Cave Brightness: the layer takes the
+// same, or it stood out as a bright rim round the tunnel's mouth (a dark one above 100 %).
+bool layer_in_fixed_light(const VertexDecl &decl,bool translated) const {
+    return sun_fixed_kept_ && sun_light_frame_==r_.frame && !body_scope_actor_ && !independent_view_target_ && !translated && !ps_ && !decl.rhw &&
+        !drawing_flare_ && !drawing_flare_tint_ && !drawing_halo_ && scenery_ && rt_ && rt_==scenery_->reference.Get() && painted_layer_states();
+}
 // In prepare, when the draw is no character's: its sun copies when it is one of the game's sun-lit scenery layers while our
 // own light is in use and the sun's pictures are open this frame; else 0. A layer: a lit fixed-function draw of the
 // game's own into the world picture and its depth, outside any body, laid over the picture by its alpha, depth tested and
 // writing none. Its lights are compared with the zone's in the view's space, each through this draw's own view (the
 // layers come with the view at identity and their lights already turned by the world's). `kind`: the draw is a painted
-// daylight layer, whatever its lights (outside shadow maps it is not drawn).
+// daylight layer, whatever its lights (with GI it is not drawn: the meters light those places).
 uint32_t sun_layer_draw(const VertexDecl &decl,bool translated,bool &kind) {
     sun_layer_=false; eye_layer_=false; kind=false;
     // VR (look_eyes.inl): the game's layer draw into its own picture is copied into both eyes, and that copy writes the
@@ -2761,12 +2784,8 @@ uint32_t sun_layer_draw(const VertexDecl &decl,bool translated,bool &kind) {
     if (eyes ? !eye_sun_.drawable(r_.frame) || eye_sun_.width()!=stereo_.width || eye_sun_.height()!=stereo_.height :
                !sun_targets_.drawable(r_.frame) || rt_->img->real_width()!=sun_targets_.width() || rt_->img->real_height()!=sun_targets_.height())
         return 0;
-    // Painted entrance light only: its see-through comes from the model's painted corners times a fixed factor, never the
-    // texture (the zone files' "ignore texture alpha" makers). Water, sand, smoke and the like take it from the texture.
-    // Their factor is half at most; a solid piece drawn the same way has it full (the airships' masts in Sealion's Den).
-    kind=tss_[0][D3DTSS_ALPHAOP]==D3DTOP_MODULATE4X && tss_[0][D3DTSS_ALPHAARG1]==D3DTA_DIFFUSE &&
-        tss_[0][D3DTSS_ALPHAARG2]==D3DTA_TFACTOR && (rs_[D3DRS_TEXTUREFACTOR]>>24)<=0x80;
-    if (!look_used_.sun_own) return 0;   // (the kind found first: outside shadow maps they are not drawn at all, device.cpp)
+    kind=painted_layer_states();
+    if (!look_used_.sun_own) return 0;   // (the kind found first: with GI they are not drawn at all, device.cpp)
     SunBodyLight set[32];
     const unsigned n=unsigned((std::min)(lights_.size(),size_t(32)));
     const D3DMATRIX &v=xf_[0];
@@ -4652,7 +4671,7 @@ bool look_sun_frame(const SceneRegistry &scene,const DirectX::XMFLOAT3 &eye,cons
                 "light among them: %.2f degrees off the zone light's direction, %.2f of its brightness)",
                 static_cast<unsigned long long>(sun_layer_draws_),static_cast<unsigned long long>(sun_layer_misses_),
                 sun_layer_misses_ && sun_layer_miss_off_<360.f ? sun_layer_miss_off_ : 0.f,sun_layer_misses_ ? sun_layer_miss_share_ : 0.f);
-        if (layers_hidden_) { log("native: sun: layers: %llu of the game's layer draws not drawn since the last line (outside shadow maps)", static_cast<unsigned long long>(layers_hidden_)); layers_hidden_=0; }
+        if (layers_hidden_) { log("native: sun: layers: %llu of the game's layer draws not drawn since the last line (GI lights those places)", static_cast<unsigned long long>(layers_hidden_)); layers_hidden_=0; }
         if (scenery_ && (scenery_->registry.view_lists_missed[0] || scenery_->registry.view_lists_missed[1] || scenery_->registry.view_lists_missed[2])) {
             auto &missed=scenery_->registry.view_lists_missed;
             log("native: camera lists: %llu lookups since the last line found none at the eye: %llu took the game's own list, "

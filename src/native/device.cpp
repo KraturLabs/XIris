@@ -5412,8 +5412,10 @@ namespace xi12::native
 			bool layer_kind = false;   // (this draw's own answer: a character's draw is never of the layers' kind)
 			if (!sun_draw_mask_ && !sun_draw_kind_)   // or one of the game's sun-lit scenery layers, with our own light
 				sun_draw_mask_ = sun_layer_draw(*decl, vso != nullptr, layer_kind);
-			// Outside shadow maps (ray and path tracing): a draw of the layers' kind is not drawn at all.
-			if (!look_used_.sun_maps && layer_kind) { sun_layer_ = false; sun_draw_mask_ = 0; sun_draw_kind_ = SunDrawNone; ++layers_hidden_; return false; }
+			// With GI (path tracing always has it) a draw of the layers' kind is not drawn at all: the meters light those places.
+			// Without, nothing takes its place, and a tunnel's own light ended in a hard edge at its mouth.
+			if (look_used_.bounce_ours && layer_kind) { sun_layer_ = false; sun_draw_mask_ = 0; sun_draw_kind_ = SunDrawNone; ++layers_hidden_; return false; }
+			layer_fixed_ = !sun_draw_mask_ && !sun_draw_kind_ && layer_in_fixed_light(*decl, vso != nullptr);
 			share_draw_ = sun_draw_mask_ ? 0 : share_under();   // (it dims the sun share under it)
 			// Lamps and torches as our own lights on characters: such a draw (never a layer) writes the lamp surface too.
 			sun_draw_lamps_ = sun_draw_mask_ && !sun_layer_ && lamps_marked_ && frame_lamps_frame_ == r_.frame &&
@@ -5834,7 +5836,8 @@ namespace xi12::native
 				const float body_shade = !sun_draw_mask_ ? 0.f : layer ? sun_layer_darkness_ : sun_body_shade_;
 				const uint32_t shade_sources = body_shade != 0 ? (k.ff_vs >> FFVS_SRC_DIFFUSE_SHIFT) & 0xF : 0u;
 				// A character in a cave or indoor zone that keeps the game's fixed light: that light at its share.
-				const float body_fixed = body_fixed_light();
+				// The game's painted daylight layers there take the same (layer_fixed_).
+				const float body_fixed = layer_fixed_ ? look_used_.cave_light : body_fixed_light();
 				// Ambient Light: the least flat light a lit draw of the game's gets (look_settings.hpp's ambient), in every lighting.
 				const float ambient_floor = look_ambient_level(look_used_);
 				// The check "FFXI's own light off": such a layer keeps only its copies of the zone's light, as our scenery does.
@@ -5853,7 +5856,7 @@ namespace xi12::native
 				// Character Brightness, on every lit draw of a character (in a cave without GI, which takes no sun copy, too).
 				const float body_dial = body_in_our_light() ? look_body_dial(look_used_, look_path_traced()) : 1.f;
 				if (dirty_ & DIRTY_FFVS || !ffvs_addr_ || !ff_bound_ || ff_cave_bound_ != body_cave || ff_dial_bound_ != body_dial || ff_sun_bound_ != sun_draw_mask_ || ff_lamps_bound_ != own_lamps || ff_body_rule_bound_ != body_rule ||
-					ff_shade_bound_ != body_shade || ff_shade_sources_ != shade_sources || ff_fixed_bound_ != body_fixed ||
+					ff_shade_bound_ != body_shade || ff_shade_sources_ != shade_sources || ff_fixed_bound_ != body_fixed || ff_layer_fixed_bound_ != layer_fixed_ ||
 					ff_layer_off_bound_ != layer_light_off || ff_ambient_bound_ != ambient_floor || (sun_draw_mask_ && ff_shape_bound_ != sun_shape_serial_))
 				{
 					FFVSConstants c;
@@ -5877,7 +5880,8 @@ namespace xi12::native
 						{
 							FFLight &o = c.lights[k];
 							for (int ch = 0; ch < 3; ++ch) o.ambient[ch] *= body_fixed;
-							if (o.direction[3] == float(D3DLIGHT_DIRECTIONAL))
+							// (a layer: the zone's own light alone, as our scenery beside it; an area's other light stays)
+							if (o.direction[3] == float(D3DLIGHT_DIRECTIONAL) && (!layer_fixed_ || along_zone_light(o.direction)))
 								for (int ch = 0; ch < 3; ++ch) { o.diffuse[ch] *= body_fixed; o.specular[ch] *= body_fixed; }
 						}
 					}
@@ -5897,6 +5901,7 @@ namespace xi12::native
 					ff_cave_bound_ = body_cave;
 					ff_dial_bound_ = body_dial;
 					ff_fixed_bound_ = body_fixed;
+					ff_layer_fixed_bound_ = layer_fixed_;
 					ff_layer_off_bound_ = layer_light_off;
 					ff_sun_bound_ = sun_draw_mask_;
 					ff_shape_bound_ = sun_shape_serial_;
