@@ -67,6 +67,7 @@ cbuffer job : register(b0) { Step job; };
 // `hdr`: an HDR world's dials (1: as the game draws it): x the sun's or moon's share on a lit surface, y the open sky.
 // `air_lens`: the camera's, for the air's view ray: x, y the frustum's skew (P._34*P._31, P._34*P._32), z P._34, w the previous shafts' weight.
 cbuffer steps : register(b1) { Step sun_step, lamp_step, ao_step, shaft_step; uint4 mask; float4 air_fog, air_up, air_sun, hdr, air_lens; row_major float4x4 previous_clip; };
+#include "look_common.hlsli"   // (in_shade)
 #define SEARCH 12   // taps each way in the blocker search
 #define TENT 6      // taps each way in the filter
 float view_w(float d, Step s) { return s.depth_map.x / (d - s.depth_map.y); }
@@ -302,6 +303,9 @@ void compose(uint3 id : SV_DispatchThreadID) {
     if (id.x >= (uint)sun_step.size.x || id.y >= (uint)sun_step.size.y) return;
     const float4 c = colour[id.xy];
     float4 p = (mask.x & 1) ? lit[id.xy] : c;
+    float4 term = sun_term[uint3(id.xy, 0)];
+    term.rgb *= shows(term, in_shade(term));
+    const float missing = in_shade(term) ? 1 : 0;   // the picture starts in shade here: the share is not in it yet
     float3 over = 0;   // the light past white so far: contact shading takes its share from that first
     if (mask.x & 2) {   // the sun's: a pixel the sun pass did not trace is the colour as it is
         const float2 here = crossed[id.xy];
@@ -310,9 +314,12 @@ void compose(uint3 id : SV_DispatchThreadID) {
             if (edges[id.xy >> 4])
                 shadow = soften(crossed, int2(id.xy), int2(0, 1), here, sun_step).x;
             // (the share at the sun's dial, less the shadow's)
-            const float3 sum = c.rgb + sun_term[uint3(id.xy, 0)].rgb * (hdr.x - 1 - hdr.x * sun_step.soft.z * shadow);
+            const float3 sum = c.rgb + term.rgb * (hdr.x - 1 + missing - hdr.x * sun_step.soft.z * shadow);
             p.rgb = stored(sum);
             over = cut(sum);
+        } else if (missing) {   // (another surface than the share's, drawn over it since: its light unshadowed, as the game drew it)
+            p.rgb = stored(c.rgb + term.rgb);
+            over = cut(c.rgb + term.rgb);
         } else if (hdr.y != 1 && depth[id.xy] >= 1)   // the open sky (nothing drawn there) at its dial
             p.rgb = stored(c.rgb * hdr.y);
     }
@@ -337,7 +344,7 @@ void compose(uint3 id : SV_DispatchThreadID) {
             else {
                 // (the surface's own light, not what an effect adds over it: a flame lost its red to it and burnt green)
                 const float3 own = (mask.x & 32) ? min(c.rgb, before[id.xy].rgb) : c.rgb;
-                const float3 other = max(own - sun_term[uint3(id.xy, 0)].rgb, 0);
+                const float3 other = max(own - term.rgb * (1 - missing), 0);
                 float3 left = p.rgb + over - other * amount;
                 // (Light cut off at white before this pass, an effect's or a hard lamp's, is not known here: a colour at
                 // white stays at least as strong as the others, or a fire's orange lost its red alone and turned green.)

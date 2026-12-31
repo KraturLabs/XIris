@@ -130,6 +130,8 @@ public:
     }
     // ... each pixel's own colour as layered (LookSunTargets::paint, after sun_targets): a sixth target with the lamp
     // surface; our own light's solid pieces write their own colour, its ground layers blend theirs over it by their alpha.
+    // The next render's picture starts in shade (Device::shade_first_).
+    void shade_first(bool on) { shade_first_=on; }
     void sun_paint(D3D12_CPU_DESCRIPTOR_HANDLE target) { sun_paint_=sun_lamps_ && target.ptr; if(sun_paint_) sun_paint_rtv_=target; }
     // ... the lamps the helper lights by this frame (their points, kept by the caller until render() returns): a piece
     // leaves only these out of the game's lamp light. `marked`: trees and fences (cut-outs) leave them out too.
@@ -266,6 +268,7 @@ private:
     unsigned bounce_parameter_=0;                           // their table's place in the root signature
     D3D12_CPU_DESCRIPTOR_HANDLE sun_rtv_[4]{};
     bool sun_lamps_=false;                                  // ... and the lamp surface as a fifth target (sun_targets)
+    bool shade_first_=false;
     bool sun_paint_=false; D3D12_CPU_DESCRIPTOR_HANDLE sun_paint_rtv_{};   // ... and the layered own colour as a sixth (sun_paint)
     const LampPoints *lamp_points_=nullptr; bool sun_lamps_marked_=false;   // (sun_lamp_points)
     bool sun_fixed_=false;                                  // (sun_targets' `fixed`)

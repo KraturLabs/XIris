@@ -271,11 +271,14 @@ float4 ps_main(Vertex v):SV_Target {
 // own scenery) blends its share over the share below by its alpha, as it blends its colour, and the
 // helper traces the ground under it; a transport's blended layers keep only the share below. Negated on a cut-out
 // while trees and fences cast (half_pixel.w): the helper traces those pixels from their own point.
+// 1: the picture starts in shade, the share left out of the colour for the helper to add (Device::shade_first_).
+cbuffer Shade : register(b1) { float shade_first; };
 struct SunOut { float4 color:SV_Target0; float4 term:SV_Target1; float depth:SV_Target2; };
 SunOut ps_sun(Vertex v) {
  SunOut o; float3 shadowed,met;
  o.color=shade(v,1,shadowed,v.add,true,0,0,met);   // a cut-out that adds our light: its smooth share (v.add), traced from its point
  o.term=float4(shadow_flags.y>.5 || own_view.w>.5 ? max(o.color.rgb-shadowed,0) : 0,o.color.a);
+ o.color.rgb-=shade_first*o.term.rgb;
  o.depth=v.p.z+half_pixel.z;
  if(half_pixel.w>.5) o.depth=-o.depth;
  return o;
@@ -526,6 +529,7 @@ R"(  const float2 f=uv*32-.5,w=f-floor(f);
  }
  OwnOut r; float3 shadowed,met_rn; r.color=shade(v,visibility,shadowed,added,false,float4(m,bump && mapped ? 1 : 0),rn,met_rn);   // (never a cut-out: state() picks it for alpha_mode != 1 only)
  r.term=float4(receives || adds ? max(r.color.rgb-shadowed,0) : 0,r.color.a);
+ r.color.rgb-=shade_first*r.term.rgb;
  [branch] if(own_view.x>.5) {   // sun only: our light alone (no ambient, other light or lamps), fogged toward black
   float4 texel=(!bump && material.z<.5) ? float4(.5,.5,.5,1) : base_map.Sample(sampler0,v.uv);
   const float3 alone=adds ? saturate(added) : !receives ? 0 : bump ? v.direct*saturate(dot(m,v.tangent_light*2-1))*visibility :
@@ -727,7 +731,7 @@ bool SceneryRenderer::pipeline() {
     // (the base map, the game's bump map, and the material maps' two)
     D3D12_DESCRIPTOR_RANGE textures{D3D12_DESCRIPTOR_RANGE_TYPE_SRV,5,0,0,0}, sampler{D3D12_DESCRIPTOR_RANGE_TYPE_SAMPLER,2,0,0,0};
     D3D12_DESCRIPTOR_RANGE bounce_pictures{D3D12_DESCRIPTOR_RANGE_TYPE_SRV,6,36,0,0};   // light, water and finish grids
-    D3D12_ROOT_PARAMETER parameters[4]{};
+    D3D12_ROOT_PARAMETER parameters[5]{};
     parameters[0].ParameterType=D3D12_ROOT_PARAMETER_TYPE_CBV;
     parameters[1].ParameterType=parameters[2].ParameterType=D3D12_ROOT_PARAMETER_TYPE_DESCRIPTOR_TABLE;
     parameters[1].DescriptorTable={1,&textures}; parameters[2].DescriptorTable={1,&sampler};
@@ -737,7 +741,9 @@ bool SceneryRenderer::pipeline() {
     fixed.ComparisonFunc=D3D12_COMPARISON_FUNC_NEVER; fixed.MaxLOD=FLT_MAX; fixed.ShaderRegister=5;
     bounce_parameter_=3u;   // after the others
     parameters[bounce_parameter_].ParameterType=D3D12_ROOT_PARAMETER_TYPE_DESCRIPTOR_TABLE; parameters[bounce_parameter_].DescriptorTable={1,&bounce_pictures};
-    D3D12_ROOT_SIGNATURE_DESC desc{bounce_parameter_+1,parameters,1,&fixed,D3D12_ROOT_SIGNATURE_FLAG_ALLOW_INPUT_ASSEMBLER_INPUT_LAYOUT};
+    parameters[4].ParameterType=D3D12_ROOT_PARAMETER_TYPE_32BIT_CONSTANTS;   // shade_first
+    parameters[4].Constants={1,0,1}; parameters[4].ShaderVisibility=D3D12_SHADER_VISIBILITY_PIXEL;
+    D3D12_ROOT_SIGNATURE_DESC desc{5,parameters,1,&fixed,D3D12_ROOT_SIGNATURE_FLAG_ALLOW_INPUT_ASSEMBLER_INPUT_LAYOUT};
     std::string program=shader;
 #ifdef XI12_SCENE_DEBUG
     if(cfg_int("native.m1_scenery_test_tint",0)) program.replace(program.find("return color;"),13,"return float4(1,0,1,color.a);");
@@ -815,7 +821,7 @@ ID3D12PipelineState *SceneryRenderer::state(DXGI_FORMAT color,DXGI_FORMAT depth,
         p.PS={sun_ps_->GetBufferPointer(),sun_ps_->GetBufferSize()};
         p.NumRenderTargets=3; p.RTVFormats[1]=DXGI_FORMAT_R8G8B8A8_UNORM; p.RTVFormats[2]=DXGI_FORMAT_R32_FLOAT;
         p.BlendState.IndependentBlendEnable=TRUE;
-        for(unsigned i=1;i<3;++i) p.BlendState.RenderTarget[i].RenderTargetWriteMask=surface.blend && i==2?0:D3D12_COLOR_WRITE_ENABLE_ALL;
+        for(unsigned i=1;i<3;++i) p.BlendState.RenderTarget[i].RenderTargetWriteMask=i==1?kShareWrites:surface.blend?0:D3D12_COLOR_WRITE_ENABLE_ALL;
         if(surface.blend) {   // a ground layer's share over the share below, as its colour (a transport's layers: the share below only)
             auto &t=p.BlendState.RenderTarget[1]; t.BlendEnable=TRUE;
             t.SrcBlend=t.SrcBlendAlpha=rigid?D3D12_BLEND_ZERO:D3D12_BLEND_SRC_ALPHA; t.DestBlend=t.DestBlendAlpha=D3D12_BLEND_INV_SRC_ALPHA;
@@ -1234,6 +1240,7 @@ bool SceneryRenderer::render(const SceneRegistry &scene,const SceneryTarget &tar
     const D3D12_VIEWPORT viewport{0,0,float(target.width),float(target.height),0,1}; const D3D12_RECT scissor{0,0,LONG(target.width),LONG(target.height)};
     r_->list->RSSetViewports(1,&viewport); r_->list->RSSetScissorRects(1,&scissor);
     r_->list->SetGraphicsRootSignature(root_.Get()); r_->list->IASetPrimitiveTopology(D3D_PRIMITIVE_TOPOLOGY_TRIANGLELIST);
+    float bound_shade=-1.f;
     // Bounce light: the meters' two pictures for the pass (empty views without it), and what each draw reads them by.
     const bool bounce=bounce_on_ && bounce_.pictures[0].ptr && bounce_.pictures[1].ptr;
     {
@@ -1539,6 +1546,9 @@ bool SceneryRenderer::render(const SceneRegistry &scene,const SceneryTarget &tar
             bound_table=table.gpu;
         }
         if(clamp!=bound_sampler) {r_->list->SetGraphicsRootDescriptorTable(2,sampler_tables[clamp]); bound_sampler=clamp;}
+        if(const float shade=shade_first_ && !(rigid && s.blend) ? 1.f : 0.f; shade!=bound_shade) {   // (a transport's layer: state() stores none of its share)
+            r_->list->SetGraphicsRoot32BitConstants(4,1,&shade,0); bound_shade=shade;
+        }
         if(draw.pose>=b.positions.size()) {complete=false;continue;}
         const D3D12_VERTEX_BUFFER_VIEW streams[]{b.positions[draw.pose],b.attributes};
         r_->list->IASetVertexBuffers(0,2,streams); r_->list->IASetIndexBuffer(&b.indices); r_->list->DrawIndexedInstanced(b.count,1,0,0,0);
