@@ -95,6 +95,11 @@ uint lamp_of(LampWalk w, uint k) {
     const uint pair = lamp_index[e / 8][(e / 2) & 3];
     return (e & 1) ? pair >> 16 : pair & 0xFFFF;
 }
+// How much of a lamp's light a surface takes by its true face: all of it up to where the lamp stands level with it, none
+// from about two degrees behind. Many lanterns hang in the very plane of a wall: cut off at level itself, the last digits
+// of the face and the point decided, and the wall's light came and went as the camera turned. (Faded in FRONT of level
+// instead, walls well lit today went dark beside their lamp, facet by facet.)
+float lamp_level(float3 face, float3 way) { return smoothstep(-0.03, 0, dot(face, way)); }
 // What lamp `i` gives a point `gap` units off (d2: its square, reach: the lamp's), facing it by `toward` (its normal's
 // cosine), or the lamp's own glass (`body`: lit evenly at the lamp's full colour, whichever way it faces): its light
 // fading to nothing at its reach, never more than 1 of its brightest colour (its ceiling: lamp_most), and its own colour

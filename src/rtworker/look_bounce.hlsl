@@ -754,8 +754,9 @@ float3 truth_lamp_gives(uint i, float3 p, float3 n, float3 face, bool along) {
     const bool body = truth_glass_body(gap);
     const float ball = truth_spell_ball(i, gap);
     const float toward = body ? 1 : max(dot(n, way), ball);
-    if (toward <= 0 || (!body && !along && dot(face, way) <= 0)) return 0;
-    return lamp_gives(i, gap, d2, reach, toward, body) * (ball > 0 ? spell_ball_share(i, ball) : 1);
+    const float level = body || along ? 1 : lamp_level(face, way);
+    if (toward <= 0 || level <= 0) return 0;
+    return lamp_gives(i, gap, d2, reach, toward, body) * level * (ball > 0 ? spell_ball_share(i, ball) : 1);
 }
 bool truth_lamp_blocked(uint i, float3 p, float3 face, float lift, bool along, float body_gap, inout uint rng) {
     const float3 to = lamp_at[i].xyz - p;

@@ -879,9 +879,10 @@ bool lamp_light(uint2 px, bool softly, bool trace, out float3 light, out float s
         // A spell's ball of light on a character's point (look_lamps.hlsli's spell_ball): lit whichever way it faces.
         const float ball = marked && !carded ? spell_ball(i, gap) : 0;
         const float toward = body ? 1 : max(dot(n, way), ball);
-        if (toward <= 0 || (!body && ball <= 0 && dot(face, way) <= 0))
+        const float level = body || marked ? 1 : lamp_level(face, way);   // (a marked pixel's face is its smooth normal)
+        if (toward <= 0 || level <= 0)
             continue;
-        float3 gives = lamp_gives(i, gap, d2, reach, toward, body);
+        float3 gives = lamp_gives(i, gap, d2, reach, toward, body) * level;
         if (ball > 0)
             gives *= spell_ball_share(i, ball);
         const float stop = lamp_stop(i);
