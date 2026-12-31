@@ -15,6 +15,10 @@ constexpr uint32_t kViews = 1u << 18;   // the heap's: room for tens of thousand
 // Triangles (times poses) built per pass after its first shape: a zone's arrival spread over frames, so the builds
 // queued ahead of a hand-off's trace stay small.
 constexpr uint64_t kBuildBudget = 1u << 18;
+// How long a pass goes on taking in new shapes, whatever they come to in triangles: the hand-offs already written wait for it,
+// and the game with them, which gives the helper up after a second without an answer. (On a PC whose every core was busy one
+// pass spent up to 2.4 s on them.)
+constexpr ULONGLONG kPassMs = 200;
 constexpr uint64_t kRetry = 120;   // renderer frames before a shape built short of memory is tried again
 // Renderer frames a shape (or one waiting for memory) is kept with no placement naming it; the renderer lets go of its
 // copies on the same rule.
@@ -47,7 +51,9 @@ HRESULT LookScene::failed(HRESULT hr, const char *format, ...) {
 bool LookScene::open(const wchar_t *mapping, ID3D12Device *device, ID3D12CommandQueue *queue, ID3D12Fence *fence,
                      uint64_t *fence_value) {
     close();
-    wchar_t name[128];
+    wchar_t name[128], slow[8]{};
+    if (const DWORD length = GetEnvironmentVariableW(L"XI12_SLOW_SHAPES_MS", slow, 8); length && length < 8)
+        slow_shapes_ms_ = wcstoul(slow, nullptr, 10);
     object_name(name, mapping, L"scene");
     mapping_ = OpenFileMappingW(FILE_MAP_ALL_ACCESS, FALSE, name);
     if (!mapping_)
@@ -665,7 +671,10 @@ void LookScene::update(uint64_t completed) {
         drop_scene();
         epoch_ = epoch;
     }
-    // New assets: their buffer, upload fence and (alpha-tested) textures opened, the slot handed back at once.
+    // New assets: their buffer, upload fence and (alpha-tested) textures opened, the slot handed back at once. (Past kPassMs
+    // the others stay in their slots for the next pass; one at least is taken in, and one at least built, in each.)
+    const ULONGLONG began = GetTickCount64();
+    const auto long_pass = [&] { return GetTickCount64() - began >= kPassMs; };
     for (rt::AssetSlot &slot : c_->assets) {
         if (InterlockedCompareExchange(&slot.state, rt::SlotReading, rt::SlotReady) != rt::SlotReady)
             continue;
@@ -707,6 +716,10 @@ void LookScene::update(uint64_t completed) {
             }
         }
         InterlockedExchange(&slot.state, rt::SlotFree);
+        if (slow_shapes_ms_)
+            Sleep(slow_shapes_ms_);
+        if (long_pass())
+            break;
     }
     // Shapes whose upload the renderer's GPU has finished: built now, opaque ones first (the casters a zone starts with),
     // the first always, then within the pass's budget (the others wait for a later pass).
@@ -740,6 +753,8 @@ void LookScene::update(uint64_t completed) {
             } else
                 InterlockedIncrement(&c_->assets_built);
             pending_.erase(pending_.begin() + ptrdiff_t(i));
+            if (long_pass())
+                spent = kBuildBudget;
         }
     // Every frame of placements this zone, oldest first: its structure (or the previous one, unchanged), kept a while.
     for (;;) {
