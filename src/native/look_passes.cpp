@@ -110,8 +110,10 @@ float3 display_rgb(float3 value) {
     const float peak = max(c.r, max(c.g, c.b));
     const float p2 = peak * peak;
     const float gain = rsqrt(sqrt(1 + p2 * p2));
-    const float neutral = min(c.r, min(c.g, c.b)) / max(peak, 1e-8);
-    return lerp(c, peak, neutral * (1 - gain * gain)) * gain;
+    // Ease coloured highlights towards white with the shoulder. Fully
+    // saturated colours stay saturated even when their intensity is high.
+    const float saturation = 1 - min(c.r, min(c.g, c.b)) / max(peak, 1e-8);
+    return lerp(c, peak, (1 - saturation * saturation) * (1 - gain * gain)) * gain;
 }
 // Contrast-adaptive sharpening (after AMD's FidelityFX CAS, MIT): the pixel pushed away from its four neighbours by a
 // share that shrinks where the neighbourhood is already near black or white, so edges sharpen without clipping halos.
