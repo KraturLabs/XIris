@@ -86,6 +86,10 @@ Lamps=灯具
 Water=水体
 Sky=天空
 Draw Distance=绘制距离
+Color Style=色彩风格
+Classic=经典
+Modern=现代
+Classic keeps the familiar lighting of FFXI. Modern blends light in linear space and softens bright highlights.=经典风格保留了熟悉的 FFXI 光照效果。现代风格在线性空间中混合光照，使高光更柔和。
 Path Tracing=路径追踪
 Diagnostics=诊断视图
 

@@ -231,6 +231,7 @@ ID3D12PipelineState *framegen_layer_pso(DrawKey k, const VertexDecl &decl, Shade
         framegen_layers_off(framegen_off_text_); return nullptr;
     }
     k.rtv=kFramegenLayerFormat;
+    k.share=0;   // these copies have only one target, even when the window carries HDR coverage
     ID3D12PipelineState *made=pipe_.get(k,decl,vso,pso);
     if (!made) framegen_layers_off("no pipeline for the layers");
     return made;
@@ -2695,45 +2696,48 @@ uint32_t sun_body_draw(const VertexDecl &decl,bool translated) {
 }
 // The picture starts in shade: whatever stores its sun share beside its colour leaves the share out of the colour, and the
 // helper adds the sun that arrives. (With the sun in it and the blocked sun taken away afterwards, a flame's glow over sunlit
-// ground passed white, was cut off there and lost its red: it burnt green or blue.) The helper knows by the stored share's
-// alpha, 1 from this clear (`share`: its view, just cleared; what covers it under path tracing: share_under). Not while the helper might not add the sun
-// (the last picture did not go to it, or it has no casters yet), nor where nothing is cut off at white (an HDR world), nor
-// within 120 pictures of a draw of the game's that takes light away (Al'Taieu's water, Promyvion's walls): one stops at
-// black, and what it could not take from the shade the sun would bring back.
+// ground passed white, was cut off there and lost its red: it burnt green or blue.) The frame's TracedShade flag tells the helper.
+// Alpha starts at 1 and tracks transmission through effects (share_under). A floating-point world can also hold the negative
+// contribution of a subtractive effect. Only start in shade once the helper has taken a frame and has casters.
 bool shade_first_=false;
-uint64_t shade_taken_frame_=0;
-bool shade_taken_=false;
 uint64_t shade_handed_frame_=UINT64_MAX;
-void shade_first_frame(D3D12_CPU_DESCRIPTOR_HANDLE share) {
+void shade_first_frame(D3D12_CPU_DESCRIPTOR_HANDLE share,const LookSunTargets &targets,bool wide) {
     long state; unsigned result,casters,assets;
     r_.look_link.sun_status(state,result,casters,assets);
-    if (shade_taken_ && r_.frame-shade_taken_frame_>120) shade_taken_=false;
-    shade_first_=world_picture_ && world_picture_->res && !shade_taken_ && sun_targets_.own(r_.frame) && shade_handed_frame_==previous_picture_ && casters &&
-        world_picture_->res->GetDesc().Format!=DXGI_FORMAT_R16G16B16A16_FLOAT;
+    shade_first_=wide && targets.own(r_.frame) && shade_handed_frame_==previous_picture_ && casters;
     const float marked[4]{0,0,0,1};
     if (shade_first_) r_.list->ClearRenderTargetView(share,marked,0,nullptr);
 }
 // In prepare, when the draw stores no share: whether it lies over our scenery in the world picture and takes some of the
 // colour under it away, so the share there goes with it (DrawKey::share). Not the game's copies of the world drawn back over
 // it (heat haze; a fading body's own picture, whose share its pass laid down): the copy holds that place's own light.
-// 2: an effect under path tracing, whose picture before the effects is taken: the helper lays it over its own light, whole
-// share and all, and reads from the share's alpha how much of that light still shows (look_common.hlsli's effects).
+// 2: keep the opacity of effects separately so it can apply to lamps, indirect light and the sun together.
 uint8_t share_draw_=0;     // this draw's answer
 bool share_bound_=false;   // the share is bound as the second target
 uint8_t share_under() {
+    // The window pass left the amount of world showing in the HDR picture's
+    // alpha. Apply the interface's coverage there using the same blend as smoke.
+    // A repeated picture already carries its coverage.
+    if (r_.hdr && after_final_copy_ && hdr_world_frame_==r_.frame && window_repeat_frame_!=r_.frame &&
+        rt_ && rt_->img==backbuffer_->img && !independent_view_target_ && hdr_world_.res &&
+        (rs_[D3DRS_COLORWRITEENABLE]&7)) {
+        D3D12_BLEND source,under;
+        return share_blend(rs_[D3DRS_ALPHABLENDENABLE]!=0,rs_[D3DRS_SRCBLEND],rs_[D3DRS_DESTBLEND],rs_[D3DRS_BLENDOP],source,under)
+            && share_by_alpha(source,under) ? 2 : 0;
+    }
     if (sun_light_frame_!=r_.frame || independent_view_target_ || stereo_.mode || label_layer_ || !scenery_ || scenery_->rendered_frame!=r_.frame ||
         !rt_ || rt_!=scenery_->reference.Get() || !sun_targets_.drawable(r_.frame) || !(rs_[D3DRS_COLORWRITEENABLE]&7) ||
         rt_->img->real_width()!=sun_targets_.width() || rt_->img->real_height()!=sun_targets_.height()) return 0;
-    if (rs_[D3DRS_ALPHABLENDENABLE] && (rs_[D3DRS_BLENDOP]==D3DBLENDOP_SUBTRACT || rs_[D3DRS_BLENDOP]==D3DBLENDOP_REVSUBTRACT)) {
-        if (!shade_taken_) log("native: the game takes light away here (blend op %u): the sun stays in the picture",unsigned(rs_[D3DRS_BLENDOP]));
-        shade_taken_=true; shade_taken_frame_=r_.frame;
-    }
-    if (!shade_first_) return 0;   // (as without all this, at no cost: Al'Taieu's many see-through layers)
+    return effect_share();
+}
+uint8_t effect_share() {
+    if (!shade_first_ || !(rs_[D3DRS_COLORWRITEENABLE]&7)) return 0;
     D3D12_BLEND source,under;
     if (!share_blend(rs_[D3DRS_ALPHABLENDENABLE]!=0,rs_[D3DRS_SRCBLEND],rs_[D3DRS_DESTBLEND],rs_[D3DRS_BLENDOP],source,under)) return 0;
     if (const Image *shown=image_of(tex_[0]); shown && shown->rt) return 0;
-    if (!look_traced_wanted() || effects_before_frame_!=r_.frame) return 1;
-    return share_by_alpha(source,under) ? 2 : 0;
+    if (effects_before_frame_!=r_.frame && !effect_scope_) return 1;
+    if (share_by_alpha(source,under)) return 2;
+    return look_traced_wanted() && effects_before_frame_==r_.frame ? 0 : 1;
 }
 // A painted daylight layer: a see-through copy of the floor and walls at a doorway, cave mouth or tunnel. Its see-through
 // comes from the model's painted corners times a fixed factor, never the texture (the zone files' "ignore texture alpha"
@@ -3059,12 +3063,14 @@ void helper_frame_end(const LookOptions &want) {
     unsigned made=framegen_on(want) ? (std::min)(want.framegen,look::max_between) : 1u;
     if (const unsigned most=link.between_most(); most && made>most) made=most;
     if (want.framegen_by==UpscalerFsr) made=1;   // (AMD's makes one frame between two)
-    // An HDR world: on an HDR screen, the light above white kept to the screen (frame generation's made frames too).
-    const bool hdr_world=r_.hdr && want.view!=ViewBetween;
+    // The helper keeps highlights until the presentation pass, independent of the display.
+    // Classic on SDR keeps the game's display range at reconstruction. The
+    // working scene stays in float until the lighting and effects are resolved.
+    const bool hdr_world=world_picture_->wide() && (r_.hdr || want.modern_colour) && want.view!=ViewBetween;
     uint32_t sun=0;
     const uint32_t key=traced_key | (want.view==ViewBetween || framegen_on(want) ? look::GenerationBetween |
         (made-1)<<look::GenerationBetweenShift | (want.framegen_by==UpscalerFsr ? look::GenerationBetweenFsr : 0u) : 0u) |
-        (hdr_world ? look::GenerationHdr : 0u) |
+        (hdr_world ? look::GenerationHdr : 0u) | (want.modern_colour ? look::GenerationModern : 0u) |
         (look_rt_mirrors_in(want) ? look::GenerationMirrors : 0u) |   // (ray tracing's reflections: their grain remover's pictures)
         (dlss5_on(want) ? look::GenerationNr | (want.dlss5_size&3u)<<look::GenerationNrSizeShift |
             (want.dlss5_model<<look::GenerationNrModelShift&look::GenerationNrModel) |
@@ -3204,7 +3210,8 @@ void helper_slot_fill(look::Slot &slot,UINT w,UINT h,const float (&jitter)[2],bo
         slot.sky_rings=sky_ring_count_;
     }
     slot.halos=look_used_.halos; slot.between=0; slot.nr=0;   // halos round lamps and torches (frame generation: the flat hand-off's own)
-    slot.hdr_sun=look_used_.hdr_sun; slot.hdr_sky=look_used_.hdr_sky;   // an HDR world's dials (the helper reads them only in one)
+    slot.hdr_sun=r_.hdr ? look_used_.hdr_sun : 1.f;
+    slot.hdr_sky=r_.hdr ? look_used_.hdr_sky : 1.f;
     // What the water mirrors: the sun where the game has it, in the colour of its glow (as the living sky
     // turns it, where that is on), and the haze over what is mirrored.
     if (float toward[3]; look_used_.water && environment_.sun_toward(toward)) {
@@ -3324,7 +3331,7 @@ ID3D12Resource *effects_before_texture() const { return helper_tex_.before ? hel
 void look_effects_before(bool effect=true) {
     if (effect) effects_seen_frame_=r_.frame;
     if (effects_before_frame_==r_.frame || !world_picture_ || !world_picture_->res || r_.look_link.in_first_run()) return;
-    if (!(helper_tex_.effects && helper_tex_.colour) && !look_traced_wanted() && !effect_lights_wanted()) return;   // (spell lights' colour reads it too: effect_screen_measure)
+    if (!(helper_tex_.effects && helper_tex_.colour) && !look_traced_wanted() && !look_used_.ao && !look_surface_reflections() && !effect_lights_wanted()) return;   // (spell lights' colour reads it too: effect_screen_measure)
     ID3D12Resource *into=effects_before_texture();
     const D3D12_RESOURCE_DESC d=world_picture_->res->GetDesc();
     if (!into || helper_size_[0]!=UINT(d.Width) || helper_size_[1]!=d.Height || helper_format_!=d.Format) return;   // (the hand-off's own test)

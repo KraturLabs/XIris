@@ -82,8 +82,8 @@ bool capture_screen_history(Microsoft::WRL::ComPtr<IDirect3DTexture8> (&images)[
     for(unsigned eye=0;eye<2;++eye) {
         SceneryTarget scene;DirectX::XMFLOAT4X4 view,projection;
         if(!stereo_.scenery_view(eye,camera_view_,scene,view,projection) || scene.width<2 || scene.height<2 ||
-           !distortion_texture(screen_copy_scratch_[eye],scene.width,scene.height,D3DFMT_A8R8G8B8) ||
-           !distortion_texture(images[eye],scene.width>>1,scene.height>>1,D3DFMT_A8R8G8B8) ||
+           !eye_texture(screen_copy_scratch_[eye],scene.width,scene.height,D3DFMT_A8R8G8B8) ||
+           !eye_texture(images[eye],scene.width>>1,scene.height>>1,D3DFMT_A8R8G8B8) ||
            !stereo_.snapshot_eye(eye,static_cast<Texture8 *>(screen_copy_scratch_[eye].Get())->img)) return false;
         auto &image=static_cast<Texture8 *>(images[eye].Get())->img;
         r_.transition(image.res,image.state,D3D12_RESOURCE_STATE_RENDER_TARGET);

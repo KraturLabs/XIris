@@ -136,6 +136,13 @@ bool distortion_texture(Microsoft::WRL::ComPtr<IDirect3DTexture8> &texture,UINT 
     return texture || SUCCEEDED(CreateTexture(w,h,1,D3DUSAGE_RENDERTARGET,format,D3DPOOL_DEFAULT,&texture));
 }
 
+// The snapshot and the crop drawn from it share the eye's format. Labels and the panel stay in UI colours.
+bool eye_texture(Microsoft::WRL::ComPtr<IDirect3DTexture8> &texture,UINT w,UINT h,D3DFORMAT format) {
+    if (!distortion_texture(texture,w,h,format)) return false;
+    auto &image=static_cast<Texture8 *>(texture.Get())->img;
+    return image.wide()==stereo_.wide() || image.reback(this,w,h,stereo_.wide());
+}
+
 // Change only the state the recipe needs, then invalidate cached bindings after restoring it.
 template<class Draw> bool effect_recipe_draw(const SceneryTarget &target,IDirect3DBaseTexture8 *texture,
     const D3DMATRIX &world,const D3DMATRIX &projection,DWORD fvf,Draw draw,unsigned texture_stage=0) {
@@ -181,8 +188,8 @@ void capture_distortion() {
         auto &out=distortion_eyes_[eye]; XMFLOAT4X4 view;
         if(!stereo_.scenery_view(eye,camera_view_,out.target,view,out.projection)) return;
         uint32_t cw,ch; copy_size(out.target.width,out.target.height,cw,ch);   // the game's 256 x 256 at the eye's scale
-        if(!distortion_texture(distortion_source_[eye],out.target.width,out.target.height,format) ||
-           !distortion_texture(distortion_crop_[eye],cw,ch,format)) return;
+        if(!eye_texture(distortion_source_[eye],out.target.width,out.target.height,format) ||
+           !eye_texture(distortion_crop_[eye],cw,ch,format)) return;
         const auto camera_to_eye=inverse*XMLoadFloat4x4(&view);
         auto matrix=original_matrix*camera_to_eye;
         if(effect_camera_flags()&4)matrix=original_matrix*effect_camera_map(flags,false,original_matrix.r[3],camera_to_eye);

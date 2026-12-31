@@ -246,7 +246,7 @@ namespace xi12::native
 		float hdr_white = 203.f;   // paper white in nits: where the game's white goes on the screen
 		float hdr_peak = 1000.f;   // the brightest the world's light goes, in nits (the screen's)
 		// This frame's HDR world (the window pass's floats, the window's size, ready to read; {}: none) and the tint the game's
-		// copy put the window image on the frame with: present() shows the world's light wherever the frame is that copy.
+		// copy put the window image on the frame with. Alpha tracks visibility through the interface.
 		D3D12_CPU_DESCRIPTOR_HANDLE hdr_world{};
 		float hdr_tint[3]{1.f, 1.f, 1.f};
 		bool set_hdr(bool on);

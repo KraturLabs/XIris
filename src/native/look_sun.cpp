@@ -37,7 +37,7 @@ bool LookSunTargets::begin(const LookLink::Textures &set, UINT width, UINT heigh
         if (!set.sun_term || !set.sun_depth) return false;
         const D3D12_RESOURCE_DESC d = set.sun_term->GetDesc();
         if (d.DepthOrArraySize != slices_ ||
-            !take(term_, set.sun_term.Get(), DXGI_FORMAT_R8G8B8A8_UNORM) || !take(depth_, set.sun_depth.Get(), DXGI_FORMAT_R32_FLOAT)) {
+            !take(term_, set.sun_term.Get(), look::sun_format) || !take(depth_, set.sun_depth.Get(), DXGI_FORMAT_R32_FLOAT)) {
             release();
             return false;
         }

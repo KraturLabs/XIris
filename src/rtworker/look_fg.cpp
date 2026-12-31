@@ -41,7 +41,7 @@ bool Fg::start(Ngx &ngx) {
     return true;
 }
 
-bool Fg::create(ID3D12GraphicsCommandList *list, unsigned width, unsigned height, unsigned format, unsigned render_w, unsigned render_h) {
+bool Fg::create(ID3D12GraphicsCommandList *list, unsigned width, unsigned height, unsigned format, unsigned render_w, unsigned render_h, bool linear) {
     if (!params_)
         return fail("NGX not started", result_);
     NVSDK_NGX_Parameter *p = P(params_);
@@ -65,6 +65,7 @@ bool Fg::create(ID3D12GraphicsCommandList *list, unsigned width, unsigned height
     handle_ = handle;
     width_ = width, height_ = height, render_w_ = render_w, render_h_ = render_h;
     format_ = format;
+    linear_ = linear;
     hdr_ = format == DXGI_FORMAT_R10G10B10A2_UNORM;   // an HDR world's, in HDR10's form (look_protocol.hpp, between_pq)
     result_ = unsigned(r);
     return true;

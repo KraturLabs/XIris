@@ -252,7 +252,7 @@ void effect_screen_measure() {
     D3D12_RESOURCE_STATES colour=D3D12_RESOURCE_STATE_COMMON;
     r_.transition(before,colour,D3D12_RESOURCE_STATE_PIXEL_SHADER_RESOURCE);
     r_.transition(world_picture_->res,world_picture_->state,D3D12_RESOURCE_STATE_PIXEL_SHADER_RESOURCE);
-    look_passes_.tint(r_.rtv_cpu.at(effect_screen_picture_.view),r_.srv_cpu.at(world_picture_->srv),r_.srv_cpu.at(effect_screen_before_srv_),UINT(w),UINT(h),circles);
+    look_passes_.tint(r_.rtv_cpu.at(effect_screen_picture_.view),r_.srv_cpu.at(world_picture_->srv),r_.srv_cpu.at(effect_screen_before_srv_),UINT(w),UINT(h),circles,look_used_.modern_colour!=0);
     r_.transition(before,colour,D3D12_RESOURCE_STATE_COMMON);
     r_.transition(effect_screen_picture_.res.Get(),effect_screen_picture_.state,D3D12_RESOURCE_STATE_COPY_SOURCE);
     D3D12_TEXTURE_COPY_LOCATION to{},from{};

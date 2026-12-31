@@ -72,7 +72,7 @@ void full_distortion_end() {
         const auto frame=r_.frame;
         full_distortion_pair_frame_[full_distortion_kind_]=frame;
         for(unsigned eye=0;eye<2;++eye) {
-            if(!distortion_texture(full_distortion_post_[eye],stereo_.width,stereo_.height,D3DFMT_A8R8G8B8) ||
+            if(!eye_texture(full_distortion_post_[eye],stereo_.width,stereo_.height,D3DFMT_A8R8G8B8) ||
                !stereo_.snapshot_eye(eye,static_cast<Texture8 *>(full_distortion_post_[eye].Get())->img))continue;
             for(unsigned stage=0;stage<2;++stage) {
                 auto &img=static_cast<Texture8 *>((stage?full_distortion_post_[eye]:full_distortion_source_[eye]).Get())->img;
@@ -99,8 +99,8 @@ void capture_full_distortion() {
         SceneryTarget to;DirectX::XMFLOAT4X4 view,projection;
         if(!stereo_.scenery_view(eye,camera_view_,to,view,projection)) {++full_distortion_rejects_;return;}
         uint32_t cw,ch;copy_size(to.width,to.height,cw,ch);   // the game's 256 x 256 at the eye's scale
-        if(!distortion_texture(full_distortion_source_[eye],to.width,to.height,D3DFMT_A8R8G8B8) ||
-           !distortion_texture(full_distortion_crop_[eye],cw,ch,D3DFMT_A8R8G8B8)) {++full_distortion_rejects_;return;}
+        if(!eye_texture(full_distortion_source_[eye],to.width,to.height,D3DFMT_A8R8G8B8) ||
+           !eye_texture(full_distortion_crop_[eye],cw,ch,D3DFMT_A8R8G8B8)) {++full_distortion_rejects_;return;}
         auto &source=static_cast<Texture8 *>(full_distortion_source_[eye].Get())->img;
         if(!stereo_.snapshot_eye(eye,source)) {++full_distortion_rejects_;return;}
         auto &crop=static_cast<Texture8 *>(full_distortion_crop_[eye].Get())->img;

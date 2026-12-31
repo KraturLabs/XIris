@@ -285,7 +285,12 @@ void smooth_near(uint3 id : SV_DispatchThreadID, uint3 group : SV_GroupID, uint 
 void finish(uint3 id : SV_DispatchThreadID) {
     if (id.x >= (uint)job.size.x || id.y >= (uint)job.size.y) return;
     const uint2 px = id.xy;
-    if (!ours(px)) { picture[px] = float4(max(traced[px].rgb, 0), 1); return; }   // (an 8-bit store clamps at white)
+    const bool sdr = (job.step.w & 128) != 0;
+    if (!ours(px)) {
+        const float3 rgb = traced[px].rgb;
+        picture[px] = float4(sdr ? classic_sample(rgb) : max(rgb, 0), 1);
+        return;
+    }
     const float4 m = mirror[px];
     float3 c = smoothed[(job.step.w >> 2) & 1][px].rgb;
     c = (job.step.w & 16) ? c * matte(px) + m.a * m.rgb : c * reflects(px);   // (as one light: AMD's Ray Regeneration's result)
@@ -294,12 +299,12 @@ void finish(uint3 id : SV_DispatchThreadID) {
     const float left = shows(term, shade);
     if ((job.step.w & 16) && albedo[px].a < 0.25) {
         float3 sea = view_colour[px].rgb;
-        if (shade) sea = (job.step.w & 2) ? effects(view_before[px].rgb + term.rgb, view_colour, view_before, px, left) : sea + term.rgb;
+        if (shade) sea = (job.step.w & 2) ? effects(view_before[px].rgb + term.rgb, view_colour, view_before, px, left, shade) : sea + term.rgb;
         c = lerp(sea, m.rgb, m.a);
     }
     else if (job.step.w & 2)
-        c = albedo[px].a < 0.75 ? effects_under(c, m, view_colour, view_before, px, left) : effects(c, view_colour, view_before, px, left);
-    picture[px] = float4(max(c, 0), 1);
+        c = albedo[px].a < 0.75 ? effects_under(c, m, view_colour, view_before, px, left, shade) : effects(c, view_colour, view_before, px, left, shade);
+    picture[px] = float4(sdr ? classic_sample(c) : max(c, 0), 1);
 }
 
 [numthreads(8, 8, 1)]

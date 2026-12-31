@@ -83,7 +83,7 @@ void mirror_screen_copy(DWORD color) {
     SceneryTarget targets[2];DirectX::XMFLOAT4X4 view,projection;
     for(unsigned eye=0;eye<2;++eye) {
         if(!stereo_.scenery_view(eye,camera_view_,targets[eye],view,projection) ||
-           !distortion_texture(screen_copy_source_[eye],stereo_.width,stereo_.height,D3DFMT_A8R8G8B8) ||
+           !eye_texture(screen_copy_source_[eye],stereo_.width,stereo_.height,D3DFMT_A8R8G8B8) ||
            !stereo_.snapshot_eye(eye,static_cast<Texture8 *>(screen_copy_source_[eye].Get())->img)) {
             ++screen_copy_misses_;return;
         }

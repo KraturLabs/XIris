@@ -72,7 +72,7 @@ Texture2DArray<uint2> sun_surface : register(t7);  // our own light: where our s
 RWTexture2D<float4> lit : register(u0);
 // Soft edges (gate.y; look_soft.hlsl): the hard shadow and the nearest blocker's distance, and each 16 x 16 tile's lit
 // and shadowed bits, for the filter; the picture is then the filter's to write.
-RWTexture2D<float2> shade : register(u2);
+RWTexture2D<float4> shade : register(u2);
 RWTexture2D<uint> tiles : register(u3);
 RWByteAddressBuffer counts : register(u1);    // the pass's rays, the candidates they met (64 bits: low, high), the bodies' rays;
                                               // from byte 16, with the turned faces' rule on, the faces it shadowed, the
@@ -122,12 +122,12 @@ static const float kLongest = 4000;   // the longest ray toward the sun or moon,
 // An HDR world's dials (light.w's bits: hundredths, the sun's in the low half, the open sky's in the high; 0: 1, as the
 // game draws it): the sun's or moon's share on a lit surface, and the open sky.
 float sun_dial() { const uint v = asuint(light.w) & 0xFFFF; return v ? v / 100.0 : 1; }
-float sky_dial() { const uint v = asuint(light.w) >> 16; return v ? v / 100.0 : 1; }
-// The colour `c` with its sun share `term` at the sun dial, less `shadow` of it (an HDR world keeps what passes white;
-// with the dial at 1, c less the shadow's share, as before).
-float3 sunlit(float3 c, float3 term, float shadow) {
-    const float k = sun_dial();
-    return max(c + term * (k - 1 - k * shadow), 0);
+float sky_dial() { const uint v = (asuint(light.w) >> 16) & 0x3FFF; return v ? v / 100.0 : 1; }
+bool shade_first() { return (asuint(light.w) & 0x40000000) != 0; }
+bool modern_light() { return (asuint(light.w) & 0x80000000) != 0; }
+// Shaded surfaces get just the light that arrived. The legacy lit input already has its share.
+float3 sunlit(float3 c, float3 term, float shadow, bool shaded) {
+    return under_sun(c, term, sun_dial(), shadow, shaded);
 }
 // The world point pixel `px` shows, at its depth.
 float3 world_point(int2 px) {
@@ -539,8 +539,13 @@ float2 sun_pixel(uint2 xy) {
     float4 c = soft ? float4(0, 0, 0, 0) : colour[id.xy];           // (so this pass never reads the colour then)
     const float d = depth[id.xy];
     const float4 stored = sun_term[uint3(id.xy, 0)];
-    const float3 term = stored.rgb * shows(stored, in_shade(stored));
-    if (!soft && in_shade(stored)) c.rgb += term;   // (the picture starts in shade here: whole again, before the shadow)
+#ifdef SHADED_INPUT
+    const bool shaded_input = true;
+#else
+    const bool shaded_input = shade_first();
+#endif
+    const float3 term = stored.rgb * shows(stored, shaded_input);
+    bool restore = shaded_input;   // a different surface now covers this share, or no ray applied
     const float sd = sun_depth[uint3(id.xy, 0)];
     uint rays = 0, candidates = 0, body_rays = 0;
     uint view_class = 0;      // the check view's: what the pass did here (0: left alone)
@@ -637,9 +642,10 @@ float2 sun_pixel(uint2 xy) {
         if (casters.z == 2)        // sun only: our scenery's own light where it reaches, black where there is none
             c.rgb = ours ? saturate(term * (1 - hit * jitter.z)) : c.rgb;
         else if (casters.z == 3)   // no sun: everything but the sun's or moon's share
-            c.rgb = ours ? saturate(c.rgb - term) : c.rgb;
+            c.rgb = ours ? saturate(shaded_input ? c.rgb : c.rgb - term) : c.rgb;
         else if (ours && termed)   // the picture: the share at the sun's dial, less what the ray found blocked
-            c.rgb = sunlit(c.rgb, term, hit * jitter.z);
+            c.rgb = sunlit(c.rgb, term, hit * jitter.z, shaded_input);
+        restore = shaded_input && !ours;
         // Skipped (0), marked lit or shadowed (1, 2), lit or shadowed (3, 4), our scenery with no share (11).
         view_class = !ours || (!termed && marked) ? 0 : !termed ? 11 : marked ? (hit ? 2 : 1) : (hit ? 4 : 3);
     }
@@ -692,7 +698,8 @@ float2 sun_pixel(uint2 xy) {
             view_class = (asuint(sd) >> 31) ? (hit ? 2 : 1) : partial ? (hit ? 6 : 5) : (hit ? 4 : 3);
             view_weight = weight;
         }
-        c.rgb = sunlit(c.rgb, term, hit * jitter.z * weight);   // (a face not traced keeps its share, at the dial)
+        restore = false;
+        c.rgb = sunlit(c.rgb, term, hit * jitter.z * weight, shaded_input);   // (a face not traced keeps its share, at the dial)
         if (turned && casters.z) {
             // The check view's test ray from a face turned away from the light (traced above only with the turned faces'
             // rule): from just off its point toward the light, as a marked pixel's, to the nearest blocker (closest
@@ -755,7 +762,7 @@ float2 sun_pixel(uint2 xy) {
         }
     }
     if (casters.z == 1) {   // the check view: the class's colour at the pixel's own brightness (so shapes stay readable), counted
-        const float3 own = colour[id.xy].rgb + (in_shade(stored) ? term : 0);
+        const float3 own = colour[id.xy].rgb + (shaded_input ? term : 0);
         c.rgb = view_class == 0 ? own * 0.3
                                 : lerp(kViewColour[view_class], float3(1, 1, 1), 1 - view_weight) *
                                       (0.35 + 0.65 * dot(own, float3(0.2126, 0.7152, 0.0722)));
@@ -766,12 +773,13 @@ float2 sun_pixel(uint2 xy) {
         }
     }
     if (soft) {   // for look_soft.hlsl: the hard shadow and its blocker, and the tile's bits (a wave's 8 x 4 pixels lie in one tile)
-        shade[id.xy] = shaded;
+        shade[id.xy] = float4(shaded, 0, 0);
         const uint bits = WaveActiveBitOr(shaded.x < 0 ? 0u : (shaded.x < 1 ? 1u : 0u) | (shaded.x > 0 ? 2u : 0u));
         if (bits && WaveIsFirstLane())
             InterlockedOr(tiles[id.xy >> 4], bits);
         return shaded;
     }
+    if (restore && casters.z == 0) c.rgb += term;
     if (d >= 1) c.rgb *= sky_dial();   // the open sky (nothing drawn there) at its dial
     lit[id.xy] = c;
     return float2(-1, 0);
@@ -786,7 +794,7 @@ void main(uint3 id : SV_DispatchThreadID) {
         for (uint k = 1; k < 4; ++k) {
             const uint2 o = block_other(first, k);
             if (!in_picture(o)) continue;
-            if (sharing && sun_share(first, o)) shade[o] = answer;   // (its tile's bits: the first's, in the same tile)
+            if (sharing && sun_share(first, o)) shade[o] = float4(answer, 0, 0);   // (its tile's bits: the first's, in the same tile)
             else sun_pixel(o);
         }
         return;
@@ -823,7 +831,7 @@ RWTexture2D<float4> lamp_term : register(u4);
 // reach it, with them every lamp in reach; then `shadow` is the share of that light something blocks and `width` the
 // penumbra's width in units. `trace` false (lens-edge lighting: its block's first pixel answers for its shadow): no
 // rays, every lamp in reach.
-bool lamp_light(uint2 px, bool softly, bool trace, out float3 light, out float shadow, out float width) {
+bool lamp_light(uint2 px, bool softly, bool trace, out float3 light, out float3 shadow, out float width) {
     light = 0;
     shadow = width = 0;
     const float d = depth[px], sd = sun_depth[uint3(px, 0)];
@@ -861,6 +869,7 @@ bool lamp_light(uint2 px, bool softly, bool trace, out float3 light, out float s
     ray.TMin = 0;
     const float footprint = 2 * w * size.w / projection.y;
     float3 sum = 0, lit = 0;   // the lamps' light, and the same at each one's dial (lamp_dial)
+    float3 blocked_light = 0;
     float taken = 0, wide = 0;   // the blocked lamps' light (red + green + blue), and the same times each one's penumbra width
     uint candidates = 0, body_rays = 0;
     // The lamps that can reach this point: the wide ones and those listed for its world column (look_lamps.hlsli).
@@ -897,6 +906,7 @@ bool lamp_light(uint2 px, bool softly, bool trace, out float3 light, out float s
                 float t;
                 if (nearest(ray, footprint, px, candidates, body_rays, t, marked ? 0.25 : 0, true, lamp_own_body(i))) {
                     const float amount = (gives.r + gives.g + gives.b) * (1 - ball) * dial, from = t + lift;
+                    blocked_light += gives * ((1 - ball) * dial);
                     taken += amount;
                     wide += amount * lamp_width(i) * from / max(gap - from, 0.05);
                 }
@@ -909,13 +919,16 @@ bool lamp_light(uint2 px, bool softly, bool trace, out float3 light, out float s
     if (!any(sum > 0))
         return false;
     if (softly && taken > 0) {
-        shadow = saturate(taken / (lit.r + lit.g + lit.b));
+        shadow = blocked_fraction(blocked_light, lit);
         width = wide / taken;
     }
     // (a character's top byte is a mark, its fog already in its colour: look_bounce.hlsl's truth_pixel)
     const float fog = marked && !carded ? 1 : float(l.x >> 24) / 255;
-    lit /= max(1, max(sum.r, max(sum.g, sum.b)) / 1.5);   // several lamps together: 1.5 at most, their colour kept
-    light = 2 * own_colour * fog * lit;
+    if (!modern_light()) lit /= max(1, max(sum.r, max(sum.g, sum.b)) / 1.5);
+    // Classic lays local lights over the finished artwork. Modern lights the surface
+    // below the effects, so only the part of that surface still visible contributes.
+    const float transmission = modern_light() && shade_first() ? sun_term[uint3(px, 0)].a : 1;
+    light = scene_rgb(2 * own_colour, modern_light()) * (fog * transmission) * lit;
     return true;
 }
 // Lens-edge lighting's rule for the lamps (edge_block): pixel `px` takes its block's `first` pixel's shadow (its own light
@@ -933,10 +946,11 @@ bool lamp_share(uint2 first, uint2 px) {
 }
 // One pixel's lamps, `xy`. `trace` false (lens-edge lighting: its shadow is written for it): its light alone, no rays.
 // Returns the shadow and penumbra width a pixel sharing its block takes ((0, 0) where no lamp lights it).
-float2 lamp_pixel(uint2 xy, bool trace) {
+float4 lamp_pixel(uint2 xy, bool trace) {
     const bool softly = lamp_set.w != 0;
     float3 light;
-    float shadow, width;
+    float3 shadow;
+    float width;
     bool some = lamp_light(xy, softly, trace, light, shadow, width);
     // The checks (look_lamps.hlsli): the light alone in place of the picture, balls over it; such a
     // pixel takes no lamp light.
@@ -952,21 +966,22 @@ float2 lamp_pixel(uint2 xy, bool trace) {
     if (softly) {   // for look_soft.hlsl: every pixel says what it is (the sun's own values were in these pictures)
         if (!trace) {   // its light, none included (its shadow, written for it, is never -1)
             lamp_term[xy] = float4(some ? light : 0, 0);
-            return float2(0, 0);
+            return 0;
         }
-        shade[xy] = some ? float2(shadow, width) : float2(-1, 0);
+        const float4 answer = float4(shadow.r, width, shadow.gb);
+        shade[xy] = some ? answer : float4(-1, 0, 0, 0);
         if (some)   // (read only where a lamp lights: `compose` passes over the rest)
             lamp_term[xy] = float4(light, 0);
-        const uint bits = WaveActiveBitOr(some ? (shadow > 0 ? 2u : 0u) | (shadow < 1 ? 1u : 0u) : 0u);
+        const uint bits = WaveActiveBitOr(some ? (any(shadow > 0) ? 2u : 0u) | (any(shadow < 1) ? 1u : 0u) : 0u);
         if (bits && WaveIsFirstLane())
             InterlockedOr(tiles[xy >> 4], bits);
-        return some ? float2(shadow, width) : float2(0, 0);
+        return some ? answer : 0;
     }
     if (some) {
         const float4 c = lit[xy];
         lit[xy] = float4(max(c.rgb + light, 0), c.a);   // (an 8-bit picture's store clamps at white; an HDR world's keeps it)
     }
-    return float2(0, 0);
+    return 0;
 }
 [numthreads(8, 8, 1)]
 void lamps(uint3 id : SV_DispatchThreadID) {
@@ -974,7 +989,7 @@ void lamps(uint3 id : SV_DispatchThreadID) {
     if (edge > 0 || half) {   // lens-edge lighting (edge_block): a thread a 2 x 2 block, the dispatch half as wide and high
         const uint2 first = id.xy * 2;
         if (!in_picture(first)) return;
-        const float2 given = lamp_pixel(first, true);
+        const float4 given = lamp_pixel(first, true);
         const bool sharing = lamp_set.w != 0 && (half || edge_block(first));   // (soft lamp shadows: `shade`)
         for (uint k = 1; k < 4; ++k) {
             const uint2 o = block_other(first, k);
@@ -1066,7 +1081,7 @@ float2 ao_pixel(uint2 xy) {
             found = float2(hit ? 1 - far * far : 0, w);
         }
     }
-    shade[xy] = found;
+    shade[xy] = float4(found, 0, 0);
     return found;
 }
 [numthreads(8, 8, 1)]
@@ -1080,7 +1095,7 @@ void occlusion(uint3 id : SV_DispatchThreadID) {
             const uint2 o = block_other(first, k);
             if (!in_picture(o)) continue;
             float w;
-            if (sharing && ao_share(first, o, w)) shade[o] = float2(found.x, w);
+            if (sharing && ao_share(first, o, w)) shade[o] = float4(found.x, w, 0, 0);
             else ao_pixel(o);
         }
         return;

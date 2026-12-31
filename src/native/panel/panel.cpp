@@ -814,6 +814,10 @@ bool chat_setting(const std::string &words) {
         else set(s->second, word == "on" ? "1" : "0");
         return true;
     }
+    if (name == "style" && (word == "classic" || word == "modern")) {
+        set("colour_style", word == "modern" ? "1" : "0");
+        return true;
+    }
     if (n == 1 && word == "ambient") {   // (what the renderer has now, the panel open or not)
         read_values();
         set("ambient", value("ambient") == "1" ? "0" : "1");

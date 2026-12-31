@@ -52,6 +52,7 @@ public:
     D3D12_CPU_DESCRIPTOR_HANDLE read(Picture &p);   // ready to read (PIXEL_SHADER_RESOURCE); none made: {}
     struct Grade {   // the player's own, -1 to 1 each (0: as it is)
         float brightness = 0, contrast = 0, color = 0, dark = 0, warmth = 0;
+        bool modern = false;
         bool any() const { return brightness != 0 || contrast != 0 || color != 0 || dark != 0 || warmth != 0; }
     };
     // hdr: the world's light also into this HDR world picture (floats: above white kept; made at the window's size).
@@ -72,7 +73,7 @@ public:
     // Spell lights' colour (effect_screen_measure): into `target` (64 x 1, R32G32B32A32_FLOAT) per circle of `circles.rect` what `after` adds over
     // `before` (both width x height) inside it, summed, and how many samples (ps_tint).
     bool tint(D3D12_CPU_DESCRIPTOR_HANDLE target, D3D12_CPU_DESCRIPTOR_HANDLE after, D3D12_CPU_DESCRIPTOR_HANDLE before,
-              UINT width, UINT height, const MovedNames &circles);
+              UINT width, UINT height, const MovedNames &circles, bool linear);
     // `part`: only this rectangle of the target is written (the rest keeps what it had).
     void depth(D3D12_CPU_DESCRIPTOR_HANDLE target, UINT width, UINT height, D3D12_CPU_DESCRIPTOR_HANDLE world_depth,
                UINT world_width, UINT world_height, const D3D12_RECT *part = nullptr);

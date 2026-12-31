@@ -496,13 +496,13 @@ namespace xi12::native
 		desc.Width = width;
 		desc.Height = height;
 		if (format != DXGI_FORMAT_UNKNOWN)
-			desc.Format = format;
+			desc.Format = render_format();
+		const bool want_export = producer.configured() && (wide() || width != out_width || height != out_height);
 		if (color_)
 		{
 			const auto current = color_->GetDesc();
-			const bool want_export = producer.configured() && (width != out_width || height != out_height);
 			const bool export_ok = want_export ? export_ && export_->GetDesc().Width == out_width && export_->GetDesc().Height == out_height &&
-				export_->GetDesc().Format == desc.Format : !export_;
+				export_->GetDesc().Format == format : !export_;
 			if (current.Width == desc.Width && current.Height == desc.Height && current.Format == desc.Format && depth == depth_format_ && export_ok)
 			{
 				if (producer.configured()) ensure_frame_clear();
@@ -568,7 +568,7 @@ namespace xi12::native
 			r_->dev->CreateDepthStencilView(depth_.Get(), &dsv, r_->dsv_cpu.at(ds_[i]));
 		}
 		ensure_frame_clear();
-		if (producer.configured() && (width != out_width || height != out_height) && !make_export())
+		if (want_export && !make_export())
 		{   // (the presenter takes only its own size: this frame shows the reference, the next ones the eyes at that size)
 			log("native: stereo: the headset's own-size picture could not be made; the eyes are drawn at the headset's size from the next frame (no DLSS upscaling)");
 			export_failed_ = true;
@@ -582,7 +582,7 @@ namespace xi12::native
 	bool StereoViews::make_export()
 	{
 		D3D12_RESOURCE_DESC d = color_->GetDesc();
-		d.Width = out_width; d.Height = out_height;
+		d.Width = out_width; d.Height = out_height; d.Format = format;
 		const D3D12_HEAP_PROPERTIES heap{D3D12_HEAP_TYPE_DEFAULT};
 		D3D12_CLEAR_VALUE clear{}; clear.Format = d.Format; clear.Color[3] = 1;
 		export_state_ = D3D12_RESOURCE_STATE_RENDER_TARGET;

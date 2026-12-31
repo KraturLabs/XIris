@@ -83,6 +83,8 @@ struct LookOptions {
     // round keeps the game's own rounded sunlight, gone where the true face turns from the light; flat lights each face by
     // its own facing.
     uint32_t sun_own = 0, sun_rock = 0;
+    // Independent of the lighting preset and the display's SDR/HDR setting.
+    uint32_t modern_colour = 0;
     // Round rock's cut softened, 0 to 1: 0 cuts the rounded light by
     // the triangle's true face (a step along the triangle's edge); toward 1 by the piece's own smooth normal (a fade that
     // runs across the triangles), where the model bends gently (SceneryVertex::bend: rock, not a wall's square corner).
@@ -463,6 +465,7 @@ inline constexpr LookSetting kLookSettings[] = {
     look_switch("resize", "resize", "native.scene_resize", &LookOptions::resize, "game", "sharp"),
     look_switch("names", nullptr, "native.names_after", &LookOptions::names_after),   // typed: "names before|after"
     look_choice("dlss", &LookOptions::dlss),
+    look_switch("colour_style", "picture style", "native.colour_style", &LookOptions::modern_colour, "classic", "modern"),
     look_switch("sun", "sun", "native.rt_sun", &LookOptions::sun),
     look_number("sun_strength", "sun strength", "native.rt_sun_strength", &LookOptions::sun_strength, 0, 1),
     look_switch("sun_smooth", "sun smooth", "native.rt_sun_smooth", &LookOptions::sun_smooth),
@@ -629,7 +632,8 @@ inline constexpr LookSetting kLookSettings[] = {
 // same way), vsync, the game's own character shadows and full detail.
 inline bool look_same_picture(const LookOptions &a, const LookOptions &b) {
     return a.look == b.look && a.world == b.world && a.resize == b.resize && a.names_after == b.names_after && a.motion == b.motion
-        && a.jitter == b.jitter && a.mip_bias == b.mip_bias && a.helper == b.helper && a.dlss == b.dlss && a.upscaler == b.upscaler;
+        && a.jitter == b.jitter && a.mip_bias == b.mip_bias && a.helper == b.helper && a.dlss == b.dlss && a.upscaler == b.upscaler
+        && a.modern_colour == b.modern_colour;
 }
 inline bool LookOptions::operator==(const LookOptions &o) const {
     // (Not the revision, a statistics request, a new try of the helper, or sun_cutouts: not a setting.)
@@ -841,6 +845,7 @@ inline LookOptions look_effective(const LookOptions &o) {
     // kept: a frame whose own light cannot run falls back to today's sun, rule included; the helper skips the rule in a
     // frame our own light draws.)
     if (!e.sun_own) {
+        e.modern_colour = 0;
         e.water = 0;        // our water is laid on our own light's surfaces
         e.sun_rock = RockRound;
         e.rock_soft = 0.f;
@@ -888,6 +893,7 @@ inline LookOptions look_effective(const LookOptions &o) {
         e.mip_bias = 1;
         e.names_after = 1;
     }
+    if (e.view || e.traced_view >= 5) e.modern_colour = 0;   // display checks, albedo and normal views
     if (!e.cel || e.view || e.traced_view) e.cel_outline = e.cel_shade = 0.f;   // (a diagnostics view shows its own picture)
     for (float *p : {&e.picture_brightness, &e.picture_contrast, &e.picture_dark, &e.picture_color, &e.picture_warmth})
         if (!o.look || e.view || e.traced_view || std::fabs(*p) < 0.005f) *p = 0.f;   // (the same; and a slider's 0 is 0)

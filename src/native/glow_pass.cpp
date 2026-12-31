@@ -1,5 +1,6 @@
 #include "glow_pass.hpp"
 #include "pipeline.hpp"
+#include "../rtworker/look_protocol.hpp"
 #include "xi.hpp"
 #include <cstring>
 #include <d3dcompiler.h>
@@ -173,7 +174,7 @@ ID3D12PipelineState *GlowPass::pipeline(const char *entry, DXGI_FORMAT format, u
     p.SampleDesc.Count = 1;
     p.NumRenderTargets = term ? 2 : 1;
     p.RTVFormats[0] = format;
-    if (term) p.RTVFormats[1] = DXGI_FORMAT_R8G8B8A8_UNORM;   // the sun share (pipeline.cpp, FFVS_SUN_TERM)
+    if (term) p.RTVFormats[1] = look::sun_format;   // the sun share (pipeline.cpp, FFVS_SUN_TERM)
     p.BlendState.IndependentBlendEnable = TRUE;
     const bool glow = !strcmp(entry, "ps_glow");
     for (unsigned i = 0; i < p.NumRenderTargets; ++i) {   // both laid over what is there (premultiplied)

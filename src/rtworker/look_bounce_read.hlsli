@@ -62,7 +62,7 @@ float2 bounce_reach_at(float2 corner, float3 n) {
 // rgb: the light, in the game's own units (as its ambient light); a: how much the meters know there, 0 to 1: nothing
 // far from the grids' middle point (below), or where no meter sees the point. `sky`: how much open sky the same meters
 // see, 0 (a roof all over) to 1 (the open), by the same weights.
-float4 bounce_read_grid(float3 p, float3 n, float3 face, int g, out float sky) {
+float4 bounce_read_grid(float3 p, float3 n, float3 face, int g, bool modern, out float sky) {
     sky = 0;
     const float spacing = bounce_grid[g].w;
     if (spacing <= 0)
@@ -108,25 +108,26 @@ float4 bounce_read_grid(float3 p, float3 n, float3 face, int g, out float sky) {
         if (w < 0.2) w *= w * w * 25;   // small weights fall away faster, so a meter behind a wall does not tint
         const float3 t = lerp(1 - f, f, float3(corner));
         w *= t.x * t.y * t.z;
-        // (blended on a square-root scale, which the eye reads as even; the open sky as it is: one value a square)
+        // Classic interpolates a perceptual response. In Modern, interpolate
+        // the light itself. Sky visibility is a fraction in both.
         const float4 held = bounce_light.SampleLevel(bounce_linear, bounce_light_at(bounce_square(cell, g, BOUNCE_LIGHT_TILE), n), 0);
-        sum += w * sqrt(max(held.rgb, 0));
+        sum += w * (modern ? held.rgb : sqrt(max(held.rgb, 0)));
         open += w * held.a;
         weight += w;
     }
     const float3 e = sum / max(weight, 1e-12);
     sky = open / max(weight, 1e-12);
-    return float4(e * e, inside * saturate(weight * 50));
+    return float4(modern ? e : e * e, inside * saturate(weight * 50));
 }
 // The same over all the grids, the finest that knows first: rgb the light times how much is known, a how much is known;
 // `sky` the open sky the meters see times how much is known.
-float4 bounce_read(float3 p, float3 n, float3 face, out float sky) {
+float4 bounce_read(float3 p, float3 n, float3 face, bool modern, out float sky) {
     float4 r = 0;
     sky = 0;
     [loop] for (int g = 0; g < BOUNCE_GRIDS; ++g) {
         [branch] if (r.a < 0.999) {
             float open;
-            const float4 s = bounce_read_grid(p, n, face, g, open);
+            const float4 s = bounce_read_grid(p, n, face, g, modern, open);
             r.rgb += (1 - r.a) * s.a * s.rgb;
             sky += (1 - r.a) * s.a * open;
             r.a += (1 - r.a) * s.a;
@@ -134,9 +135,9 @@ float4 bounce_read(float3 p, float3 n, float3 face, out float sky) {
     }
     return r;
 }
-float4 bounce_read(float3 p, float3 n, float3 face) {
+float4 bounce_read(float3 p, float3 n, float3 face, bool modern) {
     float sky;
-    return bounce_read(p, n, face, sky);
+    return bounce_read(p, n, face, modern, sky);
 }
 // The least light's factor on a surface facing `n` (world), by the side of the living sky it faces (look_settings.hpp's
 // look_sky_sides): `side` the way of the low sun or the moon (w 0: 1 everywhere), `facing` a wall's that faces it, `away`

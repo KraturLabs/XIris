@@ -403,6 +403,8 @@ std::vector<Row> sun(const C &c) {
             "shadows. When off, the original sunlight is used with XIris shadows. Required by many other lighting "
             "features.").indent(1).off(!on),
         state(c.is("state_sun_own", "unavailable") ? "Enhanced lighting unavailable. Using original sunlight; see xiris.log for details." : ""),
+        choice("colour_style", "Color Style", { { 0, "Classic" }, { 1, "Modern" } },
+            "Classic keeps the familiar lighting of FFXI. Modern blends light in linear space and softens bright highlights.").off(!own),
         // (with our own light on, Shadow Darkness sets the shade: the renderer holds the strength at 100 %)
         slider("sun_strength", "Shadow Strength", 0, 100, PCT, 100, "Controls how much original sunlight is blocked by shadows "
             "in Shadow Maps mode when Enhanced Sun & Moon Lighting is off. With enhanced lighting enabled, use "
@@ -869,7 +871,7 @@ const std::vector<Page> &layout() {
             { "Detail & Distance", nullptr, { "sharpen", "detail", "aniso", "draw_distance" } },
             { "Picture Adjustment", nullptr, { "picture_brightness", "picture_contrast", "picture_dark", "picture_color", "picture_warmth" } } } },
         { "light", "Light & Shadow", "The World", {
-            { "Sun & Moon", "sun_own", { "@sun", "sun_strength", "sun_tilt", "sun_soft", ">sun_size", "rock_soft", "sun_overcast" } },
+            { "Sun & Moon", "sun_own", { "@sun", "colour_style", "sun_strength", "sun_tilt", "sun_soft", ">sun_size", "rock_soft", "sun_overcast" } },
             { "Shadows", nullptr, { "sun_darkness", "sun_characters_shade", "paint_shade" } },
             { "Ambient Light", "ambient", { "ambient_level" } },
             { "Night & Dark Places", nullptr, { "night", "moon_phase", "moon_tint", "min_light", "cave_light" } },
@@ -1238,7 +1240,7 @@ const std::vector<std::string> &order() {
         "cave_light", "min_light", "glow_light", "sun_bounce", "lamp_strength", "lamp_reach", "lamp_size", "lamps_far",
         "lamps_dark", "lamps_body", "lamps_all", "sky_atmosphere", "sky_colour", "sky_glow", "sky_sunlight", "sky_tint", "draw_distance", "draw_fog", "draw_light",
         "lamps_own", "ao_strength", "ao_radius",
-        "traced_bounces", "traced_bodies", "traced_lamps", "traced_preset", "traced_shine", "traced_strength",
+        "colour_style", "traced_bounces", "traced_bodies", "traced_lamps", "traced_preset", "traced_shine", "traced_strength",
         "traced", "effect_light", "spell_light", "ability_light", "skill_light", "monster_light", "pet_light", "item_light",
         "craft_light", "weapon_light", "emote_light", "effect_mine", "effect_players", "effect_others", "spell_reach", "spell_most", "paint_shade", "air_fog", "streaks", "halos", "mist",
         "traced_water", "traced_regen", "material_maps", "ao", "shaft_strength", "enhanced_shafts",

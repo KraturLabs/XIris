@@ -258,7 +258,7 @@ bool ring_inputs(LookPasses::Ring &ring,UINT w,UINT h) {   // (w x h: the window
 }
 // The player's own Brightness, Contrast, Color, Dark Areas and Warmth (none under a diagnostics view: look_effective).
 LookPasses::Grade picture_grade() const { return {look_used_.picture_brightness,look_used_.picture_contrast,look_used_.picture_color,
-    look_used_.picture_dark,look_used_.picture_warmth}; }
+    look_used_.picture_dark,look_used_.picture_warmth,look_used_.modern_colour!=0}; }
 // W = the world picture at the bound target's size (the window), with the names layer over it. With the helper's
 // result this frame, W is made from that instead (the world picture's size at Stage 4).
 bool make_window_image() {
@@ -296,7 +296,7 @@ bool make_window_image() {
     D3D12_CPU_DESCRIPTOR_HANDLE body_view{};
     const D3D12_CPU_DESCRIPTOR_HANDLE *body=motion_view_srv_.ptr ? nullptr : body_layer_view(body_view);
     // An HDR world's light beside W (the helper's float result this frame, not a check view): to the screen at Present.
-    const bool hdr=helper_handed_ && helper_hdr_ && !helper_between_shown_ && !motion_view_srv_.ptr;
+    const bool hdr=r_.hdr && helper_handed_ && helper_hdr_ && !helper_between_shown_ && !motion_view_srv_.ptr;
     look_passes_.window(out.rtv_handle(this,0),w,h,world,source_w,source_h,layer ? &names : nullptr,look_used_.resize!=0,nullptr,
         motion_view_srv_.ptr ? 0.f : look_used_.sharpen,picture_grade(),nullptr,nullptr,outlined ? &outline : nullptr,body,hdr ? &hdr_world_ : nullptr,   // (not a check view)
         0.f,true,ringed ? &ring : nullptr);   // (a larger world picture: the sharp shrink in two passes)
@@ -551,6 +551,11 @@ void look_frame_end() {
     // (A stopped helper only the upscaler wanted is still wanted: its new tries, and the panel's word that it stopped.)
     if (helper_gone && upscaler_off_ && want.look && !want.helper) want.helper=HelperOn;
     look_off_reason_=nullptr;
+    if (vr) {
+        static const bool lean=cfg_int("native.vr_lean_scenery",1)!=0;
+        stereo_.set_float_world(lean && want.sun_own && want.helper && want.view!=ViewBetween);
+        if (!stereo_.wide()) want.modern_colour=0;
+    }
     if (want.look && vr) { want.world=0; want.names_after=0; }
     else if (!vr && (want.look || look_.render_fps || look_.render_background) && !look_hooks_tried_) install_look_hooks();
     if (want.look && !vr && !look_off_reason_ && !look_copy_ready_) look_off_reason_=look_unavailable_;
@@ -637,9 +642,8 @@ void look_frame_end() {
             h=(std::max)(64u,UINT((uint64_t(backbuffer_->height())*want.world+50)/100));
         }
         const UINT dw=look_map(world_depth_->width,w,world_picture_->width,true),dh=look_map(world_depth_->height,h,world_picture_->height,true);
-        // An HDR world (the helper's, as helper_frame_end makes it): the world picture in floats, so what the game's effects
-        // add together past white is kept. Each draw is still capped at white (pipeline.cpp's stages), as on the game's cards.
-        const bool wide=want.look && !vr && want.helper && r_.hdr && want.view!=ViewBetween && !look_fallback_ &&
+        // Keep bright effects intact through lighting and reconstruction, including on SDR displays.
+        const bool wide=want.look && !vr && want.helper && (r_.hdr || want.sun_own) && want.view!=ViewBetween && !look_fallback_ &&
             world_picture_->format==D3DFMT_A8R8G8B8;
         if (w!=world_picture_->real_width() || h!=world_picture_->real_height() || dw!=world_depth_->real_width() || dh!=world_depth_->real_height() ||
             wide!=world_picture_->wide()) {
@@ -655,6 +659,10 @@ void look_frame_end() {
                 world_depth_->real_height(),world_picture_->width,world_picture_->height,old_w,old_h);
         }
     }
+    // The encoding belongs to the actual input. During startup and when a target cannot
+    // be replaced, keep the game's encoding throughout that frame.
+    if (!vr && want.modern_colour && (!world_picture_ || !world_picture_->wide()))
+        look_used_.modern_colour=want.modern_colour=0;
     helper_frame_end(want);   // the helper's start, checks and shared pictures, for this size
     // the next frame's camera shift and texture bias, for this size. The ones DLSS brings (look_effective) apply
     // only while DLSS runs for these pictures (otherwise the plain picture would only shimmer and grain), and then follow

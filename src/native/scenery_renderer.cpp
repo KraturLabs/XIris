@@ -2,6 +2,7 @@
 #include "lamps.hpp"
 #include "xi.hpp"
 #include "pipeline.hpp"
+#include "../rtworker/look_protocol.hpp"
 #include "rt_assets.hpp"
 #include "look_motion.hpp"
 #include "look_settings.hpp"
@@ -129,11 +130,15 @@ float sea_sheet_near(float3 view_at, out float over) {
 #include "look_bounce_read.inc"
 #include "look_fog.inc"
 #include "look_cloud.inc"
+#include "look_colour.inc"
 R"(
+// Shade first where the helper will resolve visibility. The colour style is independent of the shadow method.
+cbuffer Shade : register(b1) { float shade_first, modern; };
+float3 response(float3 colour) { return scene_rgb(colour,modern>.5); }
 struct Input { float3 p:POSITION; float3 n:NORMAL; float4 color:COLOR; float2 uv:TEXCOORD0; float3 t:TANGENT; float bend:BEND; };
 struct Vertex { float4 p:SV_Position; float4 color:COLOR; float2 uv:TEXCOORD0; float3 tangent_light:TEXCOORD1;
  float3 direct:TEXCOORD2; float3 indirect:TEXCOORD3; float2 fog:TEXCOORD4;   // light left through the fog, colour restored
- float3 add:TEXCOORD15;   // a draw that adds our sun or moon (own_view.w): its smooth share of it, else 0
+ float3 sun:TEXCOORD15;   // selected directional light, independent of ambient and local lights
  float3 view_at:BOUNCE0; float3 view_n:BOUNCE1;   // the point and the piece's own normal in the view's space (bounce light)
  float clip_w:BOUNCE2;   // the clip w (a cut-out's own card, ps_sun_cut)
  float3 kept:BOUNCE3;    // closed-in places: the game's light, its ambient and the zone's light at the dial (closed.y);
@@ -152,17 +157,17 @@ Vertex vs_main(Input v) {
  if(material.x<.5 && fog_params.w>.5 && dot(point_normal,point_normal)>0) point_normal=normalize(point_normal);
  for(uint i=0;i<(uint)material.w;++i) {
   if(material.x<.5 && points[i].position.w<0) {
-   local+=points[i].diffuse.rgb*max(dot(point_normal,-points[i].position.xyz),0)+points[i].ambient.rgb;
+   local+=response(points[i].diffuse.rgb)*max(dot(point_normal,-points[i].position.xyz),0)+response(points[i].ambient.rgb);
    continue;
   }
   float3 delta=points[i].position.xyz-point_position; float d2=dot(delta,delta);
   if(d2>0 && d2<=points[i].position.w) {
    float inv=rsqrt(d2), ndl=max(dot(delta,point_normal)*inv,0);
    float3 contribution;
-   if(material.x>.5) contribution=points[i].diffuse.rgb*points[i].diffuse.w*ndl/d2;
+   if(material.x>.5) contribution=response(points[i].diffuse.rgb)*points[i].diffuse.w*ndl/d2;
    else {
     float den=dot(points[i].attenuation.xyz,float3(1,sqrt(d2),d2)); float att=den>0 ? rcp(den) : 1;
-    contribution=(points[i].diffuse.rgb*ndl+points[i].ambient.rgb)*att;
+    contribution=(response(points[i].diffuse.rgb)*ndl+response(points[i].ambient.rgb))*att;
    }
    local+=contribution;
   }
@@ -171,28 +176,36 @@ Vertex vs_main(Input v) {
   // The original does not normalize these vectors. COLOR1 clamps at the VS output.
   float3 tl=float3(dot(v.t,direction.xyz),dot(cross(v.n,v.t),direction.xyz),dot(v.n,direction.xyz));
   o.tangent_light=saturate(tl*.5+.5);
-  o.direct=diffuse.rgb*o.color.rgb; o.indirect=(ambient.rgb+local)*o.color.rgb;
-  o.kept=(ambient.rgb*closed.y+local)*o.color.rgb;
+  o.sun=0;   // tangent-space sunlight evaluated in shade
+  o.direct=response(diffuse.rgb*o.color.rgb);
+  o.indirect=modern>.5 ? local : (ambient.rgb+local)*o.color.rgb;
+  o.kept=(response(ambient.rgb*closed.y)+local)*response(o.color.rgb);
  } else {
   float3 n=point_normal;
-  float3 d=diffuse.rgb*max(dot(n,-direction.xyz),0);
-  float3 d2=diffuse2.rgb*max(dot(n,-direction2.xyz),0);
+  float3 d=response(diffuse.rgb)*max(dot(n,-direction.xyz),0);
+  float3 d2=response(diffuse2.rgb)*max(dot(n,-direction2.xyz),0);
+  o.sun=(d*shadow_flags.z+d2*shadow_flags.w)*response(o.color.rgb);
+  const float3 fill=d*(1-shadow_flags.z)+d2*(1-shadow_flags.w)+local;
   o.direct=saturate((ambient.rgb+d+d2+local)*o.color.rgb);
-  o.indirect=saturate((ambient.rgb+d*(1-shadow_flags.z)+d2*(1-shadow_flags.w)+local)*o.color.rgb);
-  o.kept=saturate((ambient.rgb*closed.y+d*lerp(1,closed.y,shadow_flags.z)+d2*lerp(1,closed.y,shadow_flags.w)+local)*o.color.rgb);
+  o.indirect=modern>.5 ? fill : saturate((ambient.rgb+fill)*o.color.rgb);
+  const float3 kept=(response(ambient.rgb)*closed.y+d*lerp(1,closed.y,shadow_flags.z)+d2*lerp(1,closed.y,shadow_flags.w)+local)*response(o.color.rgb);
+  o.kept=modern>.5 ? kept : saturate(kept);
   o.tangent_light=0;
  }
  // A piece whose own light is not the zone's (a covered area's) keeps that light and adds our sun or moon: its smooth
  // share, from the piece's own normals as the game would light it.
- o.add=0;
- if(own_view.w>.5) o.add=own_color.rgb*max(material.x>.5 ? dot(v.n,own_local.xyz) : dot(point_normal,own.xyz),0)*o.color.rgb;
+ if(own_view.w>.5) o.sun=response(own_color.rgb*o.color.rgb)*max(material.x>.5 ? dot(v.n,own_local.xyz) : dot(point_normal,own.xyz),0);
  o.view_n=mul(float4(v.n,0),world_to_view).xyz;
  o.clip_w=o.p.w;
  o.p.xy+=half_pixel.xy*o.p.w;
  return o;
 }
-// The pixel's colour with the celestial light's visibility given; `shadowed`: the same with that light taken away
-// entirely (the ray-traced sun's term is the difference; ps_main never uses it, and the compiler drops it there).
+// Keep the light reaching this material with and without the directional light separate.
+// The original colour and coverage are also needed for game draws and the diagnostic views.
+struct SurfaceLight {
+ float3 texel, direct, shaded, shadowed, met_light;
+ float inside, cloud;
+};
 // `added`: our sun or moon on a draw that adds it (own_view.w), in the colour only; such a draw's own light is not the
 // celestial one, so the bump path's stays in `shadowed` too (the plain path's already does: its z and w are 0).
 // Bounce light: where the helper's light meters know this pixel's place, their light takes the place of the game's flat
@@ -210,13 +223,16 @@ Vertex vs_main(Input v) {
 // `own_bump`: a bump piece's normal in the game's tangent frame from the material maps (w 1; ps_sun_own), in place of the
 // game's own bump map (w 0). `lit_n`: the normal the meters are asked with, bent by the piece's relief (ps_sun_own's
 // rn; 0: the smooth one). `met_light`: the meters' light as read here (0: not read), for relief_marked.
-float4 shade(Vertex v,float visibility,out float3 shadowed,float3 added,bool cutout,float4 own_bump,float3 lit_n,out float3 met_light) {
+float4 shade(Vertex v,float visibility,float3 added,bool cutout,float4 own_bump,float3 lit_n,out SurfaceLight light) {
  // A surface with no texture shows its painted colour, as Direct3D passes the colour on through a stage with none bound
  // (device.cpp's rule): half white against the doubling below (2*texel.rgb); its alpha stays whole, as before.
  float4 texel=(material.x<.5 && material.z<.5) ? float4(.5,.5,.5,1) : base_map.Sample(sampler0,v.uv);
+ light.texel=texel.rgb;
+ light.direct=own_view.w>.5 ? added : v.sun*visibility;
  float3 face=cross(ddy(v.view_at),ddx(v.view_at)),swap=0,alone=0;   // (the slopes outside the branch)
- float inside=0,no_sky=0;
- met_light=0;
+ light.inside=0; float no_sky=0;
+ float3 indirect=response(ambient.rgb);
+ light.met_light=0;
  [branch] if(bounce.x>.5) {
   face=dot(face,face)>0 ? normalize(face) : -normalize(v.view_at);
   if(dot(face,v.view_at)>0) face=-face;
@@ -224,20 +240,25 @@ float4 shade(Vertex v,float visibility,out float3 shadowed,float3 added,bool cut
   if(dot(n,face)<0) n=face;
   float sky;
   const float4 met=bounce_read(mul(float4(v.view_at,1),view_to_world).xyz,normalize(mul(float4(n,0),view_to_world).xyz),
-                               normalize(mul(float4(face,0),view_to_world).xyz),sky);
-  met_light=met.rgb;
+                               normalize(mul(float4(face,0),view_to_world).xyz),modern>.5,sky);
+  light.met_light=met.rgb;
   alone=met.rgb*bounce.y;
   const float3 held=steady.w>0 ? lerp(1,steady.rgb,bounce_closed(met,sky,steady.w)) : 1;   // (closed in: the day's light, not the hour's)
   const float3 sided=bounce_side(normalize(mul(float4(n,0),view_to_world).xyz),met,sky,side,facing_side.rgb,away_side.rgb);
-  swap=(max(alone,sided*held*max(met.a*bounce.z*ambient.rgb,least.rgb))-met.a*ambient.rgb)*v.color.rgb;
-  if(closed.x>0) inside=bounce_closed(met,sky,closed.x);
+  const float3 replacement=max(alone,response(sided*held)*max(met.a*bounce.z*indirect,response(least.rgb)));
+  swap=(replacement-met.a*ambient.rgb)*v.color.rgb;
+  indirect=(1-met.a)*indirect+replacement;
+  if(closed.x>0) light.inside=bounce_closed(met,sky,closed.x);
   if(closed.w>0) no_sky=bounce_closed(met,sky,closed.w);
  }
+ float3 fixed_light=0;
  float3 rgb,rgb0=2*texel.rgb*(material.x>.5 ? v.indirect+swap : saturate(v.indirect+swap)),kept;
  if(material.x>.5) {
   float3 n=normal_map.Sample(sampler1,v.uv).xyz*2-1;
   if(own_bump.w>.5) n=own_bump.xyz;
   const float3 lit=v.direct*saturate(dot(n,v.tangent_light*2-1));
+  if(own_view.w<.5) light.direct=lit*visibility;
+  if(shadow_flags.z<.5) fixed_light=lit;
   rgb=2*texel.rgb*(lit*visibility+v.indirect+added+swap);
   if(own_view.w>.5) rgb0=2*texel.rgb*(lit+v.indirect+swap);
   kept=2*texel.rgb*(lit*lerp(1,closed.y,shadow_flags.z)+v.kept);
@@ -245,23 +266,40 @@ float4 shade(Vertex v,float visibility,out float3 shadowed,float3 added,bool cut
   rgb=2*texel.rgb*saturate(lerp(v.indirect,v.direct,visibility)+added+swap);
   kept=2*texel.rgb*saturate(v.kept);
  }
- [branch] if(inside>0) { rgb=lerp(rgb,kept,inside); rgb0=lerp(rgb0,kept,inside); }
+ [branch] if(light.inside>0) { rgb=lerp(rgb,kept,light.inside); rgb0=lerp(rgb0,kept,light.inside); }
+ light.shaded=rgb0;
  float4 color=saturate(float4(rgb,4*texel.a*v.color.a));
  if(cutout && material.y>.5) clip(floor(color.a*255+.5)-96.5);
  // Only the direct term moves under a cloud. Both paths see the same air and keep the original visibility.
- if(cloud_shadow.w>0) color.rgb=lerp(color.rgb,saturate(rgb0),cloud_shade(mul(float4(v.view_at,1),view_to_world).xyz,cloud_shadow));
+ light.cloud=0;
+ if(cloud_shadow.w>0) {
+  light.cloud=cloud_shade(mul(float4(v.view_at,1),view_to_world).xyz,cloud_shadow);
+  color.rgb=lerp(color.rgb,saturate(rgb0),light.cloud);
+ }
  float3 air=fog_color.rgb;
  if(air_light.w>0 && v.fog.x<1) air=sky_air(air,normalize(mul(v.view_at,(float3x3)view_to_world)),v.fog.x,air_light);
- color.rgb=fog_colour(color.rgb,v.fog,air);
- shadowed=fog_colour(saturate(rgb0),v.fog,air);
- if(bounce.w>.5) color.rgb=shadowed=saturate(alone);   // the check view: the meters' light alone, as on a white surface
+ if(modern>.5) {
+  // The meters supply the zone's ambient response. Fixed and local lights stay separate from sunlight.
+  const float3 surface=linear_rgb(2*texel.rgb);
+  const float3 base=linear_rgb(v.color.rgb)*(indirect+v.indirect)+fixed_light;
+  const float3 room=v.kept+fixed_light;
+  const float keep=saturate(v.fog.x);
+  light.shadowed=lerp(linear_rgb(air),surface*lerp(base,room,light.inside),keep);
+  const bool directional=own_view.w>.5 || shadow_flags.z>.5 || (material.x<.5 && shadow_flags.w>.5);
+  light.direct=directional ? surface*light.direct*(1-light.inside)*(1-light.cloud)*keep : 0;
+  color.rgb=light.shadowed+light.direct;
+ } else {
+  color.rgb=fog_colour(color.rgb,v.fog,air);
+  light.shadowed=fog_colour(saturate(rgb0),v.fog,air);
+ }
+ if(bounce.w>.5) color.rgb=light.shadowed=saturate(alone);   // the check view: the meters' light alone, as on a white surface
  // The check view of where no sky is seen: violet by how closed in, at the closed-in rule's edge or the fill's.
- if(closed.w>0) color.rgb=shadowed=lerp(color.rgb,float3(.75,.2,.9),.7*no_sky);
+ if(closed.w>0) color.rgb=light.shadowed=lerp(color.rgb,float3(.75,.2,.9),.7*no_sky);
  return color;
 }
 float4 ps_main(Vertex v):SV_Target {
- float3 shadowed,met;
- return shade(v,1,shadowed,0,true,0,0,met);
+ SurfaceLight light;
+ return shade(v,1,0,true,0,0,light);
 }
 )" R"(
 // The ray-traced sun: today's colour in full light, and beside it the
@@ -272,13 +310,47 @@ float4 ps_main(Vertex v):SV_Target {
 // helper traces the ground under it; a transport's blended layers keep only the share below. Negated on a cut-out
 // while trees and fences cast (half_pixel.w): the helper traces those pixels from their own point.
 // 1: the picture starts in shade, the share left out of the colour for the helper to add (Device::shade_first_).
-cbuffer Shade : register(b1) { float shade_first; };
+// Transmission for the direct light alone, before any display or material response.
+float3 transmitted_sun(float3 texel,float3 direct,float inside,float cloud,float fog) {
+ return 2*texel*direct*(1-inside)*(1-cloud)*saturate(fog);
+}
+// Classic keeps the legacy brightness budget. Apply one gain to the
+// independent light so running out of red cannot turn the sun green.
+float3 classic_sun(float3 sun,float3 shade,float3 ceiling,float3 material_rgb) {
+ const float3 weights=float3(.2126,.7152,.0722);
+ const float3 room=max(ceiling-shade,0);
+ const float brightness=dot(min(room,sun),weights);
+ // As all three channels approach white, ease the illumination toward
+ // neutral, preserving the material tint and the same brightness.
+ const float3 lit=shade+sun;
+ // Retain a little of the light colour even in the brightest highlights.
+ const float white=.85*smoothstep(.8,1,min(lit.r,min(lit.g,lit.b)));
+ const float3 tint=sun/max(dot(sun,weights),1e-8);
+ const float3 neutral=material_rgb/max(dot(material_rgb,weights),1e-8);
+ return brightness*lerp(tint,neutral,white);
+}
+// Both solid and alpha-tested pixels supply the helper with the same inputs.
+// The original comparison is only valid when the stored colour already includes sunlight.
+float4 sunlight(inout float4 color,SurfaceLight light,Vertex v,bool receives) {
+ float3 sun=0;
+ if(receives) {
+  if(modern>.5) {
+   sun=light.direct;
+   if(shade_first>0) color.rgb=light.shadowed;
+  } else if(shade_first>0) {
+   color.rgb=light.shadowed;
+   sun=transmitted_sun(light.texel,light.direct,light.inside,0,1);
+   sun=classic_sun(sun,light.shaded,material.x>.5 ? 1 : min(1,2*light.texel),light.texel*v.color.rgb);
+   sun*=(1-light.cloud)*saturate(v.fog.x);
+  } else sun=max(color.rgb-light.shadowed,0);
+ }
+ return float4(sun,color.a);
+}
 struct SunOut { float4 color:SV_Target0; float4 term:SV_Target1; float depth:SV_Target2; };
 SunOut ps_sun(Vertex v) {
- SunOut o; float3 shadowed,met;
- o.color=shade(v,1,shadowed,v.add,true,0,0,met);   // a cut-out that adds our light: its smooth share (v.add), traced from its point
- o.term=float4(shadow_flags.y>.5 || own_view.w>.5 ? max(o.color.rgb-shadowed,0) : 0,o.color.a);
- o.color.rgb-=shade_first*o.term.rgb;
+ SunOut o; SurfaceLight light;
+ o.color=shade(v,1,own_view.w>.5 ? v.sun : 0,true,0,0,light);
+ o.term=sunlight(o.color,light,v,shadow_flags.y>.5 || own_view.w>.5);
  o.depth=v.p.z+half_pixel.z;
  if(half_pixel.w>.5) o.depth=-o.depth;
  return o;
@@ -289,7 +361,7 @@ SunOut ps_sun(Vertex v) {
 // the helper's ray, from the exact point, decides the rest. Ambient, the zone's other light, lamps and fog stay the game's.
 // Beside it the depth (the depth buffer's own value: SV_Position.z already carries the draw's bias, pipeline.cpp) and the
 // surface the helper starts its ray from (the exact clip w; the true face normal).
-struct OwnVertex { Vertex v; float4 at:TEXCOORD12; float4 tangent:TEXCOORD13; float3 sun:TEXCOORD14; };   // tangent.w: SceneryVertex::bend
+struct OwnVertex { Vertex v; float4 at:TEXCOORD12; float4 tangent:TEXCOORD13; float3 own_tangent:TEXCOORD14; };   // tangent.w: SceneryVertex::bend
 OwnVertex vs_own(Input i) {
  // The painted colours' dial (own_view.z: how much of their shade is taken out, 0 none to 1 all): a colour painted
  // darker than the game's neutral grey is brightened toward it, its hue kept; a brighter one (a glowing piece) is left
@@ -302,14 +374,10 @@ OwnVertex vs_own(Input i) {
  OwnVertex o; o.v=vs_main(i);
  o.at=float4(mul(float4(i.p,1),world_to_view).xyz,o.v.p.w);   // the view-space point; the clip w
  o.tangent=float4(mul(i.t,(float3x3)world_to_view),i.bend);
- // The plain path's own celestial light before its clamp (vs_main's d and d2 where they are the zone's light), for the
- // sun-only view.
- float3 n=mul(float4(i.n,0),normal_matrix).xyz;
- if(fog_params.w>.5 && dot(n,n)>0) n=normalize(n);
- o.sun=material.x>.5 ? 0 : (diffuse.rgb*max(dot(n,-direction.xyz),0)*shadow_flags.z+diffuse2.rgb*max(dot(n,-direction2.xyz),0)*shadow_flags.w)*o.v.color.rgb;
+ o.own_tangent=0;
  // A bump piece that adds our light: the way toward it in the game's own tangent frame (as vs_main's tangent_light).
  if(material.x>.5 && own_view.w>.5)
-  o.sun=saturate(float3(dot(i.t,own_local.xyz),dot(cross(i.n,i.t),own_local.xyz),dot(i.n,own_local.xyz))*.5+.5);
+  o.own_tangent=saturate(float3(dot(i.t,own_local.xyz),dot(cross(i.n,i.t),own_local.xyz),dot(i.n,own_local.xyz))*.5+.5);
  return o;
 }
 )" XI12_HLSL_OCT16 R"(// Material maps (material_maps.hpp): `base` tilted by the map (`tilt`: its x and y, DirectX's way, green toward +v) on a
@@ -342,7 +410,7 @@ uint relief_marked(uint n,float3 at,float3 sn,float3 rn,float3 face,float3 lit) 
  [branch] if(bounce.x>.5 && any(rn!=sn)) {
   const float3 p=mul(float4(at,1),view_to_world).xyz,f=normalize(mul(float4(face,0),view_to_world).xyz);
   const float3 w=float3(.2126,.7152,.0722);
-  const float s=dot(bounce_read(p,normalize(mul(float4(sn,0),view_to_world).xyz),f).rgb,w);
+  const float s=dot(bounce_read(p,normalize(mul(float4(sn,0),view_to_world).xyz),f,modern>.5).rgb,w);
   const float r=dot(lit,w);
   if(s>1e-4 && r>1e-4) q=uint(clamp(round(128+127*log2(r/s)),1,255));
  }
@@ -507,8 +575,11 @@ R"(  const float2 f=uv*32-.5,w=f-floor(f);
     float3 t=o.tangent.xyz-n*dot(n,o.tangent.xyz);
     t=dot(t,t)>1e-12 ? normalize(t) : normalize(cross(n,abs(n.x)<.9 ? float3(1,0,0) : float3(0,1,0)));
     v.tangent_light=saturate(float3(dot(t,own.xyz),dot(own.w*cross(n,t),own.xyz),ndl)*.5+.5);
-    v.direct=cs*v.color.rgb; visibility=soft;
-   } else v.direct=saturate(v.indirect+v.color.rgb*cs*max(fndl,0));
+    v.direct=response(cs*v.color.rgb); visibility=soft;
+   } else {
+    v.sun=response(v.color.rgb*cs)*max(fndl,0);
+    v.direct=saturate(v.indirect+v.sun);
+   }
   } else visibility=soft*relief;   // round: the game's own sun light, gone where the true face turns from it
  }
  // A piece whose own light is not the zone's (a covered area's): that light stays as the game gives it, and our sun or
@@ -518,23 +589,22 @@ R"(  const float2 f=uv*32-.5,w=f-floor(f);
  float3 added=0;
  if(adds) {
   if(bump) {
-   float3 tl=o.sun;
+   float3 tl=o.own_tangent;
    if(own_view.y>.5) {
     float3 t=o.tangent.xyz-n*dot(n,o.tangent.xyz);
     t=dot(t,t)>1e-12 ? normalize(t) : normalize(cross(n,abs(n.x)<.9 ? float3(1,0,0) : float3(0,1,0)));
     tl=saturate(float3(dot(t,own.xyz),dot(own.w*cross(n,t),own.xyz),ndl)*.5+.5);
    }
-   added=v.color.rgb*own_color.rgb*saturate(dot(m,tl*2-1))*soft;
-  } else added=own_view.y>.5 ? v.color.rgb*own_color.rgb*max(fndl,0) : v.add*soft*relief;
+   added=response(v.color.rgb*own_color.rgb)*saturate(dot(m,tl*2-1))*soft;
+  } else added=own_view.y>.5 ? response(v.color.rgb*own_color.rgb)*max(fndl,0) : v.sun*soft*relief;
  }
- OwnOut r; float3 shadowed,met_rn; r.color=shade(v,visibility,shadowed,added,false,float4(m,bump && mapped ? 1 : 0),rn,met_rn);   // (never a cut-out: state() picks it for alpha_mode != 1 only)
- r.term=float4(receives || adds ? max(r.color.rgb-shadowed,0) : 0,r.color.a);
- r.color.rgb-=shade_first*r.term.rgb;
- [branch] if(own_view.x>.5) {   // sun only: our light alone (no ambient, other light or lamps), fogged toward black
-  float4 texel=(!bump && material.z<.5) ? float4(.5,.5,.5,1) : base_map.Sample(sampler0,v.uv);
-  const float3 alone=adds ? saturate(added) : !receives ? 0 : bump ? v.direct*saturate(dot(m,v.tangent_light*2-1))*visibility :
-                     own_view.y>.5 ? saturate(v.color.rgb*cs*max(fndl,0)) : saturate(o.sun)*soft*relief;
-  r.term.rgb=saturate(v.fog.x)*saturate(2*texel.rgb*alone);
+ OwnOut r; SurfaceLight light;
+ r.color=shade(v,visibility,added,false,float4(m,bump && mapped ? 1 : 0),rn,light);
+ r.term=sunlight(r.color,light,v,receives || adds);
+ [branch] if(own_view.x>.5) {   // sun only: keep the diagnostic's original vertex limit
+  const float3 alone=receives && !bump && own_view.y<=.5 ? saturate(v.sun)*visibility :
+                     bump && receives ? light.direct : receives || adds ? saturate(light.direct) : 0;
+  r.term.rgb=saturate(v.fog.x)*saturate(2*light.texel*alone);
  }
  r.depth=o.v.p.z;
  // ... and its finish for path tracing's shine, in the lowest 4 bits of each half of the true face (a 2 048th of its
@@ -570,7 +640,7 @@ R"( const bool custom_rough=(channels&1)!=0;
  // pixel by: the surface's own colour (its texture times its painted colour, half of what a light of 1 shows), the
  // fog's share, and the piece's smooth normal turned to the side the camera sees (sn), bent by the material maps or the
 // game's own bump map (rn).
- float3 own_colour=((!bump && material.z<.5) ? float3(.5,.5,.5) : base_map.Sample(sampler0,v.uv).rgb)*v.color.rgb;
+ float3 own_colour=light.texel*v.color.rgb;
  // The material maps' check: green where this texture has maps, red where the pack has none for it, over the picture and
  // over the own colour path tracing lights.
  if(maps.y>=3) {
@@ -593,7 +663,7 @@ R"( const bool custom_rough=(channels&1)!=0;
  if(water_size.z>1.5) deep=-2;
  else if(water_size.z>.5 && deep<.05) { own_colour=0; deep=-1; }
  const uint3 q=uint3(saturate(own_colour)*255+.5);
- r.lamps=uint2(q.x|(q.y<<8)|(q.z<<16)|(uint(saturate(v.fog.x)*255+.5)<<24),relief_marked(fog_marked(oct16(rn)),v.view_at,sn,rn,n,met_rn));
+ r.lamps=uint2(q.x|(q.y<<8)|(q.z<<16)|(uint(saturate(v.fog.x)*255+.5)<<24),relief_marked(fog_marked(oct16(rn)),v.view_at,sn,rn,n,light.met_light));
  // (where it is a target: a ground layer blends it by its alpha, and leaves the alpha under it. A solid piece's alpha
  // (water.w) says how deep under the zone's water it lies, 0 for dry, as the root of its 64th, 253 255ths at most:
  // path tracing's water mirror goes by it, look_bounce.hlsl; 2 255ths at least where it rounds to any. 1: the game's own
@@ -742,7 +812,7 @@ bool SceneryRenderer::pipeline() {
     bounce_parameter_=3u;   // after the others
     parameters[bounce_parameter_].ParameterType=D3D12_ROOT_PARAMETER_TYPE_DESCRIPTOR_TABLE; parameters[bounce_parameter_].DescriptorTable={1,&bounce_pictures};
     parameters[4].ParameterType=D3D12_ROOT_PARAMETER_TYPE_32BIT_CONSTANTS;   // shade_first
-    parameters[4].Constants={1,0,1}; parameters[4].ShaderVisibility=D3D12_SHADER_VISIBILITY_PIXEL;
+    parameters[4].Constants={1,0,2}; parameters[4].ShaderVisibility=D3D12_SHADER_VISIBILITY_ALL;
     D3D12_ROOT_SIGNATURE_DESC desc{5,parameters,1,&fixed,D3D12_ROOT_SIGNATURE_FLAG_ALLOW_INPUT_ASSEMBLER_INPUT_LAYOUT};
     std::string program=shader;
 #ifdef XI12_SCENE_DEBUG
@@ -819,7 +889,7 @@ ID3D12PipelineState *SceneryRenderer::state(DXGI_FORMAT color,DXGI_FORMAT depth,
     p.NumRenderTargets=1; p.RTVFormats[0]=color; p.DSVFormat=depth; p.SampleDesc.Count=1;
     if(sun) {   // the sun term and our depth: surfaces that write depth write both; a blended one blends its term in and leaves the depth alone
         p.PS={sun_ps_->GetBufferPointer(),sun_ps_->GetBufferSize()};
-        p.NumRenderTargets=3; p.RTVFormats[1]=DXGI_FORMAT_R8G8B8A8_UNORM; p.RTVFormats[2]=DXGI_FORMAT_R32_FLOAT;
+        p.NumRenderTargets=3; p.RTVFormats[1]=look::sun_format; p.RTVFormats[2]=DXGI_FORMAT_R32_FLOAT;
         p.BlendState.IndependentBlendEnable=TRUE;
         for(unsigned i=1;i<3;++i) p.BlendState.RenderTarget[i].RenderTargetWriteMask=i==1?kShareWrites:surface.blend?0:D3D12_COLOR_WRITE_ENABLE_ALL;
         if(surface.blend) {   // a ground layer's share over the share below, as its colour (a transport's layers: the share below only)
@@ -1547,7 +1617,8 @@ bool SceneryRenderer::render(const SceneRegistry &scene,const SceneryTarget &tar
         }
         if(clamp!=bound_sampler) {r_->list->SetGraphicsRootDescriptorTable(2,sampler_tables[clamp]); bound_sampler=clamp;}
         if(const float shade=shade_first_ && !(rigid && s.blend) ? 1.f : 0.f; shade!=bound_shade) {   // (a transport's layer: state() stores none of its share)
-            r_->list->SetGraphicsRoot32BitConstants(4,1,&shade,0); bound_shade=shade;
+            const float mode[]={shade,modern_ ? 1.f : 0.f};
+            r_->list->SetGraphicsRoot32BitConstants(4,2,mode,0); bound_shade=shade;
         }
         if(draw.pose>=b.positions.size()) {complete=false;continue;}
         const D3D12_VERTEX_BUFFER_VIEW streams[]{b.positions[draw.pose],b.attributes};

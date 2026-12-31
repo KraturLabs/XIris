@@ -111,6 +111,11 @@ cbuffer job : register(b0) {
 #include "look_common.hlsli"   // (view_w, point_at, card_shown, unoct, hash, effects; PICTURE_RAYS: the pose the picture shows)
 #include "look_lamps.hlsli"   // the lamps and torches, as the picture has them (b1; the meters' dial: lamp_more.y)
 #include "look_bounce_read.hlsli"
+
+// All lighting passes share these units. Decode source colours before
+// applying visibility and falloff. Meter readings are already in working RGB.
+bool modern_light() { return (traced_job.x & 8192) != 0; }
+float3 working(float3 c) { return scene_rgb(c, modern_light()); }
 #include "look_fog.hlsli"
 #include "look_cloud.hlsli"
 
@@ -358,25 +363,25 @@ float3 truth_sky(float3 way) {
 // hold `met` and see `open` of the sky (path tracing's bounces send it too).
 float3 fill_given(float3 facing, float3 colour, uint2 fill, float4 met, float open) {
     const float closed = tune.y * max(bounce_closed(met, open, tune.z), cave.x * met.a);   // (in a cave every known spot)
-    float3 given = closed * float3(fill.x & 255, (fill.x >> 8) & 255, (fill.x >> 16) & 255) / 127.5 * saturate(1 - colour * sun_colour.w);
+    float3 given = closed * working(float3(fill.x & 255, (fill.x >> 8) & 255, (fill.x >> 16) & 255) / 127.5) * saturate(1 - colour * sun_colour.w);
     if (fill.y)
         given -= closed * colour * sun_colour.w *
-                 float3((fill.y >> 16) & 31, (fill.y >> 21) & 63, fill.y >> 27) / float3(31, 63, 31) * 2 *
+                 working(float3((fill.y >> 16) & 31, (fill.y >> 21) & 63, fill.y >> 27) / float3(31, 63, 31) * 2) *
                  max(dot(facing, bounce_unoct(float2(fill.y & 255, (fill.y >> 8) & 255) / 255 * 2 - 1)), 0);
     return given;
 }
 // The colour light takes from what it bounced off, toward grey by the colour dial (Color Bleeding: sky.w).
 float3 bleed(float3 colour) { return lerp(dot(colour, float3(0.299, 0.587, 0.114)), colour, sky.w); }
 float3 spot_light(float3 at, float3 facing, float3 colour, float t, uint2 fill) {
-    colour = bleed(colour);
+    colour = working(bleed(colour));
     float3 light = 0, given = 0;
     const float toward = dot(facing, sun.xyz);
     if (sun.w > 0.5 && toward > 0 && !shaded(at + facing * (0.02 + 0.002 * t), sun.xyz))
-        light = sun_colour.rgb * (toward * land_leaves(at + facing * (0.02 + 0.002 * t)) * (1 - cloud_shade(at, cloud_shadow)));
+        light = working(sun_colour.rgb) * (toward * land_leaves(at + facing * (0.02 + 0.002 * t)) * (1 - cloud_shade(at, cloud_shadow)));
     // (not in the job that lights every meter anew: nothing sound to read yet)
     if (!(rows.w & 1) && (sun_colour.w > 0 || (tune.y > 0 && any(fill)))) {
         float open;
-        const float4 met = bounce_read(at, facing, facing, open);
+        const float4 met = bounce_read(at, facing, facing, modern_light(), open);
         light += sun_colour.w * met.rgb;
         if (tune.y > 0 && any(fill)) given = fill_given(facing, colour, fill, met, open);
     }
@@ -408,7 +413,7 @@ float3 spot_light(float3 at, float3 facing, float3 colour, float t, uint2 fill) 
         lamps_all += gives;
         lamps += dial * gives;
     }
-    light += lamps / max(1, max(lamps_all.r, max(lamps_all.g, lamps_all.b)) / 1.5);
+    light += modern_light() ? lamps : lamps / max(1, max(lamps_all.r, max(lamps_all.g, lamps_all.b)) / 1.5);
     return max(colour * light + given, 0);
 }
 uint2 pack(Spot s) {
@@ -522,12 +527,12 @@ void meters(uint3 group : SV_GroupID, uint thread : SV_GroupIndex) {
         const float t = asfloat(spot.x & 0x7FFFFFFF);
         float3 light = 0;
         if ((spot.x & 0x7FFFFFFF) == 0x7F800000)
-            light = truth_sky(way);
+            light = working(truth_sky(way));
         else if (!(spot.x >> 31)) {   // a back face brings no light
             light = spot_light(at + way * t, bounce_unoct(float2(spot.y & 255, (spot.y >> 8) & 255) / 255 * 2 - 1),
                                float3((spot.y >> 16) & 31, (spot.y >> 21) & 63, spot.y >> 27) / float3(31, 63, 31), t, fill);
             if (tune.y > 0 && fill.y) {   // the game's directional light on what it met
-                const float3 c = float3((fill.y >> 16) & 31, (fill.y >> 21) & 63, fill.y >> 27) / float3(31, 63, 31) * 2;
+                const float3 c = working(float3((fill.y >> 16) & 31, (fill.y >> 21) & 63, fill.y >> 27) / float3(31, 63, 31) * 2);
                 aim += dot(c, float3(0.299, 0.587, 0.114)) * bounce_unoct(float2(fill.y & 255, (fill.y >> 8) & 255) / 255 * 2 - 1);
                 shine += c;
             }
@@ -738,6 +743,7 @@ bool truth_blocked(float3 from, float3 way, float reach, float body_gap, inout u
 static bool truth_glass = false;
 // A cut-out's own card (truth_pixel; look_sun.hlsl's card_at): its plane, either side, while the pixel's own rays toward
 // a light are cast: they start off the card on that light's side. Zero: off the true face, or along the ray (`along`).
+// The renderer supplies the shaded surface and the sunlight in working units.
 static float3 truth_card = 0;
 float3 truth_off(float3 face, float3 l, bool along) {
     return any(truth_card != 0) ? (dot(truth_card, l) < 0 ? -truth_card : truth_card) : along ? l : face;
@@ -814,7 +820,7 @@ float3 truth_lamps_picked(LampWalk walk, uint picks, float3 p, float3 n, float3 
         if (chosen_weight > 0 && !truth_lamp_blocked(pick ? b : a, p, face, lift, along, body_gap, rng))
             sum += (pick ? gives_b : gives_a) * (lamp_dial(pick ? b : a) * weight / chosen_weight);
     }
-    return sum / (picks * max(1, max(all.r, max(all.g, all.b)) / 1.5));
+    return sum / (picks * (modern_light() ? 1 : max(1, max(all.r, max(all.g, all.b)) / 1.5)));
 }
 // land_leaves toward a random point of a wide light, so the edge of far land's shadow is soft.
 float land_leaves_soft(float3 p, inout uint rng) {
@@ -835,7 +841,7 @@ float3 truth_direct(float3 p, float3 n, float3 face, float lift, bool along, flo
         const float3 l = truth_cone(sun.xyz, asfloat(true_job.y), rng);
         const float toward = dot(n, l);
         if (toward > 0 && (along || dot(face, l) > 0) && !truth_blocked(p + truth_off(face, l, along) * lift, l, 4000, body_gap, rng))
-            light = sun_colour.rgb * (toward * land_leaves_soft(p + truth_off(face, l, along) * lift, rng) * (1 - cloud_shade(p, cloud_shadow)));
+            light = working(sun_colour.rgb) * (toward * land_leaves_soft(p + truth_off(face, l, along) * lift, rng) * (1 - cloud_shade(p, cloud_shadow)));
     }
     const LampWalk walk = lamp_walk(p);
     float3 lamps = 0;
@@ -847,7 +853,7 @@ float3 truth_direct(float3 p, float3 n, float3 face, float lift, bool along, flo
             all += gives;
             lamps += gives * lamp_dial(i);
         }
-        lamps /= max(1, max(all.r, max(all.g, all.b)) / 1.5);
+        if (!modern_light()) lamps /= max(1, max(all.r, max(all.g, all.b)) / 1.5);
     } else if (walk.count)
         lamps = truth_lamps_picked(walk, every ? traced_job.w : 1, p, n, face, lift, along, body_gap, rng);
     by_lamps = lamps;   // (each at its dial: lamp_dial)
@@ -878,7 +884,11 @@ float3 truth_missing(uint2 px) {
     return truth_shade() ? view_sun_term[uint3(px, 0)].rgb : 0;
 }
 // The game's picture without its effects, where the renderer kept it.
-float3 truth_base(uint2 px) { return ((true_job.w & 1) ? view_before[px].rgb : view_colour[px].rgb) + truth_missing(px); }
+float3 truth_surface(uint2 px) { return (true_job.w & 1) ? view_before[px].rgb : view_colour[px].rgb; }
+float3 truth_base(uint2 px) { return truth_surface(px) + truth_missing(px); }
+float3 truth_indirect(uint2 px, float3 term) {
+    return truth_shade() ? truth_surface(px) : max(truth_surface(px) - term, 0);
+}
 // NVIDIA's fit for a surface's mean specular reflection (the DLSS Ray Reconstruction guide's appendix; Ray Tracing Gems,
 // chapter 32): what its guide picture of the specular colour holds.
 float3 truth_specular(float3 f0, float alpha, float n_v) {
@@ -917,7 +927,9 @@ TextureCube<float4> view_sky : register(t11, space3);
 // bit 12 says it was written), which ray tracing's reflections take for the glint instead of a ray of their own.
 Texture2D<float2> view_shade : register(t12, space3);
 float3 truth_sky_shown(float3 way) {
-    if (!(traced_job.x & 1024)) return truth_sky(way);
+    // The dome was drawn by the world shader in working RGB. Only the
+    // fallback sky is still in the game's colour space.
+    if (!(traced_job.x & 1024)) return working(truth_sky(way));
     return view_sky.SampleLevel(bounce_linear, normalize(float3(way.x, min(way.y, -0.02), way.z)), 0).rgb;   // (+y is down)
 }
 // The sky the water mirrors toward the eye (`toward`): as the sky shows it, over the waves' slopes (the mean of eight), so
@@ -927,7 +939,7 @@ float3 truth_sky_shown(float3 way) {
 // game gives its glow for the hour and the weather, and falls off from its middle, which stays under white at the share
 // water shows (water_share): burnt out, it was a white disc, which the sky's sun is not.
 float3 water_sky(float3 at, float3 toward, inout uint rng) {
-    const float3 glow = water_glow.rgb * (1 - cloud_shade(at, cloud_shadow));
+    const float3 glow = working(water_glow.rgb) * (1 - cloud_shade(at, cloud_shadow));
     const float slopes = 0.022;
     const float turn = 6.2831853 * truth_random(rng), part = truth_random(rng);
     float3 sum = 0;
@@ -1039,19 +1051,19 @@ float3 truth_seen(float3 from, float3 way, inout uint rng, out float far, float 
         const float3 at = from + way * far;
         if ((true_job.w & 2) && truth_shown(at, shown, true)) return view_colour[shown].rgb + truth_missing(shown) * shows(view_sun_term[uint3(shown, 0)], truth_shade());
         float sky;
-        const float4 met = bounce_read(at, -way, -way, sky);
-        return tint * max(least.w * met.rgb, least_at(met, sky, -way));
+        const float4 met = bounce_read(at, -way, -way, modern_light(), sky);
+        return working(tint) * max(least.w * met.rgb, working(least_at(met, sky, -way)));
     }
     if (unlit) return 0;
     if (!s.met)   // (the game's water, a trial; a mirror's sky as bright as the sky itself, at an HDR world's dial)
-        return ((traced_job.x & 512) ? min(truth_sky_shown(way), 1) : truth_sky(way)) * cave.z;   // (1: the moon is brighter there, for water)
+        return ((traced_job.x & 512) ? min(truth_sky_shown(way), 1) : working(truth_sky(way))) * cave.z;   // (1: the moon is brighter there, for water)
     if (s.back && !(water && s.sight != s.t)) return 0;
     const float3 at = from + way * s.t;
     const float off = 0.02 + 0.002 * s.t;
     float sky;
-    const float4 met = bounce_read(at, s.facing, s.facing, sky);
-    float3 c = s.colour * (truth_direct(at, s.facing, s.facing, off, false, 0, false, rng) +
-                           max(least.w * sun_colour.w * met.rgb, least_at(met, sky, s.facing)));
+    const float4 met = bounce_read(at, s.facing, s.facing, modern_light(), sky);
+    float3 c = working(s.colour) * (truth_direct(at, s.facing, s.facing, off, false, 0, false, rng) +
+                           max(least.w * sun_colour.w * met.rgb, working(least_at(met, sky, s.facing))));
     if ((true_job.w & 3) == 3 && truth_shown(at, shown, false)) c += max(view_colour[shown].rgb - view_before[shown].rgb, 0);
     if (water && water_fog.z > 0) {
         // The distance includes the path to the water. Height belongs to the actual land above the eye.
@@ -1060,7 +1072,8 @@ float3 truth_seen(float3 from, float3 way, inout uint rng, out float far, float 
         const float2 fog = scenery_fog(water_fog.xyz, inv, d, d, inverse_view[3].y - at.y, water_glow.w);
         const uint f = asuint(water_fog.w);
         const float3 air = float3((f >> 16) & 255, (f >> 8) & 255, f & 255) / 255;
-        c = fog_colour(c, fog, sky_air(air, way, fog.x, fog_sun));
+        const float3 haze = sky_air(air, way, fog.x, fog_sun);
+        c = modern_light() ? lerp(linear_rgb(haze), c, saturate(fog.x)) : fog_colour(c, fog, haze);
     }
     return c;
 }
@@ -1360,6 +1373,12 @@ Shine truth_shine_at(Look s, float3 toward) {
         h.hue = lerp(1, pow(own / strongest, 1.3) * max(h.tint.r, max(h.tint.g, h.tint.b)) / h.tint, coloured);
         h.plain = saturate(1.5 * vivid) * coloured;   // (at two thirds or more: light and dark alone)
     }
+    // Reflection strengths are fractions. The tint and hue are painted
+    // colours. Evaluate the authored finish before converting to working RGB.
+    if (shiny && metal > 0 && modern_light()) {
+        h.tint = linear_rgb(h.tint);
+        h.hue = linear_rgb(h.hue);
+    }
     // A grazing look's rise toward a full mirror, capped by the roughness (as Lagarde's Fresnel with roughness): a rough
     // board's tiny faces turn every way, so it stays near its straight-down share; a polished one keeps the whole rise.
     h.share = shiny ? saturate(shine * lerp(0.25, max(1 - h.rough, 0.25), pow(1 - saturate(dot(h.n, toward)), 5))) : 0;
@@ -1427,10 +1446,10 @@ float3 truth_shine_seen(Look s, Shine h, float3 toward, inout uint rng, out floa
     if (!closed && any(sunlit > 0)) {
         // The game's sunlight fades across some surfaces. A full glint down to the last 8-bit step broke into
         // bright patches along Windurst's decks. Fade over the lower half of the expected diffuse light.
-        const float full = s.keep * saturate(dot(h.n, sun.xyz)) * dot(s.own, sun_colour.rgb);
+        const float full = s.keep * saturate(dot(h.n, sun.xyz)) * dot(working(s.own), working(sun_colour.rgb));
         const float amount = smoothstep(0, max(18.0 / 255, 0.5 * full), sunlit.r + sunlit.g + sunlit.b);
         // Keep the highlight and the sunlit surface together at HDR Sunlight Brightness (1 in SDR).
-        seen += (amount * cave.y * (1 - cloud_shade(s.p, cloud_shadow))) * truth_glint(h, toward, sun.xyz, sun_colour.rgb, asfloat(true_job.y));
+        seen += (amount * cave.y * (1 - cloud_shade(s.p, cloud_shadow))) * truth_glint(h, toward, sun.xyz, working(sun_colour.rgb), asfloat(true_job.y));
     }
     return seen * h.tint;
 }
@@ -1463,7 +1482,7 @@ bool truth_pixel(uint2 px, inout uint rng, uint bounces, bool cached, out float3
     const bool marked = s.marked, character = s.character, wet = s.wet, own_water = s.own_water, sea = s.sea;
     const float glowing = s.glowing, flash = s.flash, keep = s.keep, lift = s.lift;
     const float shallow = s.shallow;
-    const float3 own = s.own, n = s.n, p = s.p, face = s.face, card = s.card, water_at = s.at;
+    const float3 own = working(s.own), n = s.n, p = s.p, face = s.face, card = s.card, water_at = s.at;
     // (a character's own limbs within a quarter unit of its pixel pass, as the sun pass's)
     float3 by_lamps;
     truth_glass = !marked && ((l.y >> 1) & 1) != 0;   // a lamp's glass (our scenery's mark), for this point's own lamps only
@@ -1483,9 +1502,9 @@ bool truth_pixel(uint2 px, inout uint rng, uint bounces, bool cached, out float3
     // is not lit. Only in the true picture's check view (view truth) without the game's light made ours: path tracing
     // forces that on, which turns the closed-in rule off (look_settings.hpp's look_effective), so its edge is 0 there.
     float sky;
-    const float4 met = bounce_read(p, n, face, sky);
+    const float4 met = bounce_read(p, n, face, modern_light(), sky);
     const float3 held = least.w * met.rgb;   // the meters' light here, as today's picture takes it
-    const float3 least_here = least_at(met, sky, n);
+    const float3 least_here = working(least_at(met, sky, n));
     const float edge = (true_job.w >> 16) * 1e-5;
     const float inside = edge > 0 ? bounce_closed(met, sky, edge) : 0;
     const bool closed = inside >= 1 && !traced_job.y;
@@ -1545,24 +1564,24 @@ bool truth_pixel(uint2 px, inout uint rng, uint bounces, bool cached, out float3
         float3 tint;
         const bool figure = truth_body(from, way, !k && marked ? 0.25 : 0.05, s.met ? s.t : 4000, body, tint);
         if (figure) {
-            bounced += through * bleed(tint) * sun_colour.w * bounce_read(from + way * body, -way, -way).rgb;
+            bounced += through * working(bleed(tint)) * sun_colour.w * bounce_read(from + way * body, -way, -way, modern_light()).rgb;
             break;
         }
         if (!s.met) {
-            bounced += through * truth_sky(way);
+            bounced += through * working(truth_sky(way));
             // In a cave (the game's fixed light) the sky gives nothing, and the light comes from all round: a ray that
             // reaches it brings the meters' light where it left, as today's picture takes it (an open deck under a
             // fixed light went black: only rays that met something brought the game's light). (The first ray leaves the
             // pixel's own point, where the meters are read above: `met`, not read again.)
             if (cave.x > 0) {
                 float3 there = met.rgb;
-                if (k) there = bounce_read(at, facing, side).rgb;
+                if (k) there = bounce_read(at, facing, side, modern_light()).rgb;
                 bounced += through * cave.x * there;
             }
             break;
         }
         if (s.back) break;   // the inside of a wall or of the ground: no light
-        const float3 hit = bleed(s.colour);   // (what the light takes from it, as the meters' spots do)
+        const float3 hit = working(bleed(s.colour));   // (what the light takes from it, as the meters' spots do)
         at = from + way * s.t;
         facing = side = s.facing;
         along = false;
@@ -1585,7 +1604,7 @@ bool truth_pixel(uint2 px, inout uint rng, uint bounces, bool cached, out float3
         const bool gives = tune.y > 0 && any(s.fill), last = cached && end;
         if (gives || last) {
             float open_here;
-            const float4 m = bounce_read(at, facing, side, open_here);
+            const float4 m = bounce_read(at, facing, side, modern_light(), open_here);
             if (gives) {
                 given = fill_given(facing, hit, s.fill, m, open_here);
                 // ... and its directional part on this pixel, as a meter takes it (meters()): the first ray's piece's
@@ -1593,7 +1612,7 @@ bool truth_pixel(uint2 px, inout uint rng, uint bounces, bool cached, out float3
                 // from above: all of it)
                 if (!k && s.fill.y)
                     bounced += tune.y * max(1 - smoothstep(0, tune.z, sky), cave.x) *
-                               float3((s.fill.y >> 16) & 31, (s.fill.y >> 21) & 63, s.fill.y >> 27) / float3(31, 63, 31) * 2 *
+                               working(float3((s.fill.y >> 16) & 31, (s.fill.y >> 21) & 63, s.fill.y >> 27) / float3(31, 63, 31) * 2) *
                                max(dot(n, bounce_unoct(float2(s.fill.y & 255, (s.fill.y >> 8) & 255) / 255 * 2 - 1)), 0);
             }
             if (last) here += sun_colour.w * m.rgb;   // every bounce after this one, as the meters there hold it
@@ -1608,7 +1627,9 @@ bool truth_pixel(uint2 px, inout uint rng, uint bounces, bool cached, out float3
     // Contact shading on all the bounced light, as ray tracing takes it off all but the sun; never on the sun, moon or
     // lamps on the pixel itself (`direct`, `sunlit`). (On the meters' share alone, covered streets' corners hardly changed:
     // most of their light from all round is traced.)
-    bounced = least.w * min(open * bounced, 8);   // (a rare ray that finds a lamp at arm's length must not blind)
+    // A rare ray can find a lamp at arm's length. Limit its energy without changing its colour.
+    bounced *= open;
+    bounced *= least.w * (8 / max(8, max(bounced.r, max(bounced.g, bounced.b))));
     if (bounces_only) bounced /= 1 - mirror_odds;
     if (steady) bounced = held;
     const float3 lifted = open * max(least_here - held, 0);
@@ -1645,14 +1666,14 @@ bool truth_pixel(uint2 px, inout uint rng, uint bounces, bool cached, out float3
     // lowest bit of each half of the lamp surface's normal; 0, and every pixel with no fog share: the frame's.
     const uint area = (l.y & 1) | ((l.y >> 15) & 2);
     const uint f = area ? asuint(traced_more[area]) : true_job.x;
-    const float3 fog = sky_air(float3((f >> 16) & 255, (f >> 8) & 255, f & 255) / 255, -toward, keep, fog_sun);
+    const float3 fog = working(sky_air(float3((f >> 16) & 255, (f >> 8) & 255, f & 255) / 255, -toward, keep, fog_sun));
     colour = lerp(fog, own * light * (1 - mirror) + mirror * seen, keep);
     // Our own water's mirror lies on the water, over the fog its bed is seen through: the game colours deep water by an
     // area's own fog on the sea floor (Valkurm's lagoon), and a mirror under that fog showed on the beach's slope and
     // stopped at the area's edge, a straight line in the water.
     if (own_water) colour = lerp(sea ? truth_base(px) : lerp(fog, own * light, keep), seen, mirror);
-    if (inside > 0 && !traced_job.y) colour = lerp(colour, max(truth_base(px) - term, 0) + keep * own * by_lamps, inside);
-    if (glowing > 0 && !traced_job.y) colour = lerp(colour, max(truth_base(px) - term, 0), glowing);   // (its own light, as drawn)
+    if (inside > 0 && !traced_job.y) colour = lerp(colour, truth_indirect(px, term) + keep * own * by_lamps, inside);
+    if (glowing > 0 && !traced_job.y) colour = lerp(colour, truth_indirect(px, term), glowing);   // (its own light, as drawn)
     // (the share is in the picture's units, fogged already; path tracing's, `cached`, at the sun's dial; the sea's is in
     // the game's picture under it)
     if (traced_job.y <= 1 && !sea) colour += sunlit * (1 - mirror) * body * (cached ? cave.y : 1);
@@ -1702,7 +1723,7 @@ void truth(uint3 id : SV_DispatchThreadID) {
     truth_sum[i] = total;
     // The game's effects over our surface (spells, glows, particles), laid over the light.
     const float3 mean = total.rgb / total.w;
-    lit[px] = float4(saturate(ours && (true_job.w & 1) ? effects(mean, view_colour, view_before, px, shows(view_sun_term[uint3(px, 0)], truth_shade())) : mean), 1);
+    lit[px] = float4(saturate(ours && (true_job.w & 1) ? effects(mean, view_colour, view_before, px, shows(view_sun_term[uint3(px, 0)], truth_shade()), truth_shade()) : mean), 1);
 }
 
 // ---- Ray tracing's reflections (Slot::water and surface shine outside path tracing) --------------------------------
@@ -1736,7 +1757,7 @@ void mirrors(uint3 id : SV_DispatchThreadID) {
     const float edge = (true_job.w >> 16) * 1e-5;
     if (s.kind == 2 && edge > 0) {
         float sky;
-        const float4 met = bounce_read(s.p, s.n, s.face, sky);
+        const float4 met = bounce_read(s.p, s.n, s.face, modern_light(), sky);
         inside = bounce_closed(met, sky, edge);
         if (inside >= 1) return;
     }
@@ -1760,21 +1781,25 @@ void mirrors(uint3 id : SV_DispatchThreadID) {
     if (s.kind == 2 && !s.own_water) {   // (the fog colour of the pixel's own piece, as truth_pixel's)
         const uint area = (s.l.y & 1) | ((s.l.y >> 15) & 2);
         const uint f = area ? asuint(traced_more[area]) : true_job.x;
-        const float3 fog = sky_air(float3((f >> 16) & 255, (f >> 8) & 255, f & 255) / 255, -toward, s.keep, fog_sun);
-        // A surface's mirror lies under the game's effects (a spell's glow), as path tracing lays them: the light they
-        // add is taken off before and put back after (this picture adds its own light to the game's, so the glow in
-        // it is the game's own). The water's lies over them, as path tracing's with Water (Trial).
-        const float3 added = !water && (true_job.w & 1) ? max(view_colour[px].rgb - view_before[px].rgb, 0) : 0;
-        const float3 base = max(was.rgb - added, 0);
-        colour = base + mirror * (s.keep * seen - (base - (1 - s.keep) * fog)) + added;
+        const float3 fog = working(sky_air(float3((f >> 16) & 255, (f >> 8) & 255, f & 255) / 255, -toward, s.keep, fog_sun));
+        float3 reflected = lerp(fog, seen, s.keep);
         share = mirror * s.keep;
+        // The water reflects over the game's sheet. Other surfaces reflect
+        // below particles, with the same transmission as their diffuse light.
+        if (!water && (true_job.w & 1)) {
+            const float left = shows(view_sun_term[uint3(px, 0)], truth_shade());
+            reflected = effects(reflected, view_colour, view_before, px, left, truth_shade());
+            share *= left;
+        }
+        colour = lerp(was.rgb, reflected, mirror);
     }
     if (apart && share > 0) {   // the picture without the mirror's light, which `add` lays back on smoothed
         colour -= share * seen;
         trace_mirror[px] = float4(seen, share);
         trace_normal[px] = float4(water ? float3(0, -1, 0) : h.n, water ? sqrt(water_set.z) : h.rough);
     }
-    lit[px] = float4(max(colour, 0), was.a);
+    // When filtering separately the reflection still has to be added.
+    lit[px] = float4(apart && share > 0 ? colour : max(colour, 0), was.a);
 }
 
 // ---- Path tracing (Slot::traced) -----------------------------------------------------------------------------------
@@ -1824,7 +1849,9 @@ void traced(uint3 id : SV_DispatchThreadID) {
     // open sea mirrored nothing beside a lagoon that did.)
     if ((true_job.w & 1) && !balled) {
         const float left = shows(view_sun_term[uint3(px, 0)], truth_shade());
-        colour = over ? effects_under(colour, mirror_light, view_colour, view_before, px, left) : effects(colour, view_colour, view_before, px, left);
+        colour = over ? effects_under(colour, mirror_light, view_colour, view_before, px, left, truth_shade()) : effects(colour, view_colour, view_before, px, left, truth_shade());
     }
-    trace_colour[px] = float4(colour, 1);
+    // Classic SDR sends completed samples to Ray Reconstruction in display range.
+    // FSR uses the full signal for our own grain removal and resolves it in finish.
+    trace_colour[px] = float4((traced_job.x & 16384) ? classic_sample(colour) : max(colour, 0), 1);
 }

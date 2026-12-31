@@ -521,7 +521,7 @@ static HRESULT make_set(ID3D12Device *dev, const wchar_t *mapping, const look::G
         const D3D12_RESOURCE_FLAGS target = D3D12_RESOURCE_FLAG_ALLOW_RENDER_TARGET;
         const float zero[4]{}, nowhere[4]{2, 0, 0, 0};   // (LookSunTargets::begin's clears)
         named(L"sunterm");
-        hr = make_shared(dev, DXGI_FORMAT_R8G8B8A8_UNORM, g.render_width, g.render_height, target, name, t.sun_term, handles[4], slices, zero);
+        hr = make_shared(dev, look::sun_format, g.render_width, g.render_height, target, name, t.sun_term, handles[4], slices, zero);
         if (SUCCEEDED(hr)) {
             named(L"sundepth");
             hr = make_shared(dev, DXGI_FORMAT_R32_FLOAT, g.render_width, g.render_height, target, name, t.sun_depth, handles[5], slices,

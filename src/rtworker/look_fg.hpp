@@ -16,7 +16,7 @@ class Fg final : public Framegen {
     // size, recorded on `list` (an open direct list; execute and finish it before the first evaluate; on a failure,
     // release() without executing it).
     bool create(ID3D12GraphicsCommandList *list, unsigned width, unsigned height, unsigned format, unsigned render_w,
-                unsigned render_h) override;
+                unsigned render_h, bool linear) override;
     // One evaluate: the frame between the last evaluate's `picture` and this one's, into `between`. Inputs in
     // NON_PIXEL_SHADER_RESOURCE, `between` (the picture's size and format) in UNORDERED_ACCESS. `picture`: our 8-bit UNORM
     // result; motion: previous minus current, render pixels, unshifted; depth near 0, far 1; the shift: render pixels, x

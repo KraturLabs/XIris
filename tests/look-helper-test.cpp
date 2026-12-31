@@ -818,6 +818,15 @@ void owner_test(const wchar_t *self) {
 // `data` (`w` x `h` texels of `bytes` bytes, rows packed) into `target`'s `subresource` (common before and after).
 void upload_pixels(Gpu &gpu, ID3D12Resource *target, DXGI_FORMAT format, uint32_t w, uint32_t h, const void *data, UINT bytes = 4,
                    UINT subresource = 0) {
+    // Recorded sunlight and the test scenes use byte channels. The shared target stores half floats.
+    std::vector<uint16_t> half;
+    if (format == look::sun_format && bytes == 4) {
+        half.resize(size_t(w) * h * 4);
+        for (size_t i = 0; i < half.size(); ++i)
+            half[i] = DirectX::PackedVector::XMConvertFloatToHalf(static_cast<const uint8_t *>(data)[i] / 255.f);
+        data = half.data();
+        bytes = 8;
+    }
     const UINT pitch = (w * bytes + 255) & ~255u;
     ComPtr<ID3D12Resource> up = buffer(gpu.dev.Get(), D3D12_HEAP_TYPE_UPLOAD, UINT64(pitch) * h);
     uint8_t *p = nullptr;
@@ -1255,7 +1264,7 @@ void own_upload(Gpu &gpu, const LookLink::Textures &t) {
                    [](uint32_t x, uint32_t y, uint8_t *p) { std::memcpy(p, &g_own.depth[size_t(y) * kSunSize + x], 4); });
     upload_texture(gpu, t.sun_depth.Get(), DXGI_FORMAT_R32_FLOAT, kSunSize, kSunSize,
                    [](uint32_t x, uint32_t y, uint8_t *p) { std::memcpy(p, &g_own.sun_depth[size_t(y) * kSunSize + x], 4); });
-    upload_texture(gpu, t.sun_term.Get(), DXGI_FORMAT_R8G8B8A8_UNORM, kSunSize, kSunSize,
+    upload_texture(gpu, t.sun_term.Get(), look::sun_format, kSunSize, kSunSize,
                    [](uint32_t x, uint32_t y, uint8_t *p) { p[0] = p[1] = p[2] = g_own.term[size_t(y) * kSunSize + x], p[3] = 0; });
     upload_texture(gpu, t.sun_surface.Get(), DXGI_FORMAT_R32G32_UINT, kSunSize, kSunSize,
                    [](uint32_t x, uint32_t y, uint8_t *p) { std::memcpy(p, g_own.surface[size_t(y) * kSunSize + x], 8); }, 0, 8);
@@ -1387,7 +1396,7 @@ void lazy_structures_test(Gpu &gpu) {
                            [](uint32_t, uint32_t, uint8_t *px) { px[0] = px[1] = px[2] = 200, px[3] = 255; });
             upload_texture(gpu, t.depth.Get(), DXGI_FORMAT_R32_FLOAT, kSunSize, kSunSize,
                            [](uint32_t, uint32_t, uint8_t *px) { const float v = sun_wall_depth(); std::memcpy(px, &v, 4); });
-            upload_texture(gpu, t.sun_term.Get(), DXGI_FORMAT_R8G8B8A8_UNORM, kSunSize, kSunSize,
+            upload_texture(gpu, t.sun_term.Get(), look::sun_format, kSunSize, kSunSize,
                            [](uint32_t, uint32_t, uint8_t *px) { px[0] = px[1] = px[2] = 50, px[3] = 0; });
             upload_texture(gpu, t.sun_depth.Get(), DXGI_FORMAT_R32_FLOAT, kSunSize, kSunSize, [](uint32_t x, uint32_t y, uint8_t *px) {
                 const float v = sun_block(x, y) ? 2.f : sun_wall_depth();
@@ -1512,7 +1521,7 @@ void slow_shapes_test(Gpu &gpu) {
                            [](uint32_t, uint32_t, uint8_t *p) { p[0] = p[1] = p[2] = 200, p[3] = 255; });
             upload_texture(gpu, t.depth.Get(), DXGI_FORMAT_R32_FLOAT, kSunSize, kSunSize,
                            [](uint32_t, uint32_t, uint8_t *p) { const float v = sun_wall_depth(); std::memcpy(p, &v, 4); });
-            upload_texture(gpu, t.sun_term.Get(), DXGI_FORMAT_R8G8B8A8_UNORM, kSunSize, kSunSize,
+            upload_texture(gpu, t.sun_term.Get(), look::sun_format, kSunSize, kSunSize,
                            [](uint32_t, uint32_t, uint8_t *p) { p[0] = p[1] = p[2] = 50, p[3] = 0; });
             upload_texture(gpu, t.sun_depth.Get(), DXGI_FORMAT_R32_FLOAT, kSunSize, kSunSize, [](uint32_t x, uint32_t y, uint8_t *p) {
                 const float v = sun_block(x, y) ? 2.f : sun_wall_depth();
@@ -1624,7 +1633,7 @@ void sun_test(Gpu &gpu) {
                    [](uint32_t, uint32_t, uint8_t *px) { px[0] = px[1] = px[2] = 200, px[3] = 255; });
     upload_texture(gpu, t.depth.Get(), DXGI_FORMAT_R32_FLOAT, kSunSize, kSunSize,
                    [](uint32_t, uint32_t, uint8_t *px) { const float v = sun_wall_depth(); std::memcpy(px, &v, 4); });
-    upload_texture(gpu, t.sun_term.Get(), DXGI_FORMAT_R8G8B8A8_UNORM, kSunSize, kSunSize,
+    upload_texture(gpu, t.sun_term.Get(), look::sun_format, kSunSize, kSunSize,
                    [](uint32_t, uint32_t, uint8_t *px) { px[0] = px[1] = px[2] = 50, px[3] = 0; });
     upload_texture(gpu, t.sun_depth.Get(), DXGI_FORMAT_R32_FLOAT, kSunSize, kSunSize, [](uint32_t x, uint32_t y, uint8_t *px) {
         const float v = sun_block(x, y) ? 2.f : sun_wall_depth();
@@ -2839,7 +2848,7 @@ void sun_test(Gpu &gpu) {
             const float v = g_ridge.facet[i] < 0 ? 2.f : g_ridge.depth[i];
             std::memcpy(p, &v, 4);
         });
-        upload_texture(gpu, t.sun_term.Get(), DXGI_FORMAT_R8G8B8A8_UNORM, kSunSize, kSunSize, [](uint32_t x, uint32_t y, uint8_t *p) {
+        upload_texture(gpu, t.sun_term.Get(), look::sun_format, kSunSize, kSunSize, [](uint32_t x, uint32_t y, uint8_t *p) {
             p[0] = p[1] = p[2] = g_ridge.term[size_t(y) * kSunSize + x], p[3] = 0;
         });
         struct RidgeShape { Vertex v[10]; uint32_t i[24]; };
@@ -2980,7 +2989,7 @@ void sun_test(Gpu &gpu) {
         upload_texture(gpu, t.depth.Get(), DXGI_FORMAT_R32_FLOAT, kSunSize, kSunSize,
                        [](uint32_t, uint32_t, uint8_t *p) { const float v = sun_wall_depth(); std::memcpy(p, &v, 4); });
         upload_texture(gpu, t.sun_depth.Get(), DXGI_FORMAT_R32_FLOAT, kSunSize, kSunSize, unmarked_wall);
-        upload_texture(gpu, t.sun_term.Get(), DXGI_FORMAT_R8G8B8A8_UNORM, kSunSize, kSunSize,
+        upload_texture(gpu, t.sun_term.Get(), look::sun_format, kSunSize, kSunSize,
                        [](uint32_t, uint32_t, uint8_t *p) { p[0] = p[1] = p[2] = 50, p[3] = 0; });
         // (c) The light grazing the wall (facing 0.05): with the rule, the tall plane's shadow at full weight (150) and
         // the light alone leaves it lit; without, the fade's half (175), as test 16. With the rule and a depth step 1 024
@@ -3714,7 +3723,7 @@ void sun_test(Gpu &gpu) {
             });
             upload_texture(gpu, nt.depth.Get(), DXGI_FORMAT_R32_FLOAT, kSunSize, kSunSize,
                            [](uint32_t, uint32_t, uint8_t *px) { const float v = sun_wall_depth(); std::memcpy(px, &v, 4); });
-            upload_texture(gpu, nt.sun_term.Get(), DXGI_FORMAT_R8G8B8A8_UNORM, kSunSize, kSunSize,
+            upload_texture(gpu, nt.sun_term.Get(), look::sun_format, kSunSize, kSunSize,
                            [](uint32_t, uint32_t, uint8_t *px) { px[0] = px[1] = px[2] = 50, px[3] = 0; });
             upload_texture(gpu, nt.sun_depth.Get(), DXGI_FORMAT_R32_FLOAT, kSunSize, kSunSize, unmarked_wall);
             std::wstring golden;
@@ -3780,7 +3789,7 @@ void sun_test(Gpu &gpu) {
         const auto wall = [](uint32_t, uint32_t, uint8_t *px) { const float v = sun_wall_depth(); std::memcpy(px, &v, 4); };
         upload_texture(gpu, bt.depth.Get(), DXGI_FORMAT_R32_FLOAT, kBigW, kBigH, wall);
         upload_texture(gpu, bt.sun_depth.Get(), DXGI_FORMAT_R32_FLOAT, kBigW, kBigH, wall);
-        upload_texture(gpu, bt.sun_term.Get(), DXGI_FORMAT_R8G8B8A8_UNORM, kBigW, kBigH,
+        upload_texture(gpu, bt.sun_term.Get(), look::sun_format, kBigW, kBigH,
                        [](uint32_t, uint32_t, uint8_t *px) { px[0] = px[1] = px[2] = 50, px[3] = 0; });
         // One job's GPU time (the helper's own timestamps around the whole job), once it has run.
         const auto big_job = [&](uint64_t scene_frame, const std::vector<look::Body> &bodies, double &ms) {
@@ -4172,7 +4181,7 @@ void whole_look_test(Gpu &gpu) {
             upload_pixels(gpu, x.colour.Get(), DXGI_FORMAT_B8G8R8A8_UNORM, kLookW, kLookH, r.colour.data());
             upload_pixels(gpu, x.depth.Get(), DXGI_FORMAT_R32_FLOAT, kLookW, kLookH, r.depth.data());
             // (The sun pass's four inputs: one texture of two slices each, the eye's slice; version 29.)
-            upload_pixels(gpu, x.sun_term.Get(), DXGI_FORMAT_R8G8B8A8_UNORM, kLookW, kLookH, r.term.data(), 4, e);
+            upload_pixels(gpu, x.sun_term.Get(), look::sun_format, kLookW, kLookH, r.term.data(), 4, e);
             upload_pixels(gpu, x.sun_depth.Get(), DXGI_FORMAT_R32_FLOAT, kLookW, kLookH, r.sun_depth.data(), 4, e);
             upload_pixels(gpu, x.sun_surface.Get(), DXGI_FORMAT_R32G32_UINT, kLookW, kLookH, r.surface.data(), 8, e);
             upload_pixels(gpu, x.sun_lamps.Get(), DXGI_FORMAT_R32G32_UINT, kLookW, kLookH, r.lamps.data(), 8, e);

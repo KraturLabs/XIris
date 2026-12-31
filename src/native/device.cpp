@@ -2996,8 +2996,8 @@ namespace xi12::native
 				s.color.sun_targets(sun_targets,true,look_used_.view==ViewSunOnly,look_used_.sun_rock==RockFlat,look_used_.sun_darkness,
 					look_used_.game_light!=0,1.f-look_used_.paint_shade,sun_all_on_,sun_fixed_kept_,
 					sun_fixed_kept_ ? look_used_.cave_light : 1.f,sun_areas_);
-				shade_first_frame(sun_targets[0]);
-				s.color.shade_first(shade_first_);
+				shade_first_frame(sun_targets[0],sun_targets_,world_picture_ && world_picture_->wide());
+				s.color.shade_first(shade_first_,look_used_.modern_colour!=0);
 				s.color.sun_shape(sun_fade_,sun_ray_shaped_ ? sun_ray_ : nullptr);
 				s.color.sun_lamp_points(lamps_lit_ ? &frame_lamp_lookup_ : nullptr,lamps_marked_);
 				s.color.water_on(look_used_.water!=0);
@@ -4835,13 +4835,14 @@ namespace xi12::native
 			}
 			// The look in the eyes: one of the game's covered-floor layers writes its share beside the colour, into both
 			// eyes' sun pictures (look_eyes.inl), as the main list's eye draw below does.
-			const UINT targets = eye_layer_ && sun_draw_mask_ ? 3u : 1u;
+			const UINT targets = eye_layer_ && sun_draw_mask_ ? 3u : eye_share_ ? 2u : 1u;
 			if (b.targets != targets)
 			{
-				if (targets == 3)
+				if (targets > 1)
 				{
 					eye_sun_.views(rtvs + 1, LookSunTargets::kWhole);
-					r_.eye_reference(eye_sun_.term()); r_.eye_reference(eye_sun_.depth());
+					r_.eye_reference(eye_sun_.term());
+				if (targets == 3) r_.eye_reference(eye_sun_.depth());
 				}
 				e->OMSetRenderTargets(targets, rtvs, FALSE, &dsv);
 				b.targets = targets;
@@ -4977,9 +4978,9 @@ namespace xi12::native
 			if (stereo_.mode == 1)
 			{
                 if(!(actor_eyes&1)) {
-                    if(eye_layer_ && sun_draw_mask_) {   // with both eyes' sun pictures beside (look_eyes.inl)
+                    if((eye_layer_ && sun_draw_mask_) || eye_share_) {   // with both eyes' sun pictures beside (look_eyes.inl)
                         D3D12_CPU_DESCRIPTOR_HANDLE share[2]; eye_sun_.views(share,LookSunTargets::kWhole);
-                        stereo_.bind(0,share,2);
+                        stereo_.bind(0,share,eye_share_ ? 1 : 2);
                     } else
 				        stereo_.bind(0);
 				    draw();
@@ -5216,7 +5217,11 @@ namespace xi12::native
 						sun_draw_lamps_ = false;
 					}
 					D3D12_CPU_DESCRIPTOR_HANDLE rtvs[3]{rtv};
-					if (share_draw_) sun_targets_.views(rtvs + 1);   // (the share alone of the two)
+					if (share_draw_) {
+						if (r_.hdr && rt == backbuffer_->img)
+							rtvs[1] = r_.rtv_cpu.at(hdr_world_.view);
+						else sun_targets_.views(rtvs + 1);
+					}
 					r_.list->OMSetRenderTargets(share_draw_ ? 2 : 1, rtvs, FALSE, use_ds ? &dsv : nullptr);
 				}
 				share_bound_ = share_draw_ && !sun_draw_mask_;
@@ -5652,6 +5657,8 @@ namespace xi12::native
 			k.write_mask = static_cast<uint8_t>(rs_[D3DRS_COLORWRITEENABLE] & 0xF);
 			k.dsv = bound_dsv_format_;
 			k.rtv = bound_rtv_format_;
+			// Owned characters draw directly into the same floating-point world through their own view.
+			k.linear = look_used_.modern_colour && k.rtv == DXGI_FORMAT_R16G16B16A16_FLOAT;
 			if (k.blend && (k.op == D3DBLENDOP_SUBTRACT || k.op == D3DBLENDOP_REVSUBTRACT) && k.rtv == DXGI_FORMAT_R16G16B16A16_FLOAT && !hdr_below_black_)
 			{   // (an 8-bit picture stops at black; floats go below it, and what is added later starts from there)
 				hdr_below_black_ = true;
@@ -5766,11 +5773,14 @@ namespace xi12::native
 			{
 				auto eye_key = k;
 				eye_key.stereo = stereo_.mode;
-				eye_key.share = 0;
+				eye_key.share = !sun_draw_mask_ && !stereo_label && !screen_overlay && rt_ == stereo_scene_.Get() &&
+					eyes_sun_frame_ == r_.frame ? effect_share() : 0;
+				eye_share_ = eye_key.share != 0;
 				if (eye_layer_ && sun_draw_mask_) eye_key.ff_vs |= FFVS_SUN_TERM;   // The look in the eyes: the layer's share there
                 if(screen_overlay) eye_key.dsv=stereo_.depth_format();
 				if (stereo_.format != DXGI_FORMAT_UNKNOWN)
-					eye_key.rtv = stereo_.format;
+					eye_key.rtv = stereo_.render_format();
+				eye_key.linear = look_used_.modern_colour && stereo_.wide();
 				if (stereo_label)
 				{
 					eye_key.ff_vs |= FFVS_EYE_LABEL;
@@ -6010,6 +6020,7 @@ namespace xi12::native
 					c.alpha_ref[2] = float(char_material_);
 				c.shade[0] = shade_first_ ? 1.f : 0.f;
 				c.shade[1] = look_traced_wanted() ? 1.f : 0.f;
+				c.shade[2] = look_used_.modern_colour ? 1.f : 0.f;
 				pscommon_fade_ = term_fade;
 				UploadAlloc a = r_.upload(sizeof(c), 256);
 				memcpy(a.cpu, &c, sizeof(c));

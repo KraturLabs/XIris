@@ -14,7 +14,7 @@ class Fsr final : public Upscaler {
     // AMD's loader from `folder` (the helper's own), its functions found. False: the log says why.
     bool start(ID3D12Device *dev, const wchar_t *folder, FILE *log);
     bool create(ID3D12GraphicsCommandList *list, unsigned render_w, unsigned render_h, unsigned output_w, unsigned output_h,
-                unsigned mode, bool hdr) override;   // (needs no list: nothing is recorded)
+                unsigned mode, unsigned colour) override;   // (needs no list: nothing is recorded)
     bool evaluate(ID3D12GraphicsCommandList *list, const Inputs &in) override;
     void release() override;
     void shutdown();                 // the feature and the loader; start may follow
@@ -44,7 +44,7 @@ class FsrFg final : public Framegen {
   public:
     bool start(ID3D12Device *dev, const wchar_t *folder, FILE *log);   // as Fsr::start
     bool create(ID3D12GraphicsCommandList *list, unsigned width, unsigned height, unsigned format, unsigned render_w,
-                unsigned render_h) override;   // (needs no list: nothing is recorded)
+                unsigned render_h, bool linear) override;   // (needs no list: nothing is recorded)
     bool evaluate(ID3D12GraphicsCommandList *list, ID3D12Resource *picture, ID3D12Resource *motion, ID3D12Resource *depth,
                   ID3D12Resource *between, const Camera &camera, float jitter_x, float jitter_y, bool reset, unsigned long long frame,
                   ID3D12Resource *disable = nullptr, unsigned count = 1, unsigned index = 1) override;
