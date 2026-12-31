@@ -48,6 +48,31 @@ void reload_materials() {
     }
 #endif
 }
+#ifdef XI12_SHADER_RELOAD
+// The material inspector (material_inspect.cpp): at the cut, the world picture complete and the helper not yet at work, what
+// our scenery and the characters wrote is read beside what the scenery pass wrote down ...
+void inspect_cut() {
+    MaterialInspect &m=material_inspect();
+    ID3D12Resource *wrote[3]{};
+    if (!m.begun() || !scenery_ || !world_depth_ || !world_depth_->res || !backbuffer_ || !sun_targets_.inspect(r_.frame,true,wrote)) return;
+    flush_ui();
+    r_.ensure_open();
+    r_.transition(world_depth_->res,world_depth_->state,D3D12_RESOURCE_STATE_PIXEL_SHADER_RESOURCE|D3D12_RESOURCE_STATE_NON_PIXEL_SHADER_RESOURCE);
+    MaterialInspect::Frame f;
+    f.surface=wrote[0]; f.lamps=wrote[1]; f.sun_depth=wrote[2]; f.depth=r_.srv_cpu.at(world_depth_->srv);
+    f.depth_step=world_depth_->format==D3DFMT_D16 || world_depth_->format==D3DFMT_D16_LOCKABLE ? 1.f/65535 : 1.f/16777215;
+    memcpy(f.projection,&scenery_->main_projection,64); f.jitter[0]=jitter_now_[0]; f.jitter[1]=jitter_now_[1];
+    f.window_width=backbuffer_->width(); f.window_height=backbuffer_->height(); f.window_format=backbuffer_->img->res->GetDesc().Format;
+    m.cut(r_,f);
+    sun_targets_.inspect(r_.frame,false,wrote);
+    invalidate_owned_state();
+}
+// ... and at Present the view, if one is on, takes the window.
+void inspect_show() {
+    flush_ui();
+    if (material_inspect().show(r_,*backbuffer_->img)) invalidate_owned_state();
+}
+#endif
 // What is wrong with a file now, for the panel's notice on the screen.
 std::string reload_notice() const {
 #ifdef XI12_SHADER_RELOAD
@@ -61,7 +86,9 @@ std::string reload_notice() const {
 // The device test's ground: two squares side by side, each with a texture of its own (8 x 8 DXT1), drawn by our scenery's own
 // pass into a picture of this function's, in the material check's colours. Returns the materials seen at four places, a byte
 // each from the lowest: the left square's left and right half, then the right square's (0 to 12 as in material_grids.inc; 254:
-// green, its texture has a map; 253: another colour). `value` 0: the materials; 1: the maps; 2: ends it.
+// green, its texture has a map; 253: another colour). `value` 0: the materials; 1: the maps; 2: ends it. From 16 on (the test's
+// "inspect" + 16): drawn as in the game, asked by the inspector (material_inspect.cpp) and its view, if one is on, laid over it;
+// returns the colour (0xRRGGBB) of pixel value - 16, counted along the rows of 64.
 uint64_t test_material(unsigned value) {
     if (!scenery_) return UINT64_MAX;
     auto &registry=scenery_->registry; auto &color=scenery_->color;
@@ -102,12 +129,14 @@ uint64_t test_material(unsigned value) {
     constexpr UINT kSide=64;
     Image picture,depth;
     uint64_t seen=UINT64_MAX;
-    Microsoft::WRL::ComPtr<ID3D12Resource> extra[3]; UINT views[3]{UINT_MAX,UINT_MAX,UINT_MAX};
+    Microsoft::WRL::ComPtr<ID3D12Resource> extra[4]; UINT views[4]{UINT_MAX,UINT_MAX,UINT_MAX,UINT_MAX};
+    const bool asks=value>=16;
+    const unsigned extras=asks ? 4 : 3;
     bool ok=picture.create(this,kSide,kSide,1,1,D3DUSAGE_RENDERTARGET,D3DFMT_A8R8G8B8,D3DPOOL_DEFAULT,true) &&
         depth.create(this,kSide,kSide,1,1,D3DUSAGE_DEPTHSTENCIL,D3DFMT_D24S8,D3DPOOL_DEFAULT,false);
-    const DXGI_FORMAT formats[3]{DXGI_FORMAT_R8G8B8A8_UNORM,DXGI_FORMAT_R32_FLOAT,DXGI_FORMAT_R32G32_UINT};   // the sun's share, our depth, the surface (LookSunTargets)
+    const DXGI_FORMAT formats[4]{DXGI_FORMAT_R8G8B8A8_UNORM,DXGI_FORMAT_R32_FLOAT,DXGI_FORMAT_R32G32_UINT,DXGI_FORMAT_R32G32_UINT};   // the sun's share, our depth, the surface, the lamp surface (LookSunTargets)
     D3D12_CPU_DESCRIPTOR_HANDLE targets[4]{};
-    for (unsigned i=0;i<3 && ok;++i) {
+    for (unsigned i=0;i<extras && ok;++i) {
         D3D12_HEAP_PROPERTIES heap{}; heap.Type=D3D12_HEAP_TYPE_DEFAULT;
         D3D12_RESOURCE_DESC d{}; d.Dimension=D3D12_RESOURCE_DIMENSION_TEXTURE2D; d.Width=d.Height=kSide; d.DepthOrArraySize=d.MipLevels=1;
         d.Format=formats[i]; d.SampleDesc.Count=1; d.Flags=D3D12_RESOURCE_FLAG_ALLOW_RENDER_TARGET;
@@ -122,7 +151,7 @@ uint64_t test_material(unsigned value) {
         r_.transition(depth.res,depth.state,D3D12_RESOURCE_STATE_DEPTH_WRITE);
         r_.list->ClearRenderTargetView(picture.rtv_handle(this,0),grey,0,nullptr);
         r_.list->ClearDepthStencilView(depth.dsv_handle(this),D3D12_CLEAR_FLAG_DEPTH|D3D12_CLEAR_FLAG_STENCIL,1,0,0,nullptr);
-        color.material_maps(value ? 1.f : 0.f,material_pack_dir(),true,true);
+        color.material_maps(value ? 1.f : 0.f,material_pack_dir(),!asks,true);
         D3D12_SAMPLER_DESC sampler{}; sampler.Filter=D3D12_FILTER_MIN_MAG_MIP_POINT; sampler.AddressU=sampler.AddressV=sampler.AddressW=D3D12_TEXTURE_ADDRESS_MODE_WRAP;
         sampler.MaxAnisotropy=1; sampler.ComparisonFunc=D3D12_COMPARISON_FUNC_NEVER; sampler.MaxLOD=D3D12_FLOAT32_MAX;
         color.material_state({sampler,sampler});
@@ -130,7 +159,25 @@ uint64_t test_material(unsigned value) {
         DirectX::XMFLOAT4X4 one; DirectX::XMStoreFloat4x4(&one,DirectX::XMMatrixIdentity());
         color.render(registry,picture,depth,one,{0,0,0},nullptr,one);
         color.sun_targets(nullptr);
-        if (picture.readback(this,0)) {
+#ifdef XI12_SHADER_RELOAD
+        if (MaterialInspect &m=material_inspect(); asks && m.begun()) {
+            constexpr auto readable=D3D12_RESOURCE_STATE_PIXEL_SHADER_RESOURCE|D3D12_RESOURCE_STATE_NON_PIXEL_SHADER_RESOURCE;
+            for (unsigned i=1;i<4;++i) { D3D12_RESOURCE_STATES state=D3D12_RESOURCE_STATE_RENDER_TARGET; r_.transition(extra[i].Get(),state,readable); }
+            r_.transition(depth.res,depth.state,readable);
+            MaterialInspect::Frame f;
+            f.surface=extra[2].Get(); f.lamps=extra[3].Get(); f.sun_depth=extra[1].Get(); f.depth=r_.srv_cpu.at(depth.srv); f.depth_step=1.f/16777215;
+            memcpy(f.projection,&one,64);
+            f.window_width=f.window_height=kSide; f.window_format=picture.res->GetDesc().Format;
+            m.cut(r_,f);
+            m.show(r_,picture);
+            m.finish(r_);
+        }
+#endif
+        const bool read=picture.readback(this,0);
+        if (read && asks) {
+            const uint8_t *p=picture.shadow[0].data()+((value-16)%(kSide*kSide))*4;
+            seen=uint64_t(p[2])<<16|uint64_t(p[1])<<8|p[0];
+        } else if (read) {
             static constexpr float classes[13][3]{{.22f,.22f,.22f},{.52f,.60f,.72f},{.66f,.32f,.12f},{.12f,.78f,.93f},{.93f,.73f,.25f},{.46f,.22f,.12f},
                 {.8f,.94f,1},{.70f,.26f,.75f},{.91f,.78f,.62f},{.25f,.70f,.18f},{.42f,.84f,1},{.81f,.38f,.20f},{.12f,.33f,.85f}};   // (scenery_renderer.cpp's check view)
             seen=0;
@@ -147,7 +194,7 @@ uint64_t test_material(unsigned value) {
             }
         }
     }
-    for (unsigned i=0;i<3;++i) { r_.release_later(extra[i].Detach()); r_.rtv_cpu.release(views[i]); }
+    for (unsigned i=0;i<extras;++i) { r_.release_later(extra[i].Detach()); r_.rtv_cpu.release(views[i]); }
     picture.destroy(this); depth.destroy(this);
     return seen;
 }
