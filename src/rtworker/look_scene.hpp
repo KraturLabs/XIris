@@ -192,5 +192,6 @@ class LookScene {
     const char *why_ = "not open";
     std::vector<std::string> failures_;
     unsigned failures_said_ = 0;
+    DWORD slow_shapes_ms_ = 0;   // offline tests only (XI12_SLOW_SHAPES_MS): each new shape takes this long, as on a busy PC
 };
 }

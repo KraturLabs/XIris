@@ -1475,6 +1475,84 @@ void restarted_shapes_test(Gpu &gpu) {
     stop(link);
     gpu.link = nullptr;
 }
+// A zone's shapes arriving on a busy PC, where each takes the helper long (here 100 ms: XI12_SLOW_SHAPES_MS), sixteen at once:
+// the hand-off written meanwhile is answered between them, well within the link's second, and none of the shapes is lost.
+void slow_shapes_test(Gpu &gpu) {
+    LookLink link;
+    link.test_first_run(60000);
+    gpu.link = &link;
+    SetEnvironmentVariableW(L"XI12_SLOW_SHAPES_MS", L"100");
+    check(link.start(gpu.dev.Get(), gpu.fence.Get(), g_exe, g_debug, L"") && wait_ready(link), "slow shapes: helper Ready");
+    SetEnvironmentVariableW(L"XI12_SLOW_SHAPES_MS", nullptr);
+    std::wstring golden;   // (not the reference build's frames)
+    golden.swap(g_golden);
+    xi12::rt::Control *scene = link.scene();
+    if (scene && (link.sun_features() & look::SunRays)) {
+        Casters sender(gpu, link);
+        const auto read = Casters::read;
+        struct Square { Vertex v[4]; uint32_t i[6]; };
+        const Square square{{{{kX0, kY0, -5}, {}}, {{kX1, kY0, -5}, {}}, {{kX1, kY1, -5}, {}}, {{kX0, kY1, -5}, {}}}, {0, 1, 2, 0, 2, 3}};
+        InterlockedExchange64(&scene->scene_epoch, 1);
+        look::Generation g{};
+        g.colour_format = DXGI_FORMAT_B8G8R8A8_UNORM;
+        g.render_width = g.result_width = kSunSize;
+        g.render_height = g.result_height = kSunSize;
+        g.result_format = DXGI_FORMAT_R8G8B8A8_UNORM;
+        g.sun = 1;
+        LookLink::Textures t;
+        const char *why = nullptr;
+        const bool published = link.publish(g, t) && t.sun_term && t.sun_depth;
+        for (const double t0 = now_ms(); published && waiting(t0) && !link.usable(t.generation, why); Sleep(1))
+            link.poll();
+        std::vector<uint8_t> px;
+        bool ready = published && link.usable(t.generation, why) &&
+                     sender.shape(1, &square, sizeof square, 4, uint32_t(offsetof(Square, i)), 6);
+        if (ready) {
+            upload_texture(gpu, t.colour.Get(), DXGI_FORMAT_B8G8R8A8_UNORM, kSunSize, kSunSize,
+                           [](uint32_t, uint32_t, uint8_t *p) { p[0] = p[1] = p[2] = 200, p[3] = 255; });
+            upload_texture(gpu, t.depth.Get(), DXGI_FORMAT_R32_FLOAT, kSunSize, kSunSize,
+                           [](uint32_t, uint32_t, uint8_t *p) { const float v = sun_wall_depth(); std::memcpy(p, &v, 4); });
+            upload_texture(gpu, t.sun_term.Get(), DXGI_FORMAT_R8G8B8A8_UNORM, kSunSize, kSunSize,
+                           [](uint32_t, uint32_t, uint8_t *p) { p[0] = p[1] = p[2] = 50, p[3] = 0; });
+            upload_texture(gpu, t.sun_depth.Get(), DXGI_FORMAT_R32_FLOAT, kSunSize, kSunSize, [](uint32_t x, uint32_t y, uint8_t *p) {
+                const float v = sun_block(x, y) ? 2.f : sun_wall_depth();
+                std::memcpy(p, &v, 4);
+            });
+            ready = sender.frame(2, {placed(1)}) && sun_frame(gpu, link, t, true, px, 1.f, 2) && !sun_wrong(px, 0, 150);
+        }
+        check(ready, "slow shapes: the first shape's shadow exact");
+        if (ready) {
+            constexpr uint32_t kMany = xi12::rt::asset_slots;
+            bool sent = true;
+            for (uint32_t k = 0; k < kMany; ++k)
+                sent = sender.buffer(100 + k, &square, sizeof square) && sent;
+            const LONG built = read(scene->assets_built);
+            for (uint32_t k = 0; k < kMany; ++k)
+                sent = sender.slot([&](xi12::rt::AssetSlot &a) {
+                    a.serial = 100 + k, a.geometry_count = 1, a.pose_count = 1, a.epoch = 1;
+                    a.geometry[0] = {0, 4, uint32_t(sizeof(Vertex)), uint32_t(offsetof(Square, i)), 6, 0, 0, 0, 0, xi12::rt::no_texture};
+                }) && sent;
+            link.test_settled(t.generation);   // (a hand-off like any other, a minute into the game: the ordinary second)
+            const double t0 = now_ms();
+            const bool drawn = sun_frame(gpu, link, t, true, px, 1.f, 2);
+            const double took = now_ms() - t0;
+            const LONG by_then = read(scene->assets_built) - built;
+            link.poll();
+            check(sent && drawn && link.state() == LookLink::Ready && !sun_wrong(px, 0, 150),
+                  "slow shapes: a hand-off while sixteen arrive is answered, the helper kept, its shadow exact");
+            for (const double t1 = now_ms(); link.state() == LookLink::Ready && waiting(t1) && read(scene->assets_built) < built + LONG(kMany); Sleep(5))
+                link.poll();
+            printf("slow shapes: the hand-off answered after %.0f ms, %ld of the %u shapes built by then\n", took, by_then, kMany);
+            check(read(scene->assets_built) == built + LONG(kMany) && !read(scene->asset_failures), "slow shapes: every one of them built after it");
+        }
+        gpu.wait(gpu.value);
+    } else
+        printf("slow shapes: skipped (features %u: no ray tracing)\n", link.sun_features());
+    g_golden.swap(golden);
+    link.poll();
+    stop(link);
+    gpu.link = nullptr;
+}
 void sun_test(Gpu &gpu) {
     LookLink link;
     link.test_first_run(60000);   // (first runs waited for: this test is not about them)
@@ -5747,6 +5825,7 @@ int wmain(int argc, wchar_t **argv) {
     // Shadow Maps to Ray Tracing in one helper.
     lazy_structures_test(gpu);
     restarted_shapes_test(gpu);
+    slow_shapes_test(gpu);
 
     // 27. The whole look.
     whole_look_test(gpu);
