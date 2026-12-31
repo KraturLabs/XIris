@@ -2717,11 +2717,12 @@ uint8_t share_under() {
         if (!shade_taken_) log("native: the game takes light away here (blend op %u): the sun stays in the picture",unsigned(rs_[D3DRS_BLENDOP]));
         shade_taken_=true; shade_taken_frame_=r_.frame;
     }
+    if (!shade_first_) return 0;   // (as without all this, at no cost: Al'Taieu's many see-through layers)
     D3D12_BLEND source,under;
     if (!share_blend(rs_[D3DRS_ALPHABLENDENABLE]!=0,rs_[D3DRS_SRCBLEND],rs_[D3DRS_DESTBLEND],rs_[D3DRS_BLENDOP],source,under)) return 0;
     if (const Image *shown=image_of(tex_[0]); shown && shown->rt) return 0;
     if (!look_traced_wanted() || effects_before_frame_!=r_.frame) return 1;
-    return shade_first_ && share_by_alpha(source,under) ? 2 : 0;
+    return share_by_alpha(source,under) ? 2 : 0;
 }
 // In prepare, when the draw is no character's: its sun copies when it is one of the game's sun-lit scenery layers while our
 // own light is in use and the sun's pictures are open this frame; else 0. A layer: a lit fixed-function draw of the
