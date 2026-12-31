@@ -557,6 +557,17 @@ uint64_t lamp_glass_surfaces(const std::vector<std::vector<XMFLOAT3>> &surfaces,
     for(const int i:which) if(i>=0) mask|=uint64_t(1)<<i;
     return mask;
 }
+bool lamp_pane_round(const std::vector<XMFLOAT3> &corners,const XMFLOAT3 &lamp) {
+    if(corners.empty()) return false;
+    XMFLOAT3 lo=corners[0],hi=lo;
+    for(const auto &c:corners) {
+        lo={(std::min)(lo.x,c.x),(std::min)(lo.y,c.y),(std::min)(lo.z,c.z)};
+        hi={(std::max)(hi.x,c.x),(std::max)(hi.y,c.y),(std::max)(hi.z,c.z)};
+    }
+    if(lamp.x<lo.x || lamp.x>hi.x || lamp.y<lo.y || lamp.y>hi.y || lamp.z<lo.z || lamp.z>hi.z) return false;
+    const float x=(lo.x+hi.x)/2-lamp.x,y=(lo.y+hi.y)/2-lamp.y,z=(lo.z+hi.z)/2-lamp.z;
+    return x*x+y*y+z*z<0.1f*0.1f;
+}
 std::vector<ModelLamp> model_lamps(const std::vector<LampModelPiece> &pieces,const std::vector<XMFLOAT3> &lamps,
     const std::vector<XMFLOAT3> &flames,const std::vector<XMFLOAT3> &lights) {
     constexpr float kMargin=0.1f,kAgree=0.3f,kLong=8.f,kAcross=3.2f,kSame=2.f,kOwn=4.f;
