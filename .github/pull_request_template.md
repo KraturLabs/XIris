@@ -8,6 +8,10 @@
 
 ## Why
 
+## Read from the game
+
+<!-- Does this make XIris read anything new from the game: a new search in the client, one more field of something it already reads, a new routine hooked or called? Say what and where (file and function), or "Nothing new." Tools that stand in for the game have to be taught each one. -->
+
 ## The same mistake elsewhere: what I searched for, and what I found.
 
 ## Tested
