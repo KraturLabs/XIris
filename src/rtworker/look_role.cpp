@@ -5025,6 +5025,10 @@ int Helper::run() {
         if (GetEnvironmentVariableW(L"XI12_NGX_EARLY", early, 4) == 1 && early[0] == L'1' && !read64(c_->published) && ngx_up() && log())
             fprintf(log_, "ngx: started ahead of the first pictures\n"), fflush(log_);
     }
+    // From here on the game's own queue waits for this thread in every frame, and it mostly sleeps. At the ordinary priority, on
+    // a PC whose every core was busy, one pass of the loop below took 1.4 to 2.6 s while a zone's shapes arrived (the game gives
+    // the helper up after a second without an answer); raised, none took 0.3 s.
+    SetThreadPriority(GetCurrentThread(), THREAD_PRIORITY_HIGHEST);
     const HANDLE waits[2] = {wake_, owner_};
     int code = 0;
 #ifdef XI12_SUN

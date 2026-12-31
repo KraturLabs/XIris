@@ -7,7 +7,11 @@ param(
 # Builds (scripts\Build.ps1 -Tests) and runs every offline test. The exit code is the number that failed or could not run.
 $ErrorActionPreference = 'Stop'
 $repo = Split-Path $PSScriptRoot -Parent
-& (Join-Path $PSScriptRoot 'Build.ps1') -Tests
+# (Build.ps1 lowers this process's priority, and every test started from here would inherit it: on a busy PC the helper's test
+# then hardly ran at all, and failed where the same test started by hand passed.)
+$priority = [System.Diagnostics.Process]::GetCurrentProcess().PriorityClass
+try { & (Join-Path $PSScriptRoot 'Build.ps1') -Tests }
+finally { [System.Diagnostics.Process]::GetCurrentProcess().PriorityClass = $priority }
 $bin = Join-Path $repo 'build\renderer-tests\RelWithDebInfo'
 if (-not $ClientImages -and $env:XIRIS_CLIENT_IMAGES) { $ClientImages = @($env:XIRIS_CLIENT_IMAGES -split ';' | Where-Object { $_ }) }
 $tests = @(
