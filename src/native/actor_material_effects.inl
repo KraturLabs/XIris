@@ -9,6 +9,12 @@ bool capture_actor_refraction(const ActorView &view,ActorMaterialEffects &effect
     if (!texture && FAILED(CreateTexture(to.width,to.height,1,D3DUSAGE_RENDERTARGET,D3DFMT_A8R8G8B8,D3DPOOL_DEFAULT,&texture))) return false;
     auto &destination=static_cast<Texture8 *>(texture.Get())->img;
     flush_ui();if(r_.eye_commands)r_.submit();r_.ensure_open();
+    // Refraction copies the current view, including an individual eye.
+    const bool wide=to.color==DXGI_FORMAT_R16G16B16A16_FLOAT;
+    if (wide!=destination.wide()) {
+        if (!destination.reback(this,to.width,to.height,wide)) return false;
+        dirty_=DIRTY_ALL; memset(last_srvs_,0,sizeof last_srvs_);
+    }
     if (to.view_id) {
         if(!stereo_.snapshot_eye(to.view_id-1,destination))return false;
     } else {
@@ -21,10 +27,6 @@ bool capture_actor_refraction(const ActorView &view,ActorMaterialEffects &effect
         // The body is drawn next into this same view target through its own binding, which does not transition it
         // (the caller made it a render target once). Leave it as found, as the eye snapshot does (error 538).
         const auto state=source->state;
-        if (source->wide()!=destination.wide()) {   // (an HDR world's float world picture: the copy takes its format)
-            if (!destination.reback(this,destination.width,destination.height,source->wide())) return false;
-            dirty_=DIRTY_ALL; memset(last_srvs_,0,sizeof last_srvs_);
-        }
         // Direct3D 12 answers a copy between two formats by removing the device. A picture in another one (a client whose
         // world picture has no alpha): the body is the game's to draw.
         if (const DXGI_FORMAT from=source->res->GetDesc().Format,made=destination.res->GetDesc().Format; from!=made) {

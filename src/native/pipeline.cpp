@@ -764,7 +764,7 @@ cbuffer VSCommon : register(b3) {
 	// Additive particles supply tinted light. Alpha still controls coverage.
 	static bool emission(const DrawKey &k)
 	{
-		return k.linear && k.blend && k.dst == D3DBLEND_ONE && k.op == D3DBLENDOP_ADD &&
+		return k.linear && !k.scene_inputs && k.blend && k.dst == D3DBLEND_ONE && k.op == D3DBLENDOP_ADD &&
 		       (k.src == D3DBLEND_ONE || k.src == D3DBLEND_SRCALPHA);
 	}
 
@@ -839,6 +839,10 @@ cbuffer VSCommon : register(b3) {
 				s << " tex = texcube" << st << ".Sample(samp" << st << ", " << coord << ".xyz);\n";
 			else
 				s << " tex = float4(0,0,0,1);\n";
+			// The game's texture stages combine encoded colours. A copied world has
+			// already been decoded by the original draw. Bring just that input back.
+			if (k.linear_input && (k.scene_inputs & (1u << st)))
+				s << " tex.rgb = game_rgb(tex.rgb);\n";
 			const std::string c1 = arg_expr(p[1]), c2 = arg_expr(p[2]), c0 = arg_expr(p[3]);
 			const std::string a1 = arg_expr(p[5]), a2 = arg_expr(p[6]), a0 = arg_expr(p[7]);
 			const char *dst = (k.stage_misc[st] & 1) ? "temp" : "cur";
@@ -877,7 +881,7 @@ cbuffer VSCommon : register(b3) {
 			     "cbuffer FFVS : register(b0) { row_major float4x4 world_view; row_major float4x4 proj; row_major float4x4 normal_m; "
 			     "row_major float4x4 texm[4]; float4 mat_diffuse, mat_ambient, mat_specular, mat_emissive, global_ambient, misc, body; Light lights[8]; };\n";
 		s << "float4 ff_colour(VSOut i) {\n float4 cur = i.d0; float4 temp = 0; float4 tex;\n";
-		emit_stages(s, k, k.linear);
+		emit_stages(s, k, k.linear || k.scene_inputs);
 		emit_specular_fog(s, k);
 		// Lamps and torches as our own lights (stage_misc[0] bit 7): the lamp surface as a fourth target, as our scenery
 		// writes it (scenery_renderer.cpp): the draw's own colour, half of what a light of 1 shows: twice the colour of
@@ -1013,7 +1017,7 @@ cbuffer VSCommon : register(b3) {
 		std::ostringstream s;
 		const bool term = (k.ff_vs & FFVS_SUN_TERM) != 0;
 		emit_shadow_contract(s, term, term && (k.stage_misc[0] & 128), term && (k.ff_vs & FFVS_SUN_PIXEL) && (k.ff_vs & FFVS_LIGHTING) && !(k.ff_vs & FFVS_RHW));
-		if (k.linear) s << kColour;
+		if (k.linear || k.linear_input) s << kColour;
 		s << (term ? kPSCommonShade : (k.ff_vs & FFVS_SKY) ? kPSCommonSky : kPSCommon);
 		if (term)
 		{
@@ -1037,7 +1041,7 @@ cbuffer VSCommon : register(b3) {
         }
 		s << " float4 cur = i.d0; float4 temp = 0; float4 tex;\n";
 		// An additive particle is a light source. Preserve its RGB even when a texture stage doubles it.
-		emit_stages(s, k, emission(k));
+		emit_stages(s, k, emission(k) || k.scene_inputs);
 		if (k.ff_vs & FFVS_SKY)
 			emit_sky(s, k.stage_type[0] == 1 && !(k.stage_misc[0] & 2));
 		emit_fog_alpha(s, k);

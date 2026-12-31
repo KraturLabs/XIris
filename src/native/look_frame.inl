@@ -78,16 +78,21 @@ void look_size_game_picture() {
     if (!independent_view_target_ && rt_->container && !rt_->subresource()) {
         Image *to=rt_->img, *depth=ds_ ? ds_->img : nullptr;
         if (depth && (depth->width!=256 || depth->height!=256)) depth=nullptr;
-        into=to->width==256 && to->height==256 && to->format==D3DFMT_A8R8G8B8 &&
-            (depth || (world_picture_ && image_of(tex_[0])==world_picture_));
+        const bool tile_size=to->width==256 && to->height==256;
+        const bool copy=tile_size && world_picture_ && image_of(tex_[0])==world_picture_;
+        into=tile_size && to->format==D3DFMT_A8R8G8B8 && (depth || copy);
+        // Distortion meshes can use an opaque copy at the game's own size.
+        // Preserve its format's alpha behaviour and the world's colour range.
+        const bool opaque=copy && to->format==D3DFMT_X8R8G8B8;
+        const bool wide=(into || opaque) && world_picture_ && world_picture_->wide();
         // the view it serves: the world picture's real size, in the headset an eye's
         const UINT vw=world_picture_ ? world_picture_->real_width() : stereo_.mode ? stereo_.width : 0,
             vh=world_picture_ ? world_picture_->real_height() : stereo_.mode ? stereo_.height : 0;
         uint32_t w=256,h=256;
-        if (vw && vh) copy_size(vw,vh,w,h);
-        if (into && vw && to!=copy_unsized_ &&
-            (w!=to->real_width() || h!=to->real_height() || (depth && (w!=depth->real_width() || h!=depth->real_height())))) {
-            if (!to->reback(this,w,h) || (depth && !depth->reback(this,w,h))) copy_unsized_=to;
+        if (into && vw && vh) copy_size(vw,vh,w,h);
+        if ((into || opaque) && vw && to!=copy_unsized_ &&
+            (w!=to->real_width() || h!=to->real_height() || wide!=to->wide() || (depth && (w!=depth->real_width() || h!=depth->real_height())))) {
+            if (!to->reback(this,w,h,wide) || (depth && !depth->reback(this,w,h))) copy_unsized_=to;
             dirty_=DIRTY_ALL; memset(last_srvs_,0,sizeof last_srvs_);
             log("native: look: the game's 256x256 picture drawn at %ux%u%s",to->real_width(),to->real_height(),depth?" with its depth":"");
         }

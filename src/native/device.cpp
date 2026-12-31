@@ -5434,7 +5434,7 @@ namespace xi12::native
 			DrawKey k;
 			k.name_card = name_card ? 1 : 0;
 			D3D12_CPU_DESCRIPTOR_HANDLE srvs[8];
-			uint32_t cube_mask = 0, feedback_mask = 0;
+			uint32_t cube_mask = 0, feedback_mask = 0, scene_mask = 0;
 			for (UINT s = 0; s < 4; ++s)
 			{
 				srvs[s] = r_.null_srv_2d;
@@ -5456,6 +5456,8 @@ namespace xi12::native
 					const bool cube = img->faces == 6;
 					srvs[cube ? 4 + s : s] = r_.srv_cpu.at(img->srv);
 					k.stage_type[s] = cube ? 2 : 1;
+					if (img->rt && !ps_ && img->wide())
+						scene_mask |= 1u << s;
 					if (cube)
 						cube_mask |= 1u << s;
 				}
@@ -5611,9 +5613,12 @@ namespace xi12::native
 					put(t[D3DTSS_ALPHAOP], t[D3DTSS_ALPHAARG1], t[D3DTSS_ALPHAARG2], t[D3DTSS_ALPHAARG0], &k.ff_ps[s][4]);
 					if (!uses_tex)
 						k.stage_type[s] = 0;
+					else if (scene_mask & (1u << s))
+						k.scene_inputs |= uint8_t(1u << s);
 					k.stage_misc[s] = static_cast<uint8_t>((t[D3DTSS_RESULTARG] == 5 ? 1 : 0) |
 						((uses_tex && (t[D3DTSS_TEXTURETRANSFORMFLAGS] & D3DTTFF_PROJECTED)) ? 2 : 0));
 				}
+				k.linear_input = k.scene_inputs && look_used_.modern_colour;
 				// Texture coordinates nobody samples don't matter either (fixed-function pixel stage only).
 				if (!vso)
 					for (UINT s = 0; s < 4; ++s)
