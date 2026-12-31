@@ -303,7 +303,8 @@ void compose(uint3 id : SV_DispatchThreadID) {
     if (id.x >= (uint)sun_step.size.x || id.y >= (uint)sun_step.size.y) return;
     const float4 c = colour[id.xy];
     float4 p = (mask.x & 1) ? lit[id.xy] : c;
-    const float4 term = sun_term[uint3(id.xy, 0)];
+    float4 term = sun_term[uint3(id.xy, 0)];
+    term.rgb *= shows(term, in_shade(term));
     const float missing = in_shade(term) ? 1 : 0;   // the picture starts in shade here: the share is not in it yet
     float3 over = 0;   // the light past white so far: contact shading takes its share from that first
     if (mask.x & 2) {   // the sun's: a pixel the sun pass did not trace is the colour as it is

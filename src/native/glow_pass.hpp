@@ -19,26 +19,26 @@ public:
     // `body` (that filled picture) into `target`.
     void shrink(D3D12_CPU_DESCRIPTOR_HANDLE target, UINT width, UINT height, D3D12_CPU_DESCRIPTOR_HANDLE body, UINT body_width, UINT body_height);
     // `count` copies from `whole` (the filled picture), the solid backing from `shrunk`, and then `body` at the body's `alpha`
-    // (0x80 whole) over `target`. `term`: the view's sun share, which the copies cover as they cover the picture, or null.
+    // (0x80 whole) over `target`. `term`: the view's sun share, which the copies cover as they cover the picture, or null. `effect`: its alpha alone (DrawKey::share 2).
     // `depth`: the view's, the body in it, readable: the copies stay behind what is nearer than the body (null: over
     // everything, as the game lays them).
     void draw(D3D12_CPU_DESCRIPTOR_HANDLE target, const D3D12_CPU_DESCRIPTOR_HANDLE *term, DXGI_FORMAT format, UINT width, UINT height,
               D3D12_CPU_DESCRIPTOR_HANDLE body, D3D12_CPU_DESCRIPTOR_HANDLE whole, D3D12_CPU_DESCRIPTOR_HANDLE shrunk, UINT shrunk_width,
               UINT shrunk_height, ID3D12Resource *depth, DXGI_FORMAT depth_format, unsigned slice, const DirectX::XMFLOAT4X4 &projection,
-              const GlowCopy *copies, unsigned count, uint8_t alpha);
+              const GlowCopy *copies, unsigned count, uint8_t alpha, bool effect = false);
     // `body` alone, where it is solid, into `target` (a picture of the view's format and size): no ring, nothing blended.
     void solid(D3D12_CPU_DESCRIPTOR_HANDLE target, DXGI_FORMAT format, UINT width, UINT height, D3D12_CPU_DESCRIPTOR_HANDLE body);
     void reload_shaders();   // (shader_reload.cpp: made again as they are asked for)
 private:
     struct Constants;
-    ID3D12PipelineState *pipeline(const char *entry, DXGI_FORMAT format, bool term);
+    ID3D12PipelineState *pipeline(const char *entry, DXGI_FORMAT format, unsigned term);
     void bind(UINT width, UINT height, D3D12_CPU_DESCRIPTOR_HANDLE body, D3D12_CPU_DESCRIPTOR_HANDLE shrunk, D3D12_CPU_DESCRIPTOR_HANDLE whole,
               ID3D12Resource *depth, DXGI_FORMAT depth_format, unsigned slice, const Constants &constants);
     Renderer *r_ = nullptr;
     bool failed_ = false;
     UINT depth_srv_ = UINT_MAX;
     Microsoft::WRL::ComPtr<ID3D12RootSignature> root_;
-    struct Pipeline { const char *entry; DXGI_FORMAT format; bool term; Microsoft::WRL::ComPtr<ID3D12PipelineState> state; };
+    struct Pipeline { const char *entry; DXGI_FORMAT format; unsigned term; Microsoft::WRL::ComPtr<ID3D12PipelineState> state; };
     std::vector<Pipeline> pipelines_;   // one per entry point, target format and whether the sun share is bound
 };
 }

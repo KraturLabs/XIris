@@ -1806,7 +1806,7 @@ namespace xi12::native
 			const bool traced_lays = traced_ring && traced_frame_ != UINT64_MAX && traced_frame_ == previous_picture_;
 			D3D12_CPU_DESCRIPTOR_HANDLE share[2]{};
 			const LookSunTargets &into = sun_targets_for(target);
-			const bool shared = !traced_lays && (target.view_id == 0 ? sun_body_main_ : eyes_body_view(target)) && into.drawable(r_.frame) &&
+			const bool shared = (!traced_lays || shade_first_) && (target.view_id == 0 ? sun_body_main_ : eyes_body_view(target)) && into.drawable(r_.frame) &&
 				into.width() == target.width && into.height() == target.height;
 			if (shared) into.views(share, sun_slice_for(target));
 			// The view's depth, where it can be read: the glow stays behind what is nearer than the body, and the holes what is
@@ -1831,7 +1831,7 @@ namespace xi12::native
 			r_.transition(shrunk.res, shrunk.state, read);
 			glow_pass_.draw(target.rtv, shared ? share : nullptr, target.color, target.width, target.height, r_.srv_cpu.at(body.srv),
 				r_.srv_cpu.at(whole.srv), r_.srv_cpu.at(shrunk.srv), shrunk.width, shrunk.height, depth, depth_format, slice, view.projection,
-				copies, count, alpha);
+				copies, count, alpha, traced_ring && shade_first_);
 			// Path tracing: the body, not its ring, into the picture kept from before the game's effects (look_before_target).
 			if (traced_ring) {
 				D3D12_RESOURCE_STATES before = D3D12_RESOURCE_STATE_COMMON;
@@ -5177,7 +5177,7 @@ namespace xi12::native
                 r_.list->RSSetViewports(1,&viewport);r_.list->RSSetScissorRects(1,&scissor);
                 dirty_&=~(DIRTY_RT|DIRTY_VP);return;
             }
-			if (sun || sun_bound_ || share_bound_ != share_draw_)   // the sun's pictures are bound for this draw only
+			if (sun || sun_bound_ || share_bound_ != (share_draw_ != 0))   // the sun's pictures are bound for this draw only
 				dirty_ |= DIRTY_RT;
 			if (dirty_ & DIRTY_RT)
 			{
@@ -5408,7 +5408,7 @@ namespace xi12::native
 				sun_draw_mask_ = sun_layer_draw(*decl, vso != nullptr, layer_kind);
 			// Outside shadow maps (ray and path tracing): a draw of the layers' kind is not drawn at all.
 			if (!look_used_.sun_maps && layer_kind) { sun_layer_ = false; sun_draw_mask_ = 0; sun_draw_kind_ = SunDrawNone; ++layers_hidden_; return false; }
-			share_draw_ = !sun_draw_mask_ && share_under();   // (it dims the sun share under it)
+			share_draw_ = sun_draw_mask_ ? 0 : share_under();   // (it dims the sun share under it)
 			// Lamps and torches as our own lights on characters: such a draw (never a layer) writes the lamp surface too.
 			sun_draw_lamps_ = sun_draw_mask_ && !sun_layer_ && lamps_marked_ && frame_lamps_frame_ == r_.frame &&
 				(independent_view_target_ ? sun_targets_for(*independent_view_target_) : sun_targets_).lamps(r_.frame);
@@ -5700,7 +5700,7 @@ namespace xi12::native
 			k.fill = static_cast<uint8_t>(rs_[D3DRS_FILLMODE]);
 			k.topology = static_cast<uint8_t>(type == D3DPT_POINTLIST ? D3D12_PRIMITIVE_TOPOLOGY_TYPE_POINT
 				: (type == D3DPT_LINELIST || type == D3DPT_LINESTRIP) ? D3D12_PRIMITIVE_TOPOLOGY_TYPE_LINE : D3D12_PRIMITIVE_TOPOLOGY_TYPE_TRIANGLE);
-			k.share = share_draw_ ? 1 : 0;
+			k.share = share_draw_;
 			if (sun_draw_mask_)
 			{
 				// the ray-traced sun's share and depth beside the colour. A fading body's offscreen pass, below full

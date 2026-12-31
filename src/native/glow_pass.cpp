@@ -142,7 +142,7 @@ bool GlowPass::ready(Renderer &r, DXGI_FORMAT format) {
                   FAILED(r.dev->CreateRootSignature(0, blob->GetBufferPointer(), blob->GetBufferSize(), IID_PPV_ARGS(&root_)));
     }
     failed_ = failed_ || !pipeline("ps_shrink", DXGI_FORMAT_B8G8R8A8_UNORM, false) || !pipeline("ps_fill", DXGI_FORMAT_B8G8R8A8_UNORM, false) ||
-              !pipeline("ps_glow", format, false) || !pipeline("ps_glow", format, true) || !pipeline("ps_solid", format, false);
+              !pipeline("ps_glow", format, false) || !pipeline("ps_glow", format, 1) || !pipeline("ps_glow", format, 2) || !pipeline("ps_solid", format, false);
     if (failed_) log("native: the body glow could not be built; glowing bodies stay on the game's drawing");
     return !failed_;
 }
@@ -153,7 +153,7 @@ void GlowPass::reload_shaders() {
     if (root_) failed_ = false;
 }
 
-ID3D12PipelineState *GlowPass::pipeline(const char *entry, DXGI_FORMAT format, bool term) {
+ID3D12PipelineState *GlowPass::pipeline(const char *entry, DXGI_FORMAT format, unsigned term) {
     for (const auto &p : pipelines_)
         if (!strcmp(p.entry, entry) && p.format == format && p.term == term) return p.state.Get();
     ComPtr<ID3DBlob> vs, ps;
@@ -182,7 +182,8 @@ ID3D12PipelineState *GlowPass::pipeline(const char *entry, DXGI_FORMAT format, b
         b.SrcBlend = b.SrcBlendAlpha = D3D12_BLEND_ONE;
         b.DestBlend = b.DestBlendAlpha = D3D12_BLEND_INV_SRC_ALPHA;
         b.BlendOp = b.BlendOpAlpha = D3D12_BLEND_OP_ADD;
-        b.RenderTargetWriteMask = i ? kShareWrites : D3D12_COLOR_WRITE_ENABLE_ALL;
+        b.RenderTargetWriteMask = !i ? D3D12_COLOR_WRITE_ENABLE_ALL : term == 1 ? kShareWrites : D3D12_COLOR_WRITE_ENABLE_ALPHA;
+        if (i) b.SrcBlendAlpha = D3D12_BLEND_ZERO;   // (2: how much of what is under the ring shows, DrawKey::share)
     }
     ComPtr<ID3D12PipelineState> state;
     if (!compile("vs_main", "vs_5_0", vs) || !compile(glow && term ? "ps_glow_term" : entry, "ps_5_0", ps)) return nullptr;
@@ -254,7 +255,7 @@ void GlowPass::solid(D3D12_CPU_DESCRIPTOR_HANDLE target, DXGI_FORMAT format, UIN
 void GlowPass::draw(D3D12_CPU_DESCRIPTOR_HANDLE target, const D3D12_CPU_DESCRIPTOR_HANDLE *term, DXGI_FORMAT format, UINT width, UINT height,
                     D3D12_CPU_DESCRIPTOR_HANDLE body, D3D12_CPU_DESCRIPTOR_HANDLE whole, D3D12_CPU_DESCRIPTOR_HANDLE shrunk, UINT shrunk_width,
                     UINT shrunk_height, ID3D12Resource *depth, DXGI_FORMAT depth_format, unsigned slice, const DirectX::XMFLOAT4X4 &projection,
-                    const GlowCopy *copies, unsigned count, uint8_t alpha) {
+                    const GlowCopy *copies, unsigned count, uint8_t alpha, bool effect) {
     Constants c{};
     c.size[0] = float(width); c.size[1] = float(height);
     c.ratio[0] = float(width) / float(shrunk_width); c.ratio[1] = float(height) / float(shrunk_height);
@@ -265,7 +266,7 @@ void GlowPass::draw(D3D12_CPU_DESCRIPTOR_HANDLE target, const D3D12_CPU_DESCRIPT
     const D3D12_CPU_DESCRIPTOR_HANDLE targets[2]{target, term ? *term : D3D12_CPU_DESCRIPTOR_HANDLE{}};
     bind(width, height, body, shrunk, whole, depth, depth_format, slice, c);
     r_->list->OMSetRenderTargets(term ? 2 : 1, targets, FALSE, nullptr);
-    r_->list->SetPipelineState(pipeline("ps_glow", format, term != nullptr));
+    r_->list->SetPipelineState(pipeline("ps_glow", format, !term ? 0 : effect ? 2 : 1));
     r_->list->DrawInstanced(3, 1, 0, 0);
 }
 }

@@ -28,23 +28,28 @@ float3 unoct(uint q) {
 // for characters, and flashed to the picture without path tracing.
 bool card_shown(float exact, float w) { return abs(exact - w) <= 0.02 * w; }
 // The game's picture starts in shade: the stored sun share is not in its colour (src/native/look_helper.inl's shade_first_).
-bool in_shade(float4 term) { return term.a > 0.5; }
+bool in_shade(float4 term) { return term.a > 0; }
+// ... and how much of what the renderer lit there still shows under the game's effects: known under path tracing in such a
+// picture (`shade`), and none under one that covers it whole; else 1: what they cover is told from the two pictures alone.
+float shows(float4 term, bool shade) { return shade ? term.a : 1; }
 // The game's effects at pixel `px` laid over light `light` that is not the game's (path tracing's, grain removal's), from
 // the game's picture `colour` and the same before its effects `before`: what they added, as light (exact for an effect
 // that adds light, a spell's glow), and what they darkened, by the share they darkened it (exact for one that darkens,
 // smoke). Taken as one difference, a spell's dark smoke over shade took more than the traced light held there (the
-// picture before effects has no shadow under path tracing) and went black.
-float3 effects(float3 light, Texture2D<float4> colour, Texture2D<float4> before, uint2 px) {
-    const float3 v = colour[px].rgb, b = before[px].rgb;
+// picture before effects has no shadow under path tracing) and went black. `left`: how much of the light under them they
+// let through (shows), where the renderer said: exact then for those that blend as well.
+float3 effects(float3 light, Texture2D<float4> colour, Texture2D<float4> before, uint2 px, float left) {
+    const float3 v = colour[px].rgb, b = before[px].rgb * left;
+    light *= left;
     return light * lerp(1, min(v, b) / max(b, 1e-4), step(1.0 / 255, b)) + max(v - b, 0);   // (untouched: the same to the bit)
 }
 // ... and over water, whose mirror lies on what they draw (the sea's sheet), not under it: `light` holds the mirror's light
 // (rgb) by its share (a). The share comes off the water as the effects leave it, off what they add to a dark bed as off
 // what they take from a bright one: off the bed alone, the same sheet was greener over the dark bed than over the bright
 // one beside it, a straight line across Valkurm's sea at dusk. (The share is a half at most: water_share.)
-float3 effects_under(float3 light, float4 mirror, Texture2D<float4> colour, Texture2D<float4> before, uint2 px) {
+float3 effects_under(float3 light, float4 mirror, Texture2D<float4> colour, Texture2D<float4> before, uint2 px, float left) {
     const float3 seen = mirror.a * mirror.rgb;
-    return effects(max(light - seen, 0) / (1 - mirror.a), colour, before, px) * (1 - mirror.a) + seen;
+    return effects(max(light - seen, 0) / (1 - mirror.a), colour, before, px, left) * (1 - mirror.a) + seen;
 }
 #ifdef LOOK_VIEW
 // The picture's rays meet a swaying plant as it stands this frame (look_scene.cpp: its instance with mask 1; its

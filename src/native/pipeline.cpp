@@ -1241,6 +1241,11 @@ cbuffer VSCommon : register(b3) {
 			share.DestBlendAlpha = D3D12_BLEND_ONE;
 			share.BlendOp = share.BlendOpAlpha = D3D12_BLEND_OP_ADD;
 			share.RenderTargetWriteMask = kShareWrites;
+			if (k.share == 2)
+			{
+				share.DestBlendAlpha = under;
+				share.RenderTargetWriteMask = D3D12_COLOR_WRITE_ENABLE_ALPHA;
+			}
 		}
 		pd.DSVFormat = k.dsv;
 		pd.SampleDesc.Count = 1;

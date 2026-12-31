@@ -539,7 +539,7 @@ float2 sun_pixel(uint2 xy) {
     float4 c = soft ? float4(0, 0, 0, 0) : colour[id.xy];           // (so this pass never reads the colour then)
     const float d = depth[id.xy];
     const float4 stored = sun_term[uint3(id.xy, 0)];
-    const float3 term = stored.rgb;
+    const float3 term = stored.rgb * shows(stored, in_shade(stored));
     if (!soft && in_shade(stored)) c.rgb += term;   // (the picture starts in shade here: whole again, before the shadow)
     const float sd = sun_depth[uint3(id.xy, 0)];
     uint rays = 0, candidates = 0, body_rays = 0;

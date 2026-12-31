@@ -871,9 +871,9 @@ RWTexture2D<float> trace_far : register(u5, space3);         // how far its mirr
 RWTexture2D<float4> trace_under : register(u6, space3);      // the traced picture before the game's effects were laid over it
 RWTexture2D<float4> trace_mirror : register(u7, space3);     // what its mirror ray saw, and that light's share of trace_under (a); our own grain remover's (none with DLSS)
 // The sun's share where the game's picture starts in shade: what it lacks (elsewhere none).
+bool truth_shade() { return (true_job.w & 128) != 0; }
 float3 truth_missing(uint2 px) {
-    const float4 term = view_sun_term[uint3(px, 0)];
-    return in_shade(term) ? term.rgb : 0;
+    return truth_shade() ? view_sun_term[uint3(px, 0)].rgb : 0;
 }
 // The game's picture without its effects, where the renderer kept it.
 float3 truth_base(uint2 px) { return ((true_job.w & 1) ? view_before[px].rgb : view_colour[px].rgb) + truth_missing(px); }
@@ -1035,7 +1035,7 @@ float3 truth_seen(float3 from, float3 way, inout uint rng, out float far, float 
         far = body;
         if (unlit) return 0;
         const float3 at = from + way * far;
-        if ((true_job.w & 2) && truth_shown(at, shown, true)) return view_colour[shown].rgb + truth_missing(shown);
+        if ((true_job.w & 2) && truth_shown(at, shown, true)) return view_colour[shown].rgb + truth_missing(shown) * shows(view_sun_term[uint3(shown, 0)], truth_shade());
         float sky;
         const float4 met = bounce_read(at, -way, -way, sky);
         return tint * max(least.w * met.rgb, least_at(met, sky, -way));
@@ -1688,13 +1688,13 @@ void truth(uint3 id : SV_DispatchThreadID) {
     float4 mirror_light;
     float rough, far;
     const bool ours = truth_pixel(px, rng, kTruthBounces, false, colour, albedo, normal, rough, specular, far, over, mirror_light);
-    if (!ours) colour = view_colour[px].rgb + truth_missing(px);   // the game's picture, its effects in it
+    if (!ours) colour = view_colour[px].rgb + truth_missing(px) * shows(view_sun_term[uint3(px, 0)], truth_shade());   // the game's picture, its effects in it
     const uint i = px.y * uint(size.x) + px.x;
     const float4 total = (show.y ? truth_sum[i] : float4(0, 0, 0, 0)) + float4(colour, 1);
     truth_sum[i] = total;
     // The game's effects over our surface (spells, glows, particles), laid over the light.
     const float3 mean = total.rgb / total.w;
-    lit[px] = float4(saturate(ours && (true_job.w & 1) ? effects(mean, view_colour, view_before, px) : mean), 1);
+    lit[px] = float4(saturate(ours && (true_job.w & 1) ? effects(mean, view_colour, view_before, px, shows(view_sun_term[uint3(px, 0)], truth_shade())) : mean), 1);
 }
 
 // ---- Ray tracing's reflections (Slot::water and surface shine outside path tracing) --------------------------------
@@ -1814,7 +1814,9 @@ void traced(uint3 id : SV_DispatchThreadID) {
     trace_mirror[px] = mirror_light;
     // (The water's mirror lies on the water the game draws as an effect, not under it: darkened by the sea's sheet, the
     // open sea mirrored nothing beside a lagoon that did.)
-    if ((true_job.w & 1) && !balled)
-        colour = over ? effects_under(colour, mirror_light, view_colour, view_before, px) : effects(colour, view_colour, view_before, px);
+    if ((true_job.w & 1) && !balled) {
+        const float left = shows(view_sun_term[uint3(px, 0)], truth_shade());
+        colour = over ? effects_under(colour, mirror_light, view_colour, view_before, px, left) : effects(colour, view_colour, view_before, px, left);
+    }
     trace_colour[px] = float4(colour, 1);
 }

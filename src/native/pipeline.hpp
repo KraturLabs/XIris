@@ -102,7 +102,8 @@ namespace xi12::native
 		uint8_t own_alpha = 0;  // blended, its alpha laid over the picture's (the game's water sheets: how much of them shows)
 		// A draw over our scenery that stores no sun share of its own (smoke, water, a flat shadow): it does to the share
 		// under it what it does to the colour under it (share_blend), or the helper took the whole sun off what the smoke
-		// half hid. The share as a second target.
+		// half hid. The share as a second target. 2: under path tracing, an effect: the share's alpha alone, how much of what
+		// is under it still shows (Device::share_under).
 		uint8_t share = 0;
 		uint8_t reserved[5] = {};   // (no implicit padding: the key is hashed byte for byte)
 		DXGI_FORMAT rtv = DXGI_FORMAT_UNKNOWN, dsv = DXGI_FORMAT_UNKNOWN;
@@ -142,6 +143,11 @@ namespace xi12::native
 	// source and destination factors, the draw's colour the source. False: it takes nothing away (it only adds light), or
 	// its blend is none the game uses.
 	bool share_blend(bool blend, UINT src, UINT dst, UINT op, D3D12_BLEND &source, D3D12_BLEND &under);
+	// ... and whether that is its alpha's alone (the share's alpha can follow it).
+	inline bool share_by_alpha(D3D12_BLEND source, D3D12_BLEND under)
+	{
+		return source == D3D12_BLEND_ZERO && (under == D3D12_BLEND_ZERO || under == D3D12_BLEND_SRC_ALPHA || under == D3D12_BLEND_INV_SRC_ALPHA);
+	}
 
 	class Pipeline
 	{
