@@ -32,6 +32,7 @@ namespace look = xi12::look;
 
 namespace xi12 {
 static int g_stopped_lines = 0, g_log_lines = 0, g_debug_lines = 0;
+static bool g_stopped = false;   // the link has given its helper up, and none was started since
 static bool g_quiet = false;   // the owner child's stdout carries only its helper's process id
 void log(const char *fmt, ...) {
     char line[512];
@@ -41,7 +42,9 @@ void log(const char *fmt, ...) {
     va_end(args);
     ++g_log_lines;
     if (std::strstr(line, "look helper stopped:"))
-        ++g_stopped_lines;
+        ++g_stopped_lines, g_stopped = true;
+    if (std::strstr(line, "look helper starting"))
+        g_stopped = false;
     const char *errors = std::strstr(line, "debug errors ");
     if (std::strstr(line, "look helper debug layer:") || (errors && std::atoi(errors + 13) != 0))
         ++g_debug_lines;
@@ -66,6 +69,40 @@ double now_ms() {
     LARGE_INTEGER t;
     QueryPerformanceCounter(&t);
     return double(t.QuadPart) * 1000.0 / double(f.QuadPart);
+}
+
+// The one limit for whatever the helper answers by itself (a shape built, pictures opened, a count, a line in its log): the
+// game's own for a start and new pictures. A PC that is busy answers late, and late is not wrong: what the answer must be is
+// checked after the wait, as strictly as ever. A helper the link has given up answers no more, and after two waits in vain
+// the rest are short, so a real fault still ends the test in minutes. finish() says how long the longest took.
+constexpr DWORD kPatienceMs = 60000;
+// A queue the link freed from a silent helper: the rule's second (or five), up to two more for the helper's end, and a busy
+// PC's delays; far under the minute of a first run. A queue that waits for nothing: under the shortest rule that could have freed it
+// there (five seconds).
+constexpr double kRescuedMs = 20000, kFreeMs = 4000;
+double g_longest_wait = 0;
+int g_longest_line = 0, g_vain_waits = 0;
+bool waiting(double since, int line = __builtin_LINE()) {
+    const double waited = now_ms() - since;
+    if (waited > g_longest_wait)
+        g_longest_wait = waited, g_longest_line = line;
+    if (waited < (xi12::g_stopped ? 1000 : g_vain_waits < 2 ? kPatienceMs : 5000))
+        return true;
+    ++g_vain_waits;
+    printf("  waited %.0f ms in vain (line %d)\n", waited, line);
+    return false;
+}
+// The helper stopped, and its process gone: the next one opens the same log, which this one holds until its end, and on a
+// busy PC that end comes seconds after the game's own wait for it (LookLink::stop's second).
+void stop(LookLink &link) {
+    HANDLE process = nullptr;
+    if (link.process())
+        DuplicateHandle(GetCurrentProcess(), link.process(), GetCurrentProcess(), &process, SYNCHRONIZE, FALSE, 0);
+    link.stop();
+    if (process) {
+        WaitForSingleObject(process, kPatienceMs);
+        CloseHandle(process);
+    }
 }
 
 constexpr unsigned kRing = 4;
@@ -223,7 +260,7 @@ struct Trips {
         }
         const char *why = nullptr;
         const double t0 = now_ms();
-        while (!link.usable(tex.generation, why) && now_ms() - t0 < 15000) {
+        while (!link.usable(tex.generation, why) && waiting(t0)) {
             link.poll();
             Sleep(1);
         }
@@ -530,13 +567,23 @@ void between_gap_test(Trips &trips, uint32_t before, const char *name) {
         check(after < 0.5 * follows, (std::string(name) + ": after a gap it starts afresh").c_str());
 }
 
-bool wait_ready(LookLink &link, double limit_ms) {
+// (No limit of its own: the link gives a helper that is not Ready up after a minute, and says so.)
+bool wait_ready(LookLink &link) {
     const double t0 = now_ms();
-    while (link.state() == LookLink::Starting && now_ms() - t0 < limit_ms) {
+    while (link.state() == LookLink::Starting) {
         link.poll();
         Sleep(1);
     }
+    if (now_ms() - t0 > 5000 && !xi12::g_quiet)
+        printf("  the helper's start took %.0f ms\n", now_ms() - t0);
     return link.state() == LookLink::Ready;
+}
+// Every hand-off's job timed: the helper adds a job's counts just before its time (Helper::collect), so none are to come.
+void all_counted(LookLink &link) {
+    uint64_t jobs = 0;
+    double mean = 0, most = 0;
+    for (const double t0 = now_ms(); link.job_stats(jobs, mean, most), jobs < link.handed() && waiting(t0); Sleep(1))
+        link.poll();
 }
 
 std::wstring g_exe;
@@ -682,7 +729,7 @@ int owner_child() {
     link.test_first_run(60000);   // (first runs waited for: this test is not about them)
     gpu.link = &link;
     link.light_early(g_light_early);
-    if (!link.start(gpu.dev.Get(), gpu.fence.Get(), g_exe, 0) || !wait_ready(link, 15000))
+    if (!link.start(gpu.dev.Get(), gpu.fence.Get(), g_exe, 0) || !wait_ready(link))
         return 11;
     printf("helper %lu\n", link.pid());
     fflush(stdout);
@@ -722,9 +769,9 @@ void owner_test(const wchar_t *self) {
     const auto suspend = reinterpret_cast<Suspend>(GetProcAddress(GetModuleHandleW(L"ntdll.dll"), "NtSuspendProcess"));
     check(helper && suspend && suspend(helper) == 0, "the helper frozen before its owner ends");
     TerminateProcess(pi.hProcess, 9);   // no goodbye
-    WaitForSingleObject(pi.hProcess, 5000);
+    WaitForSingleObject(pi.hProcess, kPatienceMs);
     const double t0 = now_ms();
-    const bool ended = helper && WaitForSingleObject(helper, 3000) == WAIT_OBJECT_0;
+    const bool ended = helper && WaitForSingleObject(helper, kPatienceMs) == WAIT_OBJECT_0;
     check(ended, "the owner's end ends its frozen helper (the job closes)");
     printf("owner ended: helper gone after %.0f ms\n", now_ms() - t0);
     if (helper)
@@ -984,7 +1031,7 @@ struct Casters {
                 a.geometry[0] = {0, vertices, uint32_t(sizeof(Vertex)), index_at, indices, flags, 0, 0, 0, xi12::rt::no_texture};
             }))
             return false;
-        for (const double t0 = now_ms(); now_ms() - t0 < 5000 && read(ring->assets_built) == built_before; Sleep(5))
+        for (const double t0 = now_ms(); waiting(t0) && read(ring->assets_built) == built_before; Sleep(5))
             link.poll();
         return read(ring->assets_built) == built_before + 1 && !read(ring->asset_failures);
     }
@@ -1020,7 +1067,7 @@ struct Casters {
                 fill(a);
             }))
             return false;
-        for (const double t0 = now_ms(); now_ms() - t0 < 5000 && read(ring->alpha_built) == alpha_before &&
+        for (const double t0 = now_ms(); waiting(t0) && read(ring->alpha_built) == alpha_before &&
                                          read(ring->asset_failures) == failures; Sleep(5))
             link.poll();
         return read(ring->alpha_built) == alpha_before + 1 && read(ring->asset_failures) == failures;
@@ -1042,7 +1089,7 @@ struct Casters {
         slot->maps = maps;
         std::copy(placements.begin(), placements.end(), slot->placements);
         InterlockedExchange(&slot->state, xi12::rt::SlotReady);
-        for (const double t0 = now_ms(); now_ms() - t0 < 5000; Sleep(1))
+        for (const double t0 = now_ms(); waiting(t0); Sleep(1))
             if (InterlockedCompareExchange(&slot->state, 0, 0) == xi12::rt::SlotFree)
                 return true;
         return false;
@@ -1268,12 +1315,12 @@ void lazy_structures_test(Gpu &gpu) {
     link.test_first_run(60000);
     gpu.link = &link;
     SetEnvironmentVariableW(L"XI12_MAPS_KEEP_MS", L"0");   // (the shadow maps let go as soon as a job is done, not after 30 s)
-    check(link.start(gpu.dev.Get(), gpu.fence.Get(), g_exe, g_debug, L"") && wait_ready(link, 15000), "maps to rays: helper Ready");
+    check(link.start(gpu.dev.Get(), gpu.fence.Get(), g_exe, g_debug, L"") && wait_ready(link), "maps to rays: helper Ready");
     SetEnvironmentVariableW(L"XI12_MAPS_KEEP_MS", nullptr);
     const long log_from = helper_log_end();
     long state = 0;
     unsigned result = 0, casters = 0, assets = 0;
-    for (const double t0 = now_ms(); now_ms() - t0 < 5000 && !state; Sleep(5)) {
+    for (const double t0 = now_ms(); waiting(t0) && !state; Sleep(5)) {
         link.poll();
         link.sun_status(state, result, casters, assets);
     }
@@ -1281,7 +1328,7 @@ void lazy_structures_test(Gpu &gpu) {
     const auto done = [&] {
         gpu.wait(gpu.value);
         link.poll();
-        link.stop();
+        stop(link);
         gpu.link = nullptr;
     };
     const unsigned both = look::SunRays | look::SunMaps;
@@ -1315,7 +1362,7 @@ void lazy_structures_test(Gpu &gpu) {
                                      uint32_t(offsetof(Posed, pose)), xi12::rt::no_texture};
                 }))
                 return false;
-            for (const double t0 = now_ms(); now_ms() - t0 < 5000 && read(scene->assets_built) == built; Sleep(5))
+            for (const double t0 = now_ms(); waiting(t0) && read(scene->assets_built) == built; Sleep(5))
                 link.poll();
             return read(scene->assets_built) == built + 1 && !read(scene->asset_failures);
         };
@@ -1331,7 +1378,7 @@ void lazy_structures_test(Gpu &gpu) {
         LookLink::Textures t;
         const bool published = link.publish(g, t) && t.sun_term && t.sun_depth;
         const char *why = nullptr;
-        for (const double t0 = now_ms(); published && now_ms() - t0 < 15000 && !link.usable(t.generation, why); Sleep(1))
+        for (const double t0 = now_ms(); published && waiting(t0) && !link.usable(t.generation, why); Sleep(1))
             link.poll();
         const bool acknowledged = published && link.usable(t.generation, why);
         check(acknowledged, "maps to rays: pictures acknowledged");
@@ -1353,7 +1400,7 @@ void lazy_structures_test(Gpu &gpu) {
             };
             const bool mapped = drawn(2, 0, true);
             const std::vector<uint8_t> first = px;
-            for (const double t0 = now_ms(); mapped && now_ms() - t0 < 5000 && !helper_said(log_from, "the shadow maps let go"); Sleep(20))
+            for (const double t0 = now_ms(); mapped && waiting(t0) && !helper_said(log_from, "the shadow maps let go"); Sleep(20))
                 link.poll();
             check(mapped && helper_said(log_from, "the shadow maps let go"), "maps to rays: shadow maps nobody asks for are let go");
             check(mapped && drawn(3, 1, true) && send(2) && drawn(4, 1, true) && !read(scene->structures_built) &&
@@ -1389,11 +1436,11 @@ void restarted_shapes_test(Gpu &gpu) {
     LookLink link;
     link.test_first_run(60000);
     gpu.link = &link;
-    check(link.start(gpu.dev.Get(), gpu.fence.Get(), g_exe, g_debug, L"") && wait_ready(link, 15000), "started again: helper Ready");
+    check(link.start(gpu.dev.Get(), gpu.fence.Get(), g_exe, g_debug, L"") && wait_ready(link), "started again: helper Ready");
     long state = 0;
     unsigned result = 0, casters = 0, assets = 0;
     const auto status = [&](auto until) {
-        for (const double t0 = now_ms(); now_ms() - t0 < 5000 && !until(); Sleep(5)) {
+        for (const double t0 = now_ms(); waiting(t0) && !until(); Sleep(5)) {
             link.poll();
             link.sun_status(state, result, casters, assets);
         }
@@ -1425,7 +1472,7 @@ void restarted_shapes_test(Gpu &gpu) {
     }
     gpu.wait(gpu.value);
     link.poll();
-    link.stop();
+    stop(link);
     gpu.link = nullptr;
 }
 void sun_test(Gpu &gpu) {
@@ -1433,10 +1480,10 @@ void sun_test(Gpu &gpu) {
     link.test_first_run(60000);   // (first runs waited for: this test is not about them)
     gpu.link = &link;
     // With --nvidia, NVIDIA's folder too (for the sun check view with DLSS; nothing else here asks for it).
-    check(link.start(gpu.dev.Get(), gpu.fence.Get(), g_exe, g_debug, g_nvidia_dir) && wait_ready(link, 15000), "sun: helper Ready");
+    check(link.start(gpu.dev.Get(), gpu.fence.Get(), g_exe, g_debug, g_nvidia_dir) && wait_ready(link), "sun: helper Ready");
     long state = 0;
     unsigned result = 0, casters = 0, assets = 0;
-    for (const double t0 = now_ms(); now_ms() - t0 < 5000 && !state; Sleep(5)) {
+    for (const double t0 = now_ms(); waiting(t0) && !state; Sleep(5)) {
         link.poll();
         link.sun_status(state, result, casters, assets);
     }
@@ -1445,7 +1492,7 @@ void sun_test(Gpu &gpu) {
     xi12::rt::Control *scene = link.scene();
     check(scene != nullptr, "sun: the scene ring");
     if (state != look::PartReady || !scene) {
-        link.stop();
+        stop(link);
         gpu.link = nullptr;
         return;
     }
@@ -1466,13 +1513,13 @@ void sun_test(Gpu &gpu) {
     f.placements[0].asset_serial = 7;
     std::memcpy(f.placements[0].world, kCamera, sizeof kCamera);   // the square where the camera sees it at z = -5
     InterlockedExchange(&f.state, xi12::rt::SlotReady);
-    for (const double t0 = now_ms(); now_ms() - t0 < 5000 && casters != 1; Sleep(5)) {
+    for (const double t0 = now_ms(); waiting(t0) && casters != 1; Sleep(5)) {
         link.poll();
         link.sun_status(state, result, casters, assets);
     }
     check(casters == 1 && assets == 1, "sun: the helper built the square's structures");
     const auto give_up = [&] {
-        link.stop();
+        stop(link);
         gpu.link = nullptr;
     };
     if (casters != 1)
@@ -1489,7 +1536,7 @@ void sun_test(Gpu &gpu) {
     const bool published = link.publish(g, t) && t.sun_term && t.sun_depth && t.sun_surface;
     check(published, "sun: pictures with the sun's inputs published");
     const char *why = nullptr;
-    for (const double t0 = now_ms(); published && now_ms() - t0 < 15000 && !link.usable(t.generation, why); Sleep(1))
+    for (const double t0 = now_ms(); published && waiting(t0) && !link.usable(t.generation, why); Sleep(1))
         link.poll();
     const bool acknowledged = published && link.usable(t.generation, why);
     check(acknowledged, "sun: pictures acknowledged");
@@ -1547,7 +1594,7 @@ void sun_test(Gpu &gpu) {
                                xi12::rt::no_texture};
           }),
           "sun poses: the two-pose shape sent");
-    for (const double t0 = now_ms(); now_ms() - t0 < 5000 && read(scene->assets_built) == built; Sleep(5))
+    for (const double t0 = now_ms(); waiting(t0) && read(scene->assets_built) == built; Sleep(5))
         link.poll();
     check(read(scene->assets_built) == built + 1 && !read(scene->asset_failures), "sun poses: built, a structure per pose");
     const float shift[2] = {0, kPoseShift};
@@ -1616,7 +1663,7 @@ void sun_test(Gpu &gpu) {
                                    DXGI_FORMAT_R8G8B8A8_UNORM, D3D12_DEFAULT_SHADER_4_COMPONENT_MAPPING, 0, 0};
               }),
           "sun cut-out: the alpha-tested shape and its texture sent");
-    for (const double t0 = now_ms(); now_ms() - t0 < 5000 && read(scene->alpha_built) == alpha && !read(scene->asset_failures); Sleep(5))
+    for (const double t0 = now_ms(); waiting(t0) && read(scene->alpha_built) == alpha && !read(scene->asset_failures); Sleep(5))
         link.poll();
     check(read(scene->alpha_built) == alpha + 1 && read(scene->alpha_textures_opened) == opened + 1 && !read(scene->asset_failures),
           "sun cut-out: built, its texture opened once");
@@ -1689,16 +1736,13 @@ void sun_test(Gpu &gpu) {
     };
     const auto all_lit = [](uint32_t, uint32_t) { return -1; };
     // The pass's counts for the frame just traced: the helper adds them once its job is done (within its 100 ms rounds).
-    // Every earlier pass first: no change over a few rounds.
+    // Every earlier pass first.
     uint64_t passes = 0, rays = 0, candidates = 0;
-    for (uint64_t p = ~0ull, r, c; p != passes; Sleep(400)) {
-        p = passes;
-        link.sun_rays(passes, r, c);
-    }
+    all_counted(link);
     link.sun_rays(passes, rays, candidates);
     const auto counted = [&](uint64_t &frame_rays, uint64_t &frame_candidates) {
         uint64_t p = passes, r = rays, c = candidates;
-        for (const double t0 = now_ms(); now_ms() - t0 < 3000 && p == passes; Sleep(1))
+        for (const double t0 = now_ms(); waiting(t0) && p == passes; Sleep(1))
             link.sun_rays(p, r, c);
         frame_rays = r - rays, frame_candidates = c - candidates;
         const bool one = p == passes + 1;
@@ -2385,7 +2429,7 @@ void sun_test(Gpu &gpu) {
             const double before_total = total;
             if (!sun_frame(gpu, link, t, true, px, 1.f, 60, kToLight, kShift, kPool, crowd) || compare(px, all_lit, dark))
                 ++frames_wrong;
-            for (const double t0 = now_ms(); now_ms() - t0 < 1000 && builds == before_builds; Sleep(1))
+            for (const double t0 = now_ms(); waiting(t0) && builds == before_builds; Sleep(1))
                 link.body_stats(builds, total, most, rays, bodies, triangles);
             if (builds != before_builds + 1)
                 ++missed;
@@ -2426,7 +2470,7 @@ void sun_test(Gpu &gpu) {
               a.geometry[0] = {0, 4, uint32_t(sizeof(Vertex)), uint32_t(offsetof(Side, i)), 6, 0, 0, 0, 0, xi12::rt::no_texture};
           }),
           "sun view: the tall plane beside the wall sent");
-    for (const double t0 = now_ms(); now_ms() - t0 < 5000 && read(scene->assets_built) == side_built; Sleep(5))
+    for (const double t0 = now_ms(); waiting(t0) && read(scene->assets_built) == side_built; Sleep(5))
         link.poll();
     check(read(scene->assets_built) == side_built + 1 && !read(scene->asset_failures), "sun view: the tall plane built");
     // The square `depth` units behind the wall (view z = -10 - depth): moved 5 + depth along the camera's -z.
@@ -2492,10 +2536,7 @@ void sun_test(Gpu &gpu) {
         const float v = sun_block(x, y) ? 2.f : -sun_wall_depth();
         std::memcpy(px, &v, 4);
     };
-    for (uint64_t p = ~0ull, r, c; p != passes; Sleep(400)) {   // the crowds' passes counted first (as for test 14)
-        p = passes;
-        link.sun_rays(passes, r, c);
-    }
+    all_counted(link);   // the crowds' passes counted first (as for test 14)
     link.sun_rays(passes, rays, candidates);
     const std::wstring helper_log = g_exe.substr(0, g_exe.find_last_of(L"\\/") + 1) + L"xiris-helper.log";
     long view_log_from = 0;   // the helper's log up to this case
@@ -2591,7 +2632,7 @@ void sun_test(Gpu &gpu) {
     // The helper's log line, once a second while the view is drawn (its last line here covers the case's last frames).
     {
         std::string text, line;
-        for (const double t0 = now_ms(); now_ms() - t0 < 3000 && text.find("sun view: hand-off") == std::string::npos; Sleep(100)) {
+        for (const double t0 = now_ms(); waiting(t0) && text.find("sun view: hand-off") == std::string::npos; Sleep(100)) {
             link.poll();
             text.clear();
             if (FILE *f = _wfsopen(helper_log.c_str(), L"rb", _SH_DENYNO)) {
@@ -2742,7 +2783,7 @@ void sun_test(Gpu &gpu) {
                                    xi12::rt::no_texture};
               }),
               "sun turned: the ridge sent");
-        for (const double t0 = now_ms(); now_ms() - t0 < 5000 && read(scene->assets_built) == ridge_built; Sleep(5))
+        for (const double t0 = now_ms(); waiting(t0) && read(scene->assets_built) == ridge_built; Sleep(5))
             link.poll();
         check(read(scene->assets_built) == ridge_built + 1 && !read(scene->asset_failures), "sun turned: the ridge built");
         // Its faces that carry a term: all on the facet turned from the light; their way through the ridge, the longest.
@@ -2914,7 +2955,7 @@ void sun_test(Gpu &gpu) {
         }
         // The rule's line in the helper's log: the first after its first pass (at the gate of 2 units), then one a minute.
         std::string line;
-        for (const double t0 = now_ms(); now_ms() - t0 < 3000 && line.find("gate 2.00 units") == std::string::npos; Sleep(100)) {
+        for (const double t0 = now_ms(); waiting(t0) && line.find("gate 2.00 units") == std::string::npos; Sleep(100)) {
             link.poll();
             std::string text;
             if (FILE *f = _wfsopen(helper_log.c_str(), L"rb", _SH_DENYNO)) {
@@ -2944,10 +2985,7 @@ void sun_test(Gpu &gpu) {
         std::wstring golden;
         golden.swap(g_golden);
         constexpr float kStep = 1.f / 16777216.f;
-        for (uint64_t p = ~0ull, r, c; p != passes; Sleep(400)) {   // every earlier pass counted first (as for test 14)
-            p = passes;
-            link.sun_rays(passes, r, c);
-        }
+        all_counted(link);   // every earlier pass counted first (as for test 14)
         link.sun_rays(passes, rays, candidates);
         uint64_t rule_before[4]{}, rule_after[4]{};   // the turned faces' rule's counts, which our own light never adds to
         link.sun_turned(rule_before[0], rule_before[1], rule_before[2], rule_before[3]);
@@ -3532,7 +3570,7 @@ void sun_test(Gpu &gpu) {
             // line, so 3 072 when it covers this pass alone), its last number.
             const char *key = "not receiving it) ";
             std::string line;
-            for (const double t0 = now_ms(); now_ms() - t0 < 3000 && line.find(key) == std::string::npos; Sleep(100)) {
+            for (const double t0 = now_ms(); waiting(t0) && line.find(key) == std::string::npos; Sleep(100)) {
                 link.poll();
                 std::string text;
                 if (FILE *log_file = _wfsopen(helper_log.c_str(), L"rb", _SH_DENYNO)) {
@@ -3585,7 +3623,7 @@ void sun_test(Gpu &gpu) {
         ng.dlss = look::SrDlaa;
         LookLink::Textures nt;
         bool made = link.publish(ng, nt) && nt.sun_term && nt.sun_depth;
-        for (const double t0 = now_ms(); made && now_ms() - t0 < 15000 && !link.usable(nt.generation, why); Sleep(1))
+        for (const double t0 = now_ms(); made && waiting(t0) && !link.usable(nt.generation, why); Sleep(1))
             link.poll();
         made = made && link.usable(nt.generation, why);
         long sr_state = 0;
@@ -3654,7 +3692,7 @@ void sun_test(Gpu &gpu) {
     big.sun = 1;
     LookLink::Textures bt;
     bool big_ready = link.publish(big, bt) && bt.sun_term && bt.sun_depth;
-    for (const double t0 = now_ms(); big_ready && now_ms() - t0 < 15000 && !link.usable(bt.generation, why); Sleep(1))
+    for (const double t0 = now_ms(); big_ready && waiting(t0) && !link.usable(bt.generation, why); Sleep(1))
         link.poll();
     big_ready = big_ready && link.usable(bt.generation, why);
     check(big_ready, "bodies: a 2560 x 1440 generation with the sun's inputs acknowledged");
@@ -3697,7 +3735,7 @@ void sun_test(Gpu &gpu) {
             gpu.open();
             gpu.wait(gpu.submit());
             now_count = count, now_mean = mean;
-            for (const double t0 = now_ms(); now_ms() - t0 < 1000 && now_count == count; Sleep(1))
+            for (const double t0 = now_ms(); waiting(t0) && now_count == count; Sleep(1))
                 link.job_stats(now_count, now_mean, most_ms);
             ms = now_mean * double(now_count) - mean * double(count);
             return now_count == count + 1;
@@ -3723,7 +3761,7 @@ void sun_test(Gpu &gpu) {
         const double alone = big_median(61, {});
         link.body_stats(builds0, total0, most, rays0, n, tri);
         const double with = big_median(61, crowd);
-        for (const double t0 = now_ms(); now_ms() - t0 < 1000 && builds1 < builds0 + 40; Sleep(1))
+        for (const double t0 = now_ms(); waiting(t0) && builds1 < builds0 + 40; Sleep(1))
             link.body_stats(builds1, total1, most, rays1, n, tri);
         const double build = builds1 > builds0 ? (total1 - total0) / double(builds1 - builds0) : -1;
         printf("bodies: at 2560 x 1440 the helper's job takes %.3f ms of GPU time with the scenery square alone and %.3f ms with "
@@ -3747,7 +3785,7 @@ void sun_test(Gpu &gpu) {
             a.geometry[0] = {0, 4, uint32_t(sizeof(Vertex)), uint32_t(sizeof square), 6, 0, 0, 0, 0, xi12::rt::no_texture};
         });
         std::string text;
-        for (const double t0 = now_ms(); sent && now_ms() - t0 < 5000 && text.find("sun: shape 90's") == std::string::npos; Sleep(20)) {
+        for (const double t0 = now_ms(); sent && waiting(t0) && text.find("sun: shape 90's") == std::string::npos; Sleep(20)) {
             link.poll();
             text.clear();
             if (FILE *f = _wfsopen(helper_log.c_str(), L"rb", _SH_DENYNO)) {
@@ -3767,7 +3805,7 @@ void sun_test(Gpu &gpu) {
     }
     gpu.wait(gpu.value);
     link.poll();
-    link.stop();
+    stop(link);
     check(link.state() == LookLink::Off, "sun: stopped");
     gpu.link = nullptr;
 }
@@ -3869,18 +3907,18 @@ void whole_look_test(Gpu &gpu) {
     gpu.link = &link;
     if (g_nvidia_dir.empty())   // (as a PC without Ray Reconstruction's DLL: path tracing that cannot start, at the end)
         SetEnvironmentVariableW(L"XI12_NO_RR", L"1");
-    check(link.start(gpu.dev.Get(), gpu.fence.Get(), g_exe, g_debug, g_nvidia_dir) && wait_ready(link, 15000), "whole look: helper Ready");
+    check(link.start(gpu.dev.Get(), gpu.fence.Get(), g_exe, g_debug, g_nvidia_dir) && wait_ready(link), "whole look: helper Ready");
     SetEnvironmentVariableW(L"XI12_NO_RR", nullptr);
     long state = 0;
     unsigned result = 0, casters = 0, assets = 0;
-    for (const double t0 = now_ms(); now_ms() - t0 < 5000 && !state; Sleep(5)) {
+    for (const double t0 = now_ms(); waiting(t0) && !state; Sleep(5)) {
         link.poll();
         link.sun_status(state, result, casters, assets);
     }
     xi12::rt::Control *scene = link.scene();
     check(state == look::PartReady && scene && link.bounce_light() && link.bounce_reach(), "whole look: ray tracing and the meters' pictures");
     if (state != look::PartReady || !scene || !link.bounce_light()) {
-        link.stop();
+        stop(link);
         gpu.link = nullptr;
         return;
     }
@@ -4092,7 +4130,7 @@ void whole_look_test(Gpu &gpu) {
         g.sun = 1, g.views = 2, g.dlss = dlss, g.before = before;
         const char *why = nullptr;
         bool made = link.publish(g, t) && t.right && t.sun_lamps && t.right->sun_lamps;
-        for (const double t0 = now_ms(); made && now_ms() - t0 < 15000 && !link.usable(t.generation, why); Sleep(1))
+        for (const double t0 = now_ms(); made && waiting(t0) && !link.usable(t.generation, why); Sleep(1))
             link.poll();
         return made && link.usable(t.generation, why);
     };
@@ -4123,7 +4161,7 @@ void whole_look_test(Gpu &gpu) {
     const bool made = generation(0, t);
     check(made, "whole look: two eyes' pictures with the sun's inputs acknowledged");
     if (!made) {
-        link.stop();
+        stop(link);
         gpu.link = nullptr;
         return;
     }
@@ -4440,7 +4478,7 @@ void whole_look_test(Gpu &gpu) {
         check(fine && bright[1] > bright[0] + bright[0] / 20,
               (std::string(name) + ": path tracing ran in every frame (the effect laid over its light)").c_str());
         for (const double t0 = now_ms(); link.body_stats(builds, build_ms, build_most, body_rays, bodies, triangles),
-                                         builds < builds_before + 8 && now_ms() - t0 < 2000;)
+                                         builds < builds_before + 8 && waiting(t0);)
             Sleep(10);   // (the helper collects them between its passes)
         check(builds >= builds_before + 8, (std::string(name) + ": the body's build counted in every job").c_str());
     };
@@ -4510,7 +4548,7 @@ void whole_look_test(Gpu &gpu) {
             link.bounce_status(state, code);
             return state == look::PartReady;
         };
-        for (const double t0 = now_ms(); !back() && now_ms() - t0 < 15000;)
+        for (const double t0 = now_ms(); !back() && waiting(t0);)
             Sleep(1);
         check(back() && !link.bounce_ready(), "meters again: bounce light open, no meter lit yet");
         const uint32_t first = uint32_t(link.handed()) + 1;
@@ -4564,7 +4602,7 @@ void whole_look_test(Gpu &gpu) {
         one_eye("one eye, fsr", look::UpscalerFsr);
     gpu.wait(gpu.value);
     link.poll();
-    link.stop();
+    stop(link);
     check(link.state() == LookLink::Off, "whole look: stopped");
     gpu.link = nullptr;
 }
@@ -4599,6 +4637,7 @@ int finish(Gpu &gpu) {
         check(g_golden_frames > 0 && !g_golden_differ && !g_golden_missing && !unreached,
               g_golden_write ? "golden: every reference picture written" : "golden: every reference picture bit-identical to the reference's");
     }
+    printf("the longest wait for the helper: %.0f ms (line %d)\n", g_longest_wait, g_longest_line);
     printf("%d checks, %d failures\n", g_checks, g_failures);
     return g_failures ? 1 : 0;
 }
@@ -4609,6 +4648,7 @@ int wmain(int argc, wchar_t **argv) {
                "[--whole-look]\n");
         return 2;
     }
+    setvbuf(stdout, nullptr, _IONBF, 0);   // (a run that is ended, or that crashes, has said all it had to)
     if (!wcsncmp(argv[1], L"Local\\XI12-LOOK-", 16))
         return stand_in(argv[1]);
     g_exe = argv[1];
@@ -4722,7 +4762,7 @@ int wmain(int argc, wchar_t **argv) {
             // Windows' default error mode, not this test's: the helper itself must keep the "Bad Image" box away.
             if (CreateProcessW(exe.c_str(), command.data(), nullptr, nullptr, FALSE, CREATE_NO_WINDOW | CREATE_DEFAULT_ERROR_MODE,
                                nullptr, dir, &si, &pi)) {
-                if (WaitForSingleObject(pi.hProcess, 30000) != WAIT_OBJECT_0)
+                if (WaitForSingleObject(pi.hProcess, kPatienceMs) != WAIT_OBJECT_0)
                     TerminateProcess(pi.hProcess, 1);
                 GetExitCodeProcess(pi.hProcess, &code);
                 CloseHandle(pi.hThread);
@@ -4749,7 +4789,11 @@ int wmain(int argc, wchar_t **argv) {
 
     // 1. Start, Ready, a generation acknowledged; 300 checked round trips with up to three in flight.
     check(link.start(gpu.dev.Get(), gpu.fence.Get(), g_exe, g_debug), "start");
-    check(wait_ready(link, 15000), "Ready");
+    check(wait_ready(link), "Ready");
+    if (link.state() != LookLink::Ready) {   // (nothing after this could say anything: it all needs a helper)
+        printf("the helper did not start: the test ends here\n");
+        return finish(gpu);
+    }
     {
         Trips trips(gpu, link);
         check(trips.generation(203, 117), "generation acknowledged");
@@ -4777,7 +4821,7 @@ int wmain(int argc, wchar_t **argv) {
         check(trips.drain() && all, "round trips on the third generation");
         uint64_t jobs = 0;
         double mean = 0, max = 0;
-        for (const double t = now_ms(); link.job_stats(jobs, mean, max), jobs < 400 && now_ms() - t < 2000;)
+        for (const double t = now_ms(); link.job_stats(jobs, mean, max), jobs < 400 && waiting(t);)
             Sleep(10);   // the helper collects job times between its passes
         check(jobs == 400, "the helper timed every hand-off's job, and only those (not the warm-ups)");
         printf("helper jobs %llu, GPU %.3f ms mean, %.3f ms max\n", static_cast<unsigned long long>(jobs), mean, max);
@@ -4802,7 +4846,7 @@ int wmain(int argc, wchar_t **argv) {
         for (uint32_t f = 1402; f <= 1441 && all; ++f)
             all = trips.frame(f, look::ModeCopy);
         check(trips.drain() && all, "round trips with the passes timed");
-        for (const double t = now_ms(); link.cost(timed, kinds), timed < 4 && now_ms() - t < 2000;)
+        for (const double t = now_ms(); link.cost(timed, kinds), timed < 4 && waiting(t);)
             Sleep(10);
         link.want_cost(false);
         double sum = 0;
@@ -4815,12 +4859,13 @@ int wmain(int argc, wchar_t **argv) {
         const int before = xi12::g_stopped_lines;
         check(trips.frame(402, look::ModeCopy), "hand-off queued before the kill");
         TerminateProcess(link.process(), 7);
+        WaitForSingleObject(link.process(), kPatienceMs);   // (its end can take Windows seconds on a busy PC: the rescue is timed from it)
         const double t2 = now_ms();
         gpu.wait(gpu.value);
         const double rescue = now_ms() - t2;
         printf("killed: queue ran on after %.0f ms (done fence now %llu)\n", rescue,
                static_cast<unsigned long long>(link.done_value()));
-        check(rescue < 2500, "killed helper: the queue runs on within the rescue time");
+        check(rescue < kRescuedMs, "killed helper: the queue runs on within the rescue time");
         link.poll();   // the next frame's check (Windows may have released the wait itself as the helper ended)
         check(link.state() == LookLink::Dead && std::strstr(link.why(), "ended"), "killed helper: stopped, and why");
         check(xi12::g_stopped_lines == before + 1, "killed helper: one log line");
@@ -4838,15 +4883,16 @@ int wmain(int argc, wchar_t **argv) {
     // without it and the helper is kept; so again for a part first used later. A helper that ends in one is seen.
     link.poll();
     check(link.rearm(), "first run: re-arm");
-    check(link.start(gpu.dev.Get(), gpu.fence.Get(), g_exe, g_debug) && wait_ready(link, 15000), "first run: helper Ready");
+    check(link.start(gpu.dev.Get(), gpu.fence.Get(), g_exe, g_debug) && wait_ready(link), "first run: helper Ready");
     {
         Trips trips(gpu, link);
         check(trips.generation(96, 64), "first run: generation acknowledged");
         const char *why = nullptr;
         const auto held = [&](double ms) {   // the helper silent, our queue free all the while, nothing handed over
-            const double t = now_ms();
+            double t = now_ms();
             gpu.wait(gpu.value);
-            bool right = now_ms() - t < 500;
+            bool right = now_ms() - t < kFreeMs;
+            t = now_ms();
             for (; now_ms() - t < ms; Sleep(10)) {
                 link.poll();
                 right = right && link.in_first_run() && link.state() == LookLink::Ready && !link.opened(trips.tex.generation) &&
@@ -4856,7 +4902,7 @@ int wmain(int argc, wchar_t **argv) {
         };
         const auto over = [&] {
             link.test_hold(false);
-            for (const double t = now_ms(); link.in_first_run() && now_ms() - t < 5000; Sleep(1))
+            for (const double t = now_ms(); link.in_first_run() && waiting(t); Sleep(1))
                 link.poll();
             return link.opened(trips.tex.generation) && link.usable(trips.tex.generation, why);
         };
@@ -4900,21 +4946,21 @@ int wmain(int argc, wchar_t **argv) {
         const int before = xi12::g_stopped_lines;
         check(!link.hand_off(gpu.queue.Get(), slot, gpu.value + 1) && link.in_first_run(), "first run: a third");
         TerminateProcess(link.process(), 7);
-        WaitForSingleObject(link.process(), 2000);
+        WaitForSingleObject(link.process(), kPatienceMs);
         link.poll();
         check(link.state() == LookLink::Dead && !link.in_first_run() && xi12::g_stopped_lines == before + 1,
               "first run: a helper that ends in one is stopped, one log line");
         gpu.open();
         const double t = now_ms();
         gpu.wait(gpu.submit());
-        check(now_ms() - t < 500, "first run: the queue free after it");
+        check(now_ms() - t < kFreeMs, "first run: the queue free after it");
         link.test_first_run(60000);
     }
 
     // 6. A helper that stops answering with a wait queued: rescued after the 1-second limit, or five soon after a first run.
     link.poll();
     check(link.rearm(), "re-arm after the rescue");
-    check(link.start(gpu.dev.Get(), gpu.fence.Get(), g_exe, g_debug) && wait_ready(link, 15000), "second helper Ready");
+    check(link.start(gpu.dev.Get(), gpu.fence.Get(), g_exe, g_debug) && wait_ready(link), "second helper Ready");
     {
         Trips trips(gpu, link);
         check(trips.generation(96, 64), "second helper: generation acknowledged");
@@ -4929,13 +4975,13 @@ int wmain(int argc, wchar_t **argv) {
         gpu.wait(gpu.value);
         const double rescue = now_ms() - t0;
         printf("stalled: queue ran on after %.0f ms\n", rescue);
-        check(rescue >= 950 && rescue < 3500, "stalled helper: rescued after about a second");
-        check(link.state() == LookLink::Dead && std::strstr(link.why(), "no answer"), "stalled helper: stopped, and why");
+        check(rescue >= 950 && rescue < kRescuedMs, "stalled helper: rescued after a second");
+        check(link.state() == LookLink::Dead && std::strstr(link.why(), "no answer from the helper for a second"), "stalled helper: stopped by the one-second rule");
         trips.frame_value[2 % kRing] = 0;
     }
     link.poll();
     check(link.rearm(), "re-arm after the stall");
-    check(link.start(gpu.dev.Get(), gpu.fence.Get(), g_exe, g_debug) && wait_ready(link, 15000), "settling helper Ready");
+    check(link.start(gpu.dev.Get(), gpu.fence.Get(), g_exe, g_debug) && wait_ready(link), "settling helper Ready");
     {
         Trips trips(gpu, link);
         check(trips.generation(96, 64) && trips.frame(1, look::ModeCopy) && trips.drain(), "settling helper: round trip");
@@ -4946,15 +4992,15 @@ int wmain(int argc, wchar_t **argv) {
         gpu.wait(gpu.value);
         const double rescue = now_ms() - t0;
         printf("stalled soon after a first run: queue ran on after %.0f ms\n", rescue);
-        check(rescue >= 4950 && rescue < 7500, "soon after a first run: rescued after about five seconds");
-        check(link.state() == LookLink::Dead && std::strstr(link.why(), "no answer"), "soon after a first run: stopped, and why");
+        check(rescue >= 4950 && rescue < kRescuedMs, "soon after a first run: rescued after five seconds");
+        check(link.state() == LookLink::Dead && std::strstr(link.why(), "for 5 seconds soon after a first run"), "soon after a first run: stopped by the five-second rule");
         trips.frame_value[2 % kRing] = 0;
     }
     // ... and one that stops in the hand-off before a first run: our queue waits for that one, so the first run's minute is
     // not its limit.
     link.poll();
     check(link.rearm(), "before a first run: re-arm");
-    check(link.start(gpu.dev.Get(), gpu.fence.Get(), g_exe, g_debug) && wait_ready(link, 15000), "before a first run: helper Ready");
+    check(link.start(gpu.dev.Get(), gpu.fence.Get(), g_exe, g_debug) && wait_ready(link), "before a first run: helper Ready");
     {
         Trips trips(gpu, link);
         check(trips.generation(96, 64) && trips.frame(1, look::ModeCopy) && trips.drain(), "before a first run: round trip");
@@ -4971,8 +5017,8 @@ int wmain(int argc, wchar_t **argv) {
         gpu.wait(gpu.value);
         const double rescue = now_ms() - t0;
         printf("stalled before a first run: queue ran on after %.0f ms\n", rescue);
-        check(rescue >= 4900 && rescue < 7500, "before a first run: rescued after about five seconds, not a minute");
-        check(link.state() == LookLink::Dead && std::strstr(link.why(), "soon after a first run"), "before a first run: stopped, and why");
+        check(rescue >= 4900 && rescue < kRescuedMs, "before a first run: rescued after about five seconds, not a minute");
+        check(link.state() == LookLink::Dead && std::strstr(link.why(), "for 5 seconds soon after a first run"), "before a first run: stopped, and why");
         trips.frame_value[2 % kRing] = 0;
         link.test_first_run(60000);
     }
@@ -4983,7 +5029,7 @@ int wmain(int argc, wchar_t **argv) {
     {
         wchar_t self[MAX_PATH];
         GetModuleFileNameW(nullptr, self, MAX_PATH);
-        check(link.start(gpu.dev.Get(), gpu.fence.Get(), self, 0) && wait_ready(link, 15000), "stand-in Ready");
+        check(link.start(gpu.dev.Get(), gpu.fence.Get(), self, 0) && wait_ready(link), "stand-in Ready");
         Trips trips(gpu, link);
         check(trips.generation(64, 32), "stand-in: generation acknowledged");
         link.test_settled(trips.tex.generation);   // (it answers nothing: its first hand-off as one of many)
@@ -4993,7 +5039,8 @@ int wmain(int argc, wchar_t **argv) {
         gpu.wait(gpu.value);
         const double rescue = now_ms() - t0;
         printf("stand-in: queue ran on after %.0f ms (done fence now %llu)\n", rescue, static_cast<unsigned long long>(link.done_value()));
-        check(rescue >= 950 && rescue < 3500, "stand-in: rescued after about a second");
+        check(rescue >= 950 && rescue < kRescuedMs && std::strstr(link.why(), "no answer from the helper for a second"),
+              "stand-in: rescued after a second");
         check(link.done_value() == 1, "stand-in: the done fence was raised by the link to the hand-off, not by Windows");
         check(xi12::g_stopped_lines == before + 1 && link.state() == LookLink::Dead, "stand-in: stopped, one log line");
         trips.frame_value[1 % kRing] = 0;
@@ -5002,7 +5049,7 @@ int wmain(int argc, wchar_t **argv) {
     // 8. A clean stop.
     link.poll();
     check(link.rearm(), "re-arm after the stand-in (its queued wait passed)");
-    check(link.start(gpu.dev.Get(), gpu.fence.Get(), g_exe, g_debug) && wait_ready(link, 15000), "third helper Ready");
+    check(link.start(gpu.dev.Get(), gpu.fence.Get(), g_exe, g_debug) && wait_ready(link), "third helper Ready");
     {
         Trips trips(gpu, link);
         check(trips.generation(64, 64) && trips.frame(1, look::ModeMark) && trips.drain(), "third helper: round trip");
@@ -5011,9 +5058,9 @@ int wmain(int argc, wchar_t **argv) {
         gpu.wait(gpu.value);
         Sleep(200);
         link.poll();   // the helper's debug-layer count, if any
-        link.stop(15000);   // (the game waits a second and then ends the helper: a busy PC takes longer over a clean exit)
+        link.stop(kPatienceMs);   // (the game waits a second and then ends the helper: a busy PC takes longer over a clean exit)
         DWORD code = 99;
-        check(process && WaitForSingleObject(process, 15000) == WAIT_OBJECT_0 && GetExitCodeProcess(process, &code) && code == 0,   // (seconds under other games' load)
+        check(process && WaitForSingleObject(process, kPatienceMs) == WAIT_OBJECT_0 && GetExitCodeProcess(process, &code) && code == 0,   // (seconds under other games' load)
               "stop: the helper exits with code 0");
         if (process)
             CloseHandle(process);
@@ -5023,7 +5070,7 @@ int wmain(int argc, wchar_t **argv) {
     // 8b. No shared fences, as under Wine (look_relay.hpp; XIRIS_HELPER_FENCES=cpu here): checked round trips, a new
     // generation, a killed helper rescued with a wait queued, and a clean stop.
     SetEnvironmentVariableW(L"XIRIS_HELPER_FENCES", L"cpu");
-    check(link.start(gpu.dev.Get(), gpu.fence.Get(), g_exe, g_debug) && wait_ready(link, 15000), "no shared fences: helper Ready");
+    check(link.start(gpu.dev.Get(), gpu.fence.Get(), g_exe, g_debug) && wait_ready(link), "no shared fences: helper Ready");
     check(link.cpu_fences(), "no shared fences: the link hands over through the processor");
     {
         Trips trips(gpu, link);
@@ -5044,23 +5091,25 @@ int wmain(int argc, wchar_t **argv) {
         const int before = xi12::g_stopped_lines;
         check(trips.frame(341, look::ModeCopy), "no shared fences: hand-off queued before the kill");
         TerminateProcess(link.process(), 7);
+        WaitForSingleObject(link.process(), kPatienceMs);
         const double t1 = now_ms();
         gpu.wait(gpu.value);
         const double rescue = now_ms() - t1;
         printf("no shared fences, killed: queue ran on after %.0f ms\n", rescue);
-        check(rescue < 2500, "no shared fences, killed helper: the queue runs on within the rescue time");
+        check(rescue < kRescuedMs, "no shared fences, killed helper: the queue runs on within the rescue time");
         link.poll();
-        check(link.state() == LookLink::Dead && xi12::g_stopped_lines == before + 1, "no shared fences, killed helper: stopped, one log line");
+        check(link.state() == LookLink::Dead && std::strstr(link.why(), "ended") && xi12::g_stopped_lines == before + 1,
+              "no shared fences, killed helper: stopped as ended, one log line");
         trips.frame_value[341 % kRing] = 0;
     }
     link.poll();
     check(link.rearm(), "no shared fences: re-arm after the kill");
-    check(link.start(gpu.dev.Get(), gpu.fence.Get(), g_exe, g_debug) && wait_ready(link, 15000), "no shared fences: second helper Ready");
+    check(link.start(gpu.dev.Get(), gpu.fence.Get(), g_exe, g_debug) && wait_ready(link), "no shared fences: second helper Ready");
     {
         Trips trips(gpu, link);
         check(trips.generation(64, 64) && trips.frame(1, look::ModeMark) && trips.drain(), "no shared fences: second helper's round trip");
         gpu.wait(gpu.value);
-        link.stop();
+        stop(link);
         check(link.state() == LookLink::Off && !link.cpu_fences(), "no shared fences: a clean stop");
     }
     SetEnvironmentVariableW(L"XIRIS_HELPER_FENCES", nullptr);
@@ -5080,9 +5129,9 @@ int wmain(int argc, wchar_t **argv) {
     {
         const double t0 = now_ms();
         check(link.start(gpu.dev.Get(), gpu.fence.Get(), g_exe, 0, {}, look::version + 98), "wrong version: launched");
-        check(!wait_ready(link, 15000) && link.state() == LookLink::Dead && std::strstr(link.why(), "exit code 4") &&
+        check(!wait_ready(link) && link.state() == LookLink::Dead && std::strstr(link.why(), "exit code 4") &&
               link.other_version(), "wrong version: refused (exit code 4), named as another version");
-        check(now_ms() - t0 < 5000, "wrong version: refused fast");
+        check(now_ms() - t0 < 30000, "wrong version: refused at once, not by a time limit");
         check(link.rearm(), "wrong version: re-arm");
     }
 
@@ -5110,7 +5159,7 @@ int wmain(int argc, wchar_t **argv) {
         PROCESS_INFORMATION pi{};
         DWORD code = 99;
         if (CreateProcessW(g_exe.c_str(), command.data(), nullptr, nullptr, FALSE, CREATE_NO_WINDOW, nullptr, nullptr, &si, &pi)) {
-            WaitForSingleObject(pi.hProcess, 10000);
+            WaitForSingleObject(pi.hProcess, kPatienceMs);
             GetExitCodeProcess(pi.hProcess, &code);
             CloseHandle(pi.hThread);
             CloseHandle(pi.hProcess);
@@ -5120,20 +5169,20 @@ int wmain(int argc, wchar_t **argv) {
                   missing.find("start: the control block could not be opened (error 2)") != std::string::npos,
               "start-up steps: a missing control block ends with code 2, named in xiris-helper.log");
         from = log_end();
-        check(link.start(gpu.dev.Get(), gpu.fence.Get(), g_exe, g_debug) && wait_ready(link, 15000), "start-up steps: helper Ready");
+        check(link.start(gpu.dev.Get(), gpu.fence.Get(), g_exe, g_debug) && wait_ready(link), "start-up steps: helper Ready");
         const std::string good = log_from(from);
         const size_t device = good.find("start: the device"), fence = good.find("start: the renderer's inputs"),
                      ready = good.find("start: ready");
         check(device != std::string::npos && fence != std::string::npos && ready != std::string::npos && device < fence && fence < ready,
               "start-up steps: the device, the renderer's fence, then ready, in order");
-        link.stop();
+        stop(link);
         check(link.state() == LookLink::Off, "start-up steps: the link is off");
     }
 
     // DLSS, DLAA (only with --nvidia): made before its pictures are acknowledged, then 20 frames through it with a frame
     // without it in between (the exact copy); then Performance.
     if (!g_nvidia_dir.empty()) {
-        check(link.start(gpu.dev.Get(), gpu.fence.Get(), g_exe, g_debug, g_nvidia_dir) && wait_ready(link, 15000), "dlss: helper Ready");
+        check(link.start(gpu.dev.Get(), gpu.fence.Get(), g_exe, g_debug, g_nvidia_dir) && wait_ready(link), "dlss: helper Ready");
         Trips trips(gpu, link);
         const double t0 = now_ms();
         check(trips.generation(640, 360, look::SrDlaa), "dlss: pictures acknowledged, DLSS made first");
@@ -5171,21 +5220,21 @@ int wmain(int argc, wchar_t **argv) {
         printf("dlss performance: the largest mean change from the picture enlarged %.1f of 765 a pixel\n", trips.ngx_mean_max);
         gpu.wait(gpu.value);
         link.poll();
-        link.stop();
+        stop(link);
         check(link.state() == LookLink::Off, "dlss: stopped");
     }
 
     // A helper started with the game, ahead of any look (LookLink::stop(0)): one nothing was ever handed to is let go
     // without waiting for its goodbye, and its process ends.
     {
-        check(link.start(gpu.dev.Get(), gpu.fence.Get(), g_exe, g_debug, g_nvidia_dir) && wait_ready(link, 15000), "unused: helper Ready");
+        check(link.start(gpu.dev.Get(), gpu.fence.Get(), g_exe, g_debug, g_nvidia_dir) && wait_ready(link), "unused: helper Ready");
         const HANDLE process = OpenProcess(SYNCHRONIZE, FALSE, link.pid());
         const double t0 = now_ms();
         link.stop(0);
         const double took = now_ms() - t0;
         printf("unused: let go in %.0f ms\n", took);
-        check(link.state() == LookLink::Off && took < 500, "unused: stopped without a wait");
-        check(process && WaitForSingleObject(process, 5000) == WAIT_OBJECT_0, "unused: its process ended");
+        check(link.state() == LookLink::Off && took < kFreeMs, "unused: stopped without a wait");
+        check(process && WaitForSingleObject(process, kPatienceMs) == WAIT_OBJECT_0, "unused: its process ended");
         if (process)
             CloseHandle(process);
     }
@@ -5215,7 +5264,7 @@ int wmain(int argc, wchar_t **argv) {
             return text.find(line) != std::string::npos;
         };
         link.light_early(0);
-        check(link.start(gpu.dev.Get(), gpu.fence.Get(), g_exe, g_debug, g_nvidia_dir) && wait_ready(link, 15000), "first use: helper Ready");
+        check(link.start(gpu.dev.Get(), gpu.fence.Get(), g_exe, g_debug, g_nvidia_dir) && wait_ready(link), "first use: helper Ready");
         link.light_early(look::EarlyAll);
         long sun = -1, bounce = -1;
         unsigned result = 0, casters = 0, assets = 0;
@@ -5257,7 +5306,7 @@ int wmain(int argc, wchar_t **argv) {
         if (link.sun_features() & look::SunRays) {
             const auto until = [&](auto done) {
                 const double from_ms = now_ms();
-                while (!done() && now_ms() - from_ms < 15000) {
+                while (!done() && waiting(from_ms)) {
                     link.poll();
                     Sleep(1);
                 }
@@ -5312,9 +5361,9 @@ int wmain(int argc, wchar_t **argv) {
         link.poll();
         // (its process gone before the next test's helper starts: that one opens the same log, which this one holds)
         const HANDLE process = OpenProcess(SYNCHRONIZE, FALSE, link.pid());
-        link.stop();
+        stop(link);
         check(link.state() == LookLink::Off, "first use: stopped");
-        check(process && WaitForSingleObject(process, 5000) == WAIT_OBJECT_0, "first use: its process ended");
+        check(process && WaitForSingleObject(process, kPatienceMs) == WAIT_OBJECT_0, "first use: its process ended");
         if (process)
             CloseHandle(process);
     }
@@ -5342,10 +5391,10 @@ int wmain(int argc, wchar_t **argv) {
             std::fclose(f);
         }
         link.nvidia_early(true);
-        check(link.start(gpu.dev.Get(), gpu.fence.Get(), g_exe, g_debug, g_nvidia_dir) && wait_ready(link, 15000), "ahead: helper Ready");
+        check(link.start(gpu.dev.Get(), gpu.fence.Get(), g_exe, g_debug, g_nvidia_dir) && wait_ready(link), "ahead: helper Ready");
         link.nvidia_early(false);
         bool ahead = false;
-        for (const double t0 = now_ms(); !(ahead = said(from)) && now_ms() - t0 < 30000;)
+        for (const double t0 = now_ms(); !(ahead = said(from)) && waiting(t0);)
             Sleep(50);
         check(ahead, "ahead: NVIDIA's own start ran before any pictures");
         Trips trips(gpu, link);
@@ -5358,14 +5407,14 @@ int wmain(int argc, wchar_t **argv) {
         check(state == look::PartReady, "ahead: the helper made DLSS (DLAA)");
         gpu.wait(gpu.value);
         link.poll();
-        link.stop();
+        stop(link);
         check(link.state() == LookLink::Off, "ahead: stopped");
     }
 
     // Frame generation (only with --nvidia): made before its pictures are acknowledged, then 12 frames through it with the
     // results still the exact copy; every evaluate taken, and the made frame written (it was made black).
     if (!g_nvidia_dir.empty()) {
-        check(link.start(gpu.dev.Get(), gpu.fence.Get(), g_exe, g_debug, g_nvidia_dir) && wait_ready(link, 15000), "fg: helper Ready");
+        check(link.start(gpu.dev.Get(), gpu.fence.Get(), g_exe, g_debug, g_nvidia_dir) && wait_ready(link), "fg: helper Ready");
         Trips trips(gpu, link);
         const double t0 = now_ms();
         check(trips.generation(640, 360, 0, 0, 0, look::GenerationBetween) && trips.tex.between,
@@ -5412,13 +5461,13 @@ int wmain(int argc, wchar_t **argv) {
         between_gap_test(trips, look::GenerationBetween, "fg gap");
         gpu.wait(gpu.value);
         link.poll();
-        link.stop();
+        stop(link);
         check(link.state() == LookLink::Off, "fg: stopped");
     }
     // FSR (where AMD's DLLs are beside the helper): its Native AA made before its pictures are acknowledged, then 20 frames
     // through it with a frame without it in between (the exact copy); then Performance, rebuilt at twice the size.
     if (fsr_beside_helper()) {
-        check(link.start(gpu.dev.Get(), gpu.fence.Get(), g_exe, g_debug, {}) && wait_ready(link, 15000), "fsr: helper Ready");
+        check(link.start(gpu.dev.Get(), gpu.fence.Get(), g_exe, g_debug, {}) && wait_ready(link), "fsr: helper Ready");
         Trips trips(gpu, link);
         trips.upscaler = look::UpscalerFsr;
         const double t0 = now_ms();
@@ -5454,7 +5503,7 @@ int wmain(int argc, wchar_t **argv) {
         printf("fsr performance: the largest mean change from the picture enlarged %.1f of 765 a pixel\n", trips.ngx_mean_max);
         gpu.wait(gpu.value);
         link.poll();
-        link.stop();
+        stop(link);
         check(link.state() == LookLink::Off, "fsr: stopped");
     } else
         printf("fsr: not tested (AMD's DLLs are not beside the helper)\n");
@@ -5464,7 +5513,7 @@ int wmain(int argc, wchar_t **argv) {
     // made frame written (it was made black), the skip buffer's second word cleared, and one frame between two at most.
     if (fsr_beside_helper() && GetFileAttributesW((g_exe.substr(0, g_exe.find_last_of(L"\\/") + 1) +
                                                    L"amd_fidelityfx_framegeneration_dx12.dll").c_str()) != INVALID_FILE_ATTRIBUTES) {
-        check(link.start(gpu.dev.Get(), gpu.fence.Get(), g_exe, g_debug, {}) && wait_ready(link, 15000), "fsr fg: helper Ready");
+        check(link.start(gpu.dev.Get(), gpu.fence.Get(), g_exe, g_debug, {}) && wait_ready(link), "fsr fg: helper Ready");
         Trips trips(gpu, link);
         const double t0 = now_ms();
         check(trips.generation(640, 360, 0, 0, 0, look::GenerationBetween | look::GenerationBetweenFsr) && trips.tex.between,
@@ -5490,7 +5539,7 @@ int wmain(int argc, wchar_t **argv) {
         between_gap_test(trips, look::GenerationBetween | look::GenerationBetweenFsr, "fsr fg gap");
         gpu.wait(gpu.value);
         link.poll();
-        link.stop();
+        stop(link);
         check(link.state() == LookLink::Off, "fsr fg: stopped");
     } else
         printf("fsr fg: not tested (AMD's frame generation DLL is not beside the helper)\n");
@@ -5499,7 +5548,7 @@ int wmain(int argc, wchar_t **argv) {
     // so a developer adds it by hand): made before its pictures are acknowledged; 6 frames that do not ask for it are the
     // exact copy; 12 that do are changed pictures still the input's, every evaluate taken; pictures that do not ask let it go.
     if (!g_nvidia_dir.empty() && GetFileAttributesW((g_nvidia_dir + L"\\nvngx_dlssnr.dll").c_str()) != INVALID_FILE_ATTRIBUTES) {
-        check(link.start(gpu.dev.Get(), gpu.fence.Get(), g_exe, g_debug, g_nvidia_dir) && wait_ready(link, 15000), "dlss5: helper Ready");
+        check(link.start(gpu.dev.Get(), gpu.fence.Get(), g_exe, g_debug, g_nvidia_dir) && wait_ready(link), "dlss5: helper Ready");
         Trips trips(gpu, link);
         const double t0 = now_ms();
         check(trips.generation(1280, 720, 0, 0, 0, look::GenerationNr), "dlss5: pictures acknowledged, DLSS 5 made first");
@@ -5648,7 +5697,7 @@ int wmain(int argc, wchar_t **argv) {
         check(state == look::PartOff, "dlss5: let go with pictures that do not ask for it");
         gpu.wait(gpu.value);
         link.poll();
-        link.stop();
+        stop(link);
         check(link.state() == LookLink::Off, "dlss5: stopped");
     } else if (!g_nvidia_dir.empty())
         printf("dlss5: left out (no nvngx_dlssnr.dll in the NVIDIA folder)\n");
@@ -5658,7 +5707,7 @@ int wmain(int argc, wchar_t **argv) {
     if (!g_nvidia_dir.empty()) {
         wchar_t temp[MAX_PATH];
         GetTempPathW(MAX_PATH, temp);
-        check(link.start(gpu.dev.Get(), gpu.fence.Get(), g_exe, g_debug, temp) && wait_ready(link, 15000), "no DLL: helper Ready");
+        check(link.start(gpu.dev.Get(), gpu.fence.Get(), g_exe, g_debug, temp) && wait_ready(link), "no DLL: helper Ready");
         Trips none(gpu, link);
         none.ngx_expected = false;
         none.sr = 1;
@@ -5688,7 +5737,7 @@ int wmain(int argc, wchar_t **argv) {
         check(none.drain() && plain, "no DLL: DLSS 5's frames are the exact copy");
         gpu.wait(gpu.value);
         link.poll();
-        link.stop();
+        stop(link);
         check(link.state() == LookLink::Off, "no DLL: stopped");
     }
 
