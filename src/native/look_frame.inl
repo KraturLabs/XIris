@@ -543,7 +543,9 @@ void look_frame_end() {
     if (upscaler_off_) chosen.dlss=DlssOff;
     // Hall of the Gods (zone 251): the game marks its hall as water 1.6 units over the floor and draws none there (a sheet
     // nobody sees at that height): our water put a mirror over the floor. Its marked water is left out.
-    if (chosen.water && zone_rule(zone_here(environment_.zone_kind()).number).dry) chosen.water=0;
+    const ZoneHere here=zone_here(environment_.zone_kind());
+    if (chosen.water && zone_rule(here.number).dry) chosen.water=0;
+    if (zone_town(here)) chosen.rock_soft=0.f;   // rounded rock (Terrain Shadow Smoothing): not in a town, flat and headset alike
     LookOptions want=look_effective(chosen);
     // Spacewarp in the headset: the eyes' depth and motion are made in the helper's step (eyes_cut_look), so it keeps the
     // helper on (a plain copy where nothing else asks for it), with or without DLSS.

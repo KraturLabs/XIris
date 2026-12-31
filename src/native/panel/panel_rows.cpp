@@ -409,7 +409,8 @@ std::vector<Row> sun(const C &c) {
             "Shadow Darkness instead.")
             .indent(2).off(!on || c.on("sun_own")),
         slider("rock_soft", "Terrain Shadow Smoothing", 0, 100, PCT, 100, "Smooths lighting transitions across rocks and uneven "
-            "ground. Lower values reveal individual polygon faces; higher values create smoother shading.").indent(1).off(!own),
+            "ground. Lower values reveal individual polygon faces; higher values create smoother shading. "
+            "Has no effect on buildings or in towns other than Windurst.").indent(1).off(!own),
         slider("sun_tilt", "Sun & Moon Light Angle", 0, 45, "%.0f°", 1, "Tilts the direction of sunlight and moonlight southward, "
             "changing the angle of shadows without moving the visible sun or moon.")
             .indent(1).off(!own),

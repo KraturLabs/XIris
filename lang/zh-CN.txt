@@ -227,7 +227,7 @@ Enhanced lighting unavailable. Using original sunlight; see xiris.log for detail
 Shadow Strength=阴影叠加强度
 Controls how much original sunlight is blocked by shadows in Shadow Maps mode when Enhanced Sun & Moon Lighting is off. With enhanced lighting enabled, use Shadow Darkness instead.=在阴影贴图模式且“增强太阳与月亮光照”关闭时，控制阴影遮挡多少原版日光。启用增强光照时，请改用“阴影深度”。
 Terrain Shadow Smoothing=地形阴影柔化
-Smooths lighting transitions across rocks and uneven ground. Lower values reveal individual polygon faces; higher values create smoother shading.=让岩石和不平地面上的光照过渡更平滑。较低的值会显露多边形的各个面；较高的值使明暗更平滑。
+Smooths lighting transitions across rocks and uneven ground. Lower values reveal individual polygon faces; higher values create smoother shading. Has no effect on buildings or in towns other than Windurst.=让岩石和不平地面上的光照过渡更平滑。较低的值会显露多边形的各个面；较高的值使明暗更平滑。对建筑物以及温达斯以外的城镇不起作用。
 Sun & Moon Light Angle=日月光照角度
 Tilts the direction of sunlight and moonlight southward, changing the angle of shadows without moving the visible sun or moon.=将日光和月光的方向向南倾斜，改变阴影角度，但不移动可见的太阳或月亮。
 Overcast Light=阴天光照
