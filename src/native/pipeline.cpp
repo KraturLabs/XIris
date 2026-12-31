@@ -43,7 +43,8 @@ cbuffer VSCommon : register(b3) {
 	static const char *kPSCommonSky = "cbuffer PSCommon : register(b2) { float4 tfactor; float4 fogcolor; float4 aref; "
 	                                  "float4 sky_sun; float4 sky_glow; float4 sky_up; float4 sky_night; float4 sky_moon; "
 	                                  "float4 sky_kind; };\n";
-	// ... and a sun share's (FFVS_SUN_TERM): whether the picture starts in shade (Device::shade_first_).
+	// ... and a sun share's (FFVS_SUN_TERM): x whether the picture starts in shade (Device::shade_first_), y whether path
+	// tracing lights it.
 	static const char *kPSCommonShade = "cbuffer PSCommon : register(b2) { float4 tfactor; float4 fogcolor; float4 aref; float4 not_sky[6]; "
 	                                    "float4 shade_first; };\n";
 	// The living sky over the game's own colour, steered by it (PSCommon's sky part; its weights are 0 when it is off):
@@ -100,7 +101,8 @@ cbuffer VSCommon : register(b3) {
 	}
 
 	// `lamps` (with the sun's term; stage_misc[0] bit 7): lamps and torches as our own lights on a character: what a
-	// quarter unit of light adds to its vertex colour, and its normal in the view's space.
+	// quarter unit of light adds to its vertex colour, and its normal in the view's space; the sun copies' light on it,
+	// uncapped (sun_light), for path tracing.
 	// `pixel` (FFVS_SUN_PIXEL): the per-pixel light's inputs: the view-space normal and its length (D3D8 lights with the
 	// normal's own length unless NORMALIZENORMALS), the view-space position, the diffuse and specular material (a vertex
 	// colour or the material) and the bounce light's closed-in share (w).
@@ -117,7 +119,7 @@ cbuffer VSCommon : register(b3) {
 		const auto end = contract.find("};");
 		s << contract.substr(0, end)
 		  << "float cloud : TEXCOORD9; float3 shade_diffuse : TEXCOORD10; float3 shade_specular : TEXCOORD11; "
-		  << (lamps ? "float4 lamp_unit : TEXCOORD12; float4 lamp_n : TEXCOORD13;" : "")
+		  << (lamps ? "float4 lamp_unit : TEXCOORD12; float4 lamp_n : TEXCOORD13; float3 sun_light : TEXCOORD18; " : "")
 		  << (pixel ? "float4 pp_n : TEXCOORD14; float3 pp_p : TEXCOORD15; float4 pp_md : TEXCOORD16; float3 pp_ms : TEXCOORD17; " : "")
 		  << contract.substr(end);
 	}
@@ -611,7 +613,8 @@ cbuffer VSCommon : register(b3) {
 			// keeps as drawn, a glowing body's own light, body.y; lamp_n.w: a target's flash under path tracing, an eighth of how
 			// much brighter the game's flash makes this light, as GI shows it)
 			if (lamp_surface)
-				s << " o.lamp_unit = float4(0.25 * md.rgb * misc.z * body.x, body.y); o.lamp_n = float4(N, flash_boost / 8);\n";
+				s << " o.lamp_unit = float4(0.25 * md.rgb * misc.z * body.x, body.y); o.lamp_n = float4(N, flash_boost / 8);\n"
+				     " o.sun_light = sun_dif / max(body.x, 1e-3);\n";
 		}
 		else
 		{
@@ -619,7 +622,7 @@ cbuffer VSCommon : register(b3) {
 			if (term)   // unlit: nothing to take off
 				s << " o.shade_diffuse = o.d0.rgb; o.shade_specular = o.d1.rgb; o.cloud = 0;\n";
 			if (lamp_surface)   // ... and no light to give
-				s << " o.lamp_unit = 0; o.lamp_n = 0;\n";
+				s << " o.lamp_unit = 0; o.lamp_n = 0; o.sun_light = 0;\n";
 		}
 
 		// fog factor (1 = no fog)
@@ -854,6 +857,8 @@ cbuffer VSCommon : register(b3) {
 		// modes use these to pick the finish on each part of a character (look_bounce.hlsl).
 		// In the next 4 bits of each half: a target's flash under path tracing, how much brighter it makes the body, 0 to 8
 		// in 255ths (look_bounce.hlsl; the top byte stays as it was, which a pixel taken for a card reads as its fog share).
+		// A colour of 0 leaves the pixel to the game's picture (an unlit draw). A lit draw's black texels take 1 of 255
+		// instead, or they got no reflection: a jagged dark patch on a Quadav's blade.
 		const bool lamp_surface = (k.stage_misc[0] & 128) != 0;
 		const bool over = k.blend && k.src == D3DBLEND_SRCALPHA && k.dst == D3DBLEND_INVSRCALPHA && k.op == D3DBLENDOP_ADD;
 		s << " return cur;\n}\n";
@@ -889,6 +894,8 @@ cbuffer VSCommon : register(b3) {
 			s << "    }\n   }\n";
 			if (bounce)
 				s << "   dif -= i.pp_md.w * ours; sun_dif *= 1 - i.pp_md.w; sun_spe *= 1 - i.pp_md.w;\n";
+			if (lamp_surface)
+				s << "   i.sun_light += sun_dif / max(body.x, 1e-3);\n";
 			s << "   i.d0.rgb = saturate(i.d0.rgb + i.pp_md.rgb * dif); i.d1.rgb = saturate(i.d1.rgb + i.pp_ms * spe);\n"
 				 "   i.shade_diffuse = saturate(i.shade_diffuse + i.pp_md.rgb * (dif - sun_dif));\n"
 				 "   i.shade_specular = saturate(i.shade_specular + i.pp_ms * (spe - sun_spe)); }\n";
@@ -898,7 +905,7 @@ cbuffer VSCommon : register(b3) {
 			 " const float3 shaded = ff_colour(dark).rgb;\n";
 		if (lamp_surface)
 			s << " VSOut more = i; more.d0.rgb = i.lamp_unit.rgb; VSOut none = i; none.d0.rgb = 0;\n"
-				 " const float3 unit = saturate(2 * (ff_colour(more).rgb - ff_colour(none).rgb))"
+				 " const float3 own_half = saturate(2 * (ff_colour(more).rgb - ff_colour(none).rgb)), unit = own_half"
 			  << (over && lamp_surface ? " * saturate(cur.a)" : "") << ((k.ff_vs & FFVS_SUN_TERM_FADED) ? " * saturate(aref.y)" : "") << ";\n";
 		emit_alpha_test(s, k);
 		emit_panel_alpha(s, k);
@@ -907,8 +914,17 @@ cbuffer VSCommon : register(b3) {
 			 " o.depth = -saturate(i.pos.z);\n";
 		if (!k.blend || over || (k.src == D3DBLEND_ONE && k.dst == D3DBLEND_ZERO && k.op == D3DBLENDOP_ADD))   // (it stores its share: Pipeline::get)
 			s << " o.colour.rgb -= shade_first.x * o.term.rgb;\n";
+		// The share is a difference of two pictures that each stop at white. In a bright shade a skin's red stops first and
+		// its share comes out short: right on that shade, but path tracing lays it on its own light, and hands turned green.
+		// It gets the sun copies' whole light on the draw's own colour (as bright as 8 bits hold, in its hue). (Not a fading
+		// body, which path tracing leaves; nor a glowing one where the helper takes the share off the lit picture.)
+		if (lamp_surface && !(k.ff_vs & FFVS_SUN_TERM_FADED))
+			s << " if (shade_first.y > 0 && (shade_first.x > 0 || i.lamp_unit.w <= 0)) {\n"
+				 "  const float3 whole = max(o.term.rgb, 2 * own_half * i.sun_light * (1 - i.cloud));\n"
+				 "  o.term.rgb = whole / max(1, max(whole.r, max(whole.g, whole.b)));\n }\n";
 		if (lamp_surface)
-			s << " const uint3 lq = uint3(unit * 255 + .5);\n"
+			s << " uint3 lq = uint3(unit * 255 + .5);\n"
+				 " if (!any(lq) && any(i.lamp_unit.rgb > 0)" << (over ? " && cur.a >= .5" : "") << ") lq = 1;\n"
 				 " const uint fq = uint(round(saturate(i.lamp_n.w) * 255)), flash_q = ((fq & 15) << 4) | ((fq >> 4) << 20);\n"
 				 " const float3 ln = dot(i.lamp_n.xyz, i.lamp_n.xyz) > 0 ? normalize(i.lamp_n.xyz) : float3(0, 0, -1);\n"
 			  << (gear_shine ? " const uint gs = uint(round(saturate(ff_shine(i)) * 255));\n" : " const uint gs = 0;\n")

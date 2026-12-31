@@ -1064,9 +1064,11 @@ float3 truth_seen(float3 from, float3 way, inout uint rng, out float far, float 
     }
     return c;
 }
-// The same labels as scenery, then polished weapons, leather and faces (skin and hair).
+// The same labels as scenery, then polished weapons, leather and faces (skin and hair). A body has no use for four of
+// the ground's: sand is mail and dark or battered iron here, soil rough hide, snow silk, water polished leather and
+// lacquer, dry shell, horn and chitin; ceramic is wet or slimy skin, less glossy than a floor tile; stone is bone too.
 // Plate and blades need a broader highlight than a mirror. Most blades have just two flat faces.
-static const uint kCharacterRough[16] = {0, 107, 142, 81, 211, 223, 178, 235, 235, 197, 20, 32, 18, 60, 126, 180};
+static const uint kCharacterRough[16] = {0, 107, 142, 81, 122, 166, 128, 235, 235, 197, 20, 48, 72, 60, 126, 180};
 // Water over the point `p` as the eye at `eye` sees it (the water's mirror, water_set.y): the eye above one of the frame's
 // pieces of the water's surface, the point at that level or under it (the plane itself, the bed, a wader's legs), and
 // the line between them through the piece's box. `at`: where that line meets the water's level. (+y is down.)
@@ -1221,7 +1223,7 @@ void truth_look(uint2 px, out Look s) {
             const uint kind = (l.y >> 16) & 15;
             // An unmarked blade gets the finish of one marked at 100 (recorded at half strength).
             if (kind == 13 && s.gear == 0) s.gear = 50 / 255.0;
-            s.finish = s.gear > 0 || kind == 3 ? 2 : kind ? 1 : 0;
+            s.finish = s.gear > 0 || kind == 3 || kind == 4 ? 2 : kind ? 1 : 0;
             s.map_rough = kCharacterRough[s.gear > 0 ? 13 : kind] / 255.0;
         }
     } else {        // our scenery's: its exact point and true face
@@ -1331,8 +1333,10 @@ Shine truth_shine_at(Look s, float3 toward) {
     if (gear) {
         // Leave room for highlights painted onto pale plate. All three channels must be bright so gold keeps its glint.
         const float paint = smoothstep(0.38, 0.58, min(s.own.r, min(s.own.g, s.own.b)));
-        h.sheen = (s.gear > 0 ? 1.55 : 0.73) * (1 - 0.98 * paint);
-        gloss = (s.gear > 0 ? 0.35 + 2.8 * s.gear : 0.63) * (1 - 0.35 * paint);
+        const float worn = smoothstep(0.35, 0.45, h.rough);   // mail and dark iron: a duller, wider sheen than plate's
+        h.sheen = (s.gear > 0 ? 1.55 : lerp(0.73, 0.5, worn)) * (1 - 0.98 * paint);
+        // (1.15: the owner's choice by eye: every metal at 100% as strong as 115% showed it before)
+        gloss = 1.15 * (s.gear > 0 ? 0.35 + 2.8 * s.gear : lerp(0.63, 0.42, worn)) * (1 - 0.35 * paint);
     } else {
         gloss = lerp(lerp(0.68, 0.265, matte), 0.86, metal) * (1 - h.rough);
     }
@@ -1343,17 +1347,18 @@ Shine truth_shine_at(Look s, float3 toward) {
     h.tint = shiny && metal > 0 ? lerp(1, sqrt(saturate(s.own)), gear ? 0.78 : metal) : 1;
     // That brightens a dark metal's tint but also washes out its hue: under a blue sky red plate turned
     // purple and gold trim silver. What gear mirrors takes the metal's own hue, as bright as the tint in
-    // its strongest colour, and the stronger that hue, the more it shows them as light and dark alone. The
-    // highlights of the lights keep the paler tint. Steel, iron and white plate are nearly grey: they stay as
-    // they are. The hue also fades near black, where it is mostly rounding.
+    // its strongest colour, and the stronger that hue, the more it shows them as light and dark alone. So does
+    // the broad part of the lights' highlights, which turned a red shoulder dusty pink; their bright middle
+    // keeps the paler tint. Steel, iron and white plate are nearly grey: they stay as they are. The hue also fades near
+    // black, where it is mostly rounding.
     h.hue = 1;
     h.plain = 0;
     if (gear && shiny) {
-        const float3 own = saturate(s.own) + 0.04;
+        const float3 own = saturate(s.own) + 0.02;
         const float strongest = max(own.r, max(own.g, own.b));
         const float vivid = 1 - min(own.r, min(own.g, own.b)) / strongest, coloured = smoothstep(0.1, 0.3, vivid);
-        h.hue = lerp(1, own * max(h.tint.r, max(h.tint.g, h.tint.b)) / (strongest * h.tint), coloured);
-        h.plain = vivid * coloured;
+        h.hue = lerp(1, pow(own / strongest, 1.3) * max(h.tint.r, max(h.tint.g, h.tint.b)) / h.tint, coloured);
+        h.plain = saturate(1.5 * vivid) * coloured;   // (at two thirds or more: light and dark alone)
     }
     // A grazing look's rise toward a full mirror, capped by the roughness (as Lagarde's Fresnel with roughness): a rough
     // board's tiny faces turn every way, so it stays near its straight-down share; a polished one keeps the whole rise.
@@ -1371,12 +1376,12 @@ float3 truth_glint(Shine h, float3 v, float3 l, float3 colour, float radius) {
     // Roll off a bright highlight as it fills the pixel. Limiting each channel at 8 flattened it to white.
     const float top = max(colour.r, max(colour.g, colour.b));
     const float light = a2 * vis * nl;
-    float peak = light / (dd * dd + light * top * (0.0625 + h.share));
+    const float peak = light / (dd * dd + light * top * (0.0625 + h.share));
     if (h.sheen > 0) {
         // A flat blade catches the narrow peak for only an instant. Spread part of the
         // highlight across the turn, rolling it off before the painted detail washes out.
         const float wide = h.sheen * pow(nh, 8) * saturate(3 * nl);
-        peak = 0.25 * saturate(h.sheen) * peak + wide / (1 + 1.45 * top * h.share * wide);
+        return colour * (0.25 * saturate(h.sheen) * peak + h.hue * (wide / (1 + 1.45 * top * h.share * wide)));
     }
     return colour * peak;
 }
@@ -1393,7 +1398,8 @@ float3 truth_lamp_glints(float3 p, Shine h, float3 toward, float far) {
         // Cull by position first. In towns many lamps lie behind the mirror's field of view.
         if (d2 >= reach * reach || d2 < 1e-4 || dot(h.face, to) <= 0 || dot(aim, to) <= 0) continue;
         const uint kind = lamp_kind(i);
-        if (kind != 1 && kind != 2) continue;   // visible fixtures only, no fill lights or spells
+        // Visible fixtures and weapon glows, no fill lights. A spell's light glints on metal gear alone.
+        if (kind == 0 || (kind == 3 && !(h.sheen > 0))) continue;
         const float gap = sqrt(d2);
         if (gap > far + lamp_stop(i)) continue;
         const float3 colour = lamp_gives(i, gap, d2, reach, 1, false) * lamp_dial(i);

@@ -72,7 +72,7 @@ namespace xi12::native
 		// (0 the dome), y the colour lift (vibrance), z how much the clouds are lit from the light's side, w 1 the sun's,
 		// -1 the moon's.
 		float sky_sun[4], sky_glow[4], sky_up[4], sky_night[4], sky_moon[4], sky_kind[4];
-		float shade[4];       // x: 1 where the picture starts in shade (Device::shade_first_; the FFVS_SUN_TERM shaders alone read it)
+		float shade[4];       // x: 1 where the picture starts in shade (Device::shade_first_), y: 1 where path tracing lights it (the FFVS_SUN_TERM shaders alone read them)
 	};
 
 	struct DrawKey

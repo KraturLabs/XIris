@@ -131,6 +131,11 @@ XIris can use a pack's link to the original texture. It can also recognize a tex
 name when the materials match across all uses of that name. A repaint should keep the original layout
 so the highlights stay on the right parts.
 
+Armor is sorted more finely than metal and cloth. Polished plate is the sharpest, while mail and dark or battered iron
+have a duller, wider sheen. Silk has a soft sheen, and polished leather shines more than hide. Monsters and NPCs with their
+own models have finishes too: a Quadav's armor reflects like metal and a crab's shell is glossy. Spells light up metal
+armor near them. All of this comes with Surface Reflections and has no settings of its own.
+
 **Reflection Strength** starts at **100%**, the recommended setting. Adjust it from 10% to 200% to taste. XIris remembers
 your strength when you switch Surface Reflections off. [Water Reflections](#water) has its own control.
 

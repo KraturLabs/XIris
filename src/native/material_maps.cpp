@@ -22,7 +22,6 @@ struct GridTable {
     constexpr const MaterialGrid *begin() const { return first; }
     constexpr const MaterialGrid *end() const { return first + count; }
     constexpr const MaterialGrid &operator[](size_t i) const { return first[i]; }
-    constexpr UINT columns() const { return UINT((count + kMaterialGridColumn - 1) / kMaterialGridColumn); }
 };
 #ifdef XI12_SHADER_RELOAD
 GridTable grids{built_grids, std::size(built_grids)};
@@ -34,6 +33,8 @@ static_assert(std::size(built_grids) <= kMaterialGridsMost);
 // sheen. Polished floors use the ceramic label. Scenery metal has a broader highlight than shiny gear.
 // Keep the metal cut-outs in look_bounce.hlsl at the same roughness as solid metal.
 // Unknown, stone, wood, metal, sand, soil, snow, fabric, paper, vegetation, ice, ceramic, water.
+// On characters sand, soil, snow and water mean mail, rough hide, silk and polished leather (look_bounce.hlsl's
+// kCharacterRough has their roughness).
 static constexpr uint8_t roughness[kMaterialKinds] = {0, 97, 142, 77, 211, 223, 178, 235, 235, 197, 20, 48, 18};
 constexpr uint64_t kBudget = 24ull << 20;   // map bytes sent to the GPU in one frame (a zone's first frames spread over a few)
 std::string narrow(const std::wstring &w) {
@@ -57,6 +58,7 @@ const std::wstring &material_pack_dir() {
 // One table for the process. The DLL is pinned by crash_record::install before device setup.
 // The pool callback owns no device or scene data, so releasing a device never waits for the disk.
 static MaterialIndex labels, grid_sources;
+static MaterialGridTiles grid_tiles;
 static std::atomic<bool> labels_loaded{false};
 static bool labels_ready = false;   // only the game thread uses the table after publishing it
 static double label_read_ms;
@@ -75,10 +77,12 @@ static void CALLBACK read_labels(PTP_CALLBACK_INSTANCE, void *) {
         // at every Material Maps strength, even when the writer only supplied normals.
         if (material_read_file(material_pack_dir() + L"\\xiris-grids.bin", bytes))
             grid_sources.read(bytes, "XMGR");
+        grid_tiles = material_grid_tiles(grids.first, grids.count);
         label_read_ms = std::chrono::duration<double, std::milli>(std::chrono::steady_clock::now() - start).count();
     } catch (const std::bad_alloc &) {
         labels = {};
         grid_sources = {};
+        grid_tiles = {};
     }
     labels_loaded.store(true, std::memory_order_release);
 }
@@ -95,6 +99,7 @@ void start_material_labels() {
     static const bool queued = TrySubmitThreadpoolCallback(read_labels, nullptr, nullptr) != FALSE;
     if (!queued) {
         log("native: could not start surface material label read");
+        grid_tiles = material_grid_tiles(grids.first, grids.count);
         labels_ready = true;
     }
 }
@@ -129,7 +134,8 @@ static bool image_key(Image &image, uint64_t &key) {
 static int grid_tile(uint64_t key) {
     const auto found = std::lower_bound(grids.begin(), grids.end(), key,
         [](const MaterialGrid &grid, uint64_t k) { return grid.content_key < k; });
-    return found != grids.end() && found->content_key == key ? int(found - grids.begin()) + 1 : 0;
+    const size_t at = size_t(found - grids.begin());
+    return at < grid_tiles.tile.size() && found->content_key == key ? int(grid_tiles.tile[at]) + 1 : 0;
 }
 
 #ifdef XI12_SHADER_RELOAD
@@ -182,18 +188,20 @@ uint32_t material_character(Image &image) {
 }
 
 bool material_grid_has_metal(int tile) {
-    return tile > 0 && size_t(tile) <= grids.count && grids[tile - 1].metal;
+    return tile > 0 && size_t(tile) <= grid_tiles.first.size() && grids[grid_tiles.first[tile - 1]].metal;
 }
 
 void prepare_material_grids(Image &atlas, Device *device) {
     if (!atlas.res) {
-        const UINT rows = UINT((std::min)(grids.count, kMaterialGridColumn)), columns = grids.columns();
+        const size_t count = labels_ready ? grid_tiles.first.size() : 0;   // (none yet: made once they are read)
+        const UINT rows = UINT((std::min)(count, kMaterialGridColumn)), columns = UINT((count + kMaterialGridColumn - 1) / kMaterialGridColumn);
+        if (!count) return;
         if (!atlas.create(device, columns * 32, rows * 32, 1, 1, 0, D3DFMT_A8L8, D3DPOOL_MANAGED, false))
             return;
         auto *pixels = atlas.shadow.front().data();
-        for (size_t t = 0; t < grids.count; ++t)
+        for (size_t t = 0; t < count; ++t)
             for (size_t i = 0; i < 1024; ++i) {
-                const unsigned kind = grids[t].cells[i] - '0';
+                const unsigned kind = grids[grid_tiles.first[t]].cells[i] - '0';
                 const size_t x = t / kMaterialGridColumn * 32 + i % 32, y = t % kMaterialGridColumn * 32 + i / 32;
                 uint8_t *pixel = pixels + (y * columns * 32 + x) * 2;
                 pixel[0] = roughness[kind];
@@ -611,6 +619,7 @@ unsigned take_material_changes(MaterialMaps &maps, uint64_t frame) {
         say(own ? "material_grids.inc" : "the compiled-in grids", now.count, changed_entries(grids, now));
         file_grids.swap(fresh.grid_table);   // (its memory, and `now` with it, stays where it is)
         grids = now;
+        grid_tiles = material_grid_tiles(grids.first, grids.count);
     }
     if (fresh.pack) {
         say("the material pack", fresh.pack_tables.index.content.size(), changed_entries(maps.index(), fresh.pack_tables.index));

@@ -282,6 +282,12 @@ int main() {
         const auto reads = [&](const std::string &s) { return read_material_grids({s.begin(), s.end()}, grids, why); };
         const std::string good = "// a note\r\n" + grid(5, '1', '3') + grid(0xF000000000000009ull, '0', '<');
         CHECK(reads(good) && grids.size() == 2 && grids[0].content_key == 5 && grids[0].metal && !grids[1].metal);
+        // Grids that look the same are on the graphics card once.
+        std::vector<MaterialGrid> same;
+        CHECK(read_material_grids([&] { const std::string s = grid(5, '1', '3') + grid(6, '1', '7') + grid(7, '1', '3') + grid(8, '1', '7') + grid(9, '7', '1'); return std::vector<uint8_t>(s.begin(), s.end()); }(), same, why));
+        const MaterialGridTiles tiles = material_grid_tiles(same.data(), same.size());
+        CHECK(tiles.tile == (std::vector<uint32_t>{0, 1, 0, 1, 2}) && tiles.first == (std::vector<uint32_t>{0, 1, 4}));
+        CHECK(material_grid_tiles(nullptr, 0).first.empty());
         CHECK(grids[1].content_key == 0xF000000000000009ull && grids[1].cells[15] == '0' && grids[1].cells[1023] == '<' && !grids[1].cells[1024]);
         CHECK(!reads(grid(9, '1', '1') + grid(9, '1', '1')) && grids.empty() && why.find("line 66") == 0);   // (its last line)
         CHECK(!reads(grid(5, '1', '=')) && why.find("line 2: a cell") == 0);

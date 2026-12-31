@@ -172,7 +172,7 @@ float3 colour(uint2 px) {
     if (o == 3) {
         const uint kind = lamps[px].y >> 16 & 15;
         const bool shine = (lamps[px].y & 15) != 0;
-        if (view == 3) return shine || kind == 3 || kind == 13 ? 1 : 0;
+        if (view == 3) return shine || kind == 3 || kind == 4 || kind == 13 ? 1 : 0;
         if (view == 4) return kinds[shine ? 13 : kind] / 255.;
         return float3(1, 0, 128. / 255);
     }
@@ -672,7 +672,7 @@ std::string MaterialInspect::pixel_line(const uint32_t *p, unsigned x, unsigned 
     if (owner == 3) {   // (its words alone: look_bounce.hlsl's truth_look reads them so)
         const bool shine = (lamps & 15) != 0;
         const unsigned kind = shine ? 13 : lamps >> 16 & 15;
-        put(s, ",\"resolved\":{\"label\":\"%s\",\"kind\":%u,\"roughness\":null,\"metal\":%d,\"normal\":", kInspectKinds[kind], kind, int(shine || kind == 3 || kind == 13));
+        put(s, ",\"resolved\":{\"label\":\"%s\",\"kind\":%u,\"roughness\":null,\"metal\":%d,\"normal\":", kInspectKinds[kind], kind, int(shine || kind == 3 || kind == 4 || kind == 13));
         s += world(lamps) + ",\"source\":null},\"stored\":{\"type\":\"character\"";
         put(s, ",\"kind\":%u,\"shine\":%.4f,\"normal\":", lamps >> 16 & 15, (lamps & 15) * 4 / 255.);
         return s + world(lamps) + "}}";

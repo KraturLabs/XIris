@@ -6004,6 +6004,7 @@ namespace xi12::native
 				if (char_material_ && !drawing_halo_)   // a character's picture's material (pipeline.cpp's lamp surface)
 					c.alpha_ref[2] = float(char_material_);
 				c.shade[0] = shade_first_ ? 1.f : 0.f;
+				c.shade[1] = look_traced_wanted() ? 1.f : 0.f;
 				pscommon_fade_ = term_fade;
 				UploadAlloc a = r_.upload(sizeof(c), 256);
 				memcpy(a.cpu, &c, sizeof(c));
