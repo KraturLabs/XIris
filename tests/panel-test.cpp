@@ -472,6 +472,7 @@ int main() {
             CHECK(!lamp.empty() && lamp[0] == "lamp_strength" && std::count(dark.begin(), dark.end(), "min_light") == 1 && dark[0] == "picture_dark" && dark[1] == "sun_darkness");
             CHECK(!bounces.empty() && bounces[0] == "traced_bounces" && names("").empty() && names("   ").empty() && names("zzzz").empty());
             CHECK(search("water", all_rows(v))[0].page == page_of("surfaces"));
+            CHECK(!search("living atmosphere", all_rows(v)).empty() && search("living atmosphere", all_rows(v))[0].row.key == "sky_atmosphere");
             CHECK(!search("multibox", all_rows(v)).empty() && search("multibox", all_rows(v))[0].row.key == "fps_background");   // (its old name)
             // ... and by the name a setting had before.
             for (const auto &[old, key] : std::map<std::string, std::string>{ { "Brightness (Paper White)", "hdr_white" }, { "Sun & Moon Path Tilt", "sun_tilt" },
@@ -617,7 +618,7 @@ int main() {
             CHECK(find(every(n), "dlss5").off);
         }
         CHECK(has("surfaces", v, "traced_water") && remembered("traced_water"));
-        // Living Atmosphere has a new saved switch. Old custom strengths remain hidden.
+        // Enhanced Atmosphere has a new saved switch. Old custom strengths remain hidden.
         CHECK(has("sky", v, "sky_atmosphere") && command("sky_atmosphere", "1") == "sky living on" && !remembered("sky_living"));
         for (const char *key : { "sky_colour", "sky_glow", "sky_sunlight", "sky_tint" })
         {

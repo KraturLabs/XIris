@@ -189,7 +189,7 @@ struct LookOptions {
     // leaves out of it, the sky as drawn with its moon, and a soft sun (look_bounce.hlsl's water_sky). (0 in the Hall of
     // the Gods: look_frame.inl.)
     uint32_t water = 1;
-    // Living Atmosphere: moving cloud shade, directional fog and the game's sky lit by the hour and weather, in every
+    // Enhanced Atmosphere: moving cloud shade, directional fog and the game's sky lit by the hour and weather, in every
     // zone with a sky (special skies too): the dome's colours lifted (`sky_colour`, 1 the trial's own amount), the low
     // sun's glow along the horizon and on the clouds' sun side and twilight's pink band opposite it (`sky_glow`; none
     // where the game draws no glow round the sun: clouds, rain), the moon's cool light on the night sky and a glow round
