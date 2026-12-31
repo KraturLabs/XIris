@@ -10,7 +10,7 @@ namespace {
 using Microsoft::WRL::ComPtr;
 constexpr char shader[] = R"(
 struct Copy { float2 shift; float2 pad; float4 colour; };
-cbuffer C : register(b0) { float2 size; float2 ratio; float body_alpha; uint count; float2 lens; Copy copies[16]; };
+cbuffer C : register(b0) { float2 size; float2 ratio; float body_alpha; uint count; float2 lens; Copy copies[16]; uint wide; };
 Texture2D<float4> body : register(t0);
 Texture2D<float4> shrunk : register(t1);
 Texture2DArray<float> depth : register(t2);   // the view's, the body in it (lens.y 0: none)
@@ -89,7 +89,8 @@ Glow glow(float4 pos) {
             const float4 s = whole.SampleLevel(lin, uv - copies[i].shift, 0);
             float a = saturate(4 * s.a * copies[i].colour.a);
             [branch] if (a > 0 && lens.y != 0) a *= shows(pos.xy - copies[i].shift * size, here);
-            c = lerp(c, saturate(2 * copies[i].colour.rgb * s.rgb), a);
+            const float3 lit = copies[i].colour.rgb * s.rgb;
+            c = lerp(c, wide ? lit : saturate(lit), a);
             through *= 1 - a;
         }
         // The game's solid backing reaches a little past the body: the thin dark line between the body and its ring. (The
@@ -116,7 +117,7 @@ float4 ps_glow(float4 pos : SV_Position) : SV_Target { return glow(pos).colour; 
 )";
 }
 
-struct GlowPass::Constants { float size[2], ratio[2], body_alpha; uint32_t count; float lens[2]; GlowCopy copies[kGlowCopies]; };
+struct GlowPass::Constants { float size[2], ratio[2], body_alpha; uint32_t count; float lens[2]; GlowCopy copies[kGlowCopies]; uint32_t wide; };
 
 bool GlowPass::ready(Renderer &r, DXGI_FORMAT format) {
     if (failed_) return false;
@@ -142,7 +143,8 @@ bool GlowPass::ready(Renderer &r, DXGI_FORMAT format) {
         failed_ = depth_srv_ == UINT_MAX || FAILED(D3D12SerializeRootSignature(&desc, D3D_ROOT_SIGNATURE_VERSION_1, &blob, &error)) ||
                   FAILED(r.dev->CreateRootSignature(0, blob->GetBufferPointer(), blob->GetBufferSize(), IID_PPV_ARGS(&root_)));
     }
-    failed_ = failed_ || !pipeline("ps_shrink", DXGI_FORMAT_B8G8R8A8_UNORM, 0) || !pipeline("ps_fill", DXGI_FORMAT_B8G8R8A8_UNORM, 0) ||
+    picture_format_ = format == DXGI_FORMAT_R16G16B16A16_FLOAT ? format : DXGI_FORMAT_B8G8R8A8_UNORM;
+    failed_ = failed_ || !pipeline("ps_shrink", picture_format_, 0) || !pipeline("ps_fill", picture_format_, 0) ||
               !pipeline("ps_glow", format, 0) || !pipeline("ps_glow", format, 1) || !pipeline("ps_glow", format, 2) || !pipeline("ps_solid", format, 0);
     if (failed_) log("native: the body glow could not be built; glowing bodies stay on the game's drawing");
     return !failed_;
@@ -228,7 +230,7 @@ void GlowPass::shrink(D3D12_CPU_DESCRIPTOR_HANDLE target, UINT width, UINT heigh
     c.size[0] = float(width); c.size[1] = float(height);
     c.ratio[0] = float(body_width) / float(width); c.ratio[1] = float(body_height) / float(height);
     bind(width, height, body, r_->null_srv_2d, r_->null_srv_2d, nullptr, DXGI_FORMAT_UNKNOWN, 0, c);
-    r_->list->SetPipelineState(pipeline("ps_shrink", DXGI_FORMAT_B8G8R8A8_UNORM, 0));
+    r_->list->SetPipelineState(pipeline("ps_shrink", picture_format_, 0));
     r_->list->OMSetRenderTargets(1, &target, FALSE, nullptr);
     r_->list->DrawInstanced(3, 1, 0, 0);
 }
@@ -240,7 +242,7 @@ void GlowPass::fill(D3D12_CPU_DESCRIPTOR_HANDLE target, UINT width, UINT height,
     if (depth) { c.lens[0] = projection._33 / projection._34; c.lens[1] = projection._43; }
     bind(width, height, body, r_->null_srv_2d, r_->null_srv_2d, depth, depth_format, slice, c);
     r_->list->OMSetRenderTargets(1, &target, FALSE, nullptr);
-    r_->list->SetPipelineState(pipeline("ps_fill", DXGI_FORMAT_B8G8R8A8_UNORM, 0));
+    r_->list->SetPipelineState(pipeline("ps_fill", picture_format_, 0));
     r_->list->DrawInstanced(3, 1, 0, 0);
 }
 
@@ -263,6 +265,7 @@ void GlowPass::draw(D3D12_CPU_DESCRIPTOR_HANDLE target, const D3D12_CPU_DESCRIPT
     if (depth) { c.lens[0] = projection._33 / projection._34; c.lens[1] = projection._43; }   // the distance of a depth: y / (depth - x)
     c.body_alpha = 2.f * float(alpha) / 255.f;
     c.count = count;
+    c.wide = format == DXGI_FORMAT_R16G16B16A16_FLOAT;
     memcpy(c.copies, copies, count * sizeof *copies);
     const D3D12_CPU_DESCRIPTOR_HANDLE targets[2]{target, term ? *term : D3D12_CPU_DESCRIPTOR_HANDLE{}};
     bind(width, height, body, shrunk, whole, depth, depth_format, slice, c);

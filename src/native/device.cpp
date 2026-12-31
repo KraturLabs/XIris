@@ -1659,7 +1659,7 @@ namespace xi12::native
 			if (!fade && FAILED(CreateTexture(target.width, target.height, 1, D3DUSAGE_RENDERTARGET, D3DFMT_A8R8G8B8, D3DPOOL_DEFAULT, &fade)))
 				return false;
 			auto &image = static_cast<Texture8 *>(fade.Get())->img;
-			if (!image.res) return false;
+			if (!image.res || !match_body_picture(image, target.color)) return false;
 			Image *shrunk = nullptr, *whole = nullptr;
 			if (aura) {
 				uint32_t w, h;
@@ -1672,6 +1672,7 @@ namespace xi12::native
 				shrunk = &static_cast<Texture8 *>(small_picture.Get())->img;
 				whole = &static_cast<Texture8 *>(filled.Get())->img;
 				if (!shrunk->res || shrunk->srv == UINT(-1) || !whole->res || whole->srv == UINT(-1) || image.srv == UINT(-1) ||
+					!match_body_picture(*shrunk, target.color) || !match_body_picture(*whole, target.color) ||
 					!glow_pass_.ready(r_, target.color)) return false;
 			}
 			flush_ui();
@@ -1799,7 +1800,12 @@ namespace xi12::native
 				glow_shift(double(*reinterpret_cast<const float *>(aura.definition + 0x3c + 8 * i)) * aura.radius_scale, angle,
 					view.projection._11, view.projection._22, lens, c.shift);
 				const auto colour = *reinterpret_cast<const uint32_t *>(aura.definition + 0x40 + 8 * i);   // red first
-				for (unsigned n = 0; n < 4; ++n) c.colour[n] = float(colour >> 8 * n & 0xff) / 255.f;
+				// Convert each copy's tint here, once per ring. Alpha remains coverage.
+				for (unsigned n = 0; n < 3; ++n) {
+					const float gain = 2.f * float(colour >> 8 * n & 0xff) / 255.f;
+					c.colour[n] = look_used_.modern_colour ? std::pow(gain, 2.2f) : gain;
+				}
+				c.colour[3] = float(colour >> 24) / 255.f;
 			}
 			// The copies cover the sun share of what is behind them too, while the sun's pictures are open for this view. Not
 			// while path tracing runs (the last hand-off was traced): there the ring is one of the effects laid over the traced

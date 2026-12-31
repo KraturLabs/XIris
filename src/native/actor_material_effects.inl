@@ -2,6 +2,15 @@
 // The scheduler, colour/UV drives, pose and native special-material globals are never replayed.
 std::unordered_map<uint64_t,Microsoft::WRL::ComPtr<IDirect3DTexture8>> actor_refraction_targets_;
 uint64_t actor_shine_draws_=0,actor_refraction_draws_=0;
+// A body can be drawn into the main view, an eye, or its own intermediate
+// picture. Its light and the view it covers must be expressed in the same units.
+bool match_body_picture(Image &image,DXGI_FORMAT format) {
+    const bool wide=format==DXGI_FORMAT_R16G16B16A16_FLOAT;
+    if (image.wide()==wide) return true;
+    if (!image.reback(this,image.width,image.height,wide)) return false;
+    dirty_=DIRTY_ALL; memset(last_srvs_,0,sizeof last_srvs_);
+    return true;
+}
 bool capture_actor_refraction(const ActorView &view,ActorMaterialEffects &effects) {
     if (!effects.refract || effects.refraction) return true;
     const auto &to=view.target;
@@ -10,11 +19,7 @@ bool capture_actor_refraction(const ActorView &view,ActorMaterialEffects &effect
     auto &destination=static_cast<Texture8 *>(texture.Get())->img;
     flush_ui();if(r_.eye_commands)r_.submit();r_.ensure_open();
     // Refraction copies the current view, including an individual eye.
-    const bool wide=to.color==DXGI_FORMAT_R16G16B16A16_FLOAT;
-    if (wide!=destination.wide()) {
-        if (!destination.reback(this,to.width,to.height,wide)) return false;
-        dirty_=DIRTY_ALL; memset(last_srvs_,0,sizeof last_srvs_);
-    }
+    if (!match_body_picture(destination,to.color)) return false;
     if (to.view_id) {
         if(!stereo_.snapshot_eye(to.view_id-1,destination))return false;
     } else {
