@@ -952,7 +952,7 @@ int main() {
             CHECK(LookOptions{}.draw_fog == 1 && LookOptions{}.draw_light == 1 && look_apply_command(d, "draw fog off") && !d.draw_fog &&
                   look_apply_command(d, "draw light off") && !d.draw_light && look_values(d).find("\ndraw_fog=0\n") != npos);
         }
-        // Living Atmosphere is opt-in, with one set of strengths regardless of earlier trial settings.
+        // Enhanced Atmosphere is opt-in, with one set of strengths regardless of earlier trial settings.
         CHECK(LookOptions{}.sky_living == 0 && look_start().sky_living == 0 && LookOptions{}.sky_colour == 1.f &&
               LookOptions{}.sky_glow == 1.f && LookOptions{}.sky_sunlight == 1.f && LookOptions{}.sky_tint == 0.25f && look_values(LookOptions{}).find("\nsky_atmosphere=0\n") != npos);
         {
@@ -968,7 +968,7 @@ int main() {
             LookOptions maps = lit; maps.sun_maps = 1;
             LookOptions dark = lit; dark.sun = 0;
             LookOptions off = lit; off.look = 0;
-            for (const LookOptions &o : {lit, maps}) CHECK(look_effective(o).sky_living == 1 && look_describe(o).find("Living Atmosphere") != npos && look_effective(o).gear_shine == 1 && look_effective(o).lamps_far == 3.f);
+            for (const LookOptions &o : {lit, maps}) CHECK(look_effective(o).sky_living == 1 && look_describe(o).find("Enhanced Atmosphere") != npos && look_effective(o).gear_shine == 1 && look_effective(o).lamps_far == 3.f);
             for (const LookOptions &o : {dark, off}) CHECK(look_effective(o).sky_living == 0 && look_effective(o).gear_shine == 0 && look_effective(o).lamps_far == 1.f && o.lamps_far == 3.f);
             CHECK(look_apply_command(d, "sky living off") && d.sky_living == 0);
         }

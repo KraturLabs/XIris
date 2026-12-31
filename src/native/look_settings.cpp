@@ -499,7 +499,7 @@ std::string look_describe(const LookOptions &o) {
     s += o.aniso ? ", 16x texture filtering" : ", the game's texture filtering";
     if (!o.smooth_text) s += ", text with the game's filter";
     if (o.gear_shine) s += ", gear shine as on the PS2";
-    if (look_effective(o).sky_living) s += ", Living Atmosphere (Trial)";
+    if (look_effective(o).sky_living) s += ", Enhanced Atmosphere (Trial)";
     if (o.mist > 0.f) {
         char mist[48];
         snprintf(mist, sizeof mist, ", ground mist %.0f %%", 100 * o.mist);

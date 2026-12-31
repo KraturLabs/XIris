@@ -51,9 +51,9 @@
 
 - **Distant scenery keeps more of its color.** With Draw Distance set beyond the zone's fog, far-off land fades into the
   fog's color, more in mist and less in clear weather. This is **Distant Fog** on the Atmosphere page, on at first.
-- **Living Atmosphere (Trial)**, on the Atmosphere page and off at first, lights the sky and clouds as the day changes and
-  adds passing cloud shadows in partly cloudy weather. With Ray Tracing and Path Tracing, surfaces also take on color from
-  the part of the sky they face.
+- **Enhanced Atmosphere (Trial)**, on the Atmosphere page and off at first, lights the sky and clouds as the day changes
+  and adds passing cloud shadows in partly cloudy weather. With Ray Tracing and Path Tracing, surfaces also take on color
+  from the part of the sky they face.
 - **Enhanced Light Shafts**, on the Atmosphere page and off at first, brings out beams of sun and moonlight through trees
   and arches. Raise Volumetric Lighting to see them.
 - **God Rays is now called Sun Glare.** Your strength is kept, and searching for the old name still finds it.

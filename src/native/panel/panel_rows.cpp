@@ -592,7 +592,7 @@ std::vector<Row> experimental(const C &c) {
     const bool nr_no = c.is("state_dlss5_available", "no"), nr_off = nr_no || !c.on("dlss5");   // DLSS 5 cannot run here; its dials greyed
     const bool nr_mix_off = nr_off || !c.on("dlss5_mix");   // XIris's own mixing off: its tools greyed (they do nothing)
     return {
-        toggle("sky_atmosphere", "Living Atmosphere (Trial)", "Adds moving cloud shadows and colors the sky and distant fog with the changing light. "
+        toggle("sky_atmosphere", "Enhanced Atmosphere (Trial)", "Adds moving cloud shadows and colors the sky and distant fog with the changing light. "
             "With Ray Tracing or Path Tracing, surfaces also pick up color from the side of the sky they face.").any_card(),
         // DLSS 5: any lighting, any upscaler; NVIDIA's file for it is the player's own to add (look_helper.inl's dlss5_why).
         toggle("dlss5", "DLSS 5 (Trial)", "Uses NVIDIA's neural rendering to change lighting and surface detail. Requires an RTX "
@@ -1178,7 +1178,7 @@ std::vector<Row> usable(const std::vector<Row> &page) {
 namespace {
 // What settings were called before: the search still finds them by it.
 const std::unordered_map<std::string, const char *> OLD_NAMES = {
-    { "streaks", "God Rays" }, { "sky_atmosphere", "Living Sky" },
+    { "streaks", "God Rays" }, { "sky_atmosphere", "Living Atmosphere\nLiving Sky" },
     { "hdr_white", "Brightness (Paper White)" }, { "sun_tilt", "Sun & Moon Path Tilt" }, { "sun_size", "Sun & Moon Size" },
     { "paint_shade", "Baked Shading" }, { "bounce_lamp_strength", "Lamp GI Intensity" }, { "lamp_size", "Lamp Size" },
     { "lamps_own", "Ray-Traced Lamps\nRealistic Light Sources (Trial)\nFlame-First Lamps (Trial)\nCrystal Lighting\nCrystals Give Light" }, { "lamps_body", "Lanterns Glow From Within" }, { "spell_most", "Most Effect Lights" },
