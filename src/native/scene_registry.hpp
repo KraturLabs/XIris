@@ -265,6 +265,8 @@ inline constexpr uint32_t scene_mount_id_bit = 0x40000000;
 // it (the next surface out: 0.24 to 0.45 units against the glass's 0.10 to 0.23).
 uint64_t lamp_glass_surfaces(const std::vector<std::vector<DirectX::XMFLOAT3>> &surfaces, const std::vector<DirectX::XMFLOAT3> &lamps);
 // ... and whether that marks `surface` (a model can have more than the 64 it looks at: the later ones are never a lamp's glass).
+// Whether a lantern's surface (its corners in the world) stands round `lamp`: its box holds it, middle on middle within 0.1.
+bool lamp_pane_round(const std::vector<DirectX::XMFLOAT3> &corners, const DirectX::XMFLOAT3 &lamp);
 inline bool lamp_glass_marks(uint64_t mask, size_t surface) { return surface < 64 && (mask >> surface & 1); }
 // Lamps the game leaves dark on copies of a lamp's model. A placed piece: its model's name, its
 // matrix and its model's box (the model's own space).

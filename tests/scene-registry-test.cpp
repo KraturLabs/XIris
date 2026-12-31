@@ -501,6 +501,11 @@ int main(int argc,char **argv) {
         CHECK(lamp_glass_surfaces({glass},{{0,.6f,0}})==0);           // nothing within half a unit of the lamp
         CHECK(lamp_glass_surfaces({hood,glass,far_glass},{{0,0,0},{5,0,0}})==6);   // each lamp its own glass
         CHECK(lamp_glass_surfaces({},{{0,0,0}})==0);
+        // A pane round the flame (Metalworks' lanterns), one off to a side, and a lantern whose box has its bracket in it.
+        const std::vector<DirectX::XMFLOAT3> pane{{-.4f,-.4f,-.02f},{.4f,-.4f,-.02f},{.4f,.4f,.02f},{-.4f,.4f,.02f}};
+        std::vector<DirectX::XMFLOAT3> aside=pane,bracket=pane; for(auto &c:aside) c.x+=.3f; bracket.push_back({1,0,0});
+        CHECK(lamp_pane_round(pane,{0,0,0}) && !lamp_pane_round(aside,{0,0,0}) && !lamp_pane_round(bracket,{0,0,0}));
+        CHECK(!lamp_pane_round(pane,{0,0,.03f}) && !lamp_pane_round({},{0,0,0}));
         const uint64_t mask=1ull|2ull|1ull<<63;   // (a model with more than 64 surfaces: the later ones take no bit of an earlier one)
         CHECK(lamp_glass_marks(mask,0) && lamp_glass_marks(mask,1) && !lamp_glass_marks(mask,2) && lamp_glass_marks(mask,63));
         CHECK(!lamp_glass_marks(mask,64) && !lamp_glass_marks(mask,65) && !lamp_glass_marks(mask,127));

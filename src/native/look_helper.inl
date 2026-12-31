@@ -1568,7 +1568,7 @@ void look_lamps_frame(bool own,bool surface) {
             if (look_used_.lamps_own) {
                 const auto flame_kind=[&](const LampFlame &f) { return kind_of(f)^(uint64_t(f.folder)*0x9e3779b97f4a7c15ull); };
                 // The small still pieces of the scene, each as its box in the world, and a lamp's light placed by them (see FlameLamp).
-                struct SmallPiece { DirectX::XMFLOAT3 lo,hi; };
+                struct SmallPiece { DirectX::XMFLOAT3 lo,hi; size_t slot; };
                 static thread_local std::vector<SmallPiece> boxes;   // (`small` is a macro of windows.h)
                 struct NamedPiece { DirectX::XMFLOAT3 lo,hi; const char *name[3]; };
                 static thread_local std::vector<NamedPiece> pieces;   // (every still piece: a lamp's holder, see FlameLamp)
@@ -1576,6 +1576,7 @@ void look_lamps_frame(bool own,bool surface) {
                 const auto place=[&](FlameLamp &l,const DirectX::XMFLOAT3 &own) {
                     l.from=own; l.placed=true; l.at=own; l.width=0; l.moved=sqrtf(d2(own,flames[l.first].at)); flame_doubles_due_=true;
                     float least=FLT_MAX;
+                    const SmallPiece *holder=nullptr;
                     for (const SmallPiece &p:boxes) {
                         if (own.x<p.lo.x-kAtFace || own.x>p.hi.x+kAtFace || own.y<p.lo.y-kAtFace || own.y>p.hi.y+kAtFace ||
                             own.z<p.lo.z-kAtFace || own.z>p.hi.z+kAtFace) continue;
@@ -1583,8 +1584,20 @@ void look_lamps_frame(bool own,bool surface) {
                         const float x=p.hi.x-p.lo.x,y=p.hi.y-p.lo.y,z=p.hi.z-p.lo.z,across=x*x+y*y+z*z;
                         if (d2(middle,own)>kMiddleNear*kMiddleNear || across>=least) continue;   // (the smallest such piece)
                         const auto in=[&](float own,float lo,float hi) { return own<lo+kOnFace || own>hi-kOnFace ? (lo+hi)/2 : own; };
-                        least=across; l.at={in(own.x,p.lo.x,p.hi.x),in(own.y,p.lo.y,p.hi.y),in(own.z,p.lo.z,p.hi.z)};
+                        holder=&p; least=across; l.at={in(own.x,p.lo.x,p.hi.x),in(own.y,p.lo.y,p.hi.y),in(own.z,p.lo.z,p.hi.z)};
                         l.width=d2(l.at,own)>0 ? (std::max)(x,(std::max)(y,z)) : 0.f;
+                    }
+                    // (the holder's box has its bracket in it: a light already in the middle of the lantern's glass stays there, or it
+                    // stood in the wall the bracket hangs on, and left the wall round it dark: Metalworks' arch)
+                    const auto &slots=scenery_->registry.slots;
+                    if (const SceneObject *o=l.width>0 && holder && holder->slot<slots.size() ? slots[holder->slot] : nullptr; o && o->lods[0]) {
+                        const auto world=DirectX::XMLoadFloat4x4(&o->world);
+                        std::vector<DirectX::XMFLOAT3> corners;
+                        for (const auto &surface:o->lods[0]->surfaces) {
+                            corners.clear();
+                            for (const auto &v:surface.vertices) DirectX::XMStoreFloat3(&corners.emplace_back(),DirectX::XMVector3TransformCoord(DirectX::XMLoadFloat3(&v.position),world));
+                            if (lamp_pane_round(corners,own)) { l.at=own; break; }
+                        }
                     }
                     if (l.hearth) l.width=-(std::max)(l.width,0.01f);   // (below 0: its shadow rays go nearer, look_lamps.hlsli's lamp_stop)
                     const LampFlame &f=flames[l.first];
@@ -1613,12 +1626,14 @@ void look_lamps_frame(bool own,bool surface) {
                         if (size_t(w.first)<n && w.tint[0]+w.tint[1]+w.tint[2]>0 && flames[l.first].id==flames[w.first].id) { memcpy(l.tint,w.tint,sizeof l.tint); break; }
                     // (each one's light is placed anew, by the scene's pieces as they are now)
                     boxes.clear(); pieces.clear();
-                    for (const SceneObject *o:scenery_->registry.slots) {
+                    const auto &slots=scenery_->registry.slots;
+                    for (size_t slot=0;slot<slots.size();++slot) {
+                        const SceneObject *o=slots[slot];
                         if (!o || o->moving || (o->family!=SceneFamily::Scenery && o->family!=SceneFamily::Wind)) continue;
                         const SceneryAsset *a=o->lods[0].get();
                         if (!a || !a->covered || a->empty || !(a->bounds.min.x<=a->bounds.max.x)) continue;
                         const DirectX::XMMATRIX world=DirectX::XMLoadFloat4x4(&o->world);
-                        SmallPiece p{{FLT_MAX,FLT_MAX,FLT_MAX},{-FLT_MAX,-FLT_MAX,-FLT_MAX}};
+                        SmallPiece p{{FLT_MAX,FLT_MAX,FLT_MAX},{-FLT_MAX,-FLT_MAX,-FLT_MAX},slot};
                         for (unsigned c=0;c<8;++c) {
                             DirectX::XMFLOAT3 w;
                             DirectX::XMStoreFloat3(&w,DirectX::XMVector3TransformCoord(DirectX::XMVectorSet(c&1 ? a->bounds.max.x : a->bounds.min.x,
