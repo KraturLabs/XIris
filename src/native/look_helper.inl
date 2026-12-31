@@ -3548,8 +3548,8 @@ void helper_round_trip() {
         slot.nr_flags=(nr_mix && look_used_.dlss5_lights ? 1u : 0u) | (look_used_.dlss5_compare ? 2u : 0u) | (look_used_.dlss5_automask ? 0u : 4u);
         helper_handed_=r_.hand_off(slot);
         r_.ensure_open();
-        if (helper_handed_) helper_after_hand_off(slot);
         if (helper_handed_ && slot.sun_own) shade_handed_frame_=r_.frame;
+        if (helper_handed_) helper_after_hand_off(slot);
         else if (link.in_first_run()) helper_meters_asked(slot);
         long between_state; unsigned between_result;
         link.between_status(between_state,between_result);

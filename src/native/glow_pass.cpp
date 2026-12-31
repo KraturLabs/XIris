@@ -141,8 +141,8 @@ bool GlowPass::ready(Renderer &r, DXGI_FORMAT format) {
         failed_ = depth_srv_ == UINT_MAX || FAILED(D3D12SerializeRootSignature(&desc, D3D_ROOT_SIGNATURE_VERSION_1, &blob, &error)) ||
                   FAILED(r.dev->CreateRootSignature(0, blob->GetBufferPointer(), blob->GetBufferSize(), IID_PPV_ARGS(&root_)));
     }
-    failed_ = failed_ || !pipeline("ps_shrink", DXGI_FORMAT_B8G8R8A8_UNORM, false) || !pipeline("ps_fill", DXGI_FORMAT_B8G8R8A8_UNORM, false) ||
-              !pipeline("ps_glow", format, false) || !pipeline("ps_glow", format, 1) || !pipeline("ps_glow", format, 2) || !pipeline("ps_solid", format, false);
+    failed_ = failed_ || !pipeline("ps_shrink", DXGI_FORMAT_B8G8R8A8_UNORM, 0) || !pipeline("ps_fill", DXGI_FORMAT_B8G8R8A8_UNORM, 0) ||
+              !pipeline("ps_glow", format, 0) || !pipeline("ps_glow", format, 1) || !pipeline("ps_glow", format, 2) || !pipeline("ps_solid", format, 0);
     if (failed_) log("native: the body glow could not be built; glowing bodies stay on the game's drawing");
     return !failed_;
 }
@@ -227,7 +227,7 @@ void GlowPass::shrink(D3D12_CPU_DESCRIPTOR_HANDLE target, UINT width, UINT heigh
     c.size[0] = float(width); c.size[1] = float(height);
     c.ratio[0] = float(body_width) / float(width); c.ratio[1] = float(body_height) / float(height);
     bind(width, height, body, r_->null_srv_2d, r_->null_srv_2d, nullptr, DXGI_FORMAT_UNKNOWN, 0, c);
-    r_->list->SetPipelineState(pipeline("ps_shrink", DXGI_FORMAT_B8G8R8A8_UNORM, false));
+    r_->list->SetPipelineState(pipeline("ps_shrink", DXGI_FORMAT_B8G8R8A8_UNORM, 0));
     r_->list->OMSetRenderTargets(1, &target, FALSE, nullptr);
     r_->list->DrawInstanced(3, 1, 0, 0);
 }
@@ -239,7 +239,7 @@ void GlowPass::fill(D3D12_CPU_DESCRIPTOR_HANDLE target, UINT width, UINT height,
     if (depth) { c.lens[0] = projection._33 / projection._34; c.lens[1] = projection._43; }
     bind(width, height, body, r_->null_srv_2d, r_->null_srv_2d, depth, depth_format, slice, c);
     r_->list->OMSetRenderTargets(1, &target, FALSE, nullptr);
-    r_->list->SetPipelineState(pipeline("ps_fill", DXGI_FORMAT_B8G8R8A8_UNORM, false));
+    r_->list->SetPipelineState(pipeline("ps_fill", DXGI_FORMAT_B8G8R8A8_UNORM, 0));
     r_->list->DrawInstanced(3, 1, 0, 0);
 }
 
@@ -247,7 +247,7 @@ void GlowPass::solid(D3D12_CPU_DESCRIPTOR_HANDLE target, DXGI_FORMAT format, UIN
     Constants c{};
     c.size[0] = float(width); c.size[1] = float(height);
     bind(width, height, body, r_->null_srv_2d, r_->null_srv_2d, nullptr, DXGI_FORMAT_UNKNOWN, 0, c);
-    r_->list->SetPipelineState(pipeline("ps_solid", format, false));
+    r_->list->SetPipelineState(pipeline("ps_solid", format, 0));
     r_->list->OMSetRenderTargets(1, &target, FALSE, nullptr);
     r_->list->DrawInstanced(3, 1, 0, 0);
 }
