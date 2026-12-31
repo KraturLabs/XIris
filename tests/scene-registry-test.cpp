@@ -661,6 +661,12 @@ int main(int argc,char **argv) {
             CHECK(jeuno.size()>50);
             for (const LampPlace &p:jeuno) if (!p.alone()) { const LampPlace *f=lamp_place_at(jeuno,p.x*.1f,p.y*.1f+.05f,p.z*.1f); CHECK(f && f->x==p.x && f->y==p.y && f->z==p.z); }
             CHECK(!lamp_place_at(jeuno,9000.f,0.f,0.f) && lamp_place_reach(6.f)==8.f);
+            // (a fire with the game's light far over it: found by any of its pictures, in its own zone alone; its light stands at it)
+            for (const FireLight &f:kFireLights) {
+                CHECK(fire_light_of(f.zone,f.flame[0],f.flame[1],f.flame[2])==&f && fire_light_of(f.zone,f.flame[0],f.flame[1]+1.1f,f.flame[2])==&f);
+                CHECK(!fire_light_of(-1,f.flame[0],f.flame[1],f.flame[2]) && !fire_light_of(f.zone,f.light[0],f.light[1],f.light[2]));
+                CHECK(fire_light_near(f.at,f.flame[0],f.flame[1],f.flame[2],1.f) && !fire_light_near(f.light,f.at[0],f.at[1],f.at[2],3.9f) && f.reach>0 && f.power>0);
+            }
             for (const int sea:{46,47}) {   // (the open sea: a ship's lamps far out, each found where it stands)
                 size_t far_out=0; for (const LampPlace &p:lamp_places_in(sea)) far_out+=p.x>32767;
                 CHECK(far_out==36);

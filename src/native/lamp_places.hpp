@@ -27,6 +27,24 @@ inline constexpr LampPlace kLampPlaces[]{
 #undef LAMP_PLACE_ROWS
 };
 #pragma warning(pop)
+// Fires whose own light the game hangs in the air over them, farther than a lamp takes one from (kTakes), each checked by eye:
+// the light is the fire's, at the fire, as strong and as far-reaching as the game's own, not at a campfire's usual strength.
+// One place and one strength for good: a swaying flame, or a view in which the game does not run the light, changes neither.
+struct FireLight { int16_t zone; float flame[3], light[3], at[3], reach, power, colour[3]; };   // (flame: its first picture's place in the file)
+inline constexpr FireLight kFireLights[]{   // Misareaux Coast's three campfires
+    {25, {-299.78f, -32.03f, 175.47f}, {-299.758f, -35.918f, 175.542f}, {-299.78f, -31.61f, 175.47f}, 40, 30, {1, .546875f, .15625f}},
+    {25, {259.73f, -15.70f, 180.05f}, {259.692f, -20.107f, 180.055f}, {259.73f, -15.70f, 180.05f}, 40, 30, {1, .546875f, .15625f}},
+    {25, {450.42f, 25.17f, -336.33f}, {450.707f, 20.629f, -336.367f}, {450.42f, 24.68f, -336.33f}, 40, 30, {1, .546875f, .15625f}},
+};
+inline bool fire_light_near(const float (&a)[3], float x, float y, float z, float within) {
+    const float u = a[0] - x, v = a[1] - y, w = a[2] - z;
+    return u * u + v * v + w * w <= within * within;
+}
+// (by any of the fire's pictures, which stand over one another, 1.3 units at most)
+inline const FireLight *fire_light_of(int zone, float x, float y, float z) {
+    for (const FireLight &f : kFireLights) if (f.zone == zone && fire_light_near(f.flame, x, y, z, 1.5f)) return &f;
+    return nullptr;
+}
 struct LampPlaceZone { int16_t zone; uint16_t first, count; };
 inline constexpr LampPlaceZone kLampPlaceZones[]{
 #define LAMP_PLACE_ZONES
