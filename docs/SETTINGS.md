@@ -175,7 +175,7 @@ XIris needs no settings file. For problem solving, a text file `xiris.ini` besid
 | Key | Values | |
 |---|---|---|
 | `backend` | `d3d12` (default), `native` | `native` hands the game Windows' own Direct3D 8, to compare. |
-| `native.texture_memory` | `1` (default), `0` | The game takes 320 MB at its start for textures and models instead of its own 192 MB (the panel's Expanded Texture Memory writes this line). Only where the game has 4 GB to work with. `0`: the game's own size. |
+| `native.texture_memory` | `1` (default), `0` | The game takes 320 MB at its start for textures and models instead of its own 192 MB (the panel's Expanded Texture Memory writes this line). Only where the game has 4 GB to work with. Also allows exact-size reuse of freed space in that pool on supported clients. Set to `0` to keep the game's own size and allocation rules. |
 | `native.vsync` | `0` (default), `1` | Vertical sync from the first frame. |
 | `native.hdr` | `0` (default), `1` | HDR output from the first frame, while Windows' HDR is on for the screen. |
 | `native.hdr_white` | `200` (default), `0` for Windows' own, or 80 to 480 | HDR's Paper White (Brightness) in nits: where the game's white goes. |

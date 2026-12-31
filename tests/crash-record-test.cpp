@@ -4,6 +4,7 @@
 // with its file: the same at first, then with bytes written over it as an overlay's hook would. And the helper's own crash
 // line (crash_line.hpp), the same way.
 #include "crash_record.hpp"
+#include "../src/front/texture_memory.hpp"
 #include "game_fpu.hpp"
 #include "../src/rtworker/crash_line.hpp"
 #include <intrin.h>
@@ -13,6 +14,8 @@
 #include <cstring>
 #include <new>
 #include <string>
+
+namespace xi12::texture_memory { bool describe_pool(char *, size_t) { return false; } }
 
 namespace xi12 {   // the log goes to the console here
 static void print(const char *fmt, va_list ap) { std::vprintf(fmt, ap); std::printf("\n"); std::fflush(stdout); }

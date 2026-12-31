@@ -28,6 +28,7 @@ namespace xi12::texture_memory
 	bool enlarge(const Routine &r);
 
 	void start();               // from Direct3DCreate8, before the game makes the block
+	bool describe_pool(char *out, size_t size);
 	unsigned megabytes();       // the block as it is now; 0: not made yet, or the routine was not found
 	const char *state();        // on, off (xiris.ini), small (a game with 2 GB), unavailable, other (another tool's)
 }

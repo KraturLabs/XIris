@@ -65,6 +65,119 @@ namespace xi12::texture_memory
 	static uintptr_t g_bounds = 0, g_limit = 0;   // in the copy of the game last looked at (0: none yet) ...
 	static uint32_t g_left = 0;                   // ... and the limit it was left with
 
+	// The game takes a free piece only when it is 32 bytes larger than what is asked for (room for the header of the piece
+	// left over), so what one texture leaves is never given to another of the same size: smaller ones go in and break it
+	// up, until no piece is large enough for a big one and the game crashes with tens of MB free (KraturLabs/XIris#394).
+	// Both of its searches (from the start, from the end) already know how to hand out a whole piece, and only their
+	// comparison keeps them from it. An exact fit now passes. 16 bytes over still does not: a header would not fit there.
+	static const char *const kFits[2] = {
+		"8B CE E8 ?? ?? ?? ?? 8D 4F 20 3B C1 7D 0D 8B 76 10 3B F3 75 E4",   // size of the piece; lea ecx, [edi+20h]; cmp eax, ecx; jge
+		"8B CE E8 ?? ?? ?? ?? 8D 4F 20 3B C1 7C E1 8B 4E 08",               // ... jl
+	};
+	constexpr unsigned kFitsAt = 7, kFitsBytes = 5;
+	static game::Detour g_fits[2];
+	static void *g_fits_game[2], *g_fits_after[2];   // the game's comparison, and what follows it
+	static volatile long g_exact = 0;                // pieces handed out whole (the game's thread, and one at login)
+
+	// Both searches serve several pools. ESI is the candidate header. Only check its
+	// address on equality, using ECX which the original comparison overwrites.
+	static __declspec(naked) void fits_forward()
+	{
+		__asm {
+			cmp eax, edi
+			jne original
+			mov ecx, g_bounds
+			cmp esi, [ecx]
+			jb original
+			cmp esi, [ecx + 4]
+			jb whole
+		original:
+			jmp dword ptr [g_fits_game]
+		whole:
+			lock inc dword ptr [g_exact]
+			cmp eax, eax
+			jmp dword ptr [g_fits_after]
+		}
+	}
+	static __declspec(naked) void fits_backward()
+	{
+		__asm {
+			cmp eax, edi
+			jne original
+			mov ecx, g_bounds
+			cmp esi, [ecx]
+			jb original
+			cmp esi, [ecx + 4]
+			jb whole
+		original:
+			jmp dword ptr [g_fits_game + 4]
+		whole:
+			lock inc dword ptr [g_exact]
+			cmp eax, eax
+			jmp dword ptr [g_fits_after + 4]
+		}
+	}
+
+	static bool reuse_exact(uintptr_t text, size_t size)
+	{
+		uintptr_t at[2];
+		for (int i = 0; i < 2; ++i)
+			if (!(at[i] = game::find_unique(text, size, kFits[i])))
+				return false;
+		void *const hooks[2] = { reinterpret_cast<void *>(&fits_forward), reinterpret_cast<void *>(&fits_backward) };
+		for (int i = 0; i < 2; ++i)
+		{
+			// (a new copy of the game: what was changed went with the old one)
+			game::Detour d;
+			g_fits_after[i] = reinterpret_cast<void *>(at[i] + kFitsAt + kFitsBytes);
+			// The game runs none of this yet: the way back is known before its first search.
+			if (!game::install(d, at[i] + kFitsAt, hooks[i], kFitsBytes))
+			{
+				if (i) game::remove(g_fits[0]);
+				return false;
+			}
+			g_fits_game[i] = d.trampoline;
+			g_fits[i] = d;
+		}
+		return true;
+	}
+
+	// Follow the same free list backwards as the game's image allocator. A busy pool
+	// can change while we read it. Discard broken links instead of reporting partial totals.
+	bool describe_pool(char *out, size_t size)
+	{
+		uint32_t bounds[2];
+		if (!native::read_guarded(g_bounds, bounds, sizeof bounds))
+			return false;
+		const auto head = bounds[0], end = bounds[1];
+		struct Header { uint32_t type, used, next, prev, next_free, prev_free; } h;
+		if (!head || end <= head || !native::read_guarded(end, &h, sizeof h) || h.next || !h.used)
+			return false;
+
+		uint32_t free = 0, largest = 0, count = 0;
+		for (auto after = end; h.prev_free; )
+		{
+			const auto at = h.prev_free;
+			if (at < head || at >= after || (at & 15) || !native::read_guarded(at, &h, sizeof h))
+				return false;
+			if (h.used) // The first block anchors the list even when occupied.
+			{
+				if (at != head) return false;
+				break;
+			}
+			if (h.next_free != after || h.next > after || h.next - at < 32 || h.next <= at)
+				return false;
+			const auto bytes = h.next - at - 32; // exclude the block header
+			free += bytes;
+			if (bytes > largest) largest = bytes;
+			++count;
+			after = at;
+		}
+		snprintf(out, size, "%u MB capacity, %u bytes occupied (including headers), %u bytes free in %u blocks, largest free payload %u bytes, %ld exact fits reused",
+			(end - head + MB / 2) / MB, end - head - free, free, count, largest, g_exact);
+		return true;
+	}
+
 	unsigned megabytes()
 	{
 		uint32_t bounds[2]{};   // (not readable: that copy of the game has ended, as when it was left for the PlayOnline viewer)
@@ -125,7 +238,11 @@ namespace xi12::texture_memory
 		if (!room)
 			log("texture memory: no free piece of %u MB: the game's own size", total / MB);
 		else if (enlarge(r))
+		{
 			log("texture memory: the game asks for %u MB, and for its own %u MB if it cannot have them", kWantedMB, own - 64);
+			g_exact = 0;
+			log("texture memory: free pieces that fit exactly are %s", reuse_exact(text, size) ? "used again only in the texture and model pool" : "left as the game has them (its search was not found)");
+		}
 		else
 		{
 			g_state = "other";
