@@ -138,8 +138,8 @@ sun really reaches them. Trees, plants and fences cast shadows and shade themsel
 through their openings. Lamps give their light from the flame you see, lamps the game leaves without a light get one
 (one a lamp), and lanterns the game leaves dark are lit like their lit copies. GI follows a change at half speed, and
 path tracing's sky lights by direction in the game's own sky colors. The see-through daylight patches the game paints at
-doorways, cave mouths and tunnels are drawn under Shadow Maps, which has no GI to light those places, and left out under
-Ray Tracing and Path Tracing, where GI lights them. None of these has a switch.
+doorways, cave mouths and tunnels are left out where GI lights those places, and drawn where it does not: under Shadow
+Maps and under Ray Tracing with GI off. In caves they follow Cave Brightness. None of these has a switch.
 
 | Feature | Lighting Off | Shadow Maps | Ray Tracing and Path Tracing |
 |---|---|---|---|
