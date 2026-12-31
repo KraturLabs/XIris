@@ -26,18 +26,19 @@ constexpr ZoneRule zone_rule(int zone) {
     return {zone, false, false};
 }
 // The towns, their insides and their copies (the past's, Dynamis's): built places, where rock is not rounded
-// (LookOptions::rock_soft). A model is judged rock or built by its shape alone, and in a town that guess is wrong most often.
+// (LookOptions::rock_soft). A model is judged rock or built by its shape, and in a town that guess is wrong most often.
+// Not Windurst (238 to 241, the past's 94, Dynamis's 187 and 296): it is built among hills, which keep theirs.
 constexpr bool zone_town(const ZoneHere &here) {
     const int z = here.number;
     if (here.room) return true;                 // a Mog House
-    if (z >= 230 && z <= 250) return true;      // San d'Oria to Kazham
-    if (z >= 185 && z <= 188) return true;      // Dynamis: San d'Oria, Bastok, Windurst, Jeuno
-    if (z >= 294 && z <= 297) return true;      // and their second kind
+    if (z >= 230 && z <= 250) return z < 238 || z > 241;   // San d'Oria to Kazham
     switch (z) {
     case 26:                                    // Tavnazian Safehold
     case 48: case 50: case 53:                  // Al Zahbi, Aht Urhgan Whitegate, Nashmau
     case 70: case 71:                           // Chocobo Circuit, the Colosseum
-    case 80: case 87: case 94:                  // the past's San d'Oria, Bastok, Windurst
+    case 80: case 87:                           // the past's San d'Oria, Bastok
+    case 185: case 186: case 188:               // Dynamis: San d'Oria, Bastok, Jeuno
+    case 294: case 295: case 297:               // and their second kind
     case 252:                                   // Norg
     case 256: case 257: case 283: case 284:     // Adoulin, Silver Knife, Celennia Memorial Library
         return true;

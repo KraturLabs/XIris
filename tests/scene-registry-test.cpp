@@ -2522,9 +2522,29 @@ int main(int argc,char **argv) {
             CHECK(zone_here(700).number==256 && zone_here(701).number==257 && lamp_places_in(256).size()==165 && lamp_places_in(257).size()==257);
             for (const WindowSide &w:kWindowSides) CHECK(w.zone!=zone_here(256).number);
             CHECK(zone_here(ZoneLightKind{}).number==-1 && !zone_here(ZoneLightKind{}).room);
+            {   // A big round boulder is rock; the same shape under the name of a house or gate of Windurst's is built, and casts as it stands.
+                ScenerySurface ball;
+                const int around=24,down=12;
+                for (int i=0;i<=down;++i) for (int k=0;k<around;++k) {
+                    const float a=3.14159265f*float(i)/down,b=6.2831853f*float(k)/around,n[3]={std::sin(a)*std::cos(b),std::cos(a),std::sin(a)*std::sin(b)};
+                    SceneryVertex v{}; v.position={10*n[0],10*n[1],10*n[2]}; v.normal={n[0],n[1],n[2]}; ball.vertices.push_back(v);
+                }
+                for (int i=0;i<down;++i) for (int k=0;k<around;++k) {
+                    const uint32_t p=uint32_t(i*around+k),q=uint32_t(i*around+(k+1)%around),d=uint32_t(around);
+                    for (uint32_t x : {p,q,p+d,q,q+d,p+d}) ball.indices.push_back(x);
+                }
+                const auto judged=[&](const char *name) {
+                    std::vector<ScenerySurface> one{ball};
+                    const bool rock=scenery_bends(one,name);
+                    for (const auto &v : one[0].vertices) CHECK(std::signbit(v.bend)!=rock);
+                    return rock;
+                };
+                for (const char *name : {"","iwa_1_m         ","wi_nose01       ","wi_ha_fl12      ","_win_w01h       "}) CHECK(judged(name));
+                for (const char *name : {"wi_h_gate01     ","_wi_h_soko1     ","wi_s_yane       ","wi_ha_saku2     "}) CHECK(!judged(name));
+            }
             // Towns, where rock is not rounded: by their own numbers and the game's, the Mog Houses' rooms with them.
-            for (int raw : {26,48,50,53,80,87,94,185,188,199,214,230,235,243,245,250,252,256,289,617,700,701,727,738,745}) CHECK(zone_town(zone_here(raw)));
-            for (int raw : {-1,0,33,100,102,103,120,125,139,184,189,220,229,251,253,725,742}) CHECK(!zone_town(zone_here(raw)));
+            for (int raw : {26,48,50,53,80,87,185,188,199,214,230,235,237,242,243,245,250,252,256,289,617,700,701,727,738,745}) CHECK(zone_town(zone_here(raw)));
+            for (int raw : {-1,0,33,100,102,103,120,125,139,94,184,187,189,220,238,239,240,241,229,251,253,725,740,742}) CHECK(!zone_town(zone_here(raw)));
             CHECK(zone_rule(zone_here(33).number).open && zone_rule(zone_here(251).number).dry && !zone_rule(103).open && !zone_rule(103).dry);
             copy[0]=0x04; k=zone_light_kind(uintptr_t(object)); CHECK(k.known && !k.blending && k.fixed==0.f);   // (bit 2: a blended copy)
             put(object,0x10,blender);

@@ -52,7 +52,16 @@ unsigned scenery_lod(const float (&distance)[2], const DirectX::XMFLOAT3 &eye, c
     if (!finite_bits(d2) || !finite_bits(distance[0]) || !finite_bits(distance[1])) return UINT_MAX;
     return d2 > distance[1] ? 0 : d2 > distance[0] ? 1 : 2;
 }
-void scenery_bends(std::vector<ScenerySurface> &surfaces) {
+// What Windurst built is as uneven as a hill, so its shape does not tell the two apart (scenery_bends); its models' names do.
+// The land is in tiles of 40 units named after the place (wi_ear, wi_nose, wi_hand, wi_ha_fl); these are its houses and gates
+// (wi_h_, the gates in Sarutabaruta too: as rock, their tunnel's walls took striped sun), signs, fences, bridges and halls.
+static bool windurst_built(std::string_view name) {
+    if (!name.empty() && name.front() == '_') name.remove_prefix(1);
+    for (const std::string_view kind : {"wi_h_", "wi_s_", "wi_k_", "wi_c_", "wi_g_", "wi_i_", "wi_a_", "wi_ml_", "wi_bri", "wi_ha_saku", "wi_kikabe", "win_tou"})
+        if (name.substr(0, kind.size()) == kind) return true;
+    return false;
+}
+bool scenery_bends(std::vector<ScenerySurface> &surfaces, std::string_view name) {
     struct Corner { std::array<int32_t, 3> at; SceneryVertex *vertex; float normal[3], face[3]; };
     std::vector<Corner> corners;
     const auto unit = [](float (&v)[3]) {
@@ -110,9 +119,10 @@ void scenery_bends(std::vector<ScenerySurface> &surfaces) {
             const float p[3] = {v.position.x, v.position.y, v.position.z};
             for (int k = 0; k < 3; ++k) least[k] = (std::min)(least[k], p[k]), most[k] = (std::max)(most[k], p[k]);
         }
-    const bool rock = built < 0.5f && (std::max)((std::max)(most[0] - least[0], most[1] - least[1]), most[2] - least[2]) >= 15.f;
+    const bool rock = built < 0.5f && !windurst_built(name) && (std::max)((std::max)(most[0] - least[0], most[1] - least[1]), most[2] - least[2]) >= 15.f;
     for (auto &s : surfaces)
         for (auto &v : s.vertices) v.bend = rock ? step(low, high, v.bend) : -step(low, high, v.bend);
+    return rock;
 }
 bool scenery_visible(const CasterBounds &b, const DirectX::XMFLOAT4X4 &m) {
     // Adapted from Vana render/cull.rs + zone.wgsl (MIT; see THIRD_PARTY_NOTICES.md).
@@ -682,15 +692,15 @@ std::shared_ptr<SceneryAsset> read_scenery_asset(uintptr_t a, const WorldCasterL
             result->surfaces.push_back(std::move(surface));
         }
     }
-    scenery_bends(result->surfaces);
+    const bool rock = scenery_bends(result->surfaces, result->name);
     result->covered = true; result->empty = result->surfaces.empty();
     // Issue 46: each model as it becomes ours, once by name, with `dred = 1` (the setting for a lost graphics card).
     static const bool name_models = cfg_int("dred") != 0;
     if (left_models().joined(result->name, left_models_clock()) && name_models) {
         size_t vertices = 0, indices = 0;
         for (const auto &s : result->surfaces) { vertices += s.vertices.size(); indices += s.indices.size(); }
-        log("native: model taken over: '%.*s' (%s), %zu surfaces, %zu vertices, %zu indices", int(LeftModels::trimmed(result->name).size()),
-            result->name, plain_stream ? "furniture family" : "scenery", result->surfaces.size(), vertices, indices);
+        log("native: model taken over: '%.*s' (%s, %s), %zu surfaces, %zu vertices, %zu indices", int(LeftModels::trimmed(result->name).size()),
+            result->name, plain_stream ? "furniture family" : "scenery", rock ? "rock" : "built", result->surfaces.size(), vertices, indices);
     }
     if (result->empty) result->bounds = {};
     result->reason = result->empty ? "verified zero drawable primitives" : "all scenery surfaces resident and retained";

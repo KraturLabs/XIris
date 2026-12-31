@@ -94,7 +94,7 @@ struct ScenerySurface {
 // Each vertex's `bend`, from the least any face round its point agrees with its smooth normal (their cosine), over the
 // faces of every surface of the model that carry about the same normal there, and from whether the model is rock or built
 // (how much of it is dead flat). One number a point, so it changes smoothly over the model: rounded rock keeps the game's rounded light where it bends gently, and a wall its true face (scenery_renderer.cpp's `cut`).
-void scenery_bends(std::vector<ScenerySurface> &surfaces);
+bool scenery_bends(std::vector<ScenerySurface> &surfaces, std::string_view name = {});   // whether it was judged rock (`name`: the model's)
 // Whether a texture record's picture is named as the water's surface: a sea ("umi", "sea"), a river ("riv"), a lake
 // ("lake": Uleguerand's ice), Al'Taieu's sea ("suime").
 bool scenery_texture_water_picture(uintptr_t record);

@@ -88,7 +88,7 @@ struct LookOptions {
     // runs across the triangles), where the model bends gently (SceneryVertex::bend: rock, not a wall's square corner).
     // Faces turned from the light then keep a share, traced from their far side, and the sun's rays pass such faces by
     // the same rule (look_common.hlsli's rounded_past), so rock throws no straight-edged shadow over itself. Never on a
-    // built model (bend below 0), and 0 in a town (zone_town; look_frame.inl).
+    // built model (bend below 0), and 0 in most towns (zone_town; look_frame.inl).
     float rock_soft = 0.f;
     // Soft shadow edges, with our own light: a shadow's edge is crisp where the
     // thing that casts it is close and wider the farther it is, by the light's size `sun_size` in degrees (0.1 to 2; the
