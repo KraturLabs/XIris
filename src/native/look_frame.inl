@@ -457,19 +457,20 @@ const char *hdr_state() const {
 Microsoft::WRL::ComPtr<IDirect3DTexture8> body_layer_;
 SceneryTarget body_target_{};
 bool body_drawn_=false;
-bool open_body_layer() {
+bool open_body_layer(DXGI_FORMAT format) {
     if (!backbuffer_) return false;   // (a Reset that failed)
     if (body_drawn_) return true;
     const UINT w=backbuffer_->width(), h=backbuffer_->height();
     if (!distortion_texture(body_layer_,w,h,D3DFMT_A8R8G8B8)) return false;
     Image &layer=static_cast<Texture8 *>(body_layer_.Get())->img;
+    if (!match_body_picture(layer,format)) return false;
     flush_ui();
     r_.ensure_open();
     r_.transition(layer.res,layer.state,D3D12_RESOURCE_STATE_RENDER_TARGET);
     const float clear[4]{};
     r_.list->ClearRenderTargetView(layer.rtv_handle(this,0),clear,0,nullptr);
     body_target_.width=w; body_target_.height=h;
-    body_target_.color=DXGI_FORMAT_B8G8R8A8_UNORM; body_target_.depth=DXGI_FORMAT_UNKNOWN;
+    body_target_.color=layer.res->GetDesc().Format; body_target_.depth=DXGI_FORMAT_UNKNOWN;
     body_target_.rtv=layer.rtv_handle(this,0); body_target_.dsv={};
     body_drawn_=true;
     return true;

@@ -1740,17 +1740,9 @@ namespace xi12::native
 			rs_[D3DRS_ALPHAFUNC] = D3DCMP_GREATER; rs_[D3DRS_ALPHAREF] = 0; rs_[D3DRS_ALPHABLENDENABLE] = TRUE;
 			stage[D3DTSS_COLOROP] = stage[D3DTSS_ALPHAOP] = D3DTOP_MODULATE2X;
 			stage[D3DTSS_MAGFILTER] = stage[D3DTSS_MINFILTER] = D3DTEXF_POINT;
-			if (over) {   // premultiplied into the body layer (the window pass lays it over that way), stretched to its size
-				rs_[D3DRS_SRCBLEND] = D3DBLEND_ONE;
-				auto &premultiply = tss_[1];
-				premultiply[D3DTSS_COLOROP] = D3DTOP_MODULATE;
-				premultiply[D3DTSS_COLORARG1] = D3DTA_CURRENT; premultiply[D3DTSS_COLORARG2] = D3DTA_CURRENT | D3DTA_ALPHAREPLICATE;
-				premultiply[D3DTSS_ALPHAOP] = D3DTOP_SELECTARG1; premultiply[D3DTSS_ALPHAARG1] = D3DTA_CURRENT;
-				premultiply[D3DTSS_RESULTARG] = D3DTA_CURRENT;
-				tss_[2][D3DTSS_COLOROP] = tss_[2][D3DTSS_ALPHAOP] = D3DTOP_DISABLE;
-				if (body_target_.width != target.width || body_target_.height != target.height)
-					stage[D3DTSS_MAGFILTER] = stage[D3DTSS_MINFILTER] = D3DTEXF_LINEAR;
-			}
+			// Stretch to the window. Blend hardware premultiplies in the destination's colour space.
+			if (over && (body_target_.width != target.width || body_target_.height != target.height))
+				stage[D3DTSS_MAGFILTER] = stage[D3DTSS_MINFILTER] = D3DTEXF_LINEAR;
 			const SceneryTarget &onto = over ? body_target_ : target;
 			const bool drawn = quad(onto, fade.Get(), 0, 0, float(onto.width), float(onto.height), DWORD(alpha) << 24 | 0x808080u);
 			memcpy(rs_, render, sizeof render);
@@ -1768,7 +1760,7 @@ namespace xi12::native
 		{
 			if (target.view_id || stereo_.mode || !look_used_.look || !look_used_.names_after || !world_depth_ || !world_depth_->res ||
 				world_depth_->format != D3DFMT_D24S8 || world_depth_->dsv_handle(this).ptr != target.dsv.ptr ||
-				world_depth_->real_width() != target.width || world_depth_->real_height() != target.height || !open_body_layer())
+				world_depth_->real_width() != target.width || world_depth_->real_height() != target.height || !open_body_layer(target.color))
 				return false;
 			if ((invisible_depth_.width != target.width || invisible_depth_.height != target.height || !invisible_depth_.res) &&
 				(invisible_depth_.destroy(this), !invisible_depth_.create(this, target.width, target.height, 1, 1, D3DUSAGE_DEPTHSTENCIL, D3DFMT_D24S8, D3DPOOL_DEFAULT, false)))
@@ -5675,7 +5667,9 @@ namespace xi12::native
 				hdr_below_black_ = true;
 				log("native: HDR: the game takes light away (blend op %u) in the float world picture", unsigned(k.op));
 			}
-			if (independent_view_target_ == &names_target_ || label_layer_)
+			if (independent_view_target_ == &body_target_)
+				k.own_alpha = 1;   // keep coverage itself while SRCALPHA weights the decoded colour
+			else if (independent_view_target_ == &names_target_ || label_layer_)
 				k.panel = 1;   // premultiplied: the names layer is laid over the world later, with the same result as today
 			if (independent_view_target_ == &names_target_ && flash_scope_ && k.blend && k.dst == D3DBLEND_ONE)
 				k.panel = 2;   // the game's screen flash, added: colour only, the layer's coverage kept (world + flash, as the game)

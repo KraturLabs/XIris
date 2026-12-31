@@ -374,31 +374,30 @@ float3 graded(float2 pos, float3 c, bool hdr, inout float3 above) {
 // game copied it, a made frame's as its real frame's); the picture itself is the same as without it.
 float4 window_colour(float4 pos, bool hdr, out float3 world) {
     float4 c = resized(pos.xy);
+    // The Invisible body is drawn at window resolution, outside reconstruction (issue 98).
+    // Blur only the background. Both layers are in scene units until they have been composed.
+    float frost = 0;
+    if (!one_to_one && frosted != 0) {
+        const float4 b = body_layer.Load(int3(pos.xy, 0));
+        if (b.a > 0) {
+            const float2 uv = pos.xy / dst_size, step = 3 * dst_size.y / 1080 / dst_size;
+            float3 sum = c.rgb;
+            [unroll] for (int k = 0; k < 12; ++k) {
+                const float a = k * 0.5236 + (k & 1) * 0.2618, r = k < 6 ? 1.0 : 2.0;
+                sum += src_near(uv + r * step * float2(cos(a), sin(a))).rgb;
+            }
+            frost = saturate(b.a * 4);
+            c.rgb = lerp(c.rgb, sum / 13, frost);
+            c = c * (1 - b.a) + b;
+        }
+    }
     c.rgb = window_rgb(c.rgb);
     float3 above = hdr ? max(c.rgb - 1, 0) : 0;
     c = float4(display_rgb(c.rgb), saturate(c.a));
-    if (sharpen != 0 && all(src_size == dst_size)) c.rgb = sharpened(int2(pos.xy), c.rgb);   // (1:1: DLSS's output)
-    if (!one_to_one && cel > 0) { const float f = toned(pos.xy, c.rgb); c.rgb = saturate(c.rgb * f); above *= f; }
-    if (!one_to_one && outline > 0) { const float f = 1 - ink_picture.Load(int3(pos.xy, 0)); c.rgb *= f; above *= f; }
-    if (!one_to_one && frosted != 0) {   // an Invisible body over the picture, what shows through it frosted (issue 98)
-        const float4 b = body_layer.Load(int3(pos.xy, 0));
-        if (b.a > 0) {
-            // Twelve taps on two rings, about 6 pixels across at 1080 lines: a hard shadow's edge behind the body goes soft.
-            // The world picture holds no body, so only what is behind it is blurred. The body's own alpha is about 0.38;
-            // its outline's thinner pixels take less of the blur. (An HDR world's light above white is blurred alike.)
-            const float2 uv = pos.xy / dst_size, step = 3 * dst_size.y / 1080 / dst_size;
-            float3 sum = c.rgb, sum_above = above;
-            [unroll] for (int k = 0; k < 12; ++k) {
-                const float a = k * 0.5236 + (k & 1) * 0.2618, r = k < 6 ? 1.0 : 2.0;
-                const float3 t = window_rgb(src_near(uv + r * step * float2(cos(a), sin(a))).rgb);
-                sum += display_rgb(t); sum_above += max(t - 1, 0);
-            }
-            const float blur = saturate(b.a * 4);
-            c.rgb = lerp(c.rgb, sum / 13, blur);
-            above = lerp(above, sum_above / 13, blur) * (1 - b.a);
-            c = float4(c.rgb * (1 - b.a) + b.rgb, c.a * (1 - b.a) + b.a);
-        }
-    }
+    // Do not bring the hidden surface's detail and outlines back through the frost.
+    if (sharpen != 0 && all(src_size == dst_size) && frost < 1) c.rgb = lerp(sharpened(int2(pos.xy), c.rgb), c.rgb, frost);
+    if (!one_to_one && cel > 0) { const float f = lerp(toned(pos.xy, c.rgb), 1, frost); c.rgb = saturate(c.rgb * f); above *= f; }
+    if (!one_to_one && outline > 0) { const float f = 1 - ink_picture.Load(int3(pos.xy, 0)) * (1 - frost); c.rgb *= f; above *= f; }
     if (any(grade != 0) || dark != 0 || warmth != 0) c.rgb = graded(pos.xy, c.rgb, hdr, above);
     if (!one_to_one && ring_samples > 0) {   // other programs' outlines, under the names
         const float4 r = ring_at(pos.xy);
