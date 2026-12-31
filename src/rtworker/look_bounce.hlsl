@@ -1061,7 +1061,7 @@ float3 truth_seen(float3 from, float3 way, inout uint rng, out float far, float 
 // the ground's: sand is mail and dark or battered iron here, soil rough hide, snow silk, water polished leather and
 // lacquer. A shell, horn or bone (ceramic) is less glossy than a floor tile.
 // Plate and blades need a broader highlight than a mirror. Most blades have just two flat faces.
-static const uint kCharacterRough[16] = {0, 107, 142, 81, 122, 166, 107, 235, 235, 197, 20, 64, 72, 60, 126, 180};
+static const uint kCharacterRough[16] = {0, 107, 142, 81, 122, 166, 128, 235, 235, 197, 20, 48, 72, 60, 126, 180};
 // Water over the point `p` as the eye at `eye` sees it (the water's mirror, water_set.y): the eye above one of the frame's
 // pieces of the water's surface, the point at that level or under it (the plane itself, the bed, a wader's legs), and
 // the line between them through the piece's box. `at`: where that line meets the water's level. (+y is down.)
@@ -1341,7 +1341,8 @@ Shine truth_shine_at(Look s, float3 toward) {
     // purple and gold trim silver. What gear mirrors takes the metal's own hue, as bright as the tint in
     // its strongest colour, and the stronger that hue, the more it shows them as light and dark alone. So does
     // the broad part of the lights' highlights, which turned a red shoulder dusty pink; their bright middle
-    // keeps the paler tint. Steel, iron and white plate are nearly grey: they stay as they are. The hue also fades near black, where it is mostly rounding.
+    // keeps the paler tint. Steel, iron and white plate are nearly grey: they stay as they are. The hue also fades near
+    // black, where it is mostly rounding.
     h.hue = 1;
     h.plain = 0;
     if (gear && shiny) {

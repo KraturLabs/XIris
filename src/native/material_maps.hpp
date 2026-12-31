@@ -141,8 +141,16 @@ constexpr size_t kMaterialKinds = 13;   // (material_maps.cpp's roughness names 
 // t / 512, row t % 512): Direct3D 12's 16384 a side holds 512 columns of them.
 constexpr size_t kMaterialGridColumn = 512, kMaterialGridsMost = kMaterialGridColumn * (D3D12_REQ_TEXTURE2D_U_OR_V_DIMENSION / 32);
 
+// An armor's colors mostly share one grid: the grids on the graphics card, each different one once. Grid i of the table
+// is there as number tile[i]; first[t] is the table's first grid that looks like number t.
+struct MaterialGridTiles {
+    std::vector<uint32_t> tile, first;
+};
+MaterialGridTiles material_grid_tiles(const MaterialGrid *grids, size_t count);
+
 struct Image;
 class Device;
+// The image's finish grid, one-based as MaterialGridTiles numbers them; 0: none.
 int material_grid_tile(Image &image);
 // Whether finish grid `tile` (one-based, as material_grid_tile gives it) has a metal cell: a cut-out reads its grid only
 // then (scenery_renderer.cpp's ps_sun_cut marks its metal alone).

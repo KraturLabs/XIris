@@ -19,6 +19,19 @@ constexpr uint32_t fourcc(char a, char b, char c, char d) {
 }
 } // namespace
 
+MaterialGridTiles material_grid_tiles(const MaterialGrid *grids, size_t count) {
+    MaterialGridTiles out;
+    out.tile.reserve(count);
+    std::unordered_map<std::string_view, uint32_t> known;
+    known.reserve(count);
+    for (size_t i = 0; i < count; ++i) {
+        const auto [at, added] = known.try_emplace(std::string_view(grids[i].cells, 1024), uint32_t(out.first.size()));
+        if (added) out.first.push_back(uint32_t(i));
+        out.tile.push_back(at->second);
+    }
+    return out;
+}
+
 bool material_key(uint32_t format, const uint8_t *blocks, size_t bytes, uint32_t width, uint32_t height, uint64_t &key) {
     const bool dxt1 = format == fourcc('D', 'X', 'T', '1'), dxt3 = format == fourcc('D', 'X', 'T', '3');
     const size_t need = size_t((width + 3) / 4) * ((height + 3) / 4) * (dxt1 ? 8 : 16);
