@@ -2682,6 +2682,48 @@ uint32_t sun_body_draw(const VertexDecl &decl,bool translated) {
     sun_draw_kind_=copies ? SunDrawShare : SunDrawNone;
     return copies;
 }
+// The picture starts in shade: whatever stores its sun share beside its colour leaves the share out of the colour, and the
+// helper adds the sun that arrives. (With the sun in it and the blocked sun taken away afterwards, a flame's glow over sunlit
+// ground passed white, was cut off there and lost its red: it burnt green or blue.) The helper knows by the stored share's
+// alpha, 1 from this clear (`share`: its view, just cleared; what covers it under path tracing: share_under). Not while the helper might not add the sun
+// (the last picture did not go to it, or it has no casters yet), nor where nothing is cut off at white (an HDR world), nor
+// within 120 pictures of a draw of the game's that takes light away (Al'Taieu's water, Promyvion's walls): one stops at
+// black, and what it could not take from the shade the sun would bring back.
+bool shade_first_=false;
+uint64_t shade_taken_frame_=0;
+bool shade_taken_=false;
+uint64_t shade_handed_frame_=UINT64_MAX;
+void shade_first_frame(D3D12_CPU_DESCRIPTOR_HANDLE share) {
+    long state; unsigned result,casters,assets;
+    r_.look_link.sun_status(state,result,casters,assets);
+    if (shade_taken_ && r_.frame-shade_taken_frame_>120) shade_taken_=false;
+    shade_first_=world_picture_ && world_picture_->res && !shade_taken_ && sun_targets_.own(r_.frame) && shade_handed_frame_==previous_picture_ && casters &&
+        world_picture_->res->GetDesc().Format!=DXGI_FORMAT_R16G16B16A16_FLOAT;
+    const float marked[4]{0,0,0,1};
+    if (shade_first_) r_.list->ClearRenderTargetView(share,marked,0,nullptr);
+}
+// In prepare, when the draw stores no share: whether it lies over our scenery in the world picture and takes some of the
+// colour under it away, so the share there goes with it (DrawKey::share). Not the game's copies of the world drawn back over
+// it (heat haze; a fading body's own picture, whose share its pass laid down): the copy holds that place's own light.
+// 2: an effect under path tracing, whose picture before the effects is taken: the helper lays it over its own light, whole
+// share and all, and reads from the share's alpha how much of that light still shows (look_common.hlsli's effects).
+uint8_t share_draw_=0;     // this draw's answer
+bool share_bound_=false;   // the share is bound as the second target
+uint8_t share_under() {
+    if (sun_light_frame_!=r_.frame || independent_view_target_ || stereo_.mode || label_layer_ || !scenery_ || scenery_->rendered_frame!=r_.frame ||
+        !rt_ || rt_!=scenery_->reference.Get() || !sun_targets_.drawable(r_.frame) || !(rs_[D3DRS_COLORWRITEENABLE]&7) ||
+        rt_->img->real_width()!=sun_targets_.width() || rt_->img->real_height()!=sun_targets_.height()) return 0;
+    if (rs_[D3DRS_ALPHABLENDENABLE] && (rs_[D3DRS_BLENDOP]==D3DBLENDOP_SUBTRACT || rs_[D3DRS_BLENDOP]==D3DBLENDOP_REVSUBTRACT)) {
+        if (!shade_taken_) log("native: the game takes light away here (blend op %u): the sun stays in the picture",unsigned(rs_[D3DRS_BLENDOP]));
+        shade_taken_=true; shade_taken_frame_=r_.frame;
+    }
+    if (!shade_first_) return 0;   // (as without all this, at no cost: Al'Taieu's many see-through layers)
+    D3D12_BLEND source,under;
+    if (!share_blend(rs_[D3DRS_ALPHABLENDENABLE]!=0,rs_[D3DRS_SRCBLEND],rs_[D3DRS_DESTBLEND],rs_[D3DRS_BLENDOP],source,under)) return 0;
+    if (const Image *shown=image_of(tex_[0]); shown && shown->rt) return 0;
+    if (!look_traced_wanted() || effects_before_frame_!=r_.frame) return 1;
+    return share_by_alpha(source,under) ? 2 : 0;
+}
 // In prepare, when the draw is no character's: its sun copies when it is one of the game's sun-lit scenery layers while our
 // own light is in use and the sun's pictures are open this frame; else 0. A layer: a lit fixed-function draw of the
 // game's own into the world picture and its depth, outside any body, laid over the picture by its alpha, depth tested and
@@ -3083,7 +3125,7 @@ void helper_slot_fill(look::Slot &slot,UINT w,UINT h,const float (&jitter)[2],bo
     slot.traced=look_used_.traced && look_used_.view!=ViewClosed && helper_tex_.before!=nullptr ? 1u : 0u;
     slot.paint_out=slot.sun_own ? 1.f-look_used_.paint_shade : 0.f;   // (the rays read the painted colours as the picture draws them)
     slot.traced_flags=(helper_tex_.before!=nullptr && effects_before_frame_==r_.frame ? uint32_t(look::TracedBefore) : 0u) |
-                      uint32_t(look::TracedScreen) |
+                      uint32_t(look::TracedScreen) | (slot.sun_own && shade_first_ ? uint32_t(look::TracedShade) : 0u) |
                       (look_used_.enhanced_shafts ? uint32_t(look::TracedEnhancedShafts) : 0u) |
                       uint32_t(look_.detailed_logging ? look::TracedSampleSun : look::TracedNoStats) |
                       (look_used_.water && slot.sun_own ? uint32_t(look::TracedWaterDepth) : 0u) |   // (our scenery writes it: scenery_renderer.cpp)
@@ -3507,6 +3549,7 @@ void helper_round_trip() {
         slot.nr_flags=(nr_mix && look_used_.dlss5_lights ? 1u : 0u) | (look_used_.dlss5_compare ? 2u : 0u) | (look_used_.dlss5_automask ? 0u : 4u);
         helper_handed_=r_.hand_off(slot);
         r_.ensure_open();
+        if (helper_handed_ && slot.sun_own) shade_handed_frame_=r_.frame;
         if (helper_handed_) helper_after_hand_off(slot);
         else if (link.in_first_run()) helper_meters_asked(slot);
         long between_state; unsigned between_result;

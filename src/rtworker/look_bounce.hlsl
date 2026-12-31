@@ -246,6 +246,8 @@ bool shaded(float3 from, float3 way, float reach = 4000, uint mask = METER_RAYS,
     return q.CommittedStatus() == COMMITTED_TRIANGLE_HIT;
 }
 // The share of the sun's or moon's light at `p` that land leaves it (1: the real one is in the open, or not asked).
+// `p` a little off its surface, as a shadow ray starts: 8 units up from a point exactly on a plain wall is still on the
+// wall, which then hid the sun from itself, by rounding (#415).
 float land_leaves(float3 p) {
     const float2 real = land.xy;
     float distance;
@@ -370,7 +372,7 @@ float3 spot_light(float3 at, float3 facing, float3 colour, float t, uint2 fill) 
     float3 light = 0, given = 0;
     const float toward = dot(facing, sun.xyz);
     if (sun.w > 0.5 && toward > 0 && !shaded(at + facing * (0.02 + 0.002 * t), sun.xyz))
-        light = sun_colour.rgb * (toward * land_leaves(at) * (1 - cloud_shade(at, cloud_shadow)));
+        light = sun_colour.rgb * (toward * land_leaves(at + facing * (0.02 + 0.002 * t)) * (1 - cloud_shade(at, cloud_shadow)));
     // (not in the job that lights every meter anew: nothing sound to read yet)
     if (!(rows.w & 1) && (sun_colour.w > 0 || (tune.y > 0 && any(fill)))) {
         float open;
@@ -833,7 +835,7 @@ float3 truth_direct(float3 p, float3 n, float3 face, float lift, bool along, flo
         const float3 l = truth_cone(sun.xyz, asfloat(true_job.y), rng);
         const float toward = dot(n, l);
         if (toward > 0 && (along || dot(face, l) > 0) && !truth_blocked(p + truth_off(face, l, along) * lift, l, 4000, body_gap, rng))
-            light = sun_colour.rgb * (toward * land_leaves_soft(p, rng) * (1 - cloud_shade(p, cloud_shadow)));
+            light = sun_colour.rgb * (toward * land_leaves_soft(p + truth_off(face, l, along) * lift, rng) * (1 - cloud_shade(p, cloud_shadow)));
     }
     const LampWalk walk = lamp_walk(p);
     float3 lamps = 0;
@@ -870,8 +872,13 @@ RWTexture2D<float4> trace_specular : register(u4, space3);   // its specular col
 RWTexture2D<float> trace_far : register(u5, space3);         // how far its mirror ray went (the sky, and matte surfaces: 65504)
 RWTexture2D<float4> trace_under : register(u6, space3);      // the traced picture before the game's effects were laid over it
 RWTexture2D<float4> trace_mirror : register(u7, space3);     // what its mirror ray saw, and that light's share of trace_under (a); our own grain remover's (none with DLSS)
+// The sun's share where the game's picture starts in shade: what it lacks (elsewhere none).
+bool truth_shade() { return (true_job.w & 128) != 0; }
+float3 truth_missing(uint2 px) {
+    return truth_shade() ? view_sun_term[uint3(px, 0)].rgb : 0;
+}
 // The game's picture without its effects, where the renderer kept it.
-float3 truth_base(uint2 px) { return (true_job.w & 1) ? view_before[px].rgb : view_colour[px].rgb; }
+float3 truth_base(uint2 px) { return ((true_job.w & 1) ? view_before[px].rgb : view_colour[px].rgb) + truth_missing(px); }
 // NVIDIA's fit for a surface's mean specular reflection (the DLSS Ray Reconstruction guide's appendix; Ray Tracing Gems,
 // chapter 32): what its guide picture of the specular colour holds.
 float3 truth_specular(float3 f0, float alpha, float n_v) {
@@ -1030,7 +1037,7 @@ float3 truth_seen(float3 from, float3 way, inout uint rng, out float far, float 
         far = body;
         if (unlit) return 0;
         const float3 at = from + way * far;
-        if ((true_job.w & 2) && truth_shown(at, shown, true)) return view_colour[shown].rgb;
+        if ((true_job.w & 2) && truth_shown(at, shown, true)) return view_colour[shown].rgb + truth_missing(shown) * shows(view_sun_term[uint3(shown, 0)], truth_shade());
         float sky;
         const float4 met = bounce_read(at, -way, -way, sky);
         return tint * max(least.w * met.rgb, least_at(met, sky, -way));
@@ -1276,7 +1283,7 @@ float3 truth_sunlit(uint2 px, Look s, float pixel, inout uint rng) {
             free = !truth_blocked(from, truth_cone(crag_way(s.p, sun.xyz, dot(s.face, sun.xyz), truth_rock, shadow_footprint), kRockWide * asfloat(true_job.y), rng),
                                   4000, gap, rng, turned, 0xFFFFFFFF, dial);
         if (free)
-            sunlit = term * lerp(land_leaves_soft(s.p, rng), 1, far);
+            sunlit = term * lerp(land_leaves_soft(from, rng), 1, far);
     }
     truth_card = 0;
     shadow_footprint = 0.25;
@@ -1689,13 +1696,13 @@ void truth(uint3 id : SV_DispatchThreadID) {
     float4 mirror_light;
     float rough, far;
     const bool ours = truth_pixel(px, rng, kTruthBounces, false, colour, albedo, normal, rough, specular, far, over, mirror_light);
-    if (!ours) colour = view_colour[px].rgb;   // the game's picture, its effects in it
+    if (!ours) colour = view_colour[px].rgb + truth_missing(px) * shows(view_sun_term[uint3(px, 0)], truth_shade());   // the game's picture, its effects in it
     const uint i = px.y * uint(size.x) + px.x;
     const float4 total = (show.y ? truth_sum[i] : float4(0, 0, 0, 0)) + float4(colour, 1);
     truth_sum[i] = total;
     // The game's effects over our surface (spells, glows, particles), laid over the light.
     const float3 mean = total.rgb / total.w;
-    lit[px] = float4(saturate(ours && (true_job.w & 1) ? effects(mean, view_colour, view_before, px) : mean), 1);
+    lit[px] = float4(saturate(ours && (true_job.w & 1) ? effects(mean, view_colour, view_before, px, shows(view_sun_term[uint3(px, 0)], truth_shade())) : mean), 1);
 }
 
 // ---- Ray tracing's reflections (Slot::water and surface shine outside path tracing) --------------------------------
@@ -1815,7 +1822,9 @@ void traced(uint3 id : SV_DispatchThreadID) {
     trace_mirror[px] = mirror_light;
     // (The water's mirror lies on the water the game draws as an effect, not under it: darkened by the sea's sheet, the
     // open sea mirrored nothing beside a lagoon that did.)
-    if ((true_job.w & 1) && !balled)
-        colour = over ? effects_under(colour, mirror_light, view_colour, view_before, px) : effects(colour, view_colour, view_before, px);
+    if ((true_job.w & 1) && !balled) {
+        const float left = shows(view_sun_term[uint3(px, 0)], truth_shade());
+        colour = over ? effects_under(colour, mirror_light, view_colour, view_before, px, left) : effects(colour, view_colour, view_before, px, left);
+    }
     trace_colour[px] = float4(colour, 1);
 }

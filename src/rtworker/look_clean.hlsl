@@ -43,6 +43,7 @@ Texture2D<float> depth : register(t5);      // the world depth as stored (near 0
 Texture2D<float2> motion : register(t6);    // to last frame's place, in pixels
 Texture2D<float4> view_colour : register(t7);   // the game's picture (with its effects)
 Texture2D<float4> view_before : register(t8);   // ... before them
+Texture2DArray<float4> view_sun_term : register(t9);   // the sun's share, where that picture starts in shade (look_common.hlsli's shows)
 RWTexture2D<float4> history[4] : register(u0);  // the light added up (rgb), and over how many frames (a; 0: no such light
                                                 // here): the matte light's two, then the mirror light's two
 RWTexture2D<float2> moments[4] : register(u4);  // its brightness and brightness squared, added up the same way
@@ -58,7 +59,7 @@ struct Job {
     float2 size;        // width, height
     float2 depth_map;   // P._43, P._34*P._33 (the view distance from the stored depth)
     uint4 step;         // x: this frame's history (0, 1); y: 1 no history (start afresh); z: the smoothing's spacing;
-                        // w: bit 1 the game's effects laid over, bits 2 and 3
+                        // w: bit 0 the game's picture starts in shade, bit 1 the game's effects laid over, bits 2 and 3
                         // which `smoothed` is read and written, bit 4 the mirror light (`finish`: the two lights apart),
                         // bit 5 the step's result goes to `mirror`, bit 6 the mirror light's gather writes the surfaces
                         // (no matte light: ray tracing's reflections)
@@ -288,9 +289,16 @@ void finish(uint3 id : SV_DispatchThreadID) {
     const float4 m = mirror[px];
     float3 c = smoothed[(job.step.w >> 2) & 1][px].rgb;
     c = (job.step.w & 16) ? c * matte(px) + m.a * m.rgb : c * reflects(px);   // (as one light: AMD's Ray Regeneration's result)
-    if ((job.step.w & 16) && albedo[px].a < 0.25) c = lerp(view_colour[px].rgb, m.rgb, m.a);
+    const float4 term = view_sun_term[uint3(px, 0)];
+    const bool shade = (job.step.w & 1) != 0;   // (that picture starts in shade: TracedShade)
+    const float left = shows(term, shade);
+    if ((job.step.w & 16) && albedo[px].a < 0.25) {
+        float3 sea = view_colour[px].rgb;
+        if (shade) sea = (job.step.w & 2) ? effects(view_before[px].rgb + term.rgb, view_colour, view_before, px, left) : sea + term.rgb;
+        c = lerp(sea, m.rgb, m.a);
+    }
     else if (job.step.w & 2)
-        c = albedo[px].a < 0.75 ? effects_under(c, m, view_colour, view_before, px) : effects(c, view_colour, view_before, px);
+        c = albedo[px].a < 0.75 ? effects_under(c, m, view_colour, view_before, px, left) : effects(c, view_colour, view_before, px, left);
     picture[px] = float4(max(c, 0), 1);
 }
 

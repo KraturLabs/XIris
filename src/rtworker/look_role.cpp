@@ -2671,14 +2671,14 @@ void Helper::open_traced() {
 // that asks for either, or at the start with path tracing.
 void Helper::open_clean() {
     clean_tried_ = true;
-    // Path tracing's own grain remover: its constants (8 values) and one table (t0 to t8, u0 to u14). Its pictures
+    // Path tracing's own grain remover: its constants (8 values) and one table (t0 to t9, u0 to u14). Its pictures
     // are read back while written (a typed load of half floats), which every card with ray tracing does; a card that
     // says otherwise has no path tracing with FSR.
     D3D12_FEATURE_DATA_D3D12_OPTIONS options{};
     HRESULT clean = dev_->CheckFeatureSupport(D3D12_FEATURE_D3D12_OPTIONS, &options, sizeof options);
     if (SUCCEEDED(clean) && !options.TypedUAVLoadAdditionalFormats)
         clean = E_NOTIMPL;
-    const D3D12_DESCRIPTOR_RANGE clean_table[2] = {{D3D12_DESCRIPTOR_RANGE_TYPE_SRV, 9, 0, 0, 0}, {D3D12_DESCRIPTOR_RANGE_TYPE_UAV, 15, 0, 0, 9}};
+    const D3D12_DESCRIPTOR_RANGE clean_table[2] = {{D3D12_DESCRIPTOR_RANGE_TYPE_SRV, 10, 0, 0, 0}, {D3D12_DESCRIPTOR_RANGE_TYPE_UAV, 15, 0, 0, 10}};
     D3D12_ROOT_PARAMETER clean_params[2]{};
     clean_params[0].ParameterType = D3D12_ROOT_PARAMETER_TYPE_32BIT_CONSTANTS;
     clean_params[0].Constants.Num32BitValues = 8;
@@ -3199,7 +3199,7 @@ bool Helper::truth_start(Opened &g, const Slot &slot, uint32_t width, uint32_t h
     j.view[3] = job_bodies_ ? 1u : 0u;     // characters cast
     j.truth[2] = slot.lamp_marked != 0;   // characters and cut-outs wrote the lamp surface
     j.truth[3] = (j.truth[3] & 0xFFFFFFFCu) | (g.before && (slot.traced_flags & TracedBefore) ? 1u : 0u) |   // the picture before effects
-                 (slot.traced_flags & TracedScreen ? 2u : 0u);
+                 (slot.traced_flags & TracedScreen ? 2u : 0u) | (slot.traced_flags & TracedShade ? 128u : 0u);
     // The sun's or moon's radius: half its size (soft shadow edges' setting, in degrees; 0: a point, hard edges).
     // (at most 2 degrees wide, as ray tracing's soft edges take it: soft_degrees)
     const float radius = slot.sun_soft > 0.f ? (slot.sun_soft < 2.f ? slot.sun_soft : 2.f) * (0.5f * 3.14159265f / 180.f) : 0.f;
@@ -3250,7 +3250,7 @@ bool Helper::traced_pass(ID3D12GraphicsCommandList2 *list, Opened &g, const Slot
     j.view[3] = job_bodies_ ? 1u : 0u;     // characters cast
     j.truth[2] = slot.lamp_marked != 0;    // characters and cut-outs wrote the lamp surface
     j.truth[3] = (j.truth[3] & 0xFFFFFFFCu) | (g.before && (slot.traced_flags & TracedBefore) ? 1u : 0u) |
-                 (slot.traced_flags & TracedScreen ? 2u : 0u);
+                 (slot.traced_flags & TracedScreen ? 2u : 0u) | (slot.traced_flags & TracedShade ? 128u : 0u);
     // (at most 2 degrees wide, as ray tracing's soft edges take it: soft_degrees)
     const float radius = slot.sun_soft > 0.f ? (slot.sun_soft < 2.f ? slot.sun_soft : 2.f) * (0.5f * 3.14159265f / 180.f) : 0.f;
     std::memcpy(&j.truth[1], &radius, sizeof radius);
@@ -3330,7 +3330,7 @@ bool Helper::mirror_pass(ID3D12GraphicsCommandList2 *list, Opened &g, const Slot
     j.view[3] = job_bodies_ ? 1u : 0u;     // characters in its rays
     j.truth[2] = slot.lamp_marked != 0;    // characters and cut-outs wrote the lamp surface
     j.truth[3] = (j.truth[3] & 0xFFFFFFFCu) | (g.before && (slot.traced_flags & TracedBefore) ? 1u : 0u) |
-                 (slot.traced_flags & TracedScreen ? 2u : 0u);
+                 (slot.traced_flags & TracedScreen ? 2u : 0u) | (slot.traced_flags & TracedShade ? 128u : 0u);
     const float radius = slot.sun_soft > 0.f ? (slot.sun_soft < 2.f ? slot.sun_soft : 2.f) * (0.5f * 3.14159265f / 180.f) : 0.f;
     std::memcpy(&j.truth[1], &radius, sizeof radius);
     const float dial = slot.traced_set[TracedBounce];   // (the light from all round on what it sees, at bounce light's dial)
@@ -3462,7 +3462,7 @@ bool Helper::clean_pass(ID3D12GraphicsCommandList2 *list, Opened &g, const Slot 
     const bool mirrors = slot.traced_set[TracedShine] > 0.f || water_mirror(slot);
     const uint32_t mirror_fresh = fresh || !g.clean_mirror ? 1u : 0u;
     g.clean_mirror = mirrors;
-    const uint32_t effects = g.before && (slot.traced_flags & TracedBefore) ? 2u : 0u;
+    const uint32_t effects = (g.before && (slot.traced_flags & TracedBefore) ? 2u : 0u) | (slot.traced_flags & TracedShade ? 1u : 0u);
     D3D12_RESOURCE_BARRIER between{};   // (every unordered access done before the next program reads it)
     between.Type = D3D12_RESOURCE_BARRIER_TYPE_UAV;
     ID3D12DescriptorHeap *own[] = {g.clean_heap.Get()};
@@ -3866,7 +3866,7 @@ HRESULT Helper::open_generation(const Generation &g, Opened &out, unsigned view)
                                               out.clean[i]));
             }
             if (made)
-                made = SUCCEEDED(make_table(dev_.Get(), 24, out.clean_heap));
+                made = SUCCEEDED(make_table(dev_.Get(), 25, out.clean_heap));
             if (made) {
                 D3D12_CPU_DESCRIPTOR_HANDLE at = out.clean_heap->GetCPUDescriptorHandleForHeapStart();
                 ID3D12Resource *read[9] = {out.trace_under.Get(), out.trace_colour.Get(), out.trace_albedo.Get(), out.trace_specular.Get(),
@@ -3878,6 +3878,9 @@ HRESULT Helper::open_generation(const Generation &g, Opened &out, unsigned view)
                     const D3D12_SHADER_RESOURCE_VIEW_DESC sv = plain_view(read_format[i]);
                     dev_->CreateShaderResourceView(read[i], &sv, at);
                 }
+                const D3D12_SHADER_RESOURCE_VIEW_DESC term = slice_view(DXGI_FORMAT_R8G8B8A8_UNORM, view);   // (this view's slice)
+                dev_->CreateShaderResourceView(out.sun_term.Get(), &term, at);
+                at.ptr += srv_size_;
                 D3D12_UNORDERED_ACCESS_VIEW_DESC uv{};
                 uv.ViewDimension = D3D12_UAV_DIMENSION_TEXTURE2D;
                 // look_clean.hlsl's u0 to u14: the history (the matte light's two, the mirror light's two), the moments
