@@ -427,7 +427,10 @@ const std::vector<ScenePiece> &SceneRegistry::scenery_pieces() const {
 template<class Piece> bool SceneRegistry::far_admits(const Piece &o,uint32_t list,const XMFLOAT3 &eye) const {
     if(far_distance<=kFarNear || o.view_pool!=0 || o.admission==SceneryAdmission::Fixed || switched_off(o)) return false;
     const float x=eye.x-o.view_origin.x,y=eye.y-o.view_origin.y,z=eye.z-o.view_origin.z,d=x*x+y*y+z*z;
-    if(d<=kFarNear*kFarNear || d>far_distance*far_distance) return false;
+    // Nearer than that a piece of this list stands though it is past its own limit (weeds': 50 units), or it would go at kFarNear
+    // and pop up again at its limit.
+    if(d<=kFarNear*kFarNear) return o.view_own_distance && scene_view_admits(view_grid,list,o.view_index,false,0,1,kFarNear*kFarNear,eye,o.view_origin);
+    if(d>far_distance*far_distance) return false;
     const auto &stand_in=stand_ins(list);
     return o.view_index>=stand_in.size() || !stand_in[o.view_index];
 }
