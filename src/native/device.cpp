@@ -1094,6 +1094,12 @@ namespace xi12::native
 				}
 			}
 #endif
+			if (look_.detailed_logging && (r_.frame % 600) == 1)
+			{
+				char pool[256];
+				if (texture_memory::describe_pool(pool, sizeof pool))
+					log("native: texture pool at frame %llu: %s", r_.frame, pool);
+			}
 			if (look_.detailed_logging && (r_.frame % 3600) == 1)
 				log_pipeline_stats();
 			else if ((r_.frame % 30) == 0)

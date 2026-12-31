@@ -7,6 +7,8 @@
 // for a game that stops showing frames without crashing. The lines after it help tell another program's part in a crash
 // (KraturLabs/XIris#283: a breakpoint where this file has none): whether XIris's own code still reads as its file has it,
 // and the names of the files loaded in the game.
+#include "../front/texture_memory.hpp"
+#include "guarded_read.hpp"
 #include "crash_record.hpp"
 #include "game_fpu.hpp"
 #include <intrin.h>
@@ -263,6 +265,18 @@ void write_lines(const EXCEPTION_RECORD &r, uintptr_t stack, [[maybe_unused]] co
     if (processor) {
         describe_processor(*processor, more, sizeof more);
         log_unless_busy("native: at the crash: %s", more);
+    }
+    if (processor && r.ExceptionCode == EXCEPTION_ACCESS_VIOLATION) {
+        const bool measured = texture_memory::describe_pool(more, sizeof more);
+        log_unless_busy("native: texture pool at crash: %s", measured ? more : "unavailable");
+        // Image allocation failure (#394): xor esi,esi followed by the write through null.
+        // EDI holds the DAT payload size. Add the object, the block's header once more
+        // (the game asks for both) and the alignment.
+        constexpr unsigned char failure[] = {0x33,0xf6,0x8b,0x46,0x24,0x24,0x80,0x83,0xf0,0x1b,0x89,0x46,0x24,0xe9};
+        unsigned char code[sizeof failure];
+        if (!processor->Esi && read_guarded(processor->Eip - 2, code, sizeof code) && !memcmp(code, failure, sizeof code))
+            log_unless_busy("native: failed image allocation: %lu bytes of image data, requested payload %lu bytes (splitting needs 32 additional bytes)",
+                processor->Edi, (processor->Edi + 0x6d + 32 + 15) & ~15ul);
     }
 #endif
     describe_code(more, sizeof more);
