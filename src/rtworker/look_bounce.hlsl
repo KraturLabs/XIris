@@ -246,6 +246,8 @@ bool shaded(float3 from, float3 way, float reach = 4000, uint mask = METER_RAYS,
     return q.CommittedStatus() == COMMITTED_TRIANGLE_HIT;
 }
 // The share of the sun's or moon's light at `p` that land leaves it (1: the real one is in the open, or not asked).
+// `p` a little off its surface, as a shadow ray starts: 8 units up from a point exactly on a plain wall is still on the
+// wall, which then hid the sun from itself, by rounding (#415).
 float land_leaves(float3 p) {
     const float2 real = land.xy;
     float distance;
@@ -1274,7 +1276,7 @@ float3 truth_sunlit(uint2 px, Look s, float pixel, inout uint rng) {
             free = !truth_blocked(from, truth_cone(crag_way(s.p, sun.xyz, dot(s.face, sun.xyz), truth_rock, shadow_footprint), kRockWide * asfloat(true_job.y), rng),
                                   4000, gap, rng, turned, 0xFFFFFFFF, dial);
         if (free)
-            sunlit = term * lerp(land_leaves_soft(s.p + (turned ? -s.face : truth_off(s.face, l, s.marked)) * s.lift, rng), 1, far);
+            sunlit = term * lerp(land_leaves_soft(from, rng), 1, far);
     }
     truth_card = 0;
     shadow_footprint = 0.25;
