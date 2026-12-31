@@ -37,6 +37,101 @@ static void make(uintptr_t at, uintptr_t take, uintptr_t lay, uintptr_t bounds) 
     put(lay + 14, uint32_t(bounds));
 }
 
+// The game's own allocator, run on a block of ours: laid out, filled, emptied and filled again, with everything it hands
+// out checked. `whole`: pieces of exactly the size asked for are to be used again.
+struct GamePool {
+    using Lay = void(__cdecl *)(uint32_t, uint32_t, uint32_t *, uint32_t *);
+    using Take = uint32_t(__cdecl *)(uint32_t, uint32_t, uint32_t, uint32_t);
+    using Give = void(__cdecl *)(uint32_t);
+    Lay lay; Take take[2]; Give give;
+    uint32_t head = 0, end = 0;
+    explicit GamePool(uintptr_t backward)   // (one stretch of code, the same in every build seen)
+        : lay(Lay(backward - 0x1F0)), take{ Take(backward - 0xE0), Take(backward) }, give(Give(backward + 0x190)) {}
+    static uint32_t at(uint32_t p, int field) { return reinterpret_cast<const uint32_t *>(p)[field]; }
+    // Every piece from the first to the last, and the free ones both ways: linked as they lie, none beside another.
+    bool sound(size_t used) const {
+        std::vector<uint32_t> empty;
+        size_t taken = 0;
+        uint32_t before = 0;
+        for (uint32_t p = head; p != end; before = p, p = at(p, 2)) {
+            if (p < head || p > end || (p & 15) || at(p, 3) != before || at(p, 2) < p + 32) return false;
+            if (at(p, 1)) ++taken;
+            else if (before && !at(before, 1)) return false;
+            else empty.push_back(p);
+        }
+        if (taken != used || at(end, 3) != before) return false;
+        uint32_t next = end;
+        for (size_t i = empty.size(); i--; next = empty[i])
+            if (at(next, 5) != empty[i] || at(empty[i], 4) != next) return false;
+        return at(next, 5) == 0 || (at(next, 5) == head && at(head, 1));
+    }
+};
+static int run_pool(uintptr_t backward, bool whole, unsigned &checks) {
+    GamePool g(backward);
+    constexpr uint32_t room = 8 * MB;
+    const auto memory = static_cast<uint8_t *>(VirtualAlloc(nullptr, room, MEM_RESERVE | MEM_COMMIT, PAGE_READWRITE));
+    CHECK(memory);
+    const auto saved = g_bounds;
+    uint32_t bounds[] = { uint32_t(uintptr_t(memory)), uint32_t(uintptr_t(memory)) + room };
+    // Put the other pool just above or below the allowed range, one case per search direction.
+    g_bounds = uintptr_t(bounds);
+    for (int way = 0; way < 2; ++way) {
+        if (!whole) {
+            bounds[0] = uint32_t(uintptr_t(memory)) + (way ? room : -room);
+            bounds[1] = bounds[0] + room;
+        }
+        const auto fresh = [&] { memset(memory, 0, room), g.lay(uint32_t(uintptr_t(memory)), room - 128, &g.head, &g.end); };   // (128 less, as the game: the last header ends past the size told)
+        fresh();
+        const auto take = [&](uint32_t n) { return g.take[way](n, g.head, g.end, 0); };
+        // A gap of one size between two pieces, the rest too small: 0, 16 and 32 bytes over what is asked for.
+        for (uint32_t over : { 0u, 16u, 32u }) {
+            fresh();
+            const uint32_t a = take(4096), b = take(MB), c = take(4096);
+            CHECK(a && b && c);
+            size_t used = 3;
+            while (take(MB / 2)) ++used;   // (nothing as large left but the gap)
+            g.give(b), --used;
+            CHECK(g.sound(used));
+            const uint32_t again = take(MB - over);
+            CHECK(over == 32 ? again != 0 : again == (over == 0 && whole ? b : 0));   // (16 over: no room for a header)
+            CHECK(g.sound(used + (again != 0)));
+            if (again) g.give(again);
+            CHECK(g.sound(used));
+        }
+        // Long use at random, mostly of a few sizes as textures are: nothing handed out twice or written over.
+        fresh();
+        std::vector<std::pair<uint32_t, uint32_t>> live;
+        uint32_t seed = 394 + way;
+        const auto random = [&](uint32_t n) { return (seed = seed * 1664525 + 1013904223) / 65536 % n; };
+        const auto bad = [&](const std::pair<uint32_t, uint32_t> &l) {
+            const auto p = reinterpret_cast<const uint32_t *>(l.first + 32);
+            return p[0] != l.first || p[l.second / 4 - 1] != l.first;
+        };
+        for (int n = 0; n < 60000; ++n) {
+            if (live.empty() || random(100) < 52) {
+                static const uint32_t sizes[] = { 262256, 65648, 65648, 16496, 16496, 4208 };
+                const uint32_t want = random(4) ? sizes[random(6)] : 32 + 16 * random(3000);
+                if (const uint32_t p = take(want)) {
+                    if (g.at(p, 2) < p + 32 + want) return printf("FAIL: a piece too small\n"), 1;
+                    reinterpret_cast<uint32_t *>(p + 32)[0] = p, reinterpret_cast<uint32_t *>(p + 32)[want / 4 - 1] = p;
+                    live.push_back({ p, want });
+                    continue;
+                }
+            }
+            const size_t i = random(uint32_t(live.size()));
+            if (bad(live[i])) return printf("FAIL: written over\n"), 1;
+            g.give(live[i].first), live[i] = live.back(), live.pop_back();
+            if (n % 50 == 0 && !g.sound(live.size())) return printf("FAIL: links after %d\n", n), 1;
+        }
+        CHECK(g.sound(live.size()));
+        for (const auto &l : live) { CHECK(!bad(l)); g.give(l.first); }
+        CHECK(g.sound(0) && g.at(g.head, 2) == g.end);   // (one piece again)
+    }
+    g_bounds = saved;
+    VirtualFree(memory, 0, MEM_RELEASE);
+    return 0;
+}
+
 int main(int argc, char **argv) {
     unsigned checks = 0;
     auto mem = static_cast<uint8_t *>(VirtualAlloc(nullptr, 0x4000, MEM_RESERVE | MEM_COMMIT, PAGE_READWRITE));
@@ -110,6 +205,18 @@ int main(int argc, char **argv) {
             // Its numbers changed in each copy (this program has 4 GB to work with, as the game has), and only once.
             CHECK(!strcmp(state(), "on") && word(g_limit) == 384);
             CHECK(xi12::game::text_section(m, start, size));
+            const uintptr_t backward = g_fits[1].target - 0x44;
+            CHECK(g_fits[0].installed && g_fits[1].installed && g_fits[1].target > start && g_fits[1].target < start + size);
+            // The same run with the game's search as it was, for the difference: put back, then changed again.
+            const long whole = g_exact;
+            CHECK(xi12::game::remove(g_fits[0]) && xi12::game::remove(g_fits[1]));
+            if (run_pool(backward, false, checks)) return 1;
+            CHECK(g_exact == whole && reuse_exact(start, size) && !reuse_exact(start, size));
+            // Same searches installed, another pool. Exact fits must still be refused.
+            if (run_pool(backward, false, checks)) return 1;
+            CHECK(g_exact == whole);
+            if (run_pool(backward, true, checks)) return 1;
+            CHECK(g_exact > whole);
             const std::vector<uint8_t> code(reinterpret_cast<const uint8_t *>(start), reinterpret_cast<const uint8_t *>(start) + size);
             xi12::texture_memory::start();
             CHECK(g_bounds == had && !strcmp(state(), "on") && !memcmp(reinterpret_cast<const void *>(start), code.data(), size));

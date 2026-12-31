@@ -44,6 +44,10 @@ FFXI keeps its textures and models in one block of 192 MB and crashes when an HD
 320 MB instead, where the game has [4 GB to work with](#4-gb-support). This is **Expanded Texture Memory** on the panel's
 Preferences page, and it is on at first.
 
+Even with space left, a large texture can fail to load if the free space is split into small pieces. On supported
+clients, Expanded Texture Memory also lets the game reuse an empty space for a texture or model of exactly the same
+size. This helps keep larger spaces available. It cannot prevent a crash if the game runs out of room.
+
 The LimitBreak plugin did the same and is no longer needed. Left installed, it finds the work done and does nothing.
 
 If you use NextHD, see [NextHD textures](GRAPHICS.md#nexthd-textures) for its material table.
