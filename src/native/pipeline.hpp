@@ -103,7 +103,8 @@ namespace xi12::native
 		// A draw over our scenery that stores no sun share of its own (smoke, water, a flat shadow): it does to the share
 		// under it what it does to the colour under it (share_blend), or the helper took the whole sun off what the smoke
 		// half hid. The share as a second target. 2: under path tracing, an effect: the share's alpha alone, how much of what
-		// is under it still shows (Device::share_under).
+		// is under it still shows (Device::share_under). 3: a character drawn over such effects (its own share beside its
+		// colour): it stands in front of them, so where it covers them all of its light shows again.
 		uint8_t share = 0;
 		uint8_t reserved[5] = {};   // (no implicit padding: the key is hashed byte for byte)
 		DXGI_FORMAT rtv = DXGI_FORMAT_UNKNOWN, dsv = DXGI_FORMAT_UNKNOWN;

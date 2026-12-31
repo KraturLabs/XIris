@@ -5701,6 +5701,7 @@ namespace xi12::native
 			k.topology = static_cast<uint8_t>(type == D3DPT_POINTLIST ? D3D12_PRIMITIVE_TOPOLOGY_TYPE_POINT
 				: (type == D3DPT_LINELIST || type == D3DPT_LINESTRIP) ? D3D12_PRIMITIVE_TOPOLOGY_TYPE_LINE : D3D12_PRIMITIVE_TOPOLOGY_TYPE_TRIANGLE);
 			k.share = share_draw_;
+			if (sun_draw_mask_ && !sun_layer_ && share_over_effects()) k.share = 3;
 			if (sun_draw_mask_)
 			{
 				// the ray-traced sun's share and depth beside the colour. A fading body's offscreen pass, below full

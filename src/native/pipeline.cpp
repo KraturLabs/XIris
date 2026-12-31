@@ -832,7 +832,7 @@ cbuffer VSCommon : register(b3) {
 	// Characters never carry the eye tint or the glow (Device::sun_body_draw), so neither is emitted.
 	static void emit_sun_term_ps(std::ostringstream &s, const DrawKey &k)
 	{
-		const char *term_alpha = (k.ff_vs & FFVS_SUN_TERM_FADED) ? "cur.a * aref.y" : "cur.a";
+		const char *term_alpha = (k.ff_vs & FFVS_SUN_TERM_FADED) ? "cur.a * aref.y" : k.share == 3 && !k.blend ? "1" : "cur.a";
 		const bool pixel = (k.ff_vs & FFVS_SUN_PIXEL) && (k.ff_vs & FFVS_LIGHTING) && !(k.ff_vs & FFVS_RHW);
 		const bool bounce = pixel && (k.stage_misc[0] & 64);
 		if (pixel)   // (the vertex shader's FFVS, the same layout)
@@ -933,10 +933,10 @@ cbuffer VSCommon : register(b3) {
 	// colour again as the share's blend source.
 	static const char *ps_head(const DrawKey &k)
 	{
-		return k.share ? "void ps_main(VSOut i, out float4 colour : SV_Target0, out float4 share : SV_Target1) {\n"
+		return k.share && k.share != 3 ? "void ps_main(VSOut i, out float4 colour : SV_Target0, out float4 share : SV_Target1) {\n"
 			: "float4 ps_main(VSOut i) : SV_Target {\n";
 	}
-	static const char *ps_tail(const DrawKey &k) { return k.share ? " colour = share = cur;\n}\n" : " return cur;\n}\n"; }
+	static const char *ps_tail(const DrawKey &k) { return k.share && k.share != 3 ? " colour = share = cur;\n}\n" : " return cur;\n}\n"; }
 
 	std::string Pipeline::ff_ps_source(const DrawKey &k)
 	{
@@ -1220,6 +1220,11 @@ cbuffer VSCommon : register(b3) {
 				term.DestBlend = term.DestBlendAlpha = D3D12_BLEND_INV_SRC_ALPHA;
 				term.BlendOp = term.BlendOpAlpha = D3D12_BLEND_OP_ADD;
 			}
+			if (k.share == 3 && term.RenderTargetWriteMask && (!k.blend || over || faded))   // (its alpha: DrawKey::share)
+			{
+				term.RenderTargetWriteMask = D3D12_COLOR_WRITE_ENABLE_ALL;
+				if (term.BlendEnable) term.SrcBlendAlpha = D3D12_BLEND_ONE;
+			}
 			if (k.stage_misc[0] & 128)   // the lamp surface, written wherever the depth is (never blended)
 			{
 				pd.NumRenderTargets = 4;
@@ -1228,7 +1233,7 @@ cbuffer VSCommon : register(b3) {
 			}
 		}
 		D3D12_BLEND source, under;
-		if (k.share && share_blend(k.blend != 0, k.src, k.dst, k.op, source, under))
+		if (k.share && k.share != 3 && share_blend(k.blend != 0, k.src, k.dst, k.op, source, under))
 		{
 			pd.NumRenderTargets = 2;
 			pd.RTVFormats[1] = DXGI_FORMAT_R8G8B8A8_UNORM;
