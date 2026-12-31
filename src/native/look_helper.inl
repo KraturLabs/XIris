@@ -1906,7 +1906,7 @@ void look_lamps_frame(bool own,bool surface) {
                 for (size_t j=0;j<flame_lit.size();++j) if (lamp_of_double(j)==SIZE_MAX) order.push_back(j);
                 for (size_t j=0;j<flame_lit.size();++j) if (const size_t of=lamp_of_double(j); of!=SIZE_MAX) {
                     order.push_back(j);
-                    if (light_of[of]==SIZE_MAX) std::swap(light_of[of],light_of[j]);
+                    if (light_of[of]==SIZE_MAX && flame_lit[of].on) std::swap(light_of[of],light_of[j]);   // (a picture gone dark keeps nothing lit: Eastern Adoulin's glows, whose flames burn on)
                 }
                 // (a light of the game's held to its lamp's painted glow: its strength as it is in this frame, and its reach)
                 const auto hold=[](float glow,look::Lamp &light) {
