@@ -43,6 +43,9 @@ cbuffer VSCommon : register(b3) {
 	static const char *kPSCommonSky = "cbuffer PSCommon : register(b2) { float4 tfactor; float4 fogcolor; float4 aref; "
 	                                  "float4 sky_sun; float4 sky_glow; float4 sky_up; float4 sky_night; float4 sky_moon; "
 	                                  "float4 sky_kind; };\n";
+	// ... and a sun share's (FFVS_SUN_TERM): whether the picture starts in shade (Device::shade_first_).
+	static const char *kPSCommonShade = "cbuffer PSCommon : register(b2) { float4 tfactor; float4 fogcolor; float4 aref; float4 not_sky[6]; "
+	                                    "float4 shade_first; };\n";
 	// The living sky over the game's own colour, steered by it (PSCommon's sky part; its weights are 0 when it is off):
 	// on the dome a colour lift that lifts the palest most and leaves the horizon (where the land's fog meets it) as the
 	// game drew it, twilight's pink band opposite the sun, and the low sun's glow, a wide fan along the horizon (the game's
@@ -902,6 +905,8 @@ cbuffer VSCommon : register(b3) {
 		emit_eye_label_coverage(s, k);
 		s << " cur.rgb = lerp(cur.rgb, shaded, i.cloud); SunOut o; o.colour = cur; o.term = float4(max(cur.rgb - shaded, 0), " << term_alpha << ");\n"
 			 " o.depth = -saturate(i.pos.z);\n";
+		if (!k.blend || over || (k.src == D3DBLEND_ONE && k.dst == D3DBLEND_ZERO && k.op == D3DBLENDOP_ADD))   // (it stores its share: Pipeline::get)
+			s << " o.colour.rgb -= shade_first.x * o.term.rgb;\n";
 		if (lamp_surface)
 			s << " const uint3 lq = uint3(unit * 255 + .5);\n"
 				 " const uint fq = uint(round(saturate(i.lamp_n.w) * 255)), flash_q = ((fq & 15) << 4) | ((fq >> 4) << 20);\n"
@@ -924,12 +929,21 @@ cbuffer VSCommon : register(b3) {
 		s << " return o;\n}\n";
 	}
 
+	// The pixel shader's outputs: the colour, and for a draw that dims the sun share under it (DrawKey::share) the same
+	// colour again as the share's blend source.
+	static const char *ps_head(const DrawKey &k)
+	{
+		return k.share ? "void ps_main(VSOut i, out float4 colour : SV_Target0, out float4 share : SV_Target1) {\n"
+			: "float4 ps_main(VSOut i) : SV_Target {\n";
+	}
+	static const char *ps_tail(const DrawKey &k) { return k.share ? " colour = share = cur;\n}\n" : " return cur;\n}\n"; }
+
 	std::string Pipeline::ff_ps_source(const DrawKey &k)
 	{
 		std::ostringstream s;
 		const bool term = (k.ff_vs & FFVS_SUN_TERM) != 0;
 		emit_shadow_contract(s, term, term && (k.stage_misc[0] & 128), term && (k.ff_vs & FFVS_SUN_PIXEL) && (k.ff_vs & FFVS_LIGHTING) && !(k.ff_vs & FFVS_RHW));
-		s << ((k.ff_vs & FFVS_SKY) ? kPSCommonSky : kPSCommon);
+		s << (term ? kPSCommonShade : (k.ff_vs & FFVS_SKY) ? kPSCommonSky : kPSCommon);
 		if (term)
 		{
 			emit_sun_term_ps(s, k);
@@ -940,7 +954,7 @@ cbuffer VSCommon : register(b3) {
         const bool glow = (k.stage_misc[0] & 4) != 0;
         if (k.stage_misc[0] & 32) s << "ByteAddressBuffer eye_tint : register(t10);\n";
         if (glow) s << "ByteAddressBuffer eye_glow : register(t10);\nfloat3 halo_rgb() { return tfactor.rgb; }\n";
-		s << "float4 ps_main(VSOut i) : SV_Target {\n";
+		s << ps_head(k);
         if (k.stage_misc[0] & 32) s << " uint tint = eye_tint.Load(0); i.d0.rgb = float3((tint >> 16) & 255, (tint >> 8) & 255, tint & 255) / 255.0;\n";
         if (glow) {
             s << " precise float visibility = eye_glow.Load(0) / 256.0;\n"
@@ -957,7 +971,7 @@ cbuffer VSCommon : register(b3) {
 		emit_fog_alpha(s, k);
 		emit_panel_alpha(s, k);
 		emit_eye_label_coverage(s, k);
-		s << " return cur;\n}\n";
+		s << ps_tail(k);
 		return s.str();
 	}
 
@@ -989,12 +1003,12 @@ cbuffer VSCommon : register(b3) {
 		std::ostringstream s;
 		s << kHlslContract << kPSC << kPSCommon << ps->hlsl << "\n";
 		// D3D8 hardware delivered r0 in [0,1]: clamp before fog and alpha test.
-		s << "float4 ps_main(VSOut i) : SV_Target {\n";
+		s << ps_head(k);
 		s << " float4 cur = saturate(ps_body(i));\n";
 		emit_fog_alpha(s, k);
 		emit_panel_alpha(s, k);
 		emit_eye_label_coverage(s, k);
-		s << " return cur;\n}\n";
+		s << ps_tail(k);
 		return s.str();
 	}
 
@@ -1055,6 +1069,31 @@ cbuffer VSCommon : register(b3) {
 		};
 		const D3D12_PIPELINE_STATE_STREAM_DESC desc = {sizeof stream, &stream};
 		return dev->CreatePipelineState(&desc, IID_PPV_ARGS(pso));
+	}
+
+	bool share_blend(bool blend, UINT src, UINT dst, UINT op, D3D12_BLEND &source, D3D12_BLEND &under)
+	{
+		source = under = D3D12_BLEND_ZERO;
+		if (!blend)
+			return true;   // (it covers what is under it)
+		if (src == D3DBLEND_BOTHSRCALPHA) dst = D3DBLEND_INVSRCALPHA;
+		if (src == D3DBLEND_BOTHINVSRCALPHA) dst = D3DBLEND_SRCALPHA;
+		if (op != D3DBLENDOP_ADD && op != D3DBLENDOP_REVSUBTRACT)
+			return false;
+		const bool add = op == D3DBLENDOP_ADD;
+		if (add && src == D3DBLEND_DESTCOLOR)   // the colour under it times its own
+			source = D3D12_BLEND_DEST_COLOR;
+		switch (dst)
+		{
+		case D3DBLEND_ZERO: case D3DBLEND_SRCCOLOR: case D3DBLEND_INVSRCCOLOR: case D3DBLEND_SRCALPHA: case D3DBLEND_INVSRCALPHA:
+			under = blend_factor(dst, false);
+			return true;
+		case D3DBLEND_ONE:
+			under = add && src == D3DBLEND_INVDESTCOLOR ? D3D12_BLEND_INV_SRC_COLOR : D3D12_BLEND_ONE;
+			return source != D3D12_BLEND_ZERO || under != D3D12_BLEND_ONE;
+		default:
+			return false;
+		}
 	}
 
 	ID3D12PipelineState *Pipeline::get(const DrawKey &k, const VertexDecl &decl, ShaderObj *vs, ShaderObj *ps)
@@ -1172,7 +1211,7 @@ cbuffer VSCommon : register(b3) {
 			const bool over = k.blend && src == D3DBLEND_SRCALPHA && dst == D3DBLEND_INVSRCALPHA && k.op == D3DBLENDOP_ADD;
 			const bool faded = (k.ff_vs & FFVS_SUN_TERM_FADED) != 0;
 			auto &term = pd.BlendState.RenderTarget[1], &depth = pd.BlendState.RenderTarget[2];
-			term.RenderTargetWriteMask = colour && (replace || over) ? D3D12_COLOR_WRITE_ENABLE_ALL : 0;
+			term.RenderTargetWriteMask = colour && (replace || over) ? kShareWrites : 0;
 			depth.RenderTargetWriteMask = colour && (replace || (over && k.zwrite)) ? D3D12_COLOR_WRITE_ENABLE_ALL : 0;
 			if (over || faded)
 			{
@@ -1186,6 +1225,26 @@ cbuffer VSCommon : register(b3) {
 				pd.NumRenderTargets = 4;
 				pd.RTVFormats[3] = DXGI_FORMAT_R32G32_UINT;
 				pd.BlendState.RenderTarget[3].RenderTargetWriteMask = depth.RenderTargetWriteMask;
+			}
+		}
+		D3D12_BLEND source, under;
+		if (k.share && share_blend(k.blend != 0, k.src, k.dst, k.op, source, under))
+		{
+			pd.NumRenderTargets = 2;
+			pd.RTVFormats[1] = DXGI_FORMAT_R8G8B8A8_UNORM;
+			pd.BlendState.IndependentBlendEnable = TRUE;
+			auto &share = pd.BlendState.RenderTarget[1];
+			share.BlendEnable = TRUE;
+			share.SrcBlend = source;
+			share.DestBlend = under;
+			share.SrcBlendAlpha = D3D12_BLEND_ZERO;
+			share.DestBlendAlpha = D3D12_BLEND_ONE;
+			share.BlendOp = share.BlendOpAlpha = D3D12_BLEND_OP_ADD;
+			share.RenderTargetWriteMask = kShareWrites;
+			if (k.share == 2)
+			{
+				share.DestBlendAlpha = under;
+				share.RenderTargetWriteMask = D3D12_COLOR_WRITE_ENABLE_ALPHA;
 			}
 		}
 		pd.DSVFormat = k.dsv;
