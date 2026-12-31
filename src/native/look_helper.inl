@@ -2708,8 +2708,6 @@ void shade_first_frame(D3D12_CPU_DESCRIPTOR_HANDLE share) {
 // 2: an effect under path tracing, whose picture before the effects is taken: the helper lays it over its own light, whole
 // share and all, and reads from the share's alpha how much of that light still shows (look_common.hlsli's effects).
 uint8_t share_draw_=0;     // this draw's answer
-// ... and a character's draw, over effects already dimmed there: 3 (DrawKey::share).
-bool share_over_effects() const { return shade_first_ && !stereo_.mode && look_traced_wanted() && effects_before_frame_==r_.frame; }
 bool share_bound_=false;   // the share is bound as the second target
 uint8_t share_under() {
     if (sun_light_frame_!=r_.frame || independent_view_target_ || stereo_.mode || label_layer_ || !scenery_ || scenery_->rendered_frame!=r_.frame ||
