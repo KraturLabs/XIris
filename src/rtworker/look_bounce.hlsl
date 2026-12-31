@@ -246,6 +246,8 @@ bool shaded(float3 from, float3 way, float reach = 4000, uint mask = METER_RAYS,
     return q.CommittedStatus() == COMMITTED_TRIANGLE_HIT;
 }
 // The share of the sun's or moon's light at `p` that land leaves it (1: the real one is in the open, or not asked).
+// `p` a little off its surface, as a shadow ray starts: 8 units up from a point exactly on a plain wall is still on the
+// wall, which then hid the sun from itself, by rounding (#415).
 float land_leaves(float3 p) {
     const float2 real = land.xy;
     float distance;
@@ -370,7 +372,7 @@ float3 spot_light(float3 at, float3 facing, float3 colour, float t, uint2 fill) 
     float3 light = 0, given = 0;
     const float toward = dot(facing, sun.xyz);
     if (sun.w > 0.5 && toward > 0 && !shaded(at + facing * (0.02 + 0.002 * t), sun.xyz))
-        light = sun_colour.rgb * (toward * land_leaves(at) * (1 - cloud_shade(at, cloud_shadow)));
+        light = sun_colour.rgb * (toward * land_leaves(at + facing * (0.02 + 0.002 * t)) * (1 - cloud_shade(at, cloud_shadow)));
     // (not in the job that lights every meter anew: nothing sound to read yet)
     if (!(rows.w & 1) && (sun_colour.w > 0 || (tune.y > 0 && any(fill)))) {
         float open;
@@ -833,7 +835,7 @@ float3 truth_direct(float3 p, float3 n, float3 face, float lift, bool along, flo
         const float3 l = truth_cone(sun.xyz, asfloat(true_job.y), rng);
         const float toward = dot(n, l);
         if (toward > 0 && (along || dot(face, l) > 0) && !truth_blocked(p + truth_off(face, l, along) * lift, l, 4000, body_gap, rng))
-            light = sun_colour.rgb * (toward * land_leaves_soft(p, rng) * (1 - cloud_shade(p, cloud_shadow)));
+            light = sun_colour.rgb * (toward * land_leaves_soft(p + truth_off(face, l, along) * lift, rng) * (1 - cloud_shade(p, cloud_shadow)));
     }
     const LampWalk walk = lamp_walk(p);
     float3 lamps = 0;
@@ -1279,7 +1281,7 @@ float3 truth_sunlit(uint2 px, Look s, float pixel, inout uint rng) {
             free = !truth_blocked(from, truth_cone(crag_way(s.p, sun.xyz, dot(s.face, sun.xyz), truth_rock, shadow_footprint), kRockWide * asfloat(true_job.y), rng),
                                   4000, gap, rng, turned, 0xFFFFFFFF, dial);
         if (free)
-            sunlit = term * lerp(land_leaves_soft(s.p, rng), 1, far);
+            sunlit = term * lerp(land_leaves_soft(from, rng), 1, far);
     }
     truth_card = 0;
     shadow_footprint = 0.25;
