@@ -3162,13 +3162,68 @@ namespace xi12::native
 			try { v.resize(count); return true; }
 			catch (const std::bad_alloc &) { log("native: no memory left for a screenshot (%zu bytes)", count * sizeof(T)); return false; }
 		}
+		// CopyRects and readback see the game's pixels even when we keep a different size or range behind them.
+		// A transfer writes only the requested rectangle. The source keeps its full precision.
+		bool transfer_pixels(Image &src, UINT ss, RECT from, Image &dst, UINT ds, RECT to)
+		{
+			if (!look_passes_.ready() || src.srv == UINT(-1) || src.faces != 1 || src.ds || dst.ds)
+				return false;
+			const auto real = [](const Image &i, RECT rc) -> RECT {
+				if (!i.res_w) return rc;
+				return { look_map(rc.left, i.res_w, i.width, false), look_map(rc.top, i.res_h, i.height, false),
+					look_map(rc.right, i.res_w, i.width, false), look_map(rc.bottom, i.res_h, i.height, false) };
+			};
+			from = real(src, from);
+			to = real(dst, to);
+			if (to.left >= to.right || to.top >= to.bottom) return true;
+			// A single game pixel can be smaller than one of the source's actual pixels.
+			from.right = (std::max)(from.right, from.left + 1);
+			from.bottom = (std::max)(from.bottom, from.top + 1);
+
+			// A plain texture cannot be drawn into. Convert just the patch, then copy it to the requested mip.
+			Image patch;
+			Image &out = dst.rt ? dst : patch;
+			const RECT area = dst.rt ? to : RECT{0, 0, to.right - to.left, to.bottom - to.top};
+			if (!dst.rt && !patch.create(this, area.right, area.bottom, 1, 1, D3DUSAGE_RENDERTARGET, dst.format, D3DPOOL_DEFAULT, false))
+				return false;
+			r_.ensure_open();
+			r_.transition(src.res, src.state, D3D12_RESOURCE_STATE_PIXEL_SHADER_RESOURCE);
+			r_.transition(out.res, out.state, D3D12_RESOURCE_STATE_RENDER_TARGET);
+			const int response = look_used_.modern_colour ? int(out.wide()) - int(src.wide()) : 0;
+			const bool ok = look_passes_.transfer(out.rtv_handle(this, dst.rt ? ds : 0), out.res->GetDesc().Format, area,
+				r_.srv_cpu.at(src.srv), ss, from, response);
+			dirty_ = DIRTY_ALL; memset(last_srvs_, 0, sizeof last_srvs_);
+			if (!dst.rt)
+			{
+				if (ok)
+				{
+					r_.transition(patch.res, patch.state, D3D12_RESOURCE_STATE_COPY_SOURCE);
+					r_.transition(dst.res, dst.state, D3D12_RESOURCE_STATE_COPY_DEST);
+					const D3D12_TEXTURE_COPY_LOCATION s{ patch.res, D3D12_TEXTURE_COPY_TYPE_SUBRESOURCE_INDEX, {} };
+					D3D12_TEXTURE_COPY_LOCATION d{ dst.res, D3D12_TEXTURE_COPY_TYPE_SUBRESOURCE_INDEX, {} };
+					d.SubresourceIndex = ds;
+					r_.list->CopyTextureRegion(&d, to.left, to.top, 0, &s, nullptr);
+				}
+				patch.destroy(this);
+			}
+			return ok;
+		}
 		// A picture as it is on the graphics card, for a reader that wants it in system memory: its pixels at its real size,
 		// four bytes each (B G R A), rows top down. (A render target keeps no CPU copy to copy from.)
 		bool read_pixels(Image &source, std::vector<uint8_t> &pixels, UINT &w, UINT &h)
 		{
-			// (an HDR world's world picture is in floats behind its 8-bit format: its bytes would read as noise)
-			if (!source.res || r_.closed() || source.wide() || (source.format != D3DFMT_A8R8G8B8 && source.format != D3DFMT_X8R8G8B8))
+			if (!source.res || r_.closed() || (source.format != D3DFMT_A8R8G8B8 && source.format != D3DFMT_X8R8G8B8))
 				return false;
+			if (source.wide())
+			{
+				Image bytes;
+				if (!bytes.create(this, source.width, source.height, 1, 1, D3DUSAGE_RENDERTARGET, source.format, D3DPOOL_DEFAULT, false))
+					return false;
+				const RECT full{ 0, 0, LONG(source.width), LONG(source.height) };
+				const bool read = transfer_pixels(source, 0, full, bytes, 0, full) && read_pixels(bytes, pixels, w, h);
+				bytes.destroy(this);
+				return read;
+			}
 			Image copy; copy.res = source.res; copy.state = source.state; copy.format = source.format;
 			copy.width = w = source.real_width(); copy.height = h = source.real_height();
 			if (!room_for(copy.shadow, 1) || !room_for(copy.shadow[0], size_t(w) * h * 4))
@@ -3227,7 +3282,7 @@ namespace xi12::native
 					out[size_t(dx) * 4 + 3] = 0xff;
 				}
 			}
-			if (di->res) { di->dirty[ds] = 1; di->any_dirty = true; }
+			if (di->res) { di->dirty[ds] = Image::CpuNewer; di->any_dirty = true; }
 			di->colour_known = 0;
 			return true;
 		}
@@ -3427,16 +3482,33 @@ namespace xi12::native
 			const LONG h = (std::min)({ sr.bottom - sr.top, LONG(src->height()) - sr.top, LONG(dst->height()) - dp.y });
 			if (sr.left < 0 || sr.top < 0 || dp.x < 0 || dp.y < 0 || w <= 0 || h <= 0)
 				return false;
-			// Two pictures that each keep a CPU copy are copied there (the card gets it at the next use): on the card alone the
-			// destination's CPU copy would be older than its picture, and a lock hands that copy out. Not where an earlier copy on
-			// the card has already left one of the two behind: only the card has its pixels then.
-			const auto kept = [](const Image *i) { return !i->shadow.empty() && !i->rt && !i->ds && !i->card_newer; };
-			const bool by_cpu = kept(si) && kept(di);
-			if (!by_cpu && si->res && di->res && !(si->dirty.size() > ss && si->dirty[ss]))
+			// Keep the copy on the CPU when both levels are current there. Otherwise let the card copy
+			// between its pictures and bring back only a level the game actually asks to read.
+			const auto kept = [](const Image *i, UINT s) { return !i->shadow.empty() && !i->rt && !i->ds && !i->card_newer(s); };
+			const bool by_cpu = kept(si, ss) && kept(di, ds);
+			if (!by_cpu && si->res && di->res)
 			{
-				// GPU -> GPU
 				r_.ensure_open();
+				if (si->any_dirty) si->upload_dirty(this);
 				di->upload_dirty(this);
+				if (si->any_dirty || di->any_dirty) return false;
+				const auto written = [&] {
+					if (!di->dirty.empty()) di->dirty[ds] = Image::GpuNewer;
+#ifdef XI12_SCENE_DEBUG
+					if (di->m4_track_texture) ++di->m4_texture_revision;
+#endif
+					dirty_ |= DIRTY_TEX | DIRTY_RT;
+					return true;
+				};
+				const LONG right = sr.left + w, bottom = sr.top + h;
+				const bool scaled = (si->res_w || di->res_w) && (si->width != di->width || si->height != di->height ||
+					si->real_width() != di->real_width() || si->real_height() != di->real_height());
+				if (scaled || si->wide() != di->wide())
+				{
+					if (!transfer_pixels(*si, ss, { sr.left, sr.top, right, bottom }, *di, ds, { dp.x, dp.y, dp.x + w, dp.y + h }))
+						return false;
+					return written();
+				}
 				r_.transition(si->res, si->state, D3D12_RESOURCE_STATE_COPY_SOURCE);
 				r_.transition(di->res, di->state, D3D12_RESOURCE_STATE_COPY_DEST);
 				D3D12_TEXTURE_COPY_LOCATION s = {}, d = {};
@@ -3446,28 +3518,10 @@ namespace xi12::native
 				d.pResource = di->res;
 				d.Type = D3D12_TEXTURE_COPY_TYPE_SUBRESOURCE_INDEX;
 				d.SubresourceIndex = ds;
-				const LONG right = sr.left + w, bottom = sr.top + h;
 				D3D12_BOX box = { static_cast<UINT>(sr.left), static_cast<UINT>(sr.top), 0, static_cast<UINT>(right), static_cast<UINT>(bottom), 1 };
 				UINT dx = UINT(dp.x), dy = UINT(dp.y);
-				if (si->wide() != di->wide())
-				{
-					// (an HDR world's float world picture: a copy needs one format; HDR's floats go until a choice changes)
-					if (!look_fallback_) log("native: look: a copy between the float world picture and an 8-bit picture (%ux%u -> %ux%u) was skipped",
-						si->width, si->height, di->width, di->height);
-					look_fallback_ = "the game copied between the float world picture and an 8-bit picture";
-					return false;
-				}
 				if (si->res_w || di->res_w)
 				{
-					// both pictures at the same scale map their boxes; any other copy is not done, and the
-					// world picture goes back to the game's size (latched until a choice changes or Reset).
-					if (si->width != di->width || si->height != di->height || si->real_width() != di->real_width() || si->real_height() != di->real_height())
-					{
-						if (!look_fallback_) log("native: look: a copy between pictures at different scales (%ux%u real %ux%u -> %ux%u real %ux%u) was skipped",
-							si->width, si->height, si->real_width(), si->real_height(), di->width, di->height, di->real_width(), di->real_height());
-						look_fallback_ = "the game copied between pictures at different scales";
-						return false;
-					}
 					box = { UINT(look_map(sr.left, si->res_w, si->width, false)), UINT(look_map(sr.top, si->res_h, si->height, false)), 0,
 						UINT(look_map(right, si->res_w, si->width, false)), UINT(look_map(bottom, si->res_h, si->height, false)), 1 };
 					dx = UINT(look_map(dp.x, di->res_w, di->width, false)); dy = UINT(look_map(dp.y, di->res_h, di->height, false));
@@ -3480,12 +3534,7 @@ namespace xi12::native
 					r_.list->CopyTextureRegion(&d, dx, dy, 0, &s, &box);
 				else if (!copy_recast(d, dx, dy, s, box, from, to))
 					return false;
-				di->card_newer = true;
-#ifdef XI12_SCENE_DEBUG
-                if (di->m4_track_texture) ++di->m4_texture_revision;
-#endif
-				dirty_ |= DIRTY_TEX | DIRTY_RT;
-				return true;
+				return written();
 			}
 			// Through CPU copies: bring the source's CPU copy up to date, copy rows, mark the destination dirty.
 			if (si->shadow.empty())
@@ -3497,7 +3546,10 @@ namespace xi12::native
 			}
 			if (di->shadow.empty())   // (from system memory into a picture only the card has)
 				return false;
-			if (si->res && (si->rt || si->ds) && !si->readback(this, ss))
+			if (si->res && (si->rt || si->ds || si->card_newer(ss)) && !si->readback(this, ss))
+				return false;
+			// A partial write from system memory must keep the rest of a GPU-written level.
+			if (di->card_newer(ds) && (w != LONG(dst->width()) || h != LONG(dst->height())) && !di->readback(this, ds))
 				return false;
 			const FormatInfo &fi = format_info(si->format);
 			const UINT spitch = row_pitch(si->format, src->width()), dpitch = row_pitch(di->format, dst->width());
@@ -3512,7 +3564,7 @@ namespace xi12::native
 			di->colour_known = 0;
 			if (di->res)
 			{
-				di->dirty[ds] = 1;
+				di->dirty[ds] = Image::CpuNewer;
 				di->any_dirty = true;
 #ifdef XI12_SCENE_DEBUG
                 if (di->m4_track_texture) ++di->m4_texture_revision;
@@ -3535,7 +3587,7 @@ namespace xi12::native
 					const auto &s = si->shadow[si->sub(f, l)];
 					auto &d = di->shadow[di->sub(f, l)];
 					memcpy(d.data(), s.data(), (std::min)(s.size(), d.size()));
-					di->dirty[di->sub(f, l)] = 1;
+					di->dirty[di->sub(f, l)] = Image::CpuNewer;
 				}
 			di->any_dirty = di->res != nullptr;
 			di->colour_known = 0;
@@ -3643,6 +3695,9 @@ namespace xi12::native
 			if (flags & D3DCLEAR_TARGET)
 			{
 				color4(color, c);
+				// The game's clear colour is authored just like the colours in its draws.
+				if (look_used_.modern_colour && (color & 0x00ffffff) && rt_->img->wide())
+					for (unsigned i = 0; i < 3; ++i) c[i] = std::pow(c[i], 2.2f);
 				if (look_used_.water && rt_->img == world_picture_) c[3] = 0;   // (how much of the game's water shows: prepare, own_alpha)
 				const auto rr = scaled(rt_->img);
 				r_.list->ClearRenderTargetView(rt_->img->rtv_handle(this, rt_->subresource()), c, static_cast<UINT>(rr.size()), rr.data());

@@ -126,7 +126,7 @@ namespace xi12::native
 		{
 			// D3D8 gives managed textures zeroed memory until written; upload that so sampling before a lock is defined.
 			for (auto &dd : dirty)
-				dd = 1;
+				dd = CpuNewer;
 			any_dirty = true;
 		}
 		return true;
@@ -230,7 +230,7 @@ namespace xi12::native
 		const D3D12_RESOURCE_DESC rd = res->GetDesc();
 		for (UINT s = 0; s < dirty.size(); ++s)
 		{
-			if (!dirty[s])
+			if (dirty[s] != CpuNewer)
 				continue;
 			D3D12_PLACED_SUBRESOURCE_FOOTPRINT fp = {};
 			UINT rows = 0;
@@ -261,7 +261,7 @@ namespace xi12::native
 			sl.PlacedFootprint = fp;
 			sl.PlacedFootprint.Offset = up.offset;
 			r.list->CopyTextureRegion(&dl, 0, 0, 0, &sl, nullptr);
-			dirty[s] = 0;
+			dirty[s] = InSync;
 			if (s == 0) {
 				material_state = 0;   // its top level written anew: its material maps looked up again
 				material_keyed = 0;
@@ -431,6 +431,7 @@ namespace xi12::native
 				memcpy(shadow[s].data() + SIZE_T(pitch) * y, p + SIZE_T(fp.Footprint.RowPitch) * y, (std::min)(SIZE_T(pitch), SIZE_T(row_bytes)));
 			D3D12_RANGE none = { 0, 0 };
 			rb->Unmap(0, &none);
+			if (s < dirty.size()) dirty[s] = InSync;
 			visibility_readback_end(d, *this, s);
 #ifdef XI12_SCENE_DEBUG
 			record_probe_answer(r, *this, s);
@@ -590,12 +591,12 @@ namespace xi12::native
 			out->pBits = lock_pixels_.data() + size_t(top) * width() * 4 + size_t(left) * 4;
 			return D3D_OK;
 		}
-		if (img->res && (img->rt || img->ds) && !(flags & D3DLOCK_DISCARD))
-			img->readback(device, s);    // GPU-written: bring the CPU copy up to date (waits, as D3D8 does)
+		if (img->res && (img->rt || img->ds || img->card_newer(s)) && !(flags & D3DLOCK_DISCARD) && !img->readback(device, s))
+			return D3DERR_INVALIDCALL;
 		lock_pointer(*img, s, rc, out);
 		if (!(flags & D3DLOCK_READONLY))
 		{
-			img->dirty[s] = 1;
+			img->dirty[s] = Image::CpuNewer;
 			img->any_dirty = img->res != nullptr;
 			img->colour_known = 0;
 #ifdef XI12_SCENE_DEBUG
@@ -674,10 +675,12 @@ namespace xi12::native
 #ifdef XI12_SCENE_DEBUG
 		dump_lock(device, &img, level, rc, flags);
 #endif
+		if (img.card_newer(level) && !(flags & D3DLOCK_DISCARD) && !img.readback(device, level))
+			return D3DERR_INVALIDCALL;
 		lock_pointer(img, level, rc, out);
 		if (!(flags & D3DLOCK_READONLY))
 		{
-			img.dirty[level] = 1;
+			img.dirty[level] = Image::CpuNewer;
 			img.any_dirty = img.res != nullptr;
 			img.colour_known = 0;
 #ifdef XI12_SCENE_DEBUG
@@ -755,10 +758,12 @@ namespace xi12::native
 			return D3DERR_INVALIDCALL;
 		flush_ui_image(device, &img);
 		const UINT s = img.sub(face, level);
+		if (img.card_newer(s) && !(flags & D3DLOCK_DISCARD) && !img.readback(device, s))
+			return D3DERR_INVALIDCALL;
 		lock_pointer(img, s, rc, out);
 		if (!(flags & D3DLOCK_READONLY))
 		{
-			img.dirty[s] = 1;
+			img.dirty[s] = Image::CpuNewer;
 			img.any_dirty = img.res != nullptr;
 		}
 		return D3D_OK;

@@ -74,6 +74,9 @@ public:
     // `before` (both width x height) inside it, summed, and how many samples (ps_tint).
     bool tint(D3D12_CPU_DESCRIPTOR_HANDLE target, D3D12_CPU_DESCRIPTOR_HANDLE after, D3D12_CPU_DESCRIPTOR_HANDLE before,
               UINT width, UINT height, const MovedNames &circles, bool linear);
+    // CopyRects between differently backed pictures. All coordinates here are in actual pixels.
+    bool transfer(D3D12_CPU_DESCRIPTOR_HANDLE target, DXGI_FORMAT format, const RECT &to,
+                  D3D12_CPU_DESCRIPTOR_HANDLE source, UINT mip, const RECT &from, int response);
     // `part`: only this rectangle of the target is written (the rest keeps what it had).
     void depth(D3D12_CPU_DESCRIPTOR_HANDLE target, UINT width, UINT height, D3D12_CPU_DESCRIPTOR_HANDLE world_depth,
                UINT world_width, UINT world_height, const D3D12_RECT *part = nullptr);
@@ -105,6 +108,7 @@ private:
     Microsoft::WRL::ComPtr<ID3D12RootSignature> root_, move_root_;
     Microsoft::WRL::ComPtr<ID3D12PipelineState> window_pso_, same_pso_, window_hdr_pso_, across_pso_, depth_pso_, mask_pso_, interface_pso_, ink_pso_,
         steady_pso_, clear_pso_, move_pso_, fill_pso_, tint_pso_;
+    Microsoft::WRL::ComPtr<ID3D12PipelineState> transfer_pso_[3];   // BGRA8, BGRX8, float
     Picture ink_, steady_[2], shapes_, moved_depth_, moved_kind_;   // Cel Shading's
     Picture across_;                           // the sharp shrink's rows (window, two_pass)
     unsigned steady_now_ = 0;                  // the history: steady_[steady_now_]

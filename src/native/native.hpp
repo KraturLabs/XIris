@@ -480,9 +480,10 @@ namespace xi12::native
 		bool look_tracked = false;   // the device holds this image for Stage 1; destroy() tells it
 		bool rt = false, ds = false, lockable = false;
 		std::vector<std::vector<uint8_t>> shadow;   // CPU copy per subresource (face * levels + level)
-		std::vector<uint8_t> dirty;                  // per subresource: CPU copy newer than the GPU
-		bool any_dirty = false;
-		bool card_newer = false;                     // a copy made on the card alone wrote it: its CPU copy is older
+		enum : uint8_t { InSync, CpuNewer, GpuNewer };
+		std::vector<uint8_t> dirty;                  // which copy is current, per face and level
+		bool any_dirty = false;                      // CPU writes waiting to upload
+		bool card_newer(UINT s) const { return s < dirty.size() && dirty[s] == GpuNewer; }
 		UINT srv = UINT(-1);                         // index in Renderer::srv_cpu
 		std::vector<UINT> rtv;                       // per subresource, lazily
 		UINT dsv = UINT(-1);

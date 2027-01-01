@@ -584,6 +584,64 @@ void cs_fill(uint3 id : SV_DispatchThreadID) {
     moved_kind[id.xy] = (v & 3) / 255.0;
 }
 )";
+
+// No window grade, exposure or highlight curve on the game's own intermediate copies.
+// Centre-sample each destination pixel. Only an actual 8-bit destination limits its range.
+constexpr char transfer_shader[] =
+#include "look_colour.inc"
+XI12_HLSL_WHOLE_PICTURE R"(
+cbuffer Copy : register(b0) { float2 src_origin, dst_origin, src_size, dst_size; float mip, response; };
+Texture2D<float4> picture : register(t0);
+float4 ps_copy(float4 pos : SV_Position) : SV_Target {
+    int2 p = int2(src_origin + floor((pos.xy - dst_origin) * src_size / dst_size));
+    float4 c = picture.Load(int3(p, int(mip)));
+    if (response > 0) c.rgb = linear_rgb(c.rgb);
+    if (response < 0) c.rgb = game_rgb(c.rgb);
+    return c;
+}
+)";
+
+D3D12_GRAPHICS_PIPELINE_STATE_DESC picture_pass(ID3D12RootSignature *root, ID3DBlob *vs, ID3DBlob *ps, DXGI_FORMAT format) {
+    D3D12_GRAPHICS_PIPELINE_STATE_DESC p{};
+    p.pRootSignature = root;
+    p.VS = {vs->GetBufferPointer(), vs->GetBufferSize()};
+    p.SampleMask = UINT_MAX;
+    p.RasterizerState.FillMode = D3D12_FILL_MODE_SOLID;
+    p.RasterizerState.CullMode = D3D12_CULL_MODE_NONE;
+    p.RasterizerState.DepthClipEnable = TRUE;
+    p.PrimitiveTopologyType = D3D12_PRIMITIVE_TOPOLOGY_TYPE_TRIANGLE;
+    p.SampleDesc.Count = 1;
+    p.PS = {ps->GetBufferPointer(), ps->GetBufferSize()};
+    p.BlendState.RenderTarget[0].RenderTargetWriteMask = D3D12_COLOR_WRITE_ENABLE_ALL;
+    p.NumRenderTargets = 1;
+    p.RTVFormats[0] = format;
+    return p;
+}
+}
+
+bool LookPasses::transfer(D3D12_CPU_DESCRIPTOR_HANDLE target, DXGI_FORMAT format, const RECT &to,
+                          D3D12_CPU_DESCRIPTOR_HANDLE source, UINT mip, const RECT &from, int response) {
+    // Most sessions never ask for this copy. Build only the requested target's pass on first use.
+    if (format != DXGI_FORMAT_B8G8R8A8_UNORM && format != DXGI_FORMAT_B8G8R8X8_UNORM && format != DXGI_FORMAT_R16G16B16A16_FLOAT)
+        return false;
+    auto &pso = transfer_pso_[format == DXGI_FORMAT_R16G16B16A16_FLOAT ? 2 : format == DXGI_FORMAT_B8G8R8X8_UNORM ? 1 : 0];
+    if (!pso) {
+        const std::string text(transfer_shader, sizeof transfer_shader - 1);
+        ComPtr<ID3DBlob> vs = r_->shaders->compile(text, "vs_main", "vs_5_0", "picture_copy", nullptr, D3DCOMPILE_OPTIMIZATION_LEVEL3);
+        ComPtr<ID3DBlob> ps = r_->shaders->compile(text, "ps_copy", "ps_5_0", "picture_copy", nullptr, D3DCOMPILE_OPTIMIZATION_LEVEL3);
+        if (!vs || !ps) return false;
+        auto p = picture_pass(root_.Get(), vs.Get(), ps.Get(), format);
+        if (FAILED(r_->dev->CreateGraphicsPipelineState(&p, IID_PPV_ARGS(&pso)))) return false;
+    }
+    const float c[kConstants]{float(from.left), float(from.top), float(to.left), float(to.top),
+        float(from.right - from.left), float(from.bottom - from.top), float(to.right - to.left), float(to.bottom - to.top),
+        float(mip), float(response)};
+    bind(to.right, to.bottom, source, r_->null_srv_2d, c);
+    r_->list->RSSetScissorRects(1, &to);
+    r_->list->OMSetRenderTargets(1, &target, FALSE, nullptr);
+    r_->list->SetPipelineState(pso.Get());
+    r_->list->DrawInstanced(3, 1, 0, 0);
+    return true;
 }
 
 bool LookPasses::init(Renderer &r) {
@@ -594,6 +652,7 @@ bool LookPasses::init(Renderer &r) {
 }
 bool LookPasses::build(Renderer &r) {
     r_ = &r;
+    for (auto &pass : transfer_pso_) pass.Reset();
     D3D12_DESCRIPTOR_RANGE range{D3D12_DESCRIPTOR_RANGE_TYPE_SRV, 13, 0, 0, 0};
     D3D12_DESCRIPTOR_RANGE sampler{D3D12_DESCRIPTOR_RANGE_TYPE_SAMPLER, 1, 0, 0, 0};
     D3D12_ROOT_PARAMETER params[4]{};
@@ -625,19 +684,7 @@ bool LookPasses::build(Renderer &r) {
     if (!compile("vs_main", "vs_5_0", vs) || !compile("ps_window", "ps_5_0", ps_window) || !compile("ps_depth", "ps_5_0", ps_depth) ||
         !compile("ps_mask", "ps_5_0", ps_mask) || !compile("ps_interface", "ps_5_0", ps_interface))
         return false;
-    D3D12_GRAPHICS_PIPELINE_STATE_DESC p{};
-    p.pRootSignature = root_.Get();
-    p.VS = {vs->GetBufferPointer(), vs->GetBufferSize()};
-    p.SampleMask = UINT_MAX;
-    p.RasterizerState.FillMode = D3D12_FILL_MODE_SOLID;
-    p.RasterizerState.CullMode = D3D12_CULL_MODE_NONE;
-    p.RasterizerState.DepthClipEnable = TRUE;
-    p.PrimitiveTopologyType = D3D12_PRIMITIVE_TOPOLOGY_TYPE_TRIANGLE;
-    p.SampleDesc.Count = 1;
-    p.PS = {ps_window->GetBufferPointer(), ps_window->GetBufferSize()};
-    p.BlendState.RenderTarget[0].RenderTargetWriteMask = D3D12_COLOR_WRITE_ENABLE_ALL;
-    p.NumRenderTargets = 1;
-    p.RTVFormats[0] = DXGI_FORMAT_B8G8R8A8_UNORM;   // W is the game's A8R8G8B8
+    auto p = picture_pass(root_.Get(), vs.Get(), ps_window.Get(), DXGI_FORMAT_B8G8R8A8_UNORM);
     if (FAILED(r.dev->CreateGraphicsPipelineState(&p, IID_PPV_ARGS(&window_pso_)))) { log("native: look window pass failed"); return false; }
     if (compile("ps_same", "ps_5_0", ps_same)) {
         p.PS = {ps_same->GetBufferPointer(), ps_same->GetBufferSize()};
