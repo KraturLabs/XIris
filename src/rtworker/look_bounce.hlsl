@@ -1862,7 +1862,7 @@ void traced(uint3 id : SV_DispatchThreadID) {
         const float left = shows(view_sun_term[uint3(px, 0)], truth_shade());
         colour = over ? effects_under(colour, mirror_light, view_colour, view_before, px, left, truth_shade(), effect_minimum(px)) : effects(colour, view_colour, view_before, px, left, truth_shade(), effect_minimum(px));
     }
-    // Classic SDR sends completed samples to Ray Reconstruction in display range.
-    // FSR uses the full signal for our own grain removal and resolves it in finish.
-    trace_colour[px] = float4((traced_job.x & 16384) ? classic_sample(colour) : max(colour, 0), 1);
+    // Ray Reconstruction compares this with trace_under to find transparent draws.
+    // Both need the same range, including highlights on fully opaque surfaces.
+    trace_colour[px] = float4(max(colour, 0), 1);
 }

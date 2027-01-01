@@ -3071,10 +3071,7 @@ void helper_frame_end(const LookOptions &want) {
     unsigned made=framegen_on(want) ? (std::min)(want.framegen,look::max_between) : 1u;
     if (const unsigned most=link.between_most(); most && made>most) made=most;
     if (want.framegen_by==UpscalerFsr) made=1;   // (AMD's makes one frame between two)
-    // The helper keeps highlights until the presentation pass, independent of the display.
-    // Classic on SDR keeps the game's display range at reconstruction. The
-    // working scene stays in float until the lighting and effects are resolved.
-    const bool hdr_world=world_picture_->wide() && (r_.hdr || want.modern_colour) && want.view!=ViewBetween;
+    const bool hdr_world=world_picture_->wide() && (r_.hdr || helper_float_result(want,mode)) && want.view!=ViewBetween;
     uint32_t sun=0;
     const uint32_t key=traced_key | (want.view==ViewBetween || framegen_on(want) ? look::GenerationBetween |
         (made-1)<<look::GenerationBetweenShift | (want.framegen_by==UpscalerFsr ? look::GenerationBetweenFsr : 0u) : 0u) |
@@ -3815,7 +3812,7 @@ void framegen_present(Image *bb, VrProducer *producer) {
             LookPasses::Ring ring{};
             const bool ringed=ring_inputs(ring,w,h);   // (the real frame's: ring_inputs)
             look_passes_.window(made.rtv_handle(this,0),w,h,r_.srv_cpu.at(between_srv[i]),helper_result_[0],helper_result_[1],
-                layer ? &names : nullptr,look_used_.resize!=0,nullptr,look_used_.sharpen,picture_grade(),layers ? over : nullptr,moving ? &moved : nullptr,
+                layer ? &names : nullptr,look_used_.resize!=0,nullptr,look_used_.sharpen,picture_grade(true),layers ? over : nullptr,moving ? &moved : nullptr,
                 outlined ? &outline : nullptr,body,hdr ? &worlds[i] : nullptr,look::between_pq(helper_traced_key_) ? look::between_pq_white/10000.f : 0.f,
                 false,ringed ? &ring : nullptr);
             if (hdr && worlds[i].res) {
@@ -3871,6 +3868,12 @@ void framegen_present(Image *bb, VrProducer *producer) {
             static_cast<unsigned long long>(presenter_.skipped()),static_cast<unsigned long long>(presenter_.withheld()),static_cast<unsigned long long>(framegen_layer_frames_),
             static_cast<unsigned long long>(framegen_layer_draws_),static_cast<unsigned long long>(framegen_mask_frames_),static_cast<unsigned long long>(framegen_names_moved_));
     }
+}
+
+// Both eyes and the flat view keep Ray Reconstruction in float through its output.
+// FSR's Classic filter already resolves its highlights before upscaling.
+static bool helper_float_result(const LookOptions &want,uint32_t mode) {
+    return want.modern_colour || (want.traced && mode && want.upscaler!=UpscalerFsr);
 }
 
 // The upscaling mode the next pictures are made for: the one in use, or DLAA while it is off once asked for (so switching

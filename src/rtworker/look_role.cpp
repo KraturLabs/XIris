@@ -3297,8 +3297,7 @@ bool Helper::traced_pass(ID3D12GraphicsCommandList2 *list, Opened &g, const Slot
     const float dial = slot.traced_set[TracedBounce];
     j.least[3] = dial > 0.f ? (dial < 3.f ? dial : 3.f) : 0.f;
     const float bounces = slot.traced_set[TracedBounces];
-    const bool classic_sdr = !(g.desc.before & GenerationHdr) && generation_upscaler(g.desc) != UpscalerFsr;
-    j.traced[0] = (g.desc.before & GenerationModern ? 8192u : 0u) | (classic_sdr ? 16384u : 0u) |
+    j.traced[0] = (g.desc.before & GenerationModern ? 8192u : 0u) |
                   (bounces >= 2.5f ? 3u : bounces >= 1.5f ? 2u : 1u) | (g.paint ? 256u : 0u) |   // (bit 8: the layered own colour)
                   (g.paint && (slot.traced_flags & TracedWaterDepth) ? 512u : 0u) |              // (bit 9: its depth under our own water)
                   (g.sky && (slot.traced_flags & TracedSkyRound) ? 1024u : 0u);                  // (bit 10: the game's sky round the eye)

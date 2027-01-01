@@ -52,7 +52,7 @@ public:
     D3D12_CPU_DESCRIPTOR_HANDLE read(Picture &p);   // ready to read (PIXEL_SHADER_RESOURCE); none made: {}
     struct Grade {   // the player's own, -1 to 1 each (0: as it is)
         float brightness = 0, contrast = 0, color = 0, dark = 0, warmth = 0;
-        bool modern = false;
+        bool modern = false, wide = false;   // linear lighting, and full-range reconstruction respectively
         bool any() const { return brightness != 0 || contrast != 0 || color != 0 || dark != 0 || warmth != 0; }
     };
     // hdr: the world's light also into this HDR world picture (floats: above white kept; made at the window's size).

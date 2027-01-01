@@ -29,9 +29,8 @@ float lamp_divisor(float3 total, bool modern) {
     return modern ? 1 : max(1, max(total.r, max(total.g, total.b)) / 1.5);
 }
 
-// Classic SDR reconstructs bounded samples. Fit the complete lit sample to the
-// game's brightness, preserving the hue of highlights by moving towards white.
-// This is the end of lighting for a sample. Never use this result to infer a light.
+// Fit Classic SDR after noise removal. Keep the hue of a coloured highlight
+// as it approaches white. Never infer a light from this display value.
 float3 classic_sample(float3 rgb) {
     rgb = max(rgb, 0);
     const float peak = max(rgb.r, max(rgb.g, rgb.b));
@@ -39,6 +38,14 @@ float3 classic_sample(float3 rgb) {
     const float3 gap = peak - rgb;
     const float left = dot(max(1 - rgb, 0), classic_weights);
     return 1 - gap * (left / max(dot(gap, classic_weights), 1e-8));
+}
+
+// Ray Reconstruction returns a full-range picture. Ease just the light shared
+// by all three channels into white. The curve starts at 84% with unit slope
+// and maps a neutral 1 to 0.96, leaving room for texture in bright surfaces.
+float3 classic_display(float3 rgb) {
+    const float rise = max(min(rgb.r, min(rgb.g, rgb.b)) - .84, 0);
+    return classic_sample(rgb - rise * rise / (rise + .48));
 }
 
 // Each source contributes its own blocked light. Filtering a single shadow

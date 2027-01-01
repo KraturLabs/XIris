@@ -262,8 +262,9 @@ bool ring_inputs(LookPasses::Ring &ring,UINT w,UINT h) {   // (w x h: the window
     return true;
 }
 // The player's own Brightness, Contrast, Color, Dark Areas and Warmth (none under a diagnostics view: look_effective).
-LookPasses::Grade picture_grade() const { return {look_used_.picture_brightness,look_used_.picture_contrast,look_used_.picture_color,
-    look_used_.picture_dark,look_used_.picture_warmth,look_used_.modern_colour!=0}; }
+LookPasses::Grade picture_grade(bool from_helper=false) const { return {look_used_.picture_brightness,look_used_.picture_contrast,look_used_.picture_color,
+    look_used_.picture_dark,look_used_.picture_warmth,look_used_.modern_colour!=0,
+    from_helper && (helper_traced_key_&look::GenerationHdr)}; }
 // W = the world picture at the bound target's size (the window), with the names layer over it. With the helper's
 // result this frame, W is made from that instead (the world picture's size at Stage 4).
 bool make_window_image() {
@@ -303,7 +304,7 @@ bool make_window_image() {
     // An HDR world's light beside W (the helper's float result this frame, not a check view): to the screen at Present.
     const bool hdr=r_.hdr && helper_handed_ && helper_hdr_ && !helper_between_shown_ && !motion_view_srv_.ptr;
     look_passes_.window(out.rtv_handle(this,0),w,h,world,source_w,source_h,layer ? &names : nullptr,look_used_.resize!=0,nullptr,
-        motion_view_srv_.ptr ? 0.f : look_used_.sharpen,picture_grade(),nullptr,nullptr,outlined ? &outline : nullptr,body,hdr ? &hdr_world_ : nullptr,   // (not a check view)
+        motion_view_srv_.ptr ? 0.f : look_used_.sharpen,picture_grade(helper_handed_ && !motion_view_srv_.ptr),nullptr,nullptr,outlined ? &outline : nullptr,body,hdr ? &hdr_world_ : nullptr,   // (not a check view)
         0.f,true,ringed ? &ring : nullptr);   // (a larger world picture: the sharp shrink in two passes)
     if (hdr) hdr_world_frame_=r_.frame;
     if (helper_handed_ && motion_stats_frame_==r_.frame) {   // a motion statistics frame: the finished picture too
