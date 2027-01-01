@@ -86,6 +86,10 @@ Lamps=ランプ
 Water=水
 Sky=空
 Draw Distance=描画距離
+Color Style=色調スタイル
+Classic=クラシック
+Modern=モダン
+Classic keeps the familiar lighting of FFXI. Modern blends light in linear space and softens bright highlights.=クラシックはFFXIのおなじみの光の表現を保ちます。モダンはリニア空間で光を合成し、明るい部分の白飛びを抑えます。
 Path Tracing=パストレーシング
 Diagnostics=診断表示
 

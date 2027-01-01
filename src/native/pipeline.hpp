@@ -72,7 +72,7 @@ namespace xi12::native
 		// (0 the dome), y the colour lift (vibrance), z how much the clouds are lit from the light's side, w 1 the sun's,
 		// -1 the moon's.
 		float sky_sun[4], sky_glow[4], sky_up[4], sky_night[4], sky_moon[4], sky_kind[4];
-		float shade[4];       // x: 1 where the picture starts in shade (Device::shade_first_), y: 1 where path tracing lights it (the FFVS_SUN_TERM shaders alone read them)
+		float shade[4];       // x: 1 where the picture starts in shade (Device::shade_first_), y: 1 where path tracing lights it, z: Modern (FFVS_SUN_TERM only)
 	};
 
 	struct DrawKey
@@ -102,10 +102,13 @@ namespace xi12::native
 		uint8_t own_alpha = 0;  // blended, its alpha laid over the picture's (the game's water sheets: how much of them shows)
 		// A draw over our scenery that stores no sun share of its own (smoke, water, a flat shadow): it does to the share
 		// under it what it does to the colour under it (share_blend), or the helper took the whole sun off what the smoke
-		// half hid. The share as a second target. 2: under path tracing, an effect: the share's alpha alone, how much of what
+		// half hid. The share as a second target. 2: for an effect with alpha coverage: the share's alpha alone, how much of what
 		// is under it still shows (Device::share_under).
 		uint8_t share = 0;
-		uint8_t reserved[5] = {};   // (no implicit padding: the key is hashed byte for byte)
+		uint8_t linear = 0;   // this draw writes the linear world, before the interface
+		uint8_t scene_inputs = 0;   // fixed-function stages sampling the float world or its copies
+		uint8_t linear_input = 0;   // may differ from the target, e.g. a fading body
+		uint8_t cloud_limit = 0, reserved = 0;   // (no implicit padding: the key is hashed byte for byte)
 		DXGI_FORMAT rtv = DXGI_FORMAT_UNKNOWN, dsv = DXGI_FORMAT_UNKNOWN;
 		uint32_t stereo = 0;  // 0 reference, 1 view instanced, 2 sequential eye comparison
 	};
@@ -137,7 +140,8 @@ namespace xi12::native
 		FFVS_SUN_TERM_FADED = 1u << 26,
 	};
 
-	inline constexpr UINT8 kShareWrites = 7;   // the stored sun share's red, green and blue: its alpha is Device::shade_first_'s mark
+	inline constexpr UINT8 kEffectFloor = 4;   // also draw this foreground into the unsigned minimum-light image
+    inline constexpr UINT8 kShareWrites = 7;   // the stored sun share's red, green and blue: its alpha tracks transmission through effects
 
 	// How a draw with this blend (D3DBLEND_*, D3DBLENDOP_*) leaves the colour under it, as the share's own blend: its
 	// source and destination factors, the draw's colour the source. False: it takes nothing away (it only adds light), or

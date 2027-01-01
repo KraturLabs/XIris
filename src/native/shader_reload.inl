@@ -134,7 +134,7 @@ uint64_t test_material(unsigned value) {
     const unsigned extras=asks ? 4 : 3;
     bool ok=picture.create(this,kSide,kSide,1,1,D3DUSAGE_RENDERTARGET,D3DFMT_A8R8G8B8,D3DPOOL_DEFAULT,true) &&
         depth.create(this,kSide,kSide,1,1,D3DUSAGE_DEPTHSTENCIL,D3DFMT_D24S8,D3DPOOL_DEFAULT,false);
-    const DXGI_FORMAT formats[4]{DXGI_FORMAT_R8G8B8A8_UNORM,DXGI_FORMAT_R32_FLOAT,DXGI_FORMAT_R32G32_UINT,DXGI_FORMAT_R32G32_UINT};   // the sun's share, our depth, the surface, the lamp surface (LookSunTargets)
+    const DXGI_FORMAT formats[4]{look::sun_format,DXGI_FORMAT_R32_FLOAT,DXGI_FORMAT_R32G32_UINT,DXGI_FORMAT_R32G32_UINT};   // the sun's share, our depth, the surface, the lamp surface (LookSunTargets)
     D3D12_CPU_DESCRIPTOR_HANDLE targets[4]{};
     for (unsigned i=0;i<extras && ok;++i) {
         D3D12_HEAP_PROPERTIES heap{}; heap.Type=D3D12_HEAP_TYPE_DEFAULT;

@@ -521,7 +521,7 @@ static HRESULT make_set(ID3D12Device *dev, const wchar_t *mapping, const look::G
         const D3D12_RESOURCE_FLAGS target = D3D12_RESOURCE_FLAG_ALLOW_RENDER_TARGET;
         const float zero[4]{}, nowhere[4]{2, 0, 0, 0};   // (LookSunTargets::begin's clears)
         named(L"sunterm");
-        hr = make_shared(dev, DXGI_FORMAT_R8G8B8A8_UNORM, g.render_width, g.render_height, target, name, t.sun_term, handles[4], slices, zero);
+        hr = make_shared(dev, look::sun_format, g.render_width, g.render_height, target, name, t.sun_term, handles[4], slices, zero);
         if (SUCCEEDED(hr)) {
             named(L"sundepth");
             hr = make_shared(dev, DXGI_FORMAT_R32_FLOAT, g.render_width, g.render_height, target, name, t.sun_depth, handles[5], slices,
@@ -539,6 +539,19 @@ static HRESULT make_set(ID3D12Device *dev, const wchar_t *mapping, const look::G
     return hr;
 }
 
+// Most frames never draw an effect that subtracts light. Make this image only on
+// its first use, with the lifetime and ownership of the other sun inputs.
+bool LookLink::effect_floor(uint64_t generation, UINT width, UINT height, UINT16 slices, Microsoft::WRL::ComPtr<ID3D12Resource> &out) {
+    wchar_t name[128];
+    look::object_name(name, name_, L"effectfloor", generation);
+    const float black[4]{};
+    const HRESULT hr = make_shared(dev_, look::effect_floor_format, width, height, D3D12_RESOURCE_FLAG_ALLOW_RENDER_TARGET,
+                                   name, out, texture_handles_[generation & 1][18], slices, black);
+    if (SUCCEEDED(hr))
+        log("native: look: subtractive effects %ux%u, %u view(s) (generation %llu)", width, height, unsigned(slices), generation);
+    return SUCCEEDED(hr);
+}
+
 bool LookLink::publish(const look::Generation &in, Textures &out) {
     if (state_ != Starting && state_ != Ready)
         return false;
@@ -547,7 +560,7 @@ bool LookLink::publish(const look::Generation &in, Textures &out) {
     g.number = ++counter;
     Textures t;
     t.generation = g.number;
-    HANDLE (&handles)[18] = texture_handles_[g.number & 1];
+    auto &handles = texture_handles_[g.number & 1];
     for (HANDLE &h : handles)
         close(h);
     HRESULT hr = make_set(dev_, name_, g, L"", t, reinterpret_cast<HANDLE (&)[8]>(handles[0]));

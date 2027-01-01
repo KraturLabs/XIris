@@ -1659,7 +1659,7 @@ namespace xi12::native
 			if (!fade && FAILED(CreateTexture(target.width, target.height, 1, D3DUSAGE_RENDERTARGET, D3DFMT_A8R8G8B8, D3DPOOL_DEFAULT, &fade)))
 				return false;
 			auto &image = static_cast<Texture8 *>(fade.Get())->img;
-			if (!image.res) return false;
+			if (!image.res || !match_body_picture(image, target.color)) return false;
 			Image *shrunk = nullptr, *whole = nullptr;
 			if (aura) {
 				uint32_t w, h;
@@ -1672,6 +1672,7 @@ namespace xi12::native
 				shrunk = &static_cast<Texture8 *>(small_picture.Get())->img;
 				whole = &static_cast<Texture8 *>(filled.Get())->img;
 				if (!shrunk->res || shrunk->srv == UINT(-1) || !whole->res || whole->srv == UINT(-1) || image.srv == UINT(-1) ||
+					!match_body_picture(*shrunk, target.color) || !match_body_picture(*whole, target.color) ||
 					!glow_pass_.ready(r_, target.color)) return false;
 			}
 			flush_ui();
@@ -1739,17 +1740,9 @@ namespace xi12::native
 			rs_[D3DRS_ALPHAFUNC] = D3DCMP_GREATER; rs_[D3DRS_ALPHAREF] = 0; rs_[D3DRS_ALPHABLENDENABLE] = TRUE;
 			stage[D3DTSS_COLOROP] = stage[D3DTSS_ALPHAOP] = D3DTOP_MODULATE2X;
 			stage[D3DTSS_MAGFILTER] = stage[D3DTSS_MINFILTER] = D3DTEXF_POINT;
-			if (over) {   // premultiplied into the body layer (the window pass lays it over that way), stretched to its size
-				rs_[D3DRS_SRCBLEND] = D3DBLEND_ONE;
-				auto &premultiply = tss_[1];
-				premultiply[D3DTSS_COLOROP] = D3DTOP_MODULATE;
-				premultiply[D3DTSS_COLORARG1] = D3DTA_CURRENT; premultiply[D3DTSS_COLORARG2] = D3DTA_CURRENT | D3DTA_ALPHAREPLICATE;
-				premultiply[D3DTSS_ALPHAOP] = D3DTOP_SELECTARG1; premultiply[D3DTSS_ALPHAARG1] = D3DTA_CURRENT;
-				premultiply[D3DTSS_RESULTARG] = D3DTA_CURRENT;
-				tss_[2][D3DTSS_COLOROP] = tss_[2][D3DTSS_ALPHAOP] = D3DTOP_DISABLE;
-				if (body_target_.width != target.width || body_target_.height != target.height)
-					stage[D3DTSS_MAGFILTER] = stage[D3DTSS_MINFILTER] = D3DTEXF_LINEAR;
-			}
+			// Stretch to the window. Blend hardware premultiplies in the destination's colour space.
+			if (over && (body_target_.width != target.width || body_target_.height != target.height))
+				stage[D3DTSS_MAGFILTER] = stage[D3DTSS_MINFILTER] = D3DTEXF_LINEAR;
 			const SceneryTarget &onto = over ? body_target_ : target;
 			const bool drawn = quad(onto, fade.Get(), 0, 0, float(onto.width), float(onto.height), DWORD(alpha) << 24 | 0x808080u);
 			memcpy(rs_, render, sizeof render);
@@ -1767,7 +1760,7 @@ namespace xi12::native
 		{
 			if (target.view_id || stereo_.mode || !look_used_.look || !look_used_.names_after || !world_depth_ || !world_depth_->res ||
 				world_depth_->format != D3DFMT_D24S8 || world_depth_->dsv_handle(this).ptr != target.dsv.ptr ||
-				world_depth_->real_width() != target.width || world_depth_->real_height() != target.height || !open_body_layer())
+				world_depth_->real_width() != target.width || world_depth_->real_height() != target.height || !open_body_layer(target.color))
 				return false;
 			if ((invisible_depth_.width != target.width || invisible_depth_.height != target.height || !invisible_depth_.res) &&
 				(invisible_depth_.destroy(this), !invisible_depth_.create(this, target.width, target.height, 1, 1, D3DUSAGE_DEPTHSTENCIL, D3DFMT_D24S8, D3DPOOL_DEFAULT, false)))
@@ -1799,7 +1792,12 @@ namespace xi12::native
 				glow_shift(double(*reinterpret_cast<const float *>(aura.definition + 0x3c + 8 * i)) * aura.radius_scale, angle,
 					view.projection._11, view.projection._22, lens, c.shift);
 				const auto colour = *reinterpret_cast<const uint32_t *>(aura.definition + 0x40 + 8 * i);   // red first
-				for (unsigned n = 0; n < 4; ++n) c.colour[n] = float(colour >> 8 * n & 0xff) / 255.f;
+				// Convert each copy's tint here, once per ring. Alpha remains coverage.
+				for (unsigned n = 0; n < 3; ++n) {
+					const float gain = 2.f * float(colour >> 8 * n & 0xff) / 255.f;
+					c.colour[n] = look_used_.modern_colour ? std::pow(gain, 2.2f) : gain;
+				}
+				c.colour[3] = float(colour >> 24) / 255.f;
 			}
 			// The copies cover the sun share of what is behind them too, while the sun's pictures are open for this view. Not
 			// while path tracing runs (the last hand-off was traced): there the ring is one of the effects laid over the traced
@@ -2996,8 +2994,8 @@ namespace xi12::native
 				s.color.sun_targets(sun_targets,true,look_used_.view==ViewSunOnly,look_used_.sun_rock==RockFlat,look_used_.sun_darkness,
 					look_used_.game_light!=0,1.f-look_used_.paint_shade,sun_all_on_,sun_fixed_kept_,
 					sun_fixed_kept_ ? look_used_.cave_light : 1.f,sun_areas_);
-				shade_first_frame(sun_targets[0]);
-				s.color.shade_first(shade_first_);
+				shade_first_frame(sun_targets[0],sun_targets_,world_picture_ && world_picture_->wide());
+				s.color.shade_first(shade_first_,look_used_.modern_colour!=0);
 				s.color.sun_shape(sun_fade_,sun_ray_shaped_ ? sun_ray_ : nullptr);
 				s.color.sun_lamp_points(lamps_lit_ ? &frame_lamp_lookup_ : nullptr,lamps_marked_);
 				s.color.water_on(look_used_.water!=0);
@@ -3164,13 +3162,68 @@ namespace xi12::native
 			try { v.resize(count); return true; }
 			catch (const std::bad_alloc &) { log("native: no memory left for a screenshot (%zu bytes)", count * sizeof(T)); return false; }
 		}
+		// CopyRects and readback see the game's pixels even when we keep a different size or range behind them.
+		// A transfer writes only the requested rectangle. The source keeps its full precision.
+		bool transfer_pixels(Image &src, UINT ss, RECT from, Image &dst, UINT ds, RECT to)
+		{
+			if (!look_passes_.ready() || src.srv == UINT(-1) || src.faces != 1 || src.ds || dst.ds)
+				return false;
+			const auto real = [](const Image &i, RECT rc) -> RECT {
+				if (!i.res_w) return rc;
+				return { look_map(rc.left, i.res_w, i.width, false), look_map(rc.top, i.res_h, i.height, false),
+					look_map(rc.right, i.res_w, i.width, false), look_map(rc.bottom, i.res_h, i.height, false) };
+			};
+			from = real(src, from);
+			to = real(dst, to);
+			if (to.left >= to.right || to.top >= to.bottom) return true;
+			// A single game pixel can be smaller than one of the source's actual pixels.
+			from.right = (std::max)(from.right, from.left + 1);
+			from.bottom = (std::max)(from.bottom, from.top + 1);
+
+			// A plain texture cannot be drawn into. Convert just the patch, then copy it to the requested mip.
+			Image patch;
+			Image &out = dst.rt ? dst : patch;
+			const RECT area = dst.rt ? to : RECT{0, 0, to.right - to.left, to.bottom - to.top};
+			if (!dst.rt && !patch.create(this, area.right, area.bottom, 1, 1, D3DUSAGE_RENDERTARGET, dst.format, D3DPOOL_DEFAULT, false))
+				return false;
+			r_.ensure_open();
+			r_.transition(src.res, src.state, D3D12_RESOURCE_STATE_PIXEL_SHADER_RESOURCE);
+			r_.transition(out.res, out.state, D3D12_RESOURCE_STATE_RENDER_TARGET);
+			const int response = look_used_.modern_colour ? int(out.wide()) - int(src.wide()) : 0;
+			const bool ok = look_passes_.transfer(out.rtv_handle(this, dst.rt ? ds : 0), out.res->GetDesc().Format, area,
+				r_.srv_cpu.at(src.srv), ss, from, response);
+			dirty_ = DIRTY_ALL; memset(last_srvs_, 0, sizeof last_srvs_);
+			if (!dst.rt)
+			{
+				if (ok)
+				{
+					r_.transition(patch.res, patch.state, D3D12_RESOURCE_STATE_COPY_SOURCE);
+					r_.transition(dst.res, dst.state, D3D12_RESOURCE_STATE_COPY_DEST);
+					const D3D12_TEXTURE_COPY_LOCATION s{ patch.res, D3D12_TEXTURE_COPY_TYPE_SUBRESOURCE_INDEX, {} };
+					D3D12_TEXTURE_COPY_LOCATION d{ dst.res, D3D12_TEXTURE_COPY_TYPE_SUBRESOURCE_INDEX, {} };
+					d.SubresourceIndex = ds;
+					r_.list->CopyTextureRegion(&d, to.left, to.top, 0, &s, nullptr);
+				}
+				patch.destroy(this);
+			}
+			return ok;
+		}
 		// A picture as it is on the graphics card, for a reader that wants it in system memory: its pixels at its real size,
 		// four bytes each (B G R A), rows top down. (A render target keeps no CPU copy to copy from.)
 		bool read_pixels(Image &source, std::vector<uint8_t> &pixels, UINT &w, UINT &h)
 		{
-			// (an HDR world's world picture is in floats behind its 8-bit format: its bytes would read as noise)
-			if (!source.res || r_.closed() || source.wide() || (source.format != D3DFMT_A8R8G8B8 && source.format != D3DFMT_X8R8G8B8))
+			if (!source.res || r_.closed() || (source.format != D3DFMT_A8R8G8B8 && source.format != D3DFMT_X8R8G8B8))
 				return false;
+			if (source.wide())
+			{
+				Image bytes;
+				if (!bytes.create(this, source.width, source.height, 1, 1, D3DUSAGE_RENDERTARGET, source.format, D3DPOOL_DEFAULT, false))
+					return false;
+				const RECT full{ 0, 0, LONG(source.width), LONG(source.height) };
+				const bool read = transfer_pixels(source, 0, full, bytes, 0, full) && read_pixels(bytes, pixels, w, h);
+				bytes.destroy(this);
+				return read;
+			}
 			Image copy; copy.res = source.res; copy.state = source.state; copy.format = source.format;
 			copy.width = w = source.real_width(); copy.height = h = source.real_height();
 			if (!room_for(copy.shadow, 1) || !room_for(copy.shadow[0], size_t(w) * h * 4))
@@ -3229,7 +3282,7 @@ namespace xi12::native
 					out[size_t(dx) * 4 + 3] = 0xff;
 				}
 			}
-			if (di->res) { di->dirty[ds] = 1; di->any_dirty = true; }
+			if (di->res) { di->dirty[ds] = Image::CpuNewer; di->any_dirty = true; }
 			di->colour_known = 0;
 			return true;
 		}
@@ -3429,16 +3482,33 @@ namespace xi12::native
 			const LONG h = (std::min)({ sr.bottom - sr.top, LONG(src->height()) - sr.top, LONG(dst->height()) - dp.y });
 			if (sr.left < 0 || sr.top < 0 || dp.x < 0 || dp.y < 0 || w <= 0 || h <= 0)
 				return false;
-			// Two pictures that each keep a CPU copy are copied there (the card gets it at the next use): on the card alone the
-			// destination's CPU copy would be older than its picture, and a lock hands that copy out. Not where an earlier copy on
-			// the card has already left one of the two behind: only the card has its pixels then.
-			const auto kept = [](const Image *i) { return !i->shadow.empty() && !i->rt && !i->ds && !i->card_newer; };
-			const bool by_cpu = kept(si) && kept(di);
-			if (!by_cpu && si->res && di->res && !(si->dirty.size() > ss && si->dirty[ss]))
+			// Keep the copy on the CPU when both levels are current there. Otherwise let the card copy
+			// between its pictures and bring back only a level the game actually asks to read.
+			const auto kept = [](const Image *i, UINT s) { return !i->shadow.empty() && !i->rt && !i->ds && !i->card_newer(s); };
+			const bool by_cpu = kept(si, ss) && kept(di, ds);
+			if (!by_cpu && si->res && di->res)
 			{
-				// GPU -> GPU
 				r_.ensure_open();
+				if (si->any_dirty) si->upload_dirty(this);
 				di->upload_dirty(this);
+				if (si->any_dirty || di->any_dirty) return false;
+				const auto written = [&] {
+					if (!di->dirty.empty()) di->dirty[ds] = Image::GpuNewer;
+#ifdef XI12_SCENE_DEBUG
+					if (di->m4_track_texture) ++di->m4_texture_revision;
+#endif
+					dirty_ |= DIRTY_TEX | DIRTY_RT;
+					return true;
+				};
+				const LONG right = sr.left + w, bottom = sr.top + h;
+				const bool scaled = (si->res_w || di->res_w) && (si->width != di->width || si->height != di->height ||
+					si->real_width() != di->real_width() || si->real_height() != di->real_height());
+				if (scaled || si->wide() != di->wide())
+				{
+					if (!transfer_pixels(*si, ss, { sr.left, sr.top, right, bottom }, *di, ds, { dp.x, dp.y, dp.x + w, dp.y + h }))
+						return false;
+					return written();
+				}
 				r_.transition(si->res, si->state, D3D12_RESOURCE_STATE_COPY_SOURCE);
 				r_.transition(di->res, di->state, D3D12_RESOURCE_STATE_COPY_DEST);
 				D3D12_TEXTURE_COPY_LOCATION s = {}, d = {};
@@ -3448,28 +3518,10 @@ namespace xi12::native
 				d.pResource = di->res;
 				d.Type = D3D12_TEXTURE_COPY_TYPE_SUBRESOURCE_INDEX;
 				d.SubresourceIndex = ds;
-				const LONG right = sr.left + w, bottom = sr.top + h;
 				D3D12_BOX box = { static_cast<UINT>(sr.left), static_cast<UINT>(sr.top), 0, static_cast<UINT>(right), static_cast<UINT>(bottom), 1 };
 				UINT dx = UINT(dp.x), dy = UINT(dp.y);
-				if (si->wide() != di->wide())
-				{
-					// (an HDR world's float world picture: a copy needs one format; HDR's floats go until a choice changes)
-					if (!look_fallback_) log("native: look: a copy between the float world picture and an 8-bit picture (%ux%u -> %ux%u) was skipped",
-						si->width, si->height, di->width, di->height);
-					look_fallback_ = "the game copied between the float world picture and an 8-bit picture";
-					return false;
-				}
 				if (si->res_w || di->res_w)
 				{
-					// both pictures at the same scale map their boxes; any other copy is not done, and the
-					// world picture goes back to the game's size (latched until a choice changes or Reset).
-					if (si->width != di->width || si->height != di->height || si->real_width() != di->real_width() || si->real_height() != di->real_height())
-					{
-						if (!look_fallback_) log("native: look: a copy between pictures at different scales (%ux%u real %ux%u -> %ux%u real %ux%u) was skipped",
-							si->width, si->height, si->real_width(), si->real_height(), di->width, di->height, di->real_width(), di->real_height());
-						look_fallback_ = "the game copied between pictures at different scales";
-						return false;
-					}
 					box = { UINT(look_map(sr.left, si->res_w, si->width, false)), UINT(look_map(sr.top, si->res_h, si->height, false)), 0,
 						UINT(look_map(right, si->res_w, si->width, false)), UINT(look_map(bottom, si->res_h, si->height, false)), 1 };
 					dx = UINT(look_map(dp.x, di->res_w, di->width, false)); dy = UINT(look_map(dp.y, di->res_h, di->height, false));
@@ -3482,12 +3534,7 @@ namespace xi12::native
 					r_.list->CopyTextureRegion(&d, dx, dy, 0, &s, &box);
 				else if (!copy_recast(d, dx, dy, s, box, from, to))
 					return false;
-				di->card_newer = true;
-#ifdef XI12_SCENE_DEBUG
-                if (di->m4_track_texture) ++di->m4_texture_revision;
-#endif
-				dirty_ |= DIRTY_TEX | DIRTY_RT;
-				return true;
+				return written();
 			}
 			// Through CPU copies: bring the source's CPU copy up to date, copy rows, mark the destination dirty.
 			if (si->shadow.empty())
@@ -3499,7 +3546,10 @@ namespace xi12::native
 			}
 			if (di->shadow.empty())   // (from system memory into a picture only the card has)
 				return false;
-			if (si->res && (si->rt || si->ds) && !si->readback(this, ss))
+			if (si->res && (si->rt || si->ds || si->card_newer(ss)) && !si->readback(this, ss))
+				return false;
+			// A partial write from system memory must keep the rest of a GPU-written level.
+			if (di->card_newer(ds) && (w != LONG(dst->width()) || h != LONG(dst->height())) && !di->readback(this, ds))
 				return false;
 			const FormatInfo &fi = format_info(si->format);
 			const UINT spitch = row_pitch(si->format, src->width()), dpitch = row_pitch(di->format, dst->width());
@@ -3514,7 +3564,7 @@ namespace xi12::native
 			di->colour_known = 0;
 			if (di->res)
 			{
-				di->dirty[ds] = 1;
+				di->dirty[ds] = Image::CpuNewer;
 				di->any_dirty = true;
 #ifdef XI12_SCENE_DEBUG
                 if (di->m4_track_texture) ++di->m4_texture_revision;
@@ -3537,7 +3587,7 @@ namespace xi12::native
 					const auto &s = si->shadow[si->sub(f, l)];
 					auto &d = di->shadow[di->sub(f, l)];
 					memcpy(d.data(), s.data(), (std::min)(s.size(), d.size()));
-					di->dirty[di->sub(f, l)] = 1;
+					di->dirty[di->sub(f, l)] = Image::CpuNewer;
 				}
 			di->any_dirty = di->res != nullptr;
 			di->colour_known = 0;
@@ -3645,6 +3695,9 @@ namespace xi12::native
 			if (flags & D3DCLEAR_TARGET)
 			{
 				color4(color, c);
+				// The game's clear colour is authored just like the colours in its draws.
+				if (look_used_.modern_colour && (color & 0x00ffffff) && rt_->img->wide())
+					for (unsigned i = 0; i < 3; ++i) c[i] = std::pow(c[i], 2.2f);
 				if (look_used_.water && rt_->img == world_picture_) c[3] = 0;   // (how much of the game's water shows: prepare, own_alpha)
 				const auto rr = scaled(rt_->img);
 				r_.list->ClearRenderTargetView(rt_->img->rtv_handle(this, rt_->subresource()), c, static_cast<UINT>(rr.size()), rr.data());
@@ -4835,16 +4888,21 @@ namespace xi12::native
 			}
 			// The look in the eyes: one of the game's covered-floor layers writes its share beside the colour, into both
 			// eyes' sun pictures (look_eyes.inl), as the main list's eye draw below does.
-			const UINT targets = eye_layer_ && sun_draw_mask_ ? 3u : 1u;
-			if (b.targets != targets)
+			const UINT targets = eye_layer_ && sun_draw_mask_ ? 3u : 1u + eye_share_;
+			const UINT layout = eye_share_ == 2 ? 4u : targets;   // third slot holds the effects instead of depth
+			if (b.targets != layout)
 			{
-				if (targets == 3)
+				if (targets > 1)
 				{
 					eye_sun_.views(rtvs + 1, LookSunTargets::kWhole);
-					r_.eye_reference(eye_sun_.term()); r_.eye_reference(eye_sun_.depth());
+					r_.eye_reference(eye_sun_.term());
+					if (eye_share_ == 2) {
+						rtvs[2] = eye_sun_.floor_view(LookSunTargets::kWhole);
+						r_.eye_reference(eye_sun_.floor_texture());
+					} else if (targets == 3) r_.eye_reference(eye_sun_.depth());
 				}
 				e->OMSetRenderTargets(targets, rtvs, FALSE, &dsv);
-				b.targets = targets;
+				b.targets = layout;
 			}
 			if (b.pso != stereo_pso_) { e->SetPipelineState(stereo_pso_); b.pso = stereo_pso_; }
 			const D3D12_GPU_VIRTUAL_ADDRESS cbv[4] = { ff_bound_ ? ffvs_addr_ : vsc_addr_, cur_pixel_shader_ ? psc_addr_ : 0, pscommon_addr_, vscommon_addr_ };
@@ -4901,7 +4959,15 @@ namespace xi12::native
                 ++screen_copy_seen_;
             if(history_copy_phase_ || history_composite_scope_)observe_history_draw();
             if(crossfade_copy_scope_ || crossfade_composite_scope_)observe_crossfade_draw();
-			if((!(vr_skip_&1) || !stereo_pso_) && !actor_main_covered) { draw(); count_sun_draw(); }
+			auto world_draw = [&](ID3D12PipelineState *state, ID3D12PipelineState *limit) {
+				draw();
+				if (limit) {
+					r_.list->SetPipelineState(limit);
+					draw();
+					r_.list->SetPipelineState(state);
+				}
+			};
+			if((!(vr_skip_&1) || !stereo_pso_) && !actor_main_covered) { world_draw(bound_pso_, cloud_limit_); count_sun_draw(); }
 			if (framegen_layer_pso_) framegen_layers_draw(draw);   // (frame generation's interface layers: the same draw twice more)
 #ifdef XI12_SCENE_DEBUG
 			if(scenery_ && scenery_->pair_frame==r_.frame && rt_==scenery_->reference.Get() &&
@@ -4962,7 +5028,7 @@ namespace xi12::native
 				// The draw callbacks issue their draw on r_.list; nothing else happens while it is redirected.
 				auto *flat = r_.list;
 				r_.list = r_.eye();
-				draw();
+				world_draw(stereo_pso_, eye_cloud_limit_);
 				r_.list = flat;
 				++r_.eye_commands;
 				++stereo_.eye_commands;
@@ -4974,33 +5040,30 @@ namespace xi12::native
 			stereo_.set_viewport(stereo_label_constants_ ? 0.f : vp_.MinZ, stereo_label_constants_ ? 1.f : vp_.MaxZ);
             unsigned actor_eyes=0;
             if(scenery_)actor_eyes=scenery_->original_actor_eyes;
+			auto draw_eyes = [&](unsigned descriptor) {
+				if ((eye_layer_ && sun_draw_mask_) || eye_share_) {
+					D3D12_CPU_DESCRIPTOR_HANDLE share[2];
+					const unsigned slice = descriptor ? descriptor - 1 : LookSunTargets::kWhole;
+					eye_sun_.views(share, slice);
+					if (eye_share_ == 2) share[1] = eye_sun_.floor_view(slice);
+					stereo_.bind(descriptor, share, eye_share_ ? eye_share_ : 2);
+				} else stereo_.bind(descriptor);
+				world_draw(stereo_pso_, eye_cloud_limit_);
+				++stereo_.eye_commands;
+			};
 			if (stereo_.mode == 1)
 			{
-                if(!(actor_eyes&1)) {
-                    if(eye_layer_ && sun_draw_mask_) {   // with both eyes' sun pictures beside (look_eyes.inl)
-                        D3D12_CPU_DESCRIPTOR_HANDLE share[2]; eye_sun_.views(share,LookSunTargets::kWhole);
-                        stereo_.bind(0,share,2);
-                    } else
-				        stereo_.bind(0);
-				    draw();
-				    ++stereo_.eye_commands;
-                }
+				if (!(actor_eyes & 1)) draw_eyes(0);
 			}
 			else
 			{
-                // A failed independent eye must not replay into its already-covered peer.
-                if(!(actor_eyes&1)) {
-				    stereo_.bind(1);
-				    draw();
-                    ++stereo_.eye_commands;
-                }
-                if(!(actor_eyes&2)) {
-				    stereo_.bind(2);
-				    list->SetGraphicsRootConstantBufferView(3, vscommon_addr_ + D3D12_CONSTANT_BUFFER_DATA_PLACEMENT_ALIGNMENT);
-				    draw();
-				    list->SetGraphicsRootConstantBufferView(3, vscommon_addr_);
-                    ++stereo_.eye_commands;
-                }
+				// A failed independent eye must not replay into its already-covered peer.
+				if (!(actor_eyes & 1)) draw_eyes(1);
+				if (!(actor_eyes & 2)) {
+					list->SetGraphicsRootConstantBufferView(3, vscommon_addr_ + D3D12_CONSTANT_BUFFER_DATA_PLACEMENT_ALIGNMENT);
+					draw_eyes(2);
+					list->SetGraphicsRootConstantBufferView(3, vscommon_addr_);
+				}
 			}
 			if (stereo_label_constants_)
 				++stereo_.label_commands;
@@ -5116,7 +5179,9 @@ namespace xi12::native
 
 		// `sun`: the draw writes a character's sun share and depth too (sun_body_draw): the sun's two pictures
 		// are bound beside the colour. When that cannot be (no depth bound), sun_draw_mask_ is cleared: today's pipeline.
-		void bind_targets(bool sun = false)
+		// A clear has no extra outputs. In particular the last HDR interface draw's
+		// coverage target must not be carried into a new world or generation.
+		void bind_targets(bool sun = false, uint8_t share = 0)
 		{
 			r_.ensure_open();
 			// These can submit and reopen the lists (Renderer::transition), so they come before the new-list check.
@@ -5168,7 +5233,7 @@ namespace xi12::native
                     if(sun) { sun_draw_mask_=0; sun_draw_kind_=SunDrawMissed; sun_draw_lamps_=false; }
                     r_.list->OMSetRenderTargets(1,&target.rtv,FALSE,target.depth==DXGI_FORMAT_UNKNOWN?nullptr:&target.dsv);
                 }
-                sun_bound_=sun && sun_draw_mask_!=0; share_bound_=false;
+                sun_bound_=sun && sun_draw_mask_!=0; share_bound_=0;
                 bound_rtv_format_=target.color;bound_dsv_format_=target.depth;
                 D3D12_VIEWPORT viewport{0,0,float(target.width),float(target.height),0,1};
                 D3D12_RECT scissor{0,0,LONG(target.width),LONG(target.height)};
@@ -5183,7 +5248,8 @@ namespace xi12::native
                 r_.list->RSSetViewports(1,&viewport);r_.list->RSSetScissorRects(1,&scissor);
                 dirty_&=~(DIRTY_RT|DIRTY_VP);return;
             }
-			if (sun || sun_bound_ || share_bound_ != (share_draw_ != 0))   // the sun's pictures are bound for this draw only
+			const uint8_t extra = (share & kEffectFloor) ? 2 : share ? 1 : 0;
+			if (sun || sun_bound_ || share_bound_ != extra)   // the sun's pictures are bound for this draw only
 				dirty_ |= DIRTY_RT;
 			if (dirty_ & DIRTY_RT)
 			{
@@ -5216,10 +5282,15 @@ namespace xi12::native
 						sun_draw_lamps_ = false;
 					}
 					D3D12_CPU_DESCRIPTOR_HANDLE rtvs[3]{rtv};
-					if (share_draw_) sun_targets_.views(rtvs + 1);   // (the share alone of the two)
-					r_.list->OMSetRenderTargets(share_draw_ ? 2 : 1, rtvs, FALSE, use_ds ? &dsv : nullptr);
+					if (share) {
+						if (r_.hdr && rt == backbuffer_->img)
+							rtvs[1] = r_.rtv_cpu.at(hdr_world_.view);
+						else sun_targets_.views(rtvs + 1);
+					}
+					if (extra == 2) rtvs[2] = sun_targets_.floor_view();
+					r_.list->OMSetRenderTargets(1 + extra, rtvs, FALSE, use_ds ? &dsv : nullptr);
 				}
-				share_bound_ = share_draw_ && !sun_draw_mask_;
+				share_bound_ = sun_draw_mask_ ? 0 : extra;
 				sun_bound_ = sun && sun_draw_mask_ != 0;
 				bound_dsv_format_ = use_ds ? res_dsv_format(ds) : DXGI_FORMAT_UNKNOWN;
 				bound_dsv_ = use_ds ? dsv : D3D12_CPU_DESCRIPTOR_HANDLE{};
@@ -5416,20 +5487,20 @@ namespace xi12::native
 			// Without, nothing takes its place, and a tunnel's own light ended in a hard edge at its mouth.
 			if (look_used_.bounce_ours && layer_kind) { sun_layer_ = false; sun_draw_mask_ = 0; sun_draw_kind_ = SunDrawNone; ++layers_hidden_; return false; }
 			layer_fixed_ = !sun_draw_mask_ && !sun_draw_kind_ && layer_in_fixed_light(*decl, vso != nullptr);
-			share_draw_ = sun_draw_mask_ ? 0 : share_under();   // (it dims the sun share under it)
+			const uint8_t share_draw = sun_draw_mask_ ? 0 : share_under();   // (it dims the sun share under it)
 			// Lamps and torches as our own lights on characters: such a draw (never a layer) writes the lamp surface too.
 			sun_draw_lamps_ = sun_draw_mask_ && !sun_layer_ && lamps_marked_ && frame_lamps_frame_ == r_.frame &&
 				(independent_view_target_ ? sun_targets_for(*independent_view_target_) : sun_targets_).lamps(r_.frame);
 			look_size_game_picture();
 			if (replay_took_) return false;   // (a spell's haze step, held: drawn with its run, distort_replay.inl)
-			bind_targets(sun_draw_mask_ != 0 && !eye_layer_);   // (VR: the share goes with the copy into the eyes)
+			bind_targets(sun_draw_mask_ != 0 && !eye_layer_, share_draw);   // (VR: the share goes with the copy into the eyes)
 			ID3D12GraphicsCommandList *l = r_.list;
 
 			// textures (stages 0-3)
 			DrawKey k;
 			k.name_card = name_card ? 1 : 0;
 			D3D12_CPU_DESCRIPTOR_HANDLE srvs[8];
-			uint32_t cube_mask = 0, feedback_mask = 0;
+			uint32_t cube_mask = 0, feedback_mask = 0, scene_mask = 0;
 			for (UINT s = 0; s < 4; ++s)
 			{
 				srvs[s] = r_.null_srv_2d;
@@ -5451,6 +5522,8 @@ namespace xi12::native
 					const bool cube = img->faces == 6;
 					srvs[cube ? 4 + s : s] = r_.srv_cpu.at(img->srv);
 					k.stage_type[s] = cube ? 2 : 1;
+					if (img->rt && !ps_ && img->wide())
+						scene_mask |= 1u << s;
 					if (cube)
 						cube_mask |= 1u << s;
 				}
@@ -5606,9 +5679,12 @@ namespace xi12::native
 					put(t[D3DTSS_ALPHAOP], t[D3DTSS_ALPHAARG1], t[D3DTSS_ALPHAARG2], t[D3DTSS_ALPHAARG0], &k.ff_ps[s][4]);
 					if (!uses_tex)
 						k.stage_type[s] = 0;
+					else if (scene_mask & (1u << s))
+						k.scene_inputs |= uint8_t(1u << s);
 					k.stage_misc[s] = static_cast<uint8_t>((t[D3DTSS_RESULTARG] == 5 ? 1 : 0) |
 						((uses_tex && (t[D3DTSS_TEXTURETRANSFORMFLAGS] & D3DTTFF_PROJECTED)) ? 2 : 0));
 				}
+				k.linear_input = k.scene_inputs && look_used_.modern_colour;
 				// Texture coordinates nobody samples don't matter either (fixed-function pixel stage only).
 				if (!vso)
 					for (UINT s = 0; s < 4; ++s)
@@ -5652,12 +5728,11 @@ namespace xi12::native
 			k.write_mask = static_cast<uint8_t>(rs_[D3DRS_COLORWRITEENABLE] & 0xF);
 			k.dsv = bound_dsv_format_;
 			k.rtv = bound_rtv_format_;
-			if (k.blend && (k.op == D3DBLENDOP_SUBTRACT || k.op == D3DBLENDOP_REVSUBTRACT) && k.rtv == DXGI_FORMAT_R16G16B16A16_FLOAT && !hdr_below_black_)
-			{   // (an 8-bit picture stops at black; floats go below it, and what is added later starts from there)
-				hdr_below_black_ = true;
-				log("native: HDR: the game takes light away (blend op %u) in the float world picture", unsigned(k.op));
-			}
-			if (independent_view_target_ == &names_target_ || label_layer_)
+			// Owned characters draw directly into the same floating-point world through their own view.
+			k.linear = look_used_.modern_colour && k.rtv == DXGI_FORMAT_R16G16B16A16_FLOAT;
+			if (independent_view_target_ == &body_target_)
+				k.own_alpha = 1;   // keep coverage itself while SRCALPHA weights the decoded colour
+			else if (independent_view_target_ == &names_target_ || label_layer_)
 				k.panel = 1;   // premultiplied: the names layer is laid over the world later, with the same result as today
 			if (independent_view_target_ == &names_target_ && flash_scope_ && k.blend && k.dst == D3DBLEND_ONE)
 				k.panel = 2;   // the game's screen flash, added: colour only, the layer's coverage kept (world + flash, as the game)
@@ -5708,7 +5783,7 @@ namespace xi12::native
 			k.fill = static_cast<uint8_t>(rs_[D3DRS_FILLMODE]);
 			k.topology = static_cast<uint8_t>(type == D3DPT_POINTLIST ? D3D12_PRIMITIVE_TOPOLOGY_TYPE_POINT
 				: (type == D3DPT_LINELIST || type == D3DPT_LINESTRIP) ? D3D12_PRIMITIVE_TOPOLOGY_TYPE_LINE : D3D12_PRIMITIVE_TOPOLOGY_TYPE_TRIANGLE);
-			k.share = share_draw_;
+			k.share = share_draw;
 			if (sun_draw_mask_)
 			{
 				// the ray-traced sun's share and depth beside the colour. A fading body's offscreen pass, below full
@@ -5757,6 +5832,17 @@ namespace xi12::native
 				last_pso_key_ = k;
 				last_pso_ = state;
 			}
+			// The next translucent cloud expects a finished SDR sky underneath. Restrict
+			// this limit to the sky artwork, leaving all illumination and emissives wide.
+			auto cloud_limit = [&](const DrawKey &key, const VertexDecl &input) -> ID3D12PipelineState * {
+				if (!key.blend || key.dst != D3DBLEND_ONE || key.op != D3DBLENDOP_ADD || key.linear ||
+					key.rtv != DXGI_FORMAT_R16G16B16A16_FLOAT || !effect_scope_ || independent_view_target_ ||
+					(!key.stereo && (r_.hdr || rt_->img != world_picture_)) || !cloud_layer(D3DBLEND_ONE)) return nullptr;
+				auto limit = key;
+				limit.cloud_limit = 1;
+				return pipe_.get(limit, input, vso, pso);
+			};
+			cloud_limit_ = cloud_limit(k, *decl);
 			if (state != bound_pso_)
 			{
 				l->SetPipelineState(state);
@@ -5766,11 +5852,14 @@ namespace xi12::native
 			{
 				auto eye_key = k;
 				eye_key.stereo = stereo_.mode;
-				eye_key.share = 0;
+				eye_key.share = !sun_draw_mask_ && !stereo_label && !screen_overlay && rt_ == stereo_scene_.Get() &&
+					eyes_sun_frame_ == r_.frame ? effect_share(eye_sun_) : 0;
+				eye_share_ = (eye_key.share & kEffectFloor) ? 2 : eye_key.share ? 1 : 0;
 				if (eye_layer_ && sun_draw_mask_) eye_key.ff_vs |= FFVS_SUN_TERM;   // The look in the eyes: the layer's share there
                 if(screen_overlay) eye_key.dsv=stereo_.depth_format();
 				if (stereo_.format != DXGI_FORMAT_UNKNOWN)
-					eye_key.rtv = stereo_.format;
+					eye_key.rtv = stereo_.render_format();
+				eye_key.linear = look_used_.modern_colour && stereo_.wide();
 				if (stereo_label)
 				{
 					eye_key.ff_vs |= FFVS_EYE_LABEL;
@@ -5787,7 +5876,9 @@ namespace xi12::native
                     if((effect_specular_flags_&3)==3) tc|=1u<<31;
                 }
                 if(effect_batch) { eye_key.ff_vs|=FFVS_EYE_BATCH;eye_key.decl_hash=effect_batch_decl_.hash; }
-                stereo_pso_ = pipe_.get(eye_key,effect_batch?effect_batch_decl_:*decl,vso,pso);
+				const auto &eye_decl = effect_batch ? effect_batch_decl_ : *decl;
+				stereo_pso_ = pipe_.get(eye_key, eye_decl, vso, pso);
+				eye_cloud_limit_ = cloud_limit(eye_key, eye_decl);
 				eye_class_ = (k.blend?1u:0u)|(vso?2u:0u)|(!k.zwrite?4u:0u)|(stereo_label?8u:0u)|(sprite?32u:0u);
 				if (stereo_pso_ && !stereo_label)
 				{
@@ -6010,6 +6101,7 @@ namespace xi12::native
 					c.alpha_ref[2] = float(char_material_);
 				c.shade[0] = shade_first_ ? 1.f : 0.f;
 				c.shade[1] = look_traced_wanted() ? 1.f : 0.f;
+				c.shade[2] = look_used_.modern_colour ? 1.f : 0.f;
 				pscommon_fade_ = term_fade;
 				UploadAlloc a = r_.upload(sizeof(c), 256);
 				memcpy(a.cpu, &c, sizeof(c));
@@ -6856,6 +6948,19 @@ namespace xi12::native
 			f.cloud = clamp01(fabsf(height + 0.12f) / 0.1f) * (f.side > 0 ? 0.35f + 0.65f * sky_clear_ : 0.4f) * living * hours;
 			f.moon[3] = night * 0.45f * look_used_.sky_glow * (0.4f + 0.6f * sky_clear_) * moon_seen * living;
 		}
+		// Camera-centred cloud caps and bands. FFXI lays both translucent and additive
+		// artwork here. Do not include a world-space light or the distant sun card.
+		bool cloud_layer(UINT destination) const
+		{
+			const auto &v = xf_[0], &w = xf_[10];
+			return rs_[D3DRS_ALPHABLENDENABLE] && rs_[D3DRS_SRCBLEND] == D3DBLEND_SRCALPHA &&
+				rs_[D3DRS_DESTBLEND] == destination && !(vs_ & 0x80000000) && (vs_ & D3DFVF_POSITION_MASK) == D3DFVF_XYZ &&
+				(vs_ & D3DFVF_TEXCOUNT_MASK) && !rs_[D3DRS_ZWRITEENABLE] && !rs_[D3DRS_FOGENABLE] &&
+				((tss_[0][D3DTSS_COLORARG1] & 0xF) == D3DTA_TEXTURE || (tss_[0][D3DTSS_COLORARG2] & 0xF) == D3DTA_TEXTURE) &&
+				v._41 == 0 && v._42 == 0 && v._43 == 0 && v._11 == 1 && v._22 == 1 && v._33 == 1 &&
+				w._11 * w._11 + w._12 * w._12 + w._13 * w._13 >= 16.f &&
+				w._41 * w._41 + w._42 * w._42 + w._43 * w._43 <= 100.f * 100.f;
+		}
 		// A draw of the game's sky: its dome (as sky_dome_strip reads it) or a cloud layer (textured, alpha-blended, its
 		// world holding the camera's turn and scaled out round the eye: the census's cloud caps and bands, December 13,
 		// 2026). True with sky_draw_ filled for it. The sky round the eye (sky_cube_draws) redraws the game's draw in its
@@ -6883,11 +6988,7 @@ namespace xi12::native
 			}
 			else
 			{
-				const float scale = sqrtf(world._11 * world._11 + world._12 * world._12 + world._13 * world._13);
-				if (turns || !rs_[D3DRS_ALPHABLENDENABLE] || rs_[D3DRS_SRCBLEND] != D3DBLEND_SRCALPHA ||
-					rs_[D3DRS_DESTBLEND] != D3DBLEND_INVSRCALPHA || !(vs_ & D3DFVF_TEXCOUNT_MASK) ||
-					((tss_[0][D3DTSS_COLORARG1] & 0xF) != D3DTA_TEXTURE && (tss_[0][D3DTSS_COLORARG2] & 0xF) != D3DTA_TEXTURE) ||
-					scale < 4.f || world._41 * world._41 + world._42 * world._42 + world._43 * world._43 > 100.f * 100.f)
+				if (!cloud_layer(D3DBLEND_INVSRCALPHA))
 					return false;
 				sky_cloud_frame_ = r_.frame;
 				// Its points: through its world into the eye's axes (no view), then out of the camera's turn.
@@ -7250,7 +7351,7 @@ namespace xi12::native
 		uint64_t epoch_ = 0;
 		bool up_ = false, ff_bound_ = false;
 		DXGI_FORMAT bound_rtv_format_ = DXGI_FORMAT_UNKNOWN, bound_dsv_format_ = DXGI_FORMAT_UNKNOWN;
-		bool hdr_below_black_ = false;   // logged once: the game subtracted light in the float world picture
+		ID3D12PipelineState *cloud_limit_ = nullptr, *eye_cloud_limit_ = nullptr;
 		D3D12_CPU_DESCRIPTOR_HANDLE bound_dsv_{};   // the game's depth bound with its target (bind_targets; 0: none)
 		// Lookup reuse survives command-list resets and compute dispatches.
 		DrawKey last_pso_key_{};

@@ -408,8 +408,57 @@ bool copies(Game &g) {
     check(FAILED(d.CopyRects(from, &outside, 1, to, &corner)), "a copy from outside a picture is refused");
     check(FAILED(d.CopyRects(from, &all, 1, to, &beyond)), "a copy to outside a picture is refused");
     check(FAILED(d.CopyRects(memory, nullptr, 0, into, nullptr)), "a copy from system memory into a picture only the card has is refused");
-    // ... and one that can is made: a lock of the destination reads the new picture. (Both drawn first: the card has them then,
-    // and a copy made on the card alone would leave the destination's copy in memory, which the lock reads, as it was.)
+
+    // Neither colour has been drawn yet. Copy each through a render target into a different mip.
+    // Reading one level must leave the other level's copy on the card current.
+    IDirect3DTexture8 *mips = nullptr;
+    IDirect3DSurface8 *top = nullptr, *lower = nullptr;
+    OK(d.CreateTexture(16, 16, 2, 0, D3DFMT_A8R8G8B8, D3DPOOL_MANAGED, &mips));
+    NEED(mips, "a texture with two levels");
+    OK(mips->GetSurfaceLevel(0, &top));
+    OK(mips->GetSurfaceLevel(1, &lower));
+    NEED(top && lower, "both levels of the texture");
+    OK(d.CopyRects(from, nullptr, 0, into, nullptr));
+    OK(d.CopyRects(into, &all, 1, top, &corner));
+    OK(d.CopyRects(to, nullptr, 0, into, nullptr));
+    OK(d.CopyRects(into, nullptr, 0, lower, nullptr));
+    OK(mips->LockRect(0, &r, nullptr, D3DLOCK_READONLY));
+    check(pixel(r, 4, 4) == kRed, "a texture lock sees the first copy through the target");
+    mips->UnlockRect(0);
+    OK(lower->LockRect(&r, nullptr, D3DLOCK_READONLY));
+    check(pixel(r, 4, 4) == kBlue, "a surface lock sees the second copy through the target");
+    lower->UnlockRect();
+
+    // Save the new blue pixels in system memory, then paste one over a fresh red level.
+    const RECT dot{0, 0, 1, 1};
+    OK(d.CopyRects(into, &all, 1, top, &corner));
+    OK(d.CopyRects(top, &all, 1, memory, &corner));
+    OK(d.CopyRects(from, nullptr, 0, into, nullptr));
+    OK(d.CopyRects(into, nullptr, 0, lower, nullptr));
+    OK(d.CopyRects(memory, &dot, 1, lower, &corner));
+    OK(mips->LockRect(1, &r, nullptr, D3DLOCK_READONLY));
+    check(pixel(r, 0, 0) == kBlue, "a copy to system memory reads the latest pixels");
+    check(pixel(r, 1, 0) == kRed, "a partial update preserves neighbouring pixels written by the card");
+    mips->UnlockRect(1);
+    lower->Release();
+    top->Release();
+    mips->Release();
+
+    IDirect3DCubeTexture8 *cube = nullptr;
+    IDirect3DSurface8 *face = nullptr;
+    constexpr auto side = D3DCUBEMAP_FACE_POSITIVE_Z;
+    OK(d.CreateCubeTexture(8, 1, 0, D3DFMT_A8R8G8B8, D3DPOOL_MANAGED, &cube));
+    NEED(cube, "a cube for a copy through the target");
+    OK(cube->GetCubeMapSurface(side, 0, &face));
+    NEED(face, "the destination face");
+    OK(d.CopyRects(into, nullptr, 0, face, nullptr));
+    OK(cube->LockRect(side, 0, &r, nullptr, D3DLOCK_READONLY));
+    check(pixel(r, 4, 4) == kRed, "a cube lock reads the face written by the card");
+    cube->UnlockRect(side, 0);
+    face->Release();
+    cube->Release();
+
+    // A copy between two textures after drawing both must also be visible to a lock.
     const ScreenVertex piece[3] = {{0, 0, .5f, 1, kWhite, 0, 0}, {8, 0, .5f, 1, kWhite, 1, 0}, {0, 8, .5f, 1, kWhite, 0, 1}};
     d.SetVertexShader(kScreenVertex);
     for (IDirect3DTexture8 *t : {one, other}) { d.SetTexture(0, t); OK(d.DrawPrimitiveUP(D3DPT_TRIANGLELIST, 1, piece, sizeof *piece)); }

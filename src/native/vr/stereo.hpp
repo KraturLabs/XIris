@@ -68,7 +68,13 @@ namespace xi12::native
 		// headset's own). Below 1 the headset gets a picture of its own size (`out`), which the look draws into (DLSS's
 		// result) or, when the look did not run, the eyes resized; export hands that over in place of the eye images.
 		void set_render_scale(float scale) { render_scale_ = scale; }
-		bool scaled() const { return export_ != nullptr; }
+		// Keep the headset and UI in their native format. Lighting can use a separate
+		// floating-point image for each eye, even at the headset's own resolution.
+		void set_float_world(bool on) { float_world_ = on; }
+		bool wide() const { return float_world_ && !export_failed_ && format == DXGI_FORMAT_B8G8R8A8_UNORM; }
+		DXGI_FORMAT render_format() const { return wide() ? DXGI_FORMAT_R16G16B16A16_FLOAT : format; }
+		bool scaled() const { return export_ && (width != out_width || height != out_height); }
+		bool separate_output() const { return export_ != nullptr; }
 		bool out_target(unsigned eye, D3D12_CPU_DESCRIPTOR_HANDLE &rtv);
 		void mark_out(uint64_t frame) { out_frame_ = frame; }
 		uint64_t out_frame() const { return out_frame_; }
@@ -108,6 +114,7 @@ namespace xi12::native
 	public:
 		bool eye_target(D3D12_CPU_DESCRIPTOR_HANDLE &rtv, D3D12_CPU_DESCRIPTOR_HANDLE &dsv) const;
 	private:
+		bool float_world_ = false;
 		Microsoft::WRL::ComPtr<ID3D12Resource> color_, depth_;
 		Microsoft::WRL::ComPtr<ID3D12Resource> export_;   // DLSS upscaling: the headset's picture (see set_render_scale)
 		D3D12_RESOURCE_STATES export_state_ = D3D12_RESOURCE_STATE_RENDER_TARGET;

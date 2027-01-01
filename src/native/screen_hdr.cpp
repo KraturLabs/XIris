@@ -30,22 +30,28 @@ float sdr_white(const wchar_t *device) {
 // One full-screen triangle. The picture as a gamma 2.2 screen shows it (BT.709 colours, 1 = paper white), into BT.2020
 // and the PQ curve (SMPTE ST 2084, 1 = 10 000 nits). `white`: paper white / 10 000.
 const char kShader[] = R"(
-// white, peak: paper white and the screen's brightest over 10000 nits; world: an HDR world at t1 (else 0), whose light is
-// shown where the picture is that world as the game copied it (cut at white, then times `tint`, which a fade lowers): the
-// game drew nothing over it there.
+// The game's window copy clamps at white before applying tint (e.g. a fade).
+// The interface is drawn in the game's display space, over that copy. Restore
+// only the world light transmitted through it. Opaque text stays at paper white.
+float3 through_interface(float3 picture, float4 world, float3 tint) {
+    float3 h = max(world.rgb, 0);
+    if (world.a < 0) return h;   // generated picture with its own interface and tint
+    float3 copied = saturate(saturate(h) * tint);
+    if (world.a < 1) return picture + world.a * (h * tint - copied);
+    // Where no alpha blend was recorded, preserve changes from direct copies
+    // and overlays. The original game copy rounds twice to eight bits.
+    return all(abs(copied - picture) < 1.5 / 255) ? h * tint : picture;
+}
 cbuffer C : register(b0) { float3 tint; float white; float peak; float world_on; };   // (a float3 starts a 16-byte row)
 Texture2D<float4> picture : register(t0);
 Texture2D<float4> world : register(t1);
 )" XI12_HLSL_WHOLE_PICTURE R"(float4 ps_main(float4 pos : SV_Position) : SV_Target {
     const int3 p = int3(pos.xy, 0);
     float3 v = saturate(picture.Load(p).rgb);
-    bool lit = false;
-    if (world_on > 0) {   // (the copy rounds twice to 8 bits: within 1.5 steps is the same)
-        const float3 h = max(world.Load(p).rgb, 0);
-        if (all(abs(saturate(saturate(h) * tint) - v) < 1.5 / 255)) { v = h * tint; lit = true; }
-    }
+    const bool lit = world_on > 0;
+    if (lit) v = through_interface(v, world.Load(p), tint);
     const float3x3 to2020 = {0.627404, 0.329283, 0.043313, 0.069097, 0.919540, 0.011362, 0.016391, 0.088013, 0.895595};
-    float3 l = max(mul(to2020, pow(v, 2.2)) * white, 0);
+    float3 l = max(mul(to2020, pow(max(v, 0), 2.2)) * white, 0);
     if (lit) {   // the world's brightest channel rolled off from a knee toward the screen's peak (paper white never touched)
         const float m = max(l.r, max(l.g, l.b)), knee = min(max(0.6 * peak, white), peak), room = peak - knee;
         if (m > knee) l *= (room > 0 ? knee + room * (1 - exp(-(m - knee) / room)) : knee) / m;

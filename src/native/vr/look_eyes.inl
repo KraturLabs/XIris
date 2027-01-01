@@ -6,6 +6,7 @@
 // generation of two views, the right eye's camera in the slot) and its results are drawn back into the eyes, before the
 // game's screen tint is mirrored onto them. The helper's world work (lamps, meters, bodies) runs once for both eyes;
 // path tracing (version 39) traces each eye, with its own Ray Reconstruction.
+uint8_t eye_share_=0;   // extra targets for transmitted light and the effect stack
 LookSunTargets eye_sun_;   // both eyes' sun pictures: a slice each (the game's draws into both eyes write both at once)
 LookMotion eye_motion_[2];
 bool eye_motion_tried_=false, eye_motion_broken_=false;
@@ -99,6 +100,9 @@ bool eyes_scenery_begin(const SceneRegistry &scene,const ZoneLight &light) {
     const DirectX::XMFLOAT3 head{(centres[0].x+centres[1].x)*.5f,(centres[0].y+centres[1].y)*.5f,(centres[0].z+centres[1].z)*.5f};
     eye_sun_.init(r_,2);
     if (!look_sun_frame(scene,head,light,stereo_.width,stereo_.height,eye_sun_,eye_sun_rtv_[0])) return true;   // (no sun: the copy)
+    D3D12_CPU_DESCRIPTOR_HANDLE both[2];
+    eye_sun_.views(both,LookSunTargets::kWhole);
+    shade_first_frame(both[0],eye_sun_,stereo_.wide());
     eye_sun_.slice_targets(0,eye_sun_rtv_[0]);
     eye_sun_.slice_targets(1,eye_sun_rtv_[1]);
     if (const SceneryRenderer::Bounce *b=scenery_->color.bounce_now()) { eye_bounce_=*b; eye_bounce_on_=true; }
@@ -109,7 +113,7 @@ bool eyes_scenery_begin(const SceneRegistry &scene,const ZoneLight &light) {
 // and meters; the first eye also records what moved (its draws are replayed into both eyes' motion).
 void eyes_scenery_eye(SceneryRenderer &color,unsigned i,bool before) {
     if (!before) {
-        color.sun_targets(nullptr); color.sun_shape(1.f,nullptr); color.bounce(nullptr); color.motion(nullptr);
+        color.sun_targets(nullptr); color.shade_first(false); color.sun_shape(1.f,nullptr); color.bounce(nullptr); color.motion(nullptr);
         return;
     }
     if (i==0 && motion_on() && motion_now_.frame==r_.frame) {
@@ -119,6 +123,7 @@ void eyes_scenery_eye(SceneryRenderer &color,unsigned i,bool before) {
     if (eyes_sun_frame_!=r_.frame) return;
     color.rock_soft(look_used_.rock_soft); color.night(night_ambient_,night_moon_,sun_tint_,sky_tint_);   // (as flat's draw takes them: device.cpp)
     color.material_maps(look_used_.material_maps,material_pack_dir(),look_used_.material_check!=0,look_surface_reflections());
+    color.shade_first(shade_first_,look_used_.modern_colour!=0);
     color.sun_targets(eye_sun_rtv_[i],look_used_.sun_cutouts!=0,look_used_.view==ViewSunOnly,look_used_.sun_rock==RockFlat,look_used_.sun_darkness,
         look_used_.game_light!=0,1.f-look_used_.paint_shade,sun_all_on_,sun_fixed_kept_,sun_fixed_kept_ ? look_used_.cave_light : 1.f,sun_areas_);
     color.sun_shape(sun_fade_,sun_ray_shaped_ ? sun_ray_ : nullptr);
@@ -242,7 +247,7 @@ const char *eyes_gate() {
     if (!helper_tex_.generation || !helper_tex_.right) return "the helper has no pictures for the eyes yet";
     if (helper_size_[0]!=stereo_.width || helper_size_[1]!=stereo_.height || helper_result_[0]!=(stereo_.scaled() ? stereo_.out_width : stereo_.width) ||
         helper_result_[1]!=(stereo_.scaled() ? stereo_.out_height : stereo_.height)) return "the helper is opening new pictures";
-    if (stereo_.format!=DXGI_FORMAT_B8G8R8A8_UNORM || helper_format_!=stereo_.format) return "the eyes' format is not one our passes draw";
+    if (stereo_.format!=DXGI_FORMAT_B8G8R8A8_UNORM || helper_format_!=stereo_.render_format()) return "the eyes' format is not one our passes draw";
     if (!look_passes_.ready() && (eye_passes_tried_ || (eye_passes_tried_=true,!look_passes_.init(r_)))) return "our copy passes could not be built (see the log)";
     if (!eyes_depth_ready()) return "the eyes' depth could not be copied (its format)";
     // (As flat's: in a mode that upscales, DLSS made first; until then the eyes resized, eyes_resize_out.)
@@ -420,7 +425,7 @@ void eyes_cut() {
     eyes_cut_look();
     // DLSS upscaling: the headset gets this frame's eyes resized whenever the look did not fill its picture (off, not
     // drawn for it this frame, or the helper not taking it).
-    if (stereo_.scaled() && stereo_.out_frame()!=r_.frame) eyes_resize_out();
+    if (stereo_.separate_output() && stereo_.out_frame()!=r_.frame) eyes_resize_out();
 }
 void eyes_cut_look() {
     if (!look_in_eyes() || eyes_frame_!=r_.frame || eyes_cut_frame_==r_.frame) return;   // (once a frame)
@@ -497,7 +502,7 @@ void eyes_cut_look() {
                 }
                 if (stereo_.out_target(i,target))
                     look_passes_.window(target,ow,oh,source,sw,sh,named && !names_apart ? &names : nullptr,sw!=ow || sh!=oh,tinted ? tint_rgb : nullptr,
-                        eye_view_frame_[i]==r_.frame ? 0.f : look_used_.sharpen,picture_grade());   // (sharpened as flat's, after DLSS; not a check view)
+                        eye_view_frame_[i]==r_.frame ? 0.f : look_used_.sharpen,picture_grade(eye_view_frame_[i]!=r_.frame));   // (sharpened as flat's, after DLSS; not a check view)
             };
             if (eye_view_frame_[0]==r_.frame && eye_view_frame_[1]==r_.frame) {
                 // A check view of the motion pass in the picture's place (as flat's: no hand-off meanwhile).
@@ -526,6 +531,7 @@ void eyes_cut_look() {
                 r_.ensure_open();
                 if (handed) {
                     helper_after_hand_off(slot);
+                    if (own[0] && own[1]) shade_handed_frame_=r_.frame;
                     const UINT srvs[2]{helper_result_srv_,helper_result_srv_right_};   // (the headset's size when scaled)
                     for (unsigned i=0;i<2;++i) {
                         D3D12_RESOURCE_STATES state=D3D12_RESOURCE_STATE_COMMON;
@@ -567,7 +573,7 @@ bool eyes_effects_wanted() const {
 }
 void eyes_copy_before(bool effect=false, unsigned only=2) {
     if (effect) effects_seen_frame_=r_.frame;
-    if (effects_before_frame_==r_.frame || !look_in_eyes() || (only>1 && eyes_frame_!=r_.frame) || !(look_traced_wanted() || eyes_effects_wanted()) ||
+    if (effects_before_frame_==r_.frame || !look_in_eyes() || (only>1 && eyes_frame_!=r_.frame) || !(look_traced_wanted() || look_used_.ao || eyes_effects_wanted()) ||
         !helper_tex_.before || !helper_tex_.right || !helper_tex_.right->before || eyes_gate()) return;
     if (r_.eye_commands) r_.submit();   // (what the eyes still have to draw comes before the copies)
     r_.ensure_open();
@@ -646,14 +652,15 @@ void eyes_resize_out() {
     r_.ensure_open();
     bool ok=true;
     for (unsigned i=0;i<2 && ok;++i) {
-        if (!distortion_texture(eye_plain_[i],stereo_.width,stereo_.height,D3DFMT_A8R8G8B8)) { ok=false; break; }
+        if (!eye_texture(eye_plain_[i],stereo_.width,stereo_.height,D3DFMT_A8R8G8B8)) { ok=false; break; }
         Image &plain=static_cast<Texture8 *>(eye_plain_[i].Get())->img;
         D3D12_RESOURCE_STATES none=D3D12_RESOURCE_STATE_COMMON;
         if (!stereo_.copy_eye(i,plain.res,plain.state,nullptr,none)) { ok=false; break; }
         r_.transition(plain.res,plain.state,D3D12_RESOURCE_STATE_PIXEL_SHADER_RESOURCE);
         D3D12_CPU_DESCRIPTOR_HANDLE target{};
         if (!stereo_.out_target(i,target)) { ok=false; break; }
-        look_passes_.window(target,stereo_.out_width,stereo_.out_height,r_.srv_cpu.at(plain.srv),stereo_.width,stereo_.height,nullptr,true);
+        look_passes_.window(target,stereo_.out_width,stereo_.out_height,r_.srv_cpu.at(plain.srv),stereo_.width,stereo_.height,nullptr,
+                            stereo_.scaled(),nullptr,0.f,picture_grade());
     }
     invalidate_owned_state();
     if (ok) stereo_.mark_out(r_.frame);
@@ -666,9 +673,9 @@ void eyes_publish(const LookOptions &want) {
     LookLink &link=r_.look_link;
     if (link.state()!=LookLink::Starting && link.state()!=LookLink::Ready) return;
     const UINT w=stereo_.width,h=stereo_.height;
-    const DXGI_FORMAT format=stereo_.format;
+    const DXGI_FORMAT format=stereo_.render_format();
     if (!w || !h) return;
-    if (format!=DXGI_FORMAT_B8G8R8A8_UNORM) {   // (our window pass draws B8G8R8A8 alone)
+    if (stereo_.format!=DXGI_FORMAT_B8G8R8A8_UNORM) {   // (our window pass draws B8G8R8A8 alone)
         if (helper_tex_.right) helper_drop();
         if (!eyes_format_said_) { eyes_format_said_=true; log("native: look in the eyes: the eyes' format %d is not one our passes draw; the eyes as before",int(format)); }
         return;
@@ -688,6 +695,7 @@ void eyes_publish(const LookOptions &want) {
     uint32_t sun=0;   // (the light's parts as flat's: look_helper.inl's helper_light_key)
     const uint32_t traced_key=(want.traced && mode ? 2u | (want.traced_preset&3u)<<4 |
         (want.traced_regen && want.upscaler==UpscalerFsr ? look::GenerationRegen : 0u) : 0u) | helper_light_key(want,sun) |   // (AMD's Ray Regeneration: with FSR)
+        (helper_float_result(want,mode) ? look::GenerationHdr : 0u) | (want.modern_colour ? look::GenerationModern : 0u) |
         (look_rt_mirrors_in(want) ? look::GenerationMirrors : 0u);   // (ray tracing's reflections: their grain remover's pictures)
     if (helper_tex_.generation && helper_tex_.right && helper_size_[0]==w && helper_size_[1]==h && helper_result_[0]==ow &&
         helper_result_[1]==oh && helper_format_==format && helper_sr_mode_==mode && !helper_sr_retry_ && helper_sr_published_==helper_sr_armed_ &&
@@ -695,14 +703,14 @@ void eyes_publish(const LookOptions &want) {
     helper_drop();
     look::Generation g{};
     g.colour_format=format; g.render_width=w; g.render_height=h; g.result_width=ow; g.result_height=oh;
-    g.result_format=DXGI_FORMAT_R8G8B8A8_UNORM;
+    g.result_format=(traced_key&look::GenerationHdr) ? DXGI_FORMAT_R16G16B16A16_FLOAT : DXGI_FORMAT_R8G8B8A8_UNORM;
     g.dlss=mode; g.sun=sun; g.views=2; g.before=traced_key | (want.upscaler==UpscalerFsr ? look::GenerationFsr : 0u);
     if (!link.publish(g,helper_tex_) || !helper_tex_.right) return;
     helper_traced_key_=traced_key; helper_sun_=sun; helper_upscaler_=want.upscaler;
     helper_size_[0]=w; helper_size_[1]=h; helper_result_[0]=ow; helper_result_[1]=oh; helper_format_=format; helper_sr_mode_=mode;
     helper_sr_published_=helper_sr_armed_; helper_sr_retry_=false;
     D3D12_SHADER_RESOURCE_VIEW_DESC s{};
-    s.Format=DXGI_FORMAT_R8G8B8A8_UNORM; s.ViewDimension=D3D12_SRV_DIMENSION_TEXTURE2D;
+    s.Format=DXGI_FORMAT(g.result_format); s.ViewDimension=D3D12_SRV_DIMENSION_TEXTURE2D;
     s.Shader4ComponentMapping=D3D12_DEFAULT_SHADER_4_COMPONENT_MAPPING; s.Texture2D.MipLevels=1;
     helper_result_srv_=r_.srv_cpu.alloc();
     helper_result_srv_right_=r_.srv_cpu.alloc();

@@ -92,6 +92,7 @@ class LookLink {
     // A new generation of shared textures (sizes and formats from `g`; its number is assigned here). The caller keeps
     // the old textures until its own GPU is done with them.
     bool publish(const look::Generation &g, Textures &out);
+    bool effect_floor(uint64_t generation, UINT width, UINT height, UINT16 slices, Microsoft::WRL::ComPtr<ID3D12Resource> &out);
     // Nothing has wanted the pictures for a while: the helper lets go of the last generation too (it otherwise keeps it until
     // a newer one). The caller lets go of its own; the next publish makes new ones.
     void let_pictures_go();
@@ -218,7 +219,7 @@ class LookLink {
     HANDLE mapping_ = nullptr, wake_ = nullptr, process_ = nullptr, job_ = nullptr;
     HANDLE inputs_handle_ = nullptr, done_handle_ = nullptr, between_handle_ = nullptr, fg_skip_handle_ = nullptr;
     Microsoft::WRL::ComPtr<ID3D12Resource> fg_skip_;
-    HANDLE texture_handles_[2][18]{};   // the latest two generations' names stay open for the helper (both eyes' in VR)
+    HANDLE texture_handles_[2][19]{};   // the latest two generations' names stay open for the helper (both eyes' in VR)
     Microsoft::WRL::ComPtr<ID3D12Resource> bounce_light_, bounce_reach_;
     HANDLE bounce_handles_[2]{};
     look::Control *control_ = nullptr;

@@ -78,16 +78,21 @@ void look_size_game_picture() {
     if (!independent_view_target_ && rt_->container && !rt_->subresource()) {
         Image *to=rt_->img, *depth=ds_ ? ds_->img : nullptr;
         if (depth && (depth->width!=256 || depth->height!=256)) depth=nullptr;
-        into=to->width==256 && to->height==256 && to->format==D3DFMT_A8R8G8B8 &&
-            (depth || (world_picture_ && image_of(tex_[0])==world_picture_));
+        const bool tile_size=to->width==256 && to->height==256;
+        const bool copy=tile_size && world_picture_ && image_of(tex_[0])==world_picture_;
+        into=tile_size && to->format==D3DFMT_A8R8G8B8 && (depth || copy);
+        // Distortion meshes can use an opaque copy at the game's own size.
+        // Preserve its format's alpha behaviour and the world's colour range.
+        const bool opaque=copy && to->format==D3DFMT_X8R8G8B8;
+        const bool wide=(into || opaque) && world_picture_ && world_picture_->wide();
         // the view it serves: the world picture's real size, in the headset an eye's
         const UINT vw=world_picture_ ? world_picture_->real_width() : stereo_.mode ? stereo_.width : 0,
             vh=world_picture_ ? world_picture_->real_height() : stereo_.mode ? stereo_.height : 0;
         uint32_t w=256,h=256;
-        if (vw && vh) copy_size(vw,vh,w,h);
-        if (into && vw && to!=copy_unsized_ &&
-            (w!=to->real_width() || h!=to->real_height() || (depth && (w!=depth->real_width() || h!=depth->real_height())))) {
-            if (!to->reback(this,w,h) || (depth && !depth->reback(this,w,h))) copy_unsized_=to;
+        if (into && vw && vh) copy_size(vw,vh,w,h);
+        if ((into || opaque) && vw && to!=copy_unsized_ &&
+            (w!=to->real_width() || h!=to->real_height() || wide!=to->wide() || (depth && (w!=depth->real_width() || h!=depth->real_height())))) {
+            if (!to->reback(this,w,h,wide) || (depth && !depth->reback(this,w,h))) copy_unsized_=to;
             dirty_=DIRTY_ALL; memset(last_srvs_,0,sizeof last_srvs_);
             log("native: look: the game's 256x256 picture drawn at %ux%u%s",to->real_width(),to->real_height(),depth?" with its depth":"");
         }
@@ -257,8 +262,9 @@ bool ring_inputs(LookPasses::Ring &ring,UINT w,UINT h) {   // (w x h: the window
     return true;
 }
 // The player's own Brightness, Contrast, Color, Dark Areas and Warmth (none under a diagnostics view: look_effective).
-LookPasses::Grade picture_grade() const { return {look_used_.picture_brightness,look_used_.picture_contrast,look_used_.picture_color,
-    look_used_.picture_dark,look_used_.picture_warmth}; }
+LookPasses::Grade picture_grade(bool from_helper=false) const { return {look_used_.picture_brightness,look_used_.picture_contrast,look_used_.picture_color,
+    look_used_.picture_dark,look_used_.picture_warmth,look_used_.modern_colour!=0,
+    from_helper && (helper_traced_key_&look::GenerationHdr)}; }
 // W = the world picture at the bound target's size (the window), with the names layer over it. With the helper's
 // result this frame, W is made from that instead (the world picture's size at Stage 4).
 bool make_window_image() {
@@ -296,9 +302,9 @@ bool make_window_image() {
     D3D12_CPU_DESCRIPTOR_HANDLE body_view{};
     const D3D12_CPU_DESCRIPTOR_HANDLE *body=motion_view_srv_.ptr ? nullptr : body_layer_view(body_view);
     // An HDR world's light beside W (the helper's float result this frame, not a check view): to the screen at Present.
-    const bool hdr=helper_handed_ && helper_hdr_ && !helper_between_shown_ && !motion_view_srv_.ptr;
+    const bool hdr=r_.hdr && helper_handed_ && helper_hdr_ && !helper_between_shown_ && !motion_view_srv_.ptr;
     look_passes_.window(out.rtv_handle(this,0),w,h,world,source_w,source_h,layer ? &names : nullptr,look_used_.resize!=0,nullptr,
-        motion_view_srv_.ptr ? 0.f : look_used_.sharpen,picture_grade(),nullptr,nullptr,outlined ? &outline : nullptr,body,hdr ? &hdr_world_ : nullptr,   // (not a check view)
+        motion_view_srv_.ptr ? 0.f : look_used_.sharpen,picture_grade(helper_handed_ && !motion_view_srv_.ptr),nullptr,nullptr,outlined ? &outline : nullptr,body,hdr ? &hdr_world_ : nullptr,   // (not a check view)
         0.f,true,ringed ? &ring : nullptr);   // (a larger world picture: the sharp shrink in two passes)
     if (hdr) hdr_world_frame_=r_.frame;
     if (helper_handed_ && motion_stats_frame_==r_.frame) {   // a motion statistics frame: the finished picture too
@@ -452,19 +458,20 @@ const char *hdr_state() const {
 Microsoft::WRL::ComPtr<IDirect3DTexture8> body_layer_;
 SceneryTarget body_target_{};
 bool body_drawn_=false;
-bool open_body_layer() {
+bool open_body_layer(DXGI_FORMAT format) {
     if (!backbuffer_) return false;   // (a Reset that failed)
     if (body_drawn_) return true;
     const UINT w=backbuffer_->width(), h=backbuffer_->height();
     if (!distortion_texture(body_layer_,w,h,D3DFMT_A8R8G8B8)) return false;
     Image &layer=static_cast<Texture8 *>(body_layer_.Get())->img;
+    if (!match_body_picture(layer,format)) return false;
     flush_ui();
     r_.ensure_open();
     r_.transition(layer.res,layer.state,D3D12_RESOURCE_STATE_RENDER_TARGET);
     const float clear[4]{};
     r_.list->ClearRenderTargetView(layer.rtv_handle(this,0),clear,0,nullptr);
     body_target_.width=w; body_target_.height=h;
-    body_target_.color=DXGI_FORMAT_B8G8R8A8_UNORM; body_target_.depth=DXGI_FORMAT_UNKNOWN;
+    body_target_.color=layer.res->GetDesc().Format; body_target_.depth=DXGI_FORMAT_UNKNOWN;
     body_target_.rtv=layer.rtv_handle(this,0); body_target_.dsv={};
     body_drawn_=true;
     return true;
@@ -553,6 +560,11 @@ void look_frame_end() {
     // (A stopped helper only the upscaler wanted is still wanted: its new tries, and the panel's word that it stopped.)
     if (helper_gone && upscaler_off_ && want.look && !want.helper) want.helper=HelperOn;
     look_off_reason_=nullptr;
+    if (vr) {
+        static const bool lean=cfg_int("native.vr_lean_scenery",1)!=0;
+        stereo_.set_float_world(lean && want.sun_own && want.helper && want.view!=ViewBetween);
+        if (!stereo_.wide()) want.modern_colour=0;
+    }
     if (want.look && vr) { want.world=0; want.names_after=0; }
     else if (!vr && (want.look || look_.render_fps || look_.render_background) && !look_hooks_tried_) install_look_hooks();
     if (want.look && !vr && !look_off_reason_ && !look_copy_ready_) look_off_reason_=look_unavailable_;
@@ -639,9 +651,8 @@ void look_frame_end() {
             h=(std::max)(64u,UINT((uint64_t(backbuffer_->height())*want.world+50)/100));
         }
         const UINT dw=look_map(world_depth_->width,w,world_picture_->width,true),dh=look_map(world_depth_->height,h,world_picture_->height,true);
-        // An HDR world (the helper's, as helper_frame_end makes it): the world picture in floats, so what the game's effects
-        // add together past white is kept. Each draw is still capped at white (pipeline.cpp's stages), as on the game's cards.
-        const bool wide=want.look && !vr && want.helper && r_.hdr && want.view!=ViewBetween && !look_fallback_ &&
+        // Keep bright effects intact through lighting and reconstruction, including on SDR displays.
+        const bool wide=want.look && !vr && want.helper && (r_.hdr || want.sun_own) && want.view!=ViewBetween && !look_fallback_ &&
             world_picture_->format==D3DFMT_A8R8G8B8;
         if (w!=world_picture_->real_width() || h!=world_picture_->real_height() || dw!=world_depth_->real_width() || dh!=world_depth_->real_height() ||
             wide!=world_picture_->wide()) {
@@ -657,6 +668,10 @@ void look_frame_end() {
                 world_depth_->real_height(),world_picture_->width,world_picture_->height,old_w,old_h);
         }
     }
+    // The encoding belongs to the actual input. During startup and when a target cannot
+    // be replaced, keep the game's encoding throughout that frame.
+    if (!vr && want.modern_colour && (!world_picture_ || !world_picture_->wide()))
+        look_used_.modern_colour=want.modern_colour=0;
     helper_frame_end(want);   // the helper's start, checks and shared pictures, for this size
     // the next frame's camera shift and texture bias, for this size. The ones DLSS brings (look_effective) apply
     // only while DLSS runs for these pictures (otherwise the plain picture would only shimmer and grain), and then follow

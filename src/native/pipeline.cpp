@@ -1,6 +1,7 @@
 // XIris native back end: vertex declarations, fixed-function HLSL, shader translation glue, PSO cache.
 
 #include "pipeline.hpp"
+#include "../rtworker/look_protocol.hpp"
 #include "xi.hpp"
 #include "file_layout.hpp"
 #include "sm1.hpp"
@@ -26,6 +27,9 @@ SamplerState samp0 : register(s0); SamplerState samp1 : register(s1); SamplerSta
 
 	static const char *kVSC = "cbuffer VSC : register(b0) { float4 c[96]; };\n";
 	// Bounce light: how the light meters are read (the helper's own text; src/d3d8/CMakeLists.txt writes it out).
+	static const char kColour[] =
+#include "look_colour.inc"
+	;
 	static const char kBounceRead[] =
 #include "look_bounce_read.inc"
 		;
@@ -101,12 +105,11 @@ cbuffer VSCommon : register(b3) {
 	}
 
 	// `lamps` (with the sun's term; stage_misc[0] bit 7): lamps and torches as our own lights on a character: what a
-	// quarter unit of light adds to its vertex colour, and its normal in the view's space; the sun copies' light on it,
-	// uncapped (sun_light), for path tracing.
+	// quarter unit of light adds to its vertex colour, and its normal in the view's space.
 	// `pixel` (FFVS_SUN_PIXEL): the per-pixel light's inputs: the view-space normal and its length (D3D8 lights with the
 	// normal's own length unless NORMALIZENORMALS), the view-space position, the diffuse and specular material (a vertex
 	// colour or the material) and the bounce light's closed-in share (w).
-	// `term` (FFVS_SUN_TERM): the colours without the sun copies' light (shade_diffuse, shade_specular). cloud is
+	// `term` (FFVS_SUN_TERM): the colours without the sun copies and their own diffuse and specular light. cloud is
 	// the part of that light blocked by passing cloud, sampled per vertex on bodies.
 	static void emit_shadow_contract(std::ostringstream &s, bool term, bool lamps = false, bool pixel = false)
 	{
@@ -119,7 +122,8 @@ cbuffer VSCommon : register(b3) {
 		const auto end = contract.find("};");
 		s << contract.substr(0, end)
 		  << "float cloud : TEXCOORD9; float3 shade_diffuse : TEXCOORD10; float3 shade_specular : TEXCOORD11; "
-		  << (lamps ? "float4 lamp_unit : TEXCOORD12; float4 lamp_n : TEXCOORD13; float3 sun_light : TEXCOORD18; " : "")
+		     "float3 sun_diffuse : TEXCOORD18; float3 sun_specular : TEXCOORD19; "
+		  << (lamps ? "float4 lamp_unit : TEXCOORD12; float4 lamp_n : TEXCOORD13; " : "")
 		  << (pixel ? "float4 pp_n : TEXCOORD14; float3 pp_p : TEXCOORD15; float4 pp_md : TEXCOORD16; float3 pp_ms : TEXCOORD17; " : "")
 		  << contract.substr(end);
 	}
@@ -480,6 +484,8 @@ cbuffer VSCommon : register(b3) {
 			     "SamplerState bounce_linear : register(s5);\n"
 			     "cbuffer FFBounce : register(b4) { row_major float4x4 view_to_world; float4 bounce; float4 bounce_grid[5]; float4 bounce_middle; float4 closed; float4 least; float4 steady; float4 side[3]; };\n"
 			  << kBounceRead;
+		const bool energy = term && k.linear;
+		if ((term || bounce) && k.linear) s << kColour;
 		s << "struct VSIn {";
 		uint32_t present = 0;
 		for (const auto &e : decl.elems)
@@ -545,7 +551,14 @@ cbuffer VSCommon : register(b3) {
 			};
 			s << " float4 md = " << src(FFVS_SRC_DIFFUSE_SHIFT, "mat_diffuse") << ", ma = " << src(FFVS_SRC_AMBIENT_SHIFT, "mat_ambient")
 			  << ", ms = " << src(FFVS_SRC_SPECULAR_SHIFT, "mat_specular") << ", me = " << src(FFVS_SRC_EMISSIVE_SHIFT, "mat_emissive") << ";\n";
-			s << " float3 amb = global_ambient.rgb, dif = 0, spe = 0;\n";
+			// Apply the light response to each input before distance, N.L, visibility
+			// and summation. Keep the material in the game's units for the lamp target.
+			if (lamp_surface) s << " const float3 lamp_md = md.rgb;\n";
+			if (energy)
+				s << " md.rgb = linear_rgb(md.rgb); ma.rgb = linear_rgb(ma.rgb);\n"
+				     " ms.rgb = linear_rgb(ms.rgb); me.rgb = linear_rgb(me.rgb);\n";
+			s << " const float3 base_ambient = " << (energy ? "linear_rgb(global_ambient.rgb)" : "global_ambient.rgb") << ";\n"
+			     " float3 amb = base_ambient, dif = 0, spe = 0;\n";
 			if (term)
 				s << " float3 sun_dif = 0, sun_spe = 0;\n";
 			if (term && bounce)
@@ -566,7 +579,8 @@ cbuffer VSCommon : register(b3) {
 				 "   if (L.direction.w == 2) { float rho = dot(-ld, L.direction.xyz);\n"
 				 "    att *= rho > L.acc.y ? 1 : (rho <= L.acc.z ? 0 : pow(saturate((rho - L.acc.z) / max(L.acc.y - L.acc.z, 1e-12)), L.rfa.y)); }\n"
 				 "  }\n"
-				 "  amb += L.ambient.rgb * att;\n"
+			  << (energy ? "  L.ambient.rgb = linear_rgb(L.ambient.rgb); L.diffuse.rgb = linear_rgb(L.diffuse.rgb); L.specular.rgb = linear_rgb(L.specular.rgb);\n" : "")
+			  << "  amb += L.ambient.rgb * att;\n"
 			  << (pixel ? "  if (L.direction.w == 3) continue;   // (per pixel: emit_sun_term_ps)\n" : "")
 			  << "  float ndl = dot(N, ld);\n"
 				 "  if (ndl > 0) {\n"
@@ -585,9 +599,13 @@ cbuffer VSCommon : register(b3) {
 			s << "  }\n }\n";
 			if (bounce)   // (a vertex without a normal asks as a face turned to the camera)
 				s << " { float3 wn = normalize(mul(float4(dot(N, N) > 0 ? normalize(N) : float3(0, 0, -1), 0), view_to_world).xyz);\n"
-				     "   float sky; float4 met = bounce_read(mul(float4(P, 1), view_to_world).xyz, wn, wn, sky);\n"
-				     "   float inside = closed.x > 0 ? bounce_closed(met, sky, closed.x) : 0;\n"
-				     "   float3 flat = met.a * global_ambient.rgb, peak = amb - global_ambient.rgb + min(1, 220.0 / 255 * body.x); amb += (lerp(max(max(met.rgb * bounce.y, least.rgb * bounce_side(wn, met, sky, side[0], side[1].rgb, side[2].rgb) * (steady.w > 0 ? lerp(1, steady.rgb, bounce_closed(met, sky, steady.w)) : 1)) * body.x * body.z, bounce.z * flat), flat, body.y) - flat) * (1 - inside);\n"
+				     "   float sky; float4 met = bounce_read(mul(float4(P, 1), view_to_world).xyz, wn, wn, " << (k.linear ? "true" : "false") << ", sky);\n"
+				  << (k.linear && !energy ? "   met.rgb = game_rgb(met.rgb);\n" : "")
+				  << "   float inside = closed.x > 0 ? bounce_closed(met, sky, closed.x) : 0;\n"
+				     "   float3 flat = met.a * base_ambient, peak = amb - base_ambient + " << (energy ? "linear_rgb" : "") << "(min(1, 220.0 / 255 * body.x));\n"
+				     "   float3 floor_light = least.rgb * bounce_side(wn, met, sky, side[0], side[1].rgb, side[2].rgb) * (steady.w > 0 ? lerp(1, steady.rgb, bounce_closed(met, sky, steady.w)) : 1);\n"
+				  << (energy ? "   floor_light = linear_rgb(floor_light);\n" : "")
+				  << "   amb += (lerp(max(max(met.rgb * bounce.y, floor_light) * body.x * body.z, bounce.z * flat), flat, body.y) - flat) * (1 - inside);\n"
 				     // (the target flash, as the game pulls its flat light toward 220, times the body's light factor, by the flash's
 				     // strength; under path tracing (body.w negative) none: path tracing lights it, so mirrors never show it)
 				     "   amb = lerp(amb, peak, max(body.w, 0));\n"
@@ -604,25 +622,27 @@ cbuffer VSCommon : register(b3) {
 			s << " o.d0 = saturate(float4(me.rgb + ma.rgb * amb + md.rgb * dif, md.a));\n";
 			s << " o.d1 = saturate(float4(ms.rgb * spe, vsp.a));\n";
 			if (term)
-				s << " o.shade_diffuse = saturate(me.rgb + ma.rgb * amb + md.rgb * (dif - sun_dif));\n"
-				     " o.shade_specular = saturate(ms.rgb * (spe - sun_spe));\n";
+			{
+				const char *limit = k.linear ? "" : "saturate";
+				s << " o.shade_diffuse = " << limit << "(me.rgb + ma.rgb * amb + md.rgb * (dif - sun_dif));\n"
+				     " o.shade_specular = " << limit << "(ms.rgb * (spe - sun_spe));\n";
+			}
 			}
 			if (term)
-				s << " o.cloud = cloud_shade(mul(float4(P, 1), cloud_world).xyz, cloud_shadow);\n";
+				s << " o.sun_diffuse = md.rgb * sun_dif; o.sun_specular = ms.rgb * sun_spe;\n o.cloud = cloud_shade(mul(float4(P, 1), cloud_world).xyz, cloud_shadow);\n";
 			// (a body's own brightness factor, body.x, as the game gives its lights; w: the share of its light path tracing
 			// keeps as drawn, a glowing body's own light, body.y; lamp_n.w: a target's flash under path tracing, an eighth of how
 			// much brighter the game's flash makes this light, as GI shows it)
 			if (lamp_surface)
-				s << " o.lamp_unit = float4(0.25 * md.rgb * misc.z * body.x, body.y); o.lamp_n = float4(N, flash_boost / 8);\n"
-				     " o.sun_light = sun_dif / max(body.x, 1e-3);\n";
+				s << " o.lamp_unit = float4(0.25 * lamp_md * misc.z * body.x, body.y); o.lamp_n = float4(N, flash_boost / 8);\n";
 		}
 		else
 		{
 			s << " o.d0 = vd; o.d1 = vsp;\n";
 			if (term)   // unlit: nothing to take off
-				s << " o.shade_diffuse = o.d0.rgb; o.shade_specular = o.d1.rgb; o.cloud = 0;\n";
+				s << " o.shade_diffuse = o.d0.rgb; o.shade_specular = o.d1.rgb; o.sun_diffuse = 0; o.sun_specular = 0; o.cloud = 0;\n";
 			if (lamp_surface)   // ... and no light to give
-				s << " o.lamp_unit = 0; o.lamp_n = 0; o.sun_light = 0;\n";
+				s << " o.lamp_unit = 0; o.lamp_n = 0;\n";
 		}
 
 		// fog factor (1 = no fog)
@@ -741,12 +761,27 @@ cbuffer VSCommon : register(b3) {
 		}
 	}
 
+	// Additive particles supply tinted light. Alpha still controls coverage.
+	static bool emission(const DrawKey &k)
+	{
+		return k.linear && !k.scene_inputs && k.blend && k.dst == D3DBLEND_ONE && k.op == D3DBLENDOP_ADD &&
+		       (k.src == D3DBLEND_ONE || k.src == D3DBLEND_SRCALPHA);
+	}
+
 	static void emit_specular_fog(std::ostringstream &s, const DrawKey &k)
 	{
-		if (k.specular_add)
-			s << " cur.rgb = saturate(cur.rgb + i.d1.rgb);\n";
-		if (k.fog_mode)
-			s << " cur.rgb = lerp(fogcolor.rgb, cur.rgb, saturate(i.fog));\n";
+		if (k.linear)   // the game supplies encoded colours. Keep alpha as coverage.
+		{
+			if (emission(k)) s << " cur.rgb = emission_rgb(cur.rgb);\n";
+			else s << " cur.rgb = linear_rgb(cur.rgb);\n";
+			if (k.specular_add) s << " cur.rgb += linear_rgb(i.d1.rgb);\n";
+			if (k.fog_mode) s << " cur.rgb = lerp(linear_rgb(fogcolor.rgb), cur.rgb, saturate(i.fog));\n";
+		}
+		else
+		{
+			if (k.specular_add) s << " cur.rgb = saturate(cur.rgb + i.d1.rgb);\n";
+			if (k.fog_mode) s << " cur.rgb = lerp(fogcolor.rgb, cur.rgb, saturate(i.fog));\n";
+		}
 	}
 
 	static void emit_alpha_test(std::ostringstream &s, const DrawKey &k)
@@ -788,7 +823,7 @@ cbuffer VSCommon : register(b3) {
 	}
 
 	// The fixed-function texture stages, from `cur` = the diffuse colour, into `cur` (and `temp`).
-	static void emit_stages(std::ostringstream &s, const DrawKey &k)
+	static void emit_stages(std::ostringstream &s, const DrawKey &k, bool response = false)
 	{
 		for (UINT st = 0; st < 4; ++st)
 		{
@@ -804,6 +839,10 @@ cbuffer VSCommon : register(b3) {
 				s << " tex = texcube" << st << ".Sample(samp" << st << ", " << coord << ".xyz);\n";
 			else
 				s << " tex = float4(0,0,0,1);\n";
+			// The game's texture stages combine encoded colours. A copied world has
+			// already been decoded by the original draw. Bring just that input back.
+			if (k.linear_input && (k.scene_inputs & (1u << st)))
+				s << " tex.rgb = game_rgb(tex.rgb);\n";
 			const std::string c1 = arg_expr(p[1]), c2 = arg_expr(p[2]), c0 = arg_expr(p[3]);
 			const std::string a1 = arg_expr(p[5]), a2 = arg_expr(p[6]), a0 = arg_expr(p[7]);
 			const char *dst = (k.stage_misc[st] & 1) ? "temp" : "cur";
@@ -816,15 +855,14 @@ cbuffer VSCommon : register(b3) {
 					s << " float ra = cur.a;";
 				else
 					s << " float ra = " << op_expr(p[4], a1, a2, a0, ".a", false) << ";";
-				s << " " << dst << " = saturate(float4(rc, ra)); }\n";
+				s << " " << dst << (response ? " = float4(rc, saturate(ra)); }\n" : " = saturate(float4(rc, ra)); }\n");
 			}
 		}
 	}
 
-	// (FFVS_SUN_TERM): the colour, and beside it the sun share and the depth (pipeline.hpp). The stages,
-	// the specular add and the fog run once with the vertex colours and once with them less the sun copies' light
-	// (shade_diffuse, shade_specular: the vertex shader's split, each clamped as the colour is); the share is the
-	// difference, its alpha the colour's; the alpha test is the colour's own. FFVS_SUN_TERM_FADED (a fading body's
+	// FFVS_SUN_TERM. Keep the game's coverage and the shaded surface. Calculate the light through the material
+	// stages on its own, relative to zero input, so texture emission and specular are each counted once. Apply
+	// neither the legacy RGB caps nor the fog colour to that light. FFVS_SUN_TERM_FADED (a fading body's
 	// offscreen pass): the share's alpha is the colour's times aref.y (twice the body's alpha byte over 255), the
 	// alpha the game's quad lays that pass's colour over the picture by, so the share goes over the share below the same
 	// way (Pipeline::get blends it by its alpha). The depth is the depth buffer's: the pixel
@@ -843,12 +881,12 @@ cbuffer VSCommon : register(b3) {
 			     "cbuffer FFVS : register(b0) { row_major float4x4 world_view; row_major float4x4 proj; row_major float4x4 normal_m; "
 			     "row_major float4x4 texm[4]; float4 mat_diffuse, mat_ambient, mat_specular, mat_emissive, global_ambient, misc, body; Light lights[8]; };\n";
 		s << "float4 ff_colour(VSOut i) {\n float4 cur = i.d0; float4 temp = 0; float4 tex;\n";
-		emit_stages(s, k);
+		emit_stages(s, k, k.linear || k.scene_inputs);
 		emit_specular_fog(s, k);
 		// Lamps and torches as our own lights (stage_misc[0] bit 7): the lamp surface as a fourth target, as our scenery
 		// writes it (scenery_renderer.cpp): the draw's own colour, half of what a light of 1 shows: twice the colour of
-		// a quarter unit of light alone on its vertex colour less the colour of none, through the same stages and fog
-		// (so the fog's share is in it: 255; measured from black, where no stage caps a colour), laid over by the pass's
+		// a quarter unit of light alone on its vertex colour less the colour of none, through the material stages and fog
+		// (so the fog's share is in it: 255), laid over by the pass's
 		// alpha as its colour is; and its smooth normal (view space). The top byte: 255, a fading body's (FADED) 254, by
 		// which path tracing leaves its pixels as the picture has them (what is behind shows through it), and a glowing
 		// body's 128 + 125 times the share of its light that is its own (look_bounce.hlsl keeps that share of the picture's).
@@ -861,7 +899,10 @@ cbuffer VSCommon : register(b3) {
 		// instead, or they got no reflection: a jagged dark patch on a Quadav's blade.
 		const bool lamp_surface = (k.stage_misc[0] & 128) != 0;
 		const bool over = k.blend && k.src == D3DBLEND_SRCALPHA && k.dst == D3DBLEND_INVSRCALPHA && k.op == D3DBLENDOP_ADD;
-		s << " return cur;\n}\n";
+		s << " return cur;\n}\n"
+		     "float3 response(VSOut i) {\n float4 cur = i.d0; float4 temp = 0; float4 tex;\n";
+		emit_stages(s, k, true);
+		s << " return cur.rgb;\n}\n";
 		const bool gear_shine = lamp_surface && k.ff_ps[1][0] == D3DTOP_MODULATEALPHA_ADDCOLOR && k.ff_ps[1][1] == D3DTA_CURRENT;
 		if (gear_shine)
 		{
@@ -882,8 +923,9 @@ cbuffer VSCommon : register(b3) {
 			  << ((k.ff_vs & FFVS_NORMALIZE) ? "1" : "i.pp_n.w") << " : 0;\n"
 				 "   float3 dif = 0, spe = 0, sun_dif = 0, sun_spe = 0, ours = 0; const int nl = (int)misc.y;\n"
 				 "   [loop] for (int li = 0; li < nl; ++li) {\n"
-				 "    const Light L = lights[li]; if (L.direction.w != 3) continue;\n"
-				 "    const float3 ld = -L.direction.xyz; const float ndl = dot(N, ld);\n"
+				 "    Light L = lights[li]; if (L.direction.w != 3) continue;\n"
+			  << (k.linear ? "    L.diffuse.rgb = linear_rgb(L.diffuse.rgb); L.specular.rgb = linear_rgb(L.specular.rgb);\n" : "")
+			  << "    const float3 ld = -L.direction.xyz; const float ndl = dot(N, ld);\n"
 				 "    if (ndl > 0) {\n"
 				 "     dif += L.diffuse.rgb * ndl; sun_dif += L.diffuse.rgb * ndl * L.acc.w;\n";
 			if (bounce)
@@ -894,34 +936,48 @@ cbuffer VSCommon : register(b3) {
 			s << "    }\n   }\n";
 			if (bounce)
 				s << "   dif -= i.pp_md.w * ours; sun_dif *= 1 - i.pp_md.w; sun_spe *= 1 - i.pp_md.w;\n";
-			if (lamp_surface)
-				s << "   i.sun_light += sun_dif / max(body.x, 1e-3);\n";
+			s << "   i.sun_diffuse += i.pp_md.rgb * sun_dif; i.sun_specular += i.pp_ms * sun_spe;\n";
+			const char *limit = k.linear ? "" : "saturate";
 			s << "   i.d0.rgb = saturate(i.d0.rgb + i.pp_md.rgb * dif); i.d1.rgb = saturate(i.d1.rgb + i.pp_ms * spe);\n"
-				 "   i.shade_diffuse = saturate(i.shade_diffuse + i.pp_md.rgb * (dif - sun_dif));\n"
-				 "   i.shade_specular = saturate(i.shade_specular + i.pp_ms * (spe - sun_spe)); }\n";
+				 "   i.shade_diffuse = " << limit << "(i.shade_diffuse + i.pp_md.rgb * (dif - sun_dif));\n"
+				 "   i.shade_specular = " << limit << "(i.shade_specular + i.pp_ms * (spe - sun_spe)); }\n";
 		}
+		// FFXI's fixed-function texture operations expect authored colour values.
+		// The lit response is converted back to working units by ff_colour and direct.
+		if (k.linear && (k.ff_vs & FFVS_LIGHTING) && !(k.ff_vs & FFVS_RHW))
+			s << " i.shade_diffuse = game_rgb(i.shade_diffuse); i.shade_specular = game_rgb(i.shade_specular);\n"
+			     " i.sun_diffuse = game_rgb(i.sun_diffuse);\n";
 		s << " float4 cur = ff_colour(i);\n"
 			 " VSOut dark = i; dark.d0.rgb = i.shade_diffuse; dark.d1.rgb = i.shade_specular;\n"
-			 " const float3 shaded = ff_colour(dark).rgb;\n";
+			 " const float3 shaded = ff_colour(dark).rgb;\n"
+			 " VSOut none = i; none.d0.rgb = 0; VSOut sun = none; sun.d0.rgb = i.sun_diffuse;\n"
+			 " const float3 unlit = response(none);\n"
+			 " const float fog = " << (k.fog_mode ? "saturate(i.fog)" : "1") << ";\n"
+			 " const float3 diffuse = max(response(sun) - unlit, 0);\n"
+			 " const float3 direct = (" << (k.linear ? "linear_rgb(diffuse)" : "diffuse");
+		if (k.specular_add) s << " + i.sun_specular";
+		s << ") * (1 - i.cloud) * fog;\n";
 		if (lamp_surface)
-			s << " VSOut more = i; more.d0.rgb = i.lamp_unit.rgb; VSOut none = i; none.d0.rgb = 0;\n"
-				 " const float3 own_half = saturate(2 * (ff_colour(more).rgb - ff_colour(none).rgb)), unit = own_half"
-			  << (over && lamp_surface ? " * saturate(cur.a)" : "") << ((k.ff_vs & FFVS_SUN_TERM_FADED) ? " * saturate(aref.y)" : "") << ";\n";
+			s << " VSOut more = none; more.d0.rgb = i.lamp_unit.rgb;\n"
+				 " const float3 unit = saturate(2 * (response(more) - unlit) * fog)"
+			  << (over ? " * saturate(cur.a)" : "") << ((k.ff_vs & FFVS_SUN_TERM_FADED) ? " * saturate(aref.y)" : "") << ";\n";
 		emit_alpha_test(s, k);
 		emit_panel_alpha(s, k);
 		emit_eye_label_coverage(s, k);
-		s << " cur.rgb = lerp(cur.rgb, shaded, i.cloud); SunOut o; o.colour = cur; o.term = float4(max(cur.rgb - shaded, 0), " << term_alpha << ");\n"
-			 " o.depth = -saturate(i.pos.z);\n";
-		if (!k.blend || over || (k.src == D3DBLEND_ONE && k.dst == D3DBLEND_ZERO && k.op == D3DBLENDOP_ADD))   // (it stores its share: Pipeline::get)
-			s << " o.colour.rgb -= shade_first.x * o.term.rgb;\n";
-		// The share is a difference of two pictures that each stop at white. In a bright shade a skin's red stops first and
-		// its share comes out short: right on that shade, but path tracing lays it on its own light, and hands turned green.
-		// It gets the sun copies' whole light on the draw's own colour (as bright as 8 bits hold, in its hue). (Not a fading
-		// body, which path tracing leaves; nor a glowing one where the helper takes the share off the lit picture.)
-		if (lamp_surface && !(k.ff_vs & FFVS_SUN_TERM_FADED))
-			s << " if (shade_first.y > 0 && (shade_first.x > 0 || i.lamp_unit.w <= 0)) {\n"
-				 "  const float3 whole = max(o.term.rgb, 2 * own_half * i.sun_light * (1 - i.cloud));\n"
-				 "  o.term.rgb = whole / max(1, max(whole.r, max(whole.g, whole.b)));\n }\n";
+		if (k.linear)
+			s << " cur.rgb = shaded + direct; SunOut o; o.colour = cur; o.term = float4(direct, " << term_alpha << ");\n";
+		else
+			s << " cur.rgb = lerp(cur.rgb, shaded, i.cloud); SunOut o; o.colour = cur; o.term = float4(max(cur.rgb - shaded, 0), " << term_alpha << ");\n";
+		s << " o.depth = -saturate(i.pos.z);\n";
+		if (!k.blend || over || (k.src == D3DBLEND_ONE && k.dst == D3DBLEND_ZERO && k.op == D3DBLENDOP_ADD))   // stores its share
+		{
+			s << " if (shade_first.x > 0) {\n"
+				 "  o.colour.rgb = shaded; o.term.rgb = direct;\n"
+				 "  if (shade_first.y == 0 && shade_first.z == 0) o.term.rgb = classic_body_sun(direct, shaded);\n"
+				 " }\n";
+			if (lamp_surface && !(k.ff_vs & FFVS_SUN_TERM_FADED))   // path tracing replaces the original light on opaque bodies
+				s << " else if (shade_first.y > 0 && i.lamp_unit.w <= 0) o.term.rgb = direct;\n";
+		}
 		if (lamp_surface)
 			s << " uint3 lq = uint3(unit * 255 + .5);\n"
 				 " if (!any(lq) && any(i.lamp_unit.rgb > 0)" << (over ? " && cur.a >= .5" : "") << ") lq = 1;\n"
@@ -949,16 +1005,23 @@ cbuffer VSCommon : register(b3) {
 	// colour again as the share's blend source.
 	static const char *ps_head(const DrawKey &k)
 	{
+		if (k.share & kEffectFloor)
+			return "void ps_main(VSOut i, out float4 colour : SV_Target0, out float4 share : SV_Target1, out float4 low : SV_Target2) {\n";
 		return k.share ? "void ps_main(VSOut i, out float4 colour : SV_Target0, out float4 share : SV_Target1) {\n"
 			: "float4 ps_main(VSOut i) : SV_Target {\n";
 	}
-	static const char *ps_tail(const DrawKey &k) { return k.share ? " colour = share = cur;\n}\n" : " return cur;\n}\n"; }
+	static const char *ps_tail(const DrawKey &k)
+	{
+		if (k.share & kEffectFloor) return " colour = share = low = cur;\n}\n";
+		return k.share ? " colour = share = cur;\n}\n" : " return cur;\n}\n";
+	}
 
 	std::string Pipeline::ff_ps_source(const DrawKey &k)
 	{
 		std::ostringstream s;
 		const bool term = (k.ff_vs & FFVS_SUN_TERM) != 0;
 		emit_shadow_contract(s, term, term && (k.stage_misc[0] & 128), term && (k.ff_vs & FFVS_SUN_PIXEL) && (k.ff_vs & FFVS_LIGHTING) && !(k.ff_vs & FFVS_RHW));
+		if (term || k.linear || k.linear_input) s << kColour;
 		s << (term ? kPSCommonShade : (k.ff_vs & FFVS_SKY) ? kPSCommonSky : kPSCommon);
 		if (term)
 		{
@@ -981,7 +1044,8 @@ cbuffer VSCommon : register(b3) {
             s << " float4 tfactor = float4(halo_rgb(), alpha / 255.0);\n";
         }
 		s << " float4 cur = i.d0; float4 temp = 0; float4 tex;\n";
-		emit_stages(s, k);
+		// An additive particle is a light source. Preserve its RGB even when a texture stage doubles it.
+		emit_stages(s, k, emission(k) || k.scene_inputs);
 		if (k.ff_vs & FFVS_SKY)
 			emit_sky(s, k.stage_type[0] == 1 && !(k.stage_misc[0] & 2));
 		emit_fog_alpha(s, k);
@@ -1018,9 +1082,13 @@ cbuffer VSCommon : register(b3) {
 	{
 		std::ostringstream s;
 		s << kHlslContract << kPSC << kPSCommon << ps->hlsl << "\n";
+		if (k.linear) s << kColour;
 		// D3D8 hardware delivered r0 in [0,1]: clamp before fog and alpha test.
 		s << ps_head(k);
-		s << " float4 cur = saturate(ps_body(i));\n";
+		if (emission(k))
+			s << " float4 cur = ps_body(i); cur.a = saturate(cur.a);\n";
+		else
+			s << " float4 cur = saturate(ps_body(i));\n";
 		emit_fog_alpha(s, k);
 		emit_panel_alpha(s, k);
 		emit_eye_label_coverage(s, k);
@@ -1128,7 +1196,8 @@ cbuffer VSCommon : register(b3) {
 #ifdef XI12_SHADER_RELOAD
 		const std::string vs_file = live_file_;
 #endif
-		ID3DBlob *psb = compile(ps ? ps_wrapper(k, ps) : ff_ps_source(k), "ps_main",
+		ID3DBlob *psb = compile(k.cloud_limit ? "float4 ps_main() : SV_Target { return 1; }" :
+			ps ? ps_wrapper(k, ps) : ff_ps_source(k), "ps_main",
 			k.stereo ? "ps_6_1" : "ps_5_0", ps ? "program_ps_" : sky ? "sky_ps_" : sunlit ? "sunlit_ps_" : "fixed_ps_", k.stereo ? L"ps_6_1" : nullptr);
 #ifdef XI12_SHADER_RELOAD
 		const std::string ps_file = live_file_;
@@ -1210,7 +1279,7 @@ cbuffer VSCommon : register(b3) {
 		pd.RTVFormats[0] = k.rtv;
 		if ((k.ff_vs & FFVS_SUN_TERM) && !vs && !ps && k.stereo != 2)   // (stereo 1: VR's layers into both eyes, view instanced)
 		{
-			// a character's sun share (RGBA8) and depth (R32F) beside its colour, as our scenery writes them
+			// a character's sun share (RGBA16F) and depth (R32F) beside its colour, as our scenery writes them
 			// (scenery_renderer.cpp, its sun pipelines). The share: an opaque pass replaces it; a pass blended over by
 			// its alpha, and every pass of a fading body (its share's alpha is the game's quad's, ff_ps_source), lays it
 			// over the share below by that alpha. The depth, unblended, so the helper traces the pixel from the pass's own
@@ -1219,7 +1288,7 @@ cbuffer VSCommon : register(b3) {
 			// writes the depth buffer, which it then claims. Any other blend (additive) and a pass that writes no colour
 			// leave both as they were.
 			pd.NumRenderTargets = 3;
-			pd.RTVFormats[1] = DXGI_FORMAT_R8G8B8A8_UNORM;
+			pd.RTVFormats[1] = look::sun_format;
 			pd.RTVFormats[2] = DXGI_FORMAT_R32_FLOAT;
 			pd.BlendState.IndependentBlendEnable = TRUE;
 			const bool colour = (k.write_mask & 7) != 0;
@@ -1244,10 +1313,10 @@ cbuffer VSCommon : register(b3) {
 			}
 		}
 		D3D12_BLEND source, under;
-		if (k.share && share_blend(k.blend != 0, k.src, k.dst, k.op, source, under))
+		if ((k.share & ~kEffectFloor) && share_blend(k.blend != 0, k.src, k.dst, k.op, source, under))
 		{
 			pd.NumRenderTargets = 2;
-			pd.RTVFormats[1] = DXGI_FORMAT_R8G8B8A8_UNORM;
+			pd.RTVFormats[1] = look::sun_format;
 			pd.BlendState.IndependentBlendEnable = TRUE;
 			auto &share = pd.BlendState.RenderTarget[1];
 			share.BlendEnable = TRUE;
@@ -1257,11 +1326,31 @@ cbuffer VSCommon : register(b3) {
 			share.DestBlendAlpha = D3D12_BLEND_ONE;
 			share.BlendOp = share.BlendOpAlpha = D3D12_BLEND_OP_ADD;
 			share.RenderTargetWriteMask = kShareWrites;
-			if (k.share == 2)
+			if ((k.share & ~kEffectFloor) == 2)
 			{
 				share.DestBlendAlpha = under;
 				share.RenderTargetWriteMask = D3D12_COLOR_WRITE_ENABLE_ALPHA;
 			}
+		}
+		if (k.share & kEffectFloor)
+		{
+			// The same source and blend as target 0. R11G11B10_FLOAT stops at black on
+			// each reverse subtraction, while the main image retains the signed sum.
+			pd.NumRenderTargets = 3;
+			pd.RTVFormats[1] = look::sun_format;
+			pd.RTVFormats[2] = look::effect_floor_format;
+			pd.BlendState.IndependentBlendEnable = TRUE;
+			pd.BlendState.RenderTarget[2] = bt;
+			pd.BlendState.RenderTarget[2].RenderTargetWriteMask &= 7;
+		}
+		if (k.cloud_limit)
+		{
+			// MIN(destination, white) with the cap's own geometry and depth test.
+			bt.BlendOp = D3D12_BLEND_OP_MIN;
+			bt.RenderTargetWriteMask &= 7;
+			pd.DepthStencilState.StencilWriteMask = 0;
+			for (UINT i = 1; i < pd.NumRenderTargets; ++i)
+				pd.BlendState.RenderTarget[i].RenderTargetWriteMask = 0;
 		}
 		pd.DSVFormat = k.dsv;
 		pd.SampleDesc.Count = 1;

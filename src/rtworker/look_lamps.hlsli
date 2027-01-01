@@ -100,15 +100,19 @@ uint lamp_of(LampWalk w, uint k) {
 // of the face and the point decided, and the wall's light came and went as the camera turned. (Faded in FRONT of level
 // instead, walls well lit today went dark beside their lamp, facet by facet.)
 float lamp_level(float3 face, float3 way) { return smoothstep(-0.03, 0, dot(face, way)); }
+// Lamp power is already an energy. Distance, facing, reach and visibility act linearly on it.
 // What lamp `i` gives a point `gap` units off (d2: its square, reach: the lamp's), facing it by `toward` (its normal's
 // cosine), or the lamp's own glass (`body`: lit evenly at the lamp's full colour, whichever way it faces): its light
 // fading to nothing at its reach, never more than 1 of its brightest colour (its ceiling: lamp_most), and its own colour
 // kept (the whole light is scaled down). The sun pass's lamps and path tracing's.
+float3 lamp_source(uint i, float3 gives) {
+    return gives / max(1, max(gives.r, max(gives.g, gives.b)) / lamp_most(i));
+}
 float3 lamp_gives(uint i, float gap, float d2, float reach, float toward, bool body) {
     const float edge = gap / reach, window = saturate(1 - edge * edge * edge * edge);
     const float3 gives = lamp_colour[i].rgb * (window * window / (body ? max(max(lamp_colour[i].r, max(lamp_colour[i].g, lamp_colour[i].b)), 1e-4)
                                                                      : max(d2, 1e-2) / toward));
-    return gives / max(1, max(gives.r, max(gives.g, gives.b)) / lamp_most(i));
+    return lamp_source(i, gives);
 }
 #ifdef LOOK_VIEW
 // (look_common.hlsli's point_at and view_w, and the program's own `depth`, the world depth as stored.)

@@ -52,6 +52,7 @@ public:
     D3D12_CPU_DESCRIPTOR_HANDLE read(Picture &p);   // ready to read (PIXEL_SHADER_RESOURCE); none made: {}
     struct Grade {   // the player's own, -1 to 1 each (0: as it is)
         float brightness = 0, contrast = 0, color = 0, dark = 0, warmth = 0;
+        bool modern = false, wide = false;   // linear lighting, and full-range reconstruction respectively
         bool any() const { return brightness != 0 || contrast != 0 || color != 0 || dark != 0 || warmth != 0; }
     };
     // hdr: the world's light also into this HDR world picture (floats: above white kept; made at the window's size).
@@ -72,7 +73,10 @@ public:
     // Spell lights' colour (effect_screen_measure): into `target` (64 x 1, R32G32B32A32_FLOAT) per circle of `circles.rect` what `after` adds over
     // `before` (both width x height) inside it, summed, and how many samples (ps_tint).
     bool tint(D3D12_CPU_DESCRIPTOR_HANDLE target, D3D12_CPU_DESCRIPTOR_HANDLE after, D3D12_CPU_DESCRIPTOR_HANDLE before,
-              UINT width, UINT height, const MovedNames &circles);
+              UINT width, UINT height, const MovedNames &circles, bool linear);
+    // CopyRects between differently backed pictures. All coordinates here are in actual pixels.
+    bool transfer(D3D12_CPU_DESCRIPTOR_HANDLE target, DXGI_FORMAT format, const RECT &to,
+                  D3D12_CPU_DESCRIPTOR_HANDLE source, UINT mip, const RECT &from, int response);
     // `part`: only this rectangle of the target is written (the rest keeps what it had).
     void depth(D3D12_CPU_DESCRIPTOR_HANDLE target, UINT width, UINT height, D3D12_CPU_DESCRIPTOR_HANDLE world_depth,
                UINT world_width, UINT world_height, const D3D12_RECT *part = nullptr);
@@ -104,6 +108,7 @@ private:
     Microsoft::WRL::ComPtr<ID3D12RootSignature> root_, move_root_;
     Microsoft::WRL::ComPtr<ID3D12PipelineState> window_pso_, same_pso_, window_hdr_pso_, across_pso_, depth_pso_, mask_pso_, interface_pso_, ink_pso_,
         steady_pso_, clear_pso_, move_pso_, fill_pso_, tint_pso_;
+    Microsoft::WRL::ComPtr<ID3D12PipelineState> transfer_pso_[3];   // BGRA8, BGRX8, float
     Picture ink_, steady_[2], shapes_, moved_depth_, moved_kind_;   // Cel Shading's
     Picture across_;                           // the sharp shrink's rows (window, two_pass)
     unsigned steady_now_ = 0;                  // the history: steady_[steady_now_]

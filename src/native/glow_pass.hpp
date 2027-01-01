@@ -35,6 +35,7 @@ private:
     void bind(UINT width, UINT height, D3D12_CPU_DESCRIPTOR_HANDLE body, D3D12_CPU_DESCRIPTOR_HANDLE shrunk, D3D12_CPU_DESCRIPTOR_HANDLE whole,
               ID3D12Resource *depth, DXGI_FORMAT depth_format, unsigned slice, const Constants &constants);
     Renderer *r_ = nullptr;
+    DXGI_FORMAT picture_format_ = DXGI_FORMAT_UNKNOWN;
     bool failed_ = false;
     UINT depth_srv_ = UINT_MAX;
     Microsoft::WRL::ComPtr<ID3D12RootSignature> root_;

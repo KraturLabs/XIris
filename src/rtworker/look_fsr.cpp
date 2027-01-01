@@ -77,7 +77,7 @@ bool Fsr::start(ID3D12Device *dev, const wchar_t *folder, FILE *log) {
 }
 
 bool Fsr::create(ID3D12GraphicsCommandList *, unsigned render_w, unsigned render_h, unsigned output_w, unsigned output_h,
-                 unsigned mode, bool hdr) {
+                 unsigned mode, unsigned colour) {
     if (!functions_)
         return fail("not started", result_);
     ffxCreateContextDescUpscaleVersion version{};
@@ -90,9 +90,9 @@ bool Fsr::create(ID3D12GraphicsCommandList *, unsigned render_w, unsigned render
     ffxCreateContextDescUpscale c{};
     c.header.type = FFX_API_CREATE_CONTEXT_DESC_TYPE_UPSCALE;
     c.header.pNext = &backend.header;
-    // The picture is gamma encoded (non-linear), 8-bit or (an HDR world) float past 1, with no exposure of its own; depth
-    // near 0, far 1.
-    c.flags = FFX_UPSCALE_ENABLE_AUTO_EXPOSURE | FFX_UPSCALE_ENABLE_NON_LINEAR_COLORSPACE | (hdr ? FFX_UPSCALE_ENABLE_HIGH_DYNAMIC_RANGE : 0);
+    // The display is chosen later. The upscaler needs the encoding of the world it receives.
+    c.flags = FFX_UPSCALE_ENABLE_AUTO_EXPOSURE | (colour & GenerationModern ? 0 : FFX_UPSCALE_ENABLE_NON_LINEAR_COLORSPACE) |
+              (colour & GenerationHdr ? FFX_UPSCALE_ENABLE_HIGH_DYNAMIC_RANGE : 0);
     c.maxRenderSize = {render_w, render_h};
     c.maxUpscaleSize = {output_w, output_h};
     c.fpMessage = message;
@@ -112,7 +112,7 @@ bool Fsr::create(ID3D12GraphicsCommandList *, unsigned render_w, unsigned render
     provider.header.type = FFX_API_QUERY_DESC_TYPE_GET_PROVIDER_VERSION;
     version_ = F(functions_).Query(&context_, &provider.header) == FFX_API_RETURN_OK && provider.versionName ? provider.versionName : "?";
     mode_ = mode;
-    hdr_ = hdr;
+    colour_ = colour;
     render_w_ = render_w, render_h_ = render_h, output_w_ = output_w, output_h_ = output_h;
     result_ = r;
     last_.QuadPart = 0;
@@ -145,7 +145,7 @@ bool Fsr::evaluate(ID3D12GraphicsCommandList *list, const Inputs &in) {
     if (const float *p = in.projection; p && p[5] > 0.f && projection_range(p, d.cameraNear, d.cameraFar))
         d.cameraFovAngleVertical = 2.f * std::atan(1.f / p[5]);
     d.viewSpaceToMetersFactor = 1.f;
-    d.flags = FFX_UPSCALE_FLAG_NON_LINEAR_COLOR_SRGB;
+    d.flags = colour_ & GenerationModern ? 0 : FFX_UPSCALE_FLAG_NON_LINEAR_COLOR_SRGB;
     const ffxReturnCode_t r = F(functions_).Dispatch(&context_, &d.header);
     result_ = r;   // the caller logs a change (an evaluate runs every frame)
     return r == FFX_API_RETURN_OK;
@@ -197,7 +197,7 @@ bool FsrFg::start(ID3D12Device *dev, const wchar_t *folder, FILE *log) {
 }
 
 bool FsrFg::create(ID3D12GraphicsCommandList *, unsigned width, unsigned height, unsigned format, unsigned render_w,
-                   unsigned render_h) {
+                   unsigned render_h, bool linear) {
     if (!functions_)
         return fail("not started", result_);
     ffxCreateContextDescFrameGenerationVersion version{};
@@ -210,9 +210,10 @@ bool FsrFg::create(ID3D12GraphicsCommandList *, unsigned width, unsigned height,
     ffxCreateContextDescFrameGeneration c{};
     c.header.type = FFX_API_CREATE_CONTEXT_DESC_TYPE_FRAMEGENERATION;
     c.header.pNext = &backend.header;
-    // Motion at the render size, unshifted; depth near 0, far 1; HDR with an HDR world's floats (gamma encoded, past 1); on
+    // Motion at the render size, unshifted; depth near 0, far 1; HDR with floating-point colour; on
     // our own list (no async queue of AMD's).
     format_ = format;
+    linear_ = linear;
     hdr_ = format == DXGI_FORMAT_R16G16B16A16_FLOAT;
     c.flags = hdr_ ? FFX_FRAMEGENERATION_ENABLE_HIGH_DYNAMIC_RANGE : 0;
     c.displaySize = {width, height};
@@ -312,7 +313,8 @@ bool FsrFg::evaluate(ID3D12GraphicsCommandList *list, ID3D12Resource *picture, I
         d.outputs[0] = ffxApiGetResourceDX12(between, FFX_API_RESOURCE_STATE_UNORDERED_ACCESS);
         d.numGeneratedFrames = 1;
         d.reset = reset;
-        d.backbufferTransferFunction = FFX_API_BACKBUFFER_TRANSFER_FUNCTION_SRGB;   // (our picture is gamma encoded)
+        d.backbufferTransferFunction = linear_ ? FFX_API_BACKBUFFER_TRANSFER_FUNCTION_SCRGB : FFX_API_BACKBUFFER_TRANSFER_FUNCTION_SRGB;
+        if (linear_) d.minMaxLuminance[1] = 1000.f;   // 12.5 times scRGB reference white, before display mapping
         d.frameID = id;   // (generationRect left empty: the whole picture)
         r = F(functions_).Dispatch(&context_, &d.header);
     }

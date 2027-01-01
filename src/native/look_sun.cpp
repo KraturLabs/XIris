@@ -37,7 +37,7 @@ bool LookSunTargets::begin(const LookLink::Textures &set, UINT width, UINT heigh
         if (!set.sun_term || !set.sun_depth) return false;
         const D3D12_RESOURCE_DESC d = set.sun_term->GetDesc();
         if (d.DepthOrArraySize != slices_ ||
-            !take(term_, set.sun_term.Get(), DXGI_FORMAT_R8G8B8A8_UNORM) || !take(depth_, set.sun_depth.Get(), DXGI_FORMAT_R32_FLOAT)) {
+            !take(term_, set.sun_term.Get(), look::sun_format) || !take(depth_, set.sun_depth.Get(), DXGI_FORMAT_R32_FLOAT)) {
             release();
             return false;
         }
@@ -76,6 +76,20 @@ bool LookSunTargets::begin(const LookLink::Textures &set, UINT width, UINT heigh
     return true;
 }
 
+bool LookSunTargets::begin_floor(uint64_t frame) {
+    if (!floor_.res) {
+        Microsoft::WRL::ComPtr<ID3D12Resource> image;
+        if (!r_->look_link.effect_floor(generation_, width_, height_, UINT16(slices_), image) ||
+            !take(floor_, image.Get(), look::effect_floor_format)) return false;
+    }
+    r_->transition(floor_.res.Get(), floor_.state, D3D12_RESOURCE_STATE_RENDER_TARGET);
+    const float black[4]{};
+    r_->list->ClearRenderTargetView(floor_view(slices_ == 1 ? 0 : kWhole), black, 0, nullptr);
+    floor_frame_ = frame;
+    return true;
+}
+D3D12_CPU_DESCRIPTOR_HANDLE LookSunTargets::floor_view(unsigned slice) const { return r_->rtv_cpu.at(rtv_of(floor_, slice)); }
+
 void LookSunTargets::slice_targets(unsigned slice, D3D12_CPU_DESCRIPTOR_HANDLE (&targets)[4]) const {
     targets[0] = r_->rtv_cpu.at(rtv_of(term_, slice));
     targets[1] = r_->rtv_cpu.at(rtv_of(depth_, slice));
@@ -91,16 +105,16 @@ D3D12_CPU_DESCRIPTOR_HANDLE LookSunTargets::paint_view(unsigned slice) const { r
 
 bool LookSunTargets::hand_over(uint64_t generation, UINT width, UINT height, uint64_t frame) {
     if (!written(frame) || generation != generation_ || width != width_ || height != height_) return false;
-    for (Picture *p : {&term_, &depth_, &surface_, &lamps_, &paint_})
+    for (Picture *p : {&term_, &depth_, &surface_, &lamps_, &paint_, &floor_})
         if (p->res) r_->transition(p->res.Get(), p->state, D3D12_RESOURCE_STATE_COMMON);
     return true;
 }
 
 void LookSunTargets::release() {
     if (!r_) return;
-    drop(term_); drop(depth_); drop(surface_); drop(lamps_); drop(paint_);
+    drop(term_); drop(depth_); drop(surface_); drop(lamps_); drop(paint_); drop(floor_);
     width_ = height_ = 0;
     generation_ = 0;
-    frame_ = surface_frame_ = lamps_frame_ = paint_frame_ = UINT64_MAX;
+    frame_ = surface_frame_ = lamps_frame_ = paint_frame_ = floor_frame_ = UINT64_MAX;
 }
 }

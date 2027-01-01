@@ -34,20 +34,21 @@ Texture2D<float4> colour : register(t0);
 Texture2D<float> depth : register(t1);        // the world depth as stored (near 0, far 1)
 Texture2DArray<float4> sun_term : register(t2);
 Texture2DArray<float> sun_depth : register(t3);    // negative on marked pixels
-Texture2D<float2> shade : register(t4);       // x: 1 shadowed, 0 lit, -1 not traced; y: the nearest blocker's distance
-Texture2D<float2> crossed : register(t5);     // `across`'s result
+Texture2D<float4> shade : register(t4);       // x: 1 shadowed, 0 lit, -1 not traced; y: the nearest blocker's distance
+Texture2D<float4> crossed : register(t5);     // `across`'s result
 Texture2D<uint> tiles : register(t6);         // bit 0: a lit traced pixel in the tile; bit 1: a shadowed one
 Texture2D<uint> edges : register(t7);         // 1: an edge tile
 // `compose`'s other inputs: the lamps' whole light, their filter's `crossed` and edge tiles, contact shading's `crossed`,
 // light shafts' walks.
 Texture2D<float4> lamp_term : register(t8);
-Texture2D<float2> lamp_crossed : register(t9);
+Texture2D<float4> lamp_crossed : register(t9);
 Texture2D<uint> lamp_edges : register(t10);
-Texture2D<float2> ao_crossed : register(t11);
+Texture2D<float4> ao_crossed : register(t11);
 Texture2DArray<float4> shaft_walks : register(t12);   // (0: the walks; 1: the lamps' halos)
+Texture2DArray<float3> effect_floor : register(t15);
 Texture2D<float4> before : register(t13);             // the game's picture before its effects (mask bit 5: this frame's)
 RWTexture2D<float4> lit : register(u0);
-RWTexture2D<float2> crossed_out : register(u1);
+RWTexture2D<float4> crossed_out : register(u1);
 RWTexture2D<uint> tiles_out : register(u2);
 RWTexture2D<uint> edges_out : register(u3);
 // One step's constants (the root's for the programs that run alone; four of them for `compose`).
@@ -82,8 +83,6 @@ float3 q8(float3 v) {
 // An HDR world (mask.w bit 1): the picture is float, and nothing is clipped at white or rounded to 8 bits.
 float3 stored(float3 v) { return (mask.w & 2) ? max(v, 0) : q8(v); }
 float3 top(float3 v) { return (mask.w & 2) ? max(v, 0) : saturate(v); }
-// What `stored` cuts off at white.
-float3 cut(float3 v) { return (mask.w & 2) ? 0 : max(v - 1, 0); }
 
 [numthreads(8, 8, 1)]
 void tidy(uint3 id : SV_DispatchThreadID) { tiles_out[id.xy] = 0; }
@@ -103,7 +102,9 @@ void spread(uint3 id : SV_DispatchThreadID) {
 // The shadow at pixel `px` softened along `way` (one pixel across or down): `here` its hard (or already half-softened)
 // shadow and blocker distance, read from `source`, by step `s`'s constants. Returns the softened shadow and the distance
 // used.
-float2 soften(Texture2D<float2> source, int2 px, int2 way, float2 here, Step s) {
+// xzw: red, green, blue shadow (the sun's view repeats x). y: blocker distance or lamp width.
+float strength(float4 v) { return max(v.x, max(v.z, v.w)); }
+float4 soften(Texture2D<float4> source, int2 px, int2 way, float4 here, Step s) {
     const int2 last = int2(s.size.xy) - 1;
     const float w = view_w(depth[px], s);
     const bool marked = sun_depth[uint3(px, 0)] < 0;
@@ -113,55 +114,56 @@ float2 soften(Texture2D<float2> source, int2 px, int2 way, float2 here, Step s) 
     // A pixel's length on the surface along the way, in the world.
     const float span = sqrt(pow(w * dot(s.pixel.xy, float2(way)), 2) + slope * slope);
     const float step = s.soft.y / SEARCH;
-    float shadowed = here.x > 0 ? here.x : 0, distance = shadowed * here.y;
+    float shadowed = max(strength(here), 0), distance = shadowed * here.y;
     for (int i = -SEARCH; i <= SEARCH; ++i) {
         if (i == 0) continue;
         const int offset = int(round(i * step));
         const int2 at = clamp(px + way * offset, int2(0, 0), last);
-        const float2 t = source[at];
+        const float4 t = source[at];
         const float there = view_w(depth[at], s);
         const bool same = marked ? sun_depth[uint3(at, 0)] < 0 && abs(there - w) <= 0.02 * w
                                  : sun_depth[uint3(at, 0)] >= 0 && abs(there - (w + slope * offset)) <= 0.02 * w;
-        if (t.x > 0 && same) {
-            shadowed += t.x;
-            distance += t.x * t.y;
+        if (t.x >= 0 && same) {
+            shadowed += strength(t);
+            distance += strength(t) * t.y;
         }
     }
-    if (shadowed <= 0) return float2(0, 0);   // no shadow along here
+    if (shadowed <= 0) return 0;   // no shadow along here
     distance /= shadowed;
     const float half_width = min(0.5 * distance * s.soft.x / max(span, 1e-6), s.soft.y);
-    if (half_width < 0.75) return float2(max(here.x, 0), distance);   // narrower than a pixel and a half: as it is
-    float sum = max(here.x, 0) * (TENT + 1), weight = TENT + 1;
+    if (half_width < 0.75) return float4(here.x, distance, here.zw);   // narrower than a pixel and a half: as it is
+    float3 sum = here.xzw * (TENT + 1);
+    float weight = TENT + 1;
     for (int k = -TENT; k <= TENT; ++k) {
         if (k == 0) continue;
         const int offset = int(round(k * half_width / TENT));
         const int2 at = clamp(px + way * offset, int2(0, 0), last);
-        const float2 t = source[at];
+        const float4 t = source[at];
         const float there = view_w(depth[at], s);
         const bool same = marked ? sun_depth[uint3(at, 0)] < 0 && abs(there - w) <= 0.02 * w
                                  : sun_depth[uint3(at, 0)] >= 0 && abs(there - (w + slope * offset)) <= 0.02 * w;
         if (t.x >= 0 && same) {
             const float tent = TENT + 1 - abs(k);
-            sum += tent * t.x;
+            sum += tent * t.xzw;
             weight += tent;
         }
     }
-    return float2(sum / weight, distance);
+    return float4(sum.x / weight, distance, sum.yz / weight);
 }
 
 [numthreads(8, 8, 1)]
 void across(uint3 id : SV_DispatchThreadID) {
     if (id.x >= (uint)job.size.x || id.y >= (uint)job.size.y) return;
-    const float2 here = shade[id.xy];   // (outside edge tiles the hard shadow goes through, for the column step's taps)
+    const float4 here = shade[id.xy];   // (outside edge tiles the hard shadow goes through, for the column step's taps)
     crossed_out[id.xy] = here.x < 0 || !edges[id.xy >> 4] ? here : soften(shade, int2(id.xy), int2(1, 0), here, job);
 }
 
 // The mean of `source`'s first number over the 8 pixels around `px` along `way`, among those on its own surface.
-float mean8(Texture2D<float2> source, int2 px, int2 way, float2 here, Step s) {
+float mean8(Texture2D<float4> source, int2 px, int2 way, float2 here, Step s) {
     const int2 last = int2(s.size.xy) - 1;
     float sum = 0, count = 0;
     for (int i = -4; i <= 3; ++i) {
-        const float2 t = source[clamp(px + way * i, int2(0, 0), last)];
+        const float2 t = source[clamp(px + way * i, int2(0, 0), last)].xy;
         if (t.x >= 0 && abs(t.y - here.y) <= 0.03 * here.y + 0.05) {
             sum += t.x;
             count += 1;
@@ -173,8 +175,8 @@ float mean8(Texture2D<float2> source, int2 px, int2 way, float2 here, Step s) {
 [numthreads(8, 8, 1)]
 void occlude_across(uint3 id : SV_DispatchThreadID) {
     if (id.x >= (uint)job.size.x || id.y >= (uint)job.size.y) return;
-    const float2 here = shade[id.xy];
-    crossed_out[id.xy] = here.x < 0 ? here : float2(mean8(shade, int2(id.xy), int2(1, 0), here, job), here.y);
+    const float4 here = shade[id.xy];
+    crossed_out[id.xy] = here.x < 0 ? here : float4(mean8(shade, int2(id.xy), int2(1, 0), here.xy, job), here.y, 0, 0);
 }
 
 // Average the difference between sunlit and shaded air along the projected sunlight. Favour walks of
@@ -256,6 +258,7 @@ float3 air_light(float2 rp, float3 c, Step s) {
             tent += max(2 - away.x, 0) * max(2 - away.y, 0);
         }
     if (weight <= 0) return c;
+    const bool modern = hdr.z > .5;
     const float cosine = dot(normalize(v), s.soft.xyz);
     if (air_fog.w > 0 && d < 1) {
         const float far = view_w(d, s) * length(v);
@@ -263,16 +266,16 @@ float3 air_light(float2 rp, float3 c, Step s) {
         const float mean = abs(k * dh) > 1e-3 ? (exp(-k * h0) - exp(-k * h1)) / (k * dh) : exp(-k * h0);
         const float amount = 1 - exp(-0.012 * air_up.w * far * min(mean, 50.0));
         const float toward = 0.25 * (1 - 0.36) / pow(max(1.36 - 1.2 * cosine, 1e-4), 1.5);   // (Henyey-Greenstein, g 0.6)
-        c = lerp(c, top(air_fog.rgb + air_sun.rgb * (toward * mist_lit / weight)), saturate(amount * air_fog.w));
+        c = lerp(c, top(scene_rgb(air_fog.rgb, modern) + scene_rgb(air_sun.rgb, modern) * (toward * mist_lit / weight)), saturate(amount * air_fog.w));
     }
     const float3 halos = halo / weight * (air_up.w * (1 + 2 * air_fog.w));
     if (!s.soft.w) {
         const float g = 0.6;
         const float lean = 0.2 + 0.8 * (1 - g) * (1 - g) * (1 - g) / pow(max(1 + g * g - 2 * g * cosine, 1e-4), 1.5);
         const float air = 1 - exp(-(shafts.x / weight) * (300.0 / 80) * air_up.w);
-        c = top(c + s.pixel.rgb * (air * lean));
+        c = top(c + scene_rgb(s.pixel.rgb, modern) * (air * lean));
         c = top(c + halos);
-        if (air_sun.w > 0 && tent > 0) c = top(c + air_sun.rgb * (air_sun.w * streak / tent));
+        if (air_sun.w > 0 && tent > 0) c = top(c + scene_rgb(air_sun.rgb, modern) * (air_sun.w * streak / tent));
         return c;
     }
     float3 extra = 0;
@@ -282,14 +285,15 @@ float3 air_light(float2 rp, float3 c, Step s) {
         const float shade = 0.16 * (1 - saturate(lit_length / max(1, min(74, walk - 20)))) * smoothstep(20, 75, walk);
         const float forward = (0.4 + 0.6 * smoothstep(0.28, 0.98, cosine)) * (1 - 0.65 * smoothstep(0.93, 1, cosine));
         const float beam = forward * tanh(shafts.y / weight * 0.11 * air_up.w);
-        const float luma = dot(c, float3(0.299, 0.587, 0.114));
+        const float luma = dot(modern ? game_rgb(c) : c, float3(0.299, 0.587, 0.114));
         const float change = glow * (1 - smoothstep(0.59, 0.98, luma)) + max(beam, 0);
         const float shadow = (shade - 0.42 * min(beam, 0)) * (1 - smoothstep(0.56, 0.93, luma));
         // Keep shaded air neutral. Subtract only a share of the scene's own light so dark foliage stays readable.
         const float dim = shadow * dot(s.pixel.rgb, float3(0.6, 1.2, 0.2));
-        extra = smoothstep(10, 37, walk) * (s.pixel.rgb * change - c * dim);
+        extra = smoothstep(10, 37, walk) * (scene_rgb(s.pixel.rgb, modern) * change - c * dim);
     }
-    if (air_sun.w > 0 && tent > 0) extra += air_sun.rgb * (0.18 * air_sun.w * streak / tent);
+    if (air_sun.w > 0 && tent > 0) extra += scene_rgb(air_sun.rgb, modern) * (0.18 * air_sun.w * streak / tent);
+    if (modern) return max(c + extra + halos, 0);
     // Both effects share the remaining headroom. Preserve existing HDR highlights and the colour of the sky.
     const float3 room = max(1 - c, 0);
     c = top(c + min(extra, 0) + room * (1 - exp(-max(extra, 0) / max(room, 0.01))));
@@ -304,38 +308,33 @@ void compose(uint3 id : SV_DispatchThreadID) {
     const float4 c = colour[id.xy];
     float4 p = (mask.x & 1) ? lit[id.xy] : c;
     float4 term = sun_term[uint3(id.xy, 0)];
-    term.rgb *= shows(term, in_shade(term));
-    const float missing = in_shade(term) ? 1 : 0;   // the picture starts in shade here: the share is not in it yet
-    float3 over = 0;   // the light past white so far: contact shading takes its share from that first
+    const bool missing = hdr.w > 0;
+    const float transmission = shows(term, missing);
+    term.rgb *= transmission;   // the picture starts in shade here: the share is not in it yet
     if (mask.x & 2) {   // the sun's: a pixel the sun pass did not trace is the colour as it is
-        const float2 here = crossed[id.xy];
+        const float4 here = crossed[id.xy];
         if (here.x >= 0) {
             float shadow = here.x;
             if (edges[id.xy >> 4])
                 shadow = soften(crossed, int2(id.xy), int2(0, 1), here, sun_step).x;
             // (the share at the sun's dial, less the shadow's)
-            const float3 sum = c.rgb + term.rgb * (hdr.x - 1 + missing - hdr.x * sun_step.soft.z * shadow);
-            p.rgb = stored(sum);
-            over = cut(sum);
+            p.rgb = under_sun(c.rgb, term.rgb, hdr.x, sun_step.soft.z * shadow, missing);
         } else if (missing) {   // (another surface than the share's, drawn over it since: its light unshadowed, as the game drew it)
-            p.rgb = stored(c.rgb + term.rgb);
-            over = cut(c.rgb + term.rgb);
+            p.rgb = c.rgb + term.rgb;
         } else if (hdr.y != 1 && depth[id.xy] >= 1)   // the open sky (nothing drawn there) at its dial
-            p.rgb = stored(c.rgb * hdr.y);
+            p.rgb = c.rgb * hdr.y;
     }
     if (mask.x & 4) {   // the lamps': where no lamp lights, the picture as it is
-        const float2 here = lamp_crossed[id.xy];
+        const float4 here = lamp_crossed[id.xy];
         if (here.x >= 0) {
-            float shadow = here.x;
+            float3 shadow = here.xzw;
             if (lamp_edges[id.xy >> 4])
-                shadow = soften(lamp_crossed, int2(id.xy), int2(0, 1), here, lamp_step).x;
-            const float3 sum = p.rgb + lamp_term[id.xy].rgb * (1 - lamp_step.soft.z * shadow);
-            p.rgb = stored(sum);
-            over += cut(sum);
+                shadow = soften(lamp_crossed, int2(id.xy), int2(0, 1), here, lamp_step).xzw;
+            p.rgb += arriving(lamp_term[id.xy].rgb, lamp_step.soft.z * shadow);
         }
     }
     if (mask.x & 8) {   // contact shading's: where no ray went, the picture as it is
-        const float2 here = ao_crossed[id.xy];
+        const float2 here = ao_crossed[id.xy].xy;
         if (here.x >= 0) {
             const float amount = ao_step.soft.z * mean8(ao_crossed, int2(id.xy), int2(0, 1), here, ao_step) *
                                  saturate(3 * (1 - here.y / ao_step.soft.w));
@@ -343,17 +342,16 @@ void compose(uint3 id : SV_DispatchThreadID) {
                 p.rgb = q8(float3(1 - amount, 1 - amount, 1 - amount));
             else {
                 // (the surface's own light, not what an effect adds over it: a flame lost its red to it and burnt green)
-                const float3 own = (mask.x & 32) ? min(c.rgb, before[id.xy].rgb) : c.rgb;
-                const float3 other = max(own - term.rgb * (1 - missing), 0);
-                float3 left = p.rgb + over - other * amount;
-                // (Light cut off at white before this pass, an effect's or a hard lamp's, is not known here: a colour at
-                // white stays at least as strong as the others, or a fire's orange lost its red alone and turned green.)
-                if (!(mask.w & 2))
-                    left = max(left, min(max(left.r, max(left.g, left.b)), 1) * saturate(p.rgb * 20 - 19));
-                p.rgb = stored(left);
+                const float3 surface = (mask.x & 32) ? before[id.xy].rgb * transmission : c.rgb;
+                const float3 indirect = missing ? surface : surface - term.rgb;
+                // In the 8-bit fallback a saturated foreground has already lost light.
+                // Subtracting the surface's shading there can turn a warm glow green.
+                if ((mask.w & 2) || all(c.rgb < 1)) p.rgb -= max(indirect, 0) * amount;
             }
         }
     }
+    [branch] if (mask.x & 64) p.rgb = max(p.rgb, effect_floor[uint3(id.xy, 0)]);
+    if (!(mask.x & 128)) p.rgb = stored(p.rgb);   // keep the signed sum for a following lamp pass
     if (mask.x & 16)   // the air's: ground mist, light shafts
         p.rgb = air_light(float2(id.xy) + 0.5, p.rgb, shaft_step);
     lit[id.xy] = p;

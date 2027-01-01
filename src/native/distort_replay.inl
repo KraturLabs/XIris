@@ -289,8 +289,9 @@ bool replay_prepare(Image *picture) {
     return true;
 }
 // A step's constants (distort_replay.hlsl's cbuffer Step); `pic` the picture's real size.
-static void replay_constants(const ReplayCopy &c,const ReplayStep *s,UINT pw,UINT ph,float (&k)[20]) {
-    const float x[20]{c.alpha,s ? s->alpha : 0.f,0,0, float(pw),float(ph),0,0, c.fog_colour[0],c.fog_colour[1],c.fog_colour[2],c.fog,
+void replay_constants(const ReplayCopy &c,const ReplayStep *s,UINT pw,UINT ph,float (&k)[20]) {
+    const float x[20]{c.alpha,s ? s->alpha : 0.f,replay_made_[2]==DXGI_FORMAT_R16G16B16A16_FLOAT ? 1.f : 0.f,
+        look_used_.modern_colour ? 1.f : 0.f, float(pw),float(ph),0,0, c.fog_colour[0],c.fog_colour[1],c.fog_colour[2],c.fog,
         s ? s->fog_colour[0] : 0.f,s ? s->fog_colour[1] : 0.f,s ? s->fog_colour[2] : 0.f,s ? s->sampler : 0.f, s ? s->alpha_func : 0.f,s ? s->alpha_ref : 0.f,0,0};
     memcpy(k,x,sizeof x);
 }

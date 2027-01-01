@@ -8,11 +8,13 @@
 namespace xi12::native {
 namespace {
 using Microsoft::WRL::ComPtr;
-constexpr UINT kConstants = 37;   // the passes' root constants (cbuffer C)
+constexpr UINT kConstants = 38;   // the passes' root constants (cbuffer C)
 // One full-screen triangle; constants: source size, target size, mode (0 bilinear, 1 sharp, 2 sharp from ps_across's
 // rows), names present, and a
 // colour the result is multiplied by (VR's eyes: the game's screen tint, fades; 1 everywhere else).
-constexpr char shader[] = R"(
+constexpr char shader[] =
+#include "look_colour.inc"
+R"(
 cbuffer C : register(b0) { float2 src_size; float2 dst_size; float sharp; float names; float sharpen; float layers; float3 tint;
                            float names_moved;
                            float outline; float outline_width; float2 depth_size;      // Cel Shading's outlines (0: none)
@@ -28,7 +30,7 @@ cbuffer C : register(b0) { float2 src_size; float2 dst_size; float sharp; float 
                            // Other programs' outlines (0 copies: none): the copies' distance (window pixels) and number,
                            // and the camera shift the rings' mask was drawn with (its pixels, y down).
                            float ring_pixels; float ring_samples; float2 ring_jitter;
-                           float3 grade; float dark; float warmth; };   // the player's Brightness, Contrast and Color, Dark Areas, Warmth: -1 to 1 (0: as it is)
+                           float3 grade; float dark; float warmth; float scene_mode; };   // the player's Brightness, Contrast and Color, Dark Areas, Warmth: -1 to 1 (0: as it is)
 // Frame generation's names (names_moved of them): each name's window rectangle in the names layer and where a made frame
 // moves it (xy).
 cbuffer Moved : register(b1) { float4 name_rect[64]; float4 name_shift[64]; };
@@ -55,7 +57,7 @@ float4 from_pq(float4 c) {
     if (one_to_one || pq <= 0) return c;
     const float3 p = pow(saturate(c.rgb), 1 / 78.84375);
     const float3 l = pow(max(p - 0.8359375, 0) / (18.8515625 - 18.6875 * p), 1 / 0.1593017578125);
-    return float4(pow(l / pq, 1 / 2.2), c.a);
+    return float4(scene_mode > 0 ? l / pq : pow(l / pq, 1 / 2.2), c.a);
 }
 float4 src_at(int2 p) { return from_pq(src.Load(int3(p, 0))); }
 float4 src_near(float2 uv) { return from_pq(src.SampleLevel(lin, uv, 0)); }
@@ -98,12 +100,29 @@ float4 ps_across(float4 pos : SV_Position) : SV_Target {
     }
     return sum / weight;
 }
+// Fit the reconstructed scene into SDR before sharpening and UI. Classic
+// retains the game's channel limits. Modern rolls off highlights together.
+float3 window_rgb(float3 value) {
+    return scene_mode > 0 ? pow(max(value, 0), 1 / 2.2) : value;
+}
+float3 display_rgb(float3 value) {
+    if (scene_mode < 0) return classic_display(value);
+    if (scene_mode != 1) return saturate(value);
+    const float3 c = max(value, 0);
+    const float peak = max(c.r, max(c.g, c.b));
+    const float p2 = peak * peak;
+    const float gain = rsqrt(sqrt(1 + p2 * p2));
+    // Ease coloured highlights towards white with the shoulder. Fully
+    // saturated colours stay saturated even when their intensity is high.
+    const float saturation = 1 - min(c.r, min(c.g, c.b)) / max(peak, 1e-8);
+    return lerp(c, peak, (1 - saturation * saturation) * (1 - gain * gain)) * gain;
+}
 // Contrast-adaptive sharpening (after AMD's FidelityFX CAS, MIT): the pixel pushed away from its four neighbours by a
 // share that shrinks where the neighbourhood is already near black or white, so edges sharpen without clipping halos.
 float3 sharpened(int2 p, float3 e) {
     const int2 hi = int2(src_size) - 1;
-    const float3 b = saturate(src_at(clamp(p + int2(0, -1), 0, hi)).rgb), d = saturate(src_at(clamp(p + int2(-1, 0), 0, hi)).rgb);
-    const float3 f = saturate(src_at(clamp(p + int2(1, 0), 0, hi)).rgb), h = saturate(src_at(clamp(p + int2(0, 1), 0, hi)).rgb);
+    const float3 b = display_rgb(window_rgb(src_at(clamp(p + int2(0, -1), 0, hi)).rgb)), d = display_rgb(window_rgb(src_at(clamp(p + int2(-1, 0), 0, hi)).rgb));
+    const float3 f = display_rgb(window_rgb(src_at(clamp(p + int2(1, 0), 0, hi)).rgb)), h = display_rgb(window_rgb(src_at(clamp(p + int2(0, 1), 0, hi)).rgb));
     const float3 neighbours = b + d + f + h;
     // At full softness keep half the centre and give each neighbour an eighth.
     if (sharpen < 0) return lerp(e, neighbours * 0.25, -0.5 * sharpen);
@@ -357,30 +376,30 @@ float3 graded(float2 pos, float3 c, bool hdr, inout float3 above) {
 // game copied it, a made frame's as its real frame's); the picture itself is the same as without it.
 float4 window_colour(float4 pos, bool hdr, out float3 world) {
     float4 c = resized(pos.xy);
-    float3 above = hdr ? max(c.rgb - 1, 0) : 0;
-    c = saturate(c);
-    if (sharpen != 0 && all(src_size == dst_size)) c.rgb = sharpened(int2(pos.xy), c.rgb);   // (1:1: DLSS's output)
-    if (!one_to_one && cel > 0) { const float f = toned(pos.xy, c.rgb); c.rgb = saturate(c.rgb * f); above *= f; }
-    if (!one_to_one && outline > 0) { const float f = 1 - ink_picture.Load(int3(pos.xy, 0)); c.rgb *= f; above *= f; }
-    if (!one_to_one && frosted != 0) {   // an Invisible body over the picture, what shows through it frosted (issue 98)
+    // The Invisible body is drawn at window resolution, outside reconstruction (issue 98).
+    // Blur only the background. Both layers are in scene units until they have been composed.
+    float frost = 0;
+    if (!one_to_one && frosted != 0) {
         const float4 b = body_layer.Load(int3(pos.xy, 0));
         if (b.a > 0) {
-            // Twelve taps on two rings, about 6 pixels across at 1080 lines: a hard shadow's edge behind the body goes soft.
-            // The world picture holds no body, so only what is behind it is blurred. The body's own alpha is about 0.38;
-            // its outline's thinner pixels take less of the blur. (An HDR world's light above white is blurred alike.)
             const float2 uv = pos.xy / dst_size, step = 3 * dst_size.y / 1080 / dst_size;
-            float3 sum = c.rgb, sum_above = above;
+            float3 sum = c.rgb;
             [unroll] for (int k = 0; k < 12; ++k) {
                 const float a = k * 0.5236 + (k & 1) * 0.2618, r = k < 6 ? 1.0 : 2.0;
-                const float3 t = src_near(uv + r * step * float2(cos(a), sin(a))).rgb;
-                sum += saturate(t); sum_above += max(t - 1, 0);
+                sum += src_near(uv + r * step * float2(cos(a), sin(a))).rgb;
             }
-            const float blur = saturate(b.a * 4);
-            c.rgb = lerp(c.rgb, sum / 13, blur);
-            above = lerp(above, sum_above / 13, blur) * (1 - b.a);
-            c = float4(c.rgb * (1 - b.a) + b.rgb, c.a * (1 - b.a) + b.a);
+            frost = saturate(b.a * 4);
+            c.rgb = lerp(c.rgb, sum / 13, frost);
+            c = c * (1 - b.a) + b;
         }
     }
+    c.rgb = window_rgb(c.rgb);
+    float3 above = hdr ? max(c.rgb - 1, 0) : 0;
+    c = float4(display_rgb(c.rgb), saturate(c.a));
+    // Do not bring the hidden surface's detail and outlines back through the frost.
+    if (sharpen != 0 && all(src_size == dst_size) && frost < 1) c.rgb = lerp(sharpened(int2(pos.xy), c.rgb), c.rgb, frost);
+    if (!one_to_one && cel > 0) { const float f = lerp(toned(pos.xy, c.rgb), 1, frost); c.rgb = saturate(c.rgb * f); above *= f; }
+    if (!one_to_one && outline > 0) { const float f = 1 - ink_picture.Load(int3(pos.xy, 0)) * (1 - frost); c.rgb *= f; above *= f; }
     if (any(grade != 0) || dark != 0 || warmth != 0) c.rgb = graded(pos.xy, c.rgb, hdr, above);
     if (!one_to_one && ring_samples > 0) {   // other programs' outlines, under the names
         const float4 r = ring_at(pos.xy);
@@ -414,6 +433,9 @@ float4 window_colour(float4 pos, bool hdr, out float3 world) {
         const int3 p = int3(pos.xy, 0);
         const float3 b = on_black.Load(p).rgb, w = on_white.Load(p).rgb;
         c.rgb = saturate(b + (w - b) * c.rgb);
+        // The two interface layers already include the game's tint. The same
+        // affine blend carries the generated frame's highlights through them.
+        if (hdr) world = b + (w - b) * world;
     }
     return c;
 }
@@ -430,7 +452,7 @@ Both ps_window_hdr(float4 pos : SV_Position) {
     Both o;
     float3 world;
     o.picture = window_colour(pos, true, world);
-    o.world = float4(world, 1);
+    o.world = float4(world, layers != 0 ? -1 : 1);   // a generated picture with layers is complete
     return o;
 }
 // DLSS's effects mask: where the finished world picture (src) differs from the picture before the game's first effect
@@ -468,6 +490,10 @@ float4 ps_tint(float4 pos : SV_Position) : SV_Target {
         sum += max(src.Load(int3(q, 0)).rgb - layer.Load(int3(q, 0)).rgb, 0);
         n += 1;
     }
+    // The light picker blends this tint with authored colours. Return to
+    // their units before the blend, keeping the measured power unchanged.
+    const float peak = max(sum.r, max(sum.g, sum.b));
+    if (scene_mode > 0 && peak > 0) sum = peak * window_rgb(sum / peak);
     return float4(sum, n);
 }
 float ps_depth(float4 pos : SV_Position) : SV_Depth {
@@ -558,6 +584,64 @@ void cs_fill(uint3 id : SV_DispatchThreadID) {
     moved_kind[id.xy] = (v & 3) / 255.0;
 }
 )";
+
+// No window grade, exposure or highlight curve on the game's own intermediate copies.
+// Centre-sample each destination pixel. Only an actual 8-bit destination limits its range.
+constexpr char transfer_shader[] =
+#include "look_colour.inc"
+XI12_HLSL_WHOLE_PICTURE R"(
+cbuffer Copy : register(b0) { float2 src_origin, dst_origin, src_size, dst_size; float mip, response; };
+Texture2D<float4> picture : register(t0);
+float4 ps_copy(float4 pos : SV_Position) : SV_Target {
+    int2 p = int2(src_origin + floor((pos.xy - dst_origin) * src_size / dst_size));
+    float4 c = picture.Load(int3(p, int(mip)));
+    if (response > 0) c.rgb = linear_rgb(c.rgb);
+    if (response < 0) c.rgb = game_rgb(c.rgb);
+    return c;
+}
+)";
+
+D3D12_GRAPHICS_PIPELINE_STATE_DESC picture_pass(ID3D12RootSignature *root, ID3DBlob *vs, ID3DBlob *ps, DXGI_FORMAT format) {
+    D3D12_GRAPHICS_PIPELINE_STATE_DESC p{};
+    p.pRootSignature = root;
+    p.VS = {vs->GetBufferPointer(), vs->GetBufferSize()};
+    p.SampleMask = UINT_MAX;
+    p.RasterizerState.FillMode = D3D12_FILL_MODE_SOLID;
+    p.RasterizerState.CullMode = D3D12_CULL_MODE_NONE;
+    p.RasterizerState.DepthClipEnable = TRUE;
+    p.PrimitiveTopologyType = D3D12_PRIMITIVE_TOPOLOGY_TYPE_TRIANGLE;
+    p.SampleDesc.Count = 1;
+    p.PS = {ps->GetBufferPointer(), ps->GetBufferSize()};
+    p.BlendState.RenderTarget[0].RenderTargetWriteMask = D3D12_COLOR_WRITE_ENABLE_ALL;
+    p.NumRenderTargets = 1;
+    p.RTVFormats[0] = format;
+    return p;
+}
+}
+
+bool LookPasses::transfer(D3D12_CPU_DESCRIPTOR_HANDLE target, DXGI_FORMAT format, const RECT &to,
+                          D3D12_CPU_DESCRIPTOR_HANDLE source, UINT mip, const RECT &from, int response) {
+    // Most sessions never ask for this copy. Build only the requested target's pass on first use.
+    if (format != DXGI_FORMAT_B8G8R8A8_UNORM && format != DXGI_FORMAT_B8G8R8X8_UNORM && format != DXGI_FORMAT_R16G16B16A16_FLOAT)
+        return false;
+    auto &pso = transfer_pso_[format == DXGI_FORMAT_R16G16B16A16_FLOAT ? 2 : format == DXGI_FORMAT_B8G8R8X8_UNORM ? 1 : 0];
+    if (!pso) {
+        const std::string text(transfer_shader, sizeof transfer_shader - 1);
+        ComPtr<ID3DBlob> vs = r_->shaders->compile(text, "vs_main", "vs_5_0", "picture_copy", nullptr, D3DCOMPILE_OPTIMIZATION_LEVEL3);
+        ComPtr<ID3DBlob> ps = r_->shaders->compile(text, "ps_copy", "ps_5_0", "picture_copy", nullptr, D3DCOMPILE_OPTIMIZATION_LEVEL3);
+        if (!vs || !ps) return false;
+        auto p = picture_pass(root_.Get(), vs.Get(), ps.Get(), format);
+        if (FAILED(r_->dev->CreateGraphicsPipelineState(&p, IID_PPV_ARGS(&pso)))) return false;
+    }
+    const float c[kConstants]{float(from.left), float(from.top), float(to.left), float(to.top),
+        float(from.right - from.left), float(from.bottom - from.top), float(to.right - to.left), float(to.bottom - to.top),
+        float(mip), float(response)};
+    bind(to.right, to.bottom, source, r_->null_srv_2d, c);
+    r_->list->RSSetScissorRects(1, &to);
+    r_->list->OMSetRenderTargets(1, &target, FALSE, nullptr);
+    r_->list->SetPipelineState(pso.Get());
+    r_->list->DrawInstanced(3, 1, 0, 0);
+    return true;
 }
 
 bool LookPasses::init(Renderer &r) {
@@ -568,6 +652,7 @@ bool LookPasses::init(Renderer &r) {
 }
 bool LookPasses::build(Renderer &r) {
     r_ = &r;
+    for (auto &pass : transfer_pso_) pass.Reset();
     D3D12_DESCRIPTOR_RANGE range{D3D12_DESCRIPTOR_RANGE_TYPE_SRV, 13, 0, 0, 0};
     D3D12_DESCRIPTOR_RANGE sampler{D3D12_DESCRIPTOR_RANGE_TYPE_SAMPLER, 1, 0, 0, 0};
     D3D12_ROOT_PARAMETER params[4]{};
@@ -599,19 +684,7 @@ bool LookPasses::build(Renderer &r) {
     if (!compile("vs_main", "vs_5_0", vs) || !compile("ps_window", "ps_5_0", ps_window) || !compile("ps_depth", "ps_5_0", ps_depth) ||
         !compile("ps_mask", "ps_5_0", ps_mask) || !compile("ps_interface", "ps_5_0", ps_interface))
         return false;
-    D3D12_GRAPHICS_PIPELINE_STATE_DESC p{};
-    p.pRootSignature = root_.Get();
-    p.VS = {vs->GetBufferPointer(), vs->GetBufferSize()};
-    p.SampleMask = UINT_MAX;
-    p.RasterizerState.FillMode = D3D12_FILL_MODE_SOLID;
-    p.RasterizerState.CullMode = D3D12_CULL_MODE_NONE;
-    p.RasterizerState.DepthClipEnable = TRUE;
-    p.PrimitiveTopologyType = D3D12_PRIMITIVE_TOPOLOGY_TYPE_TRIANGLE;
-    p.SampleDesc.Count = 1;
-    p.PS = {ps_window->GetBufferPointer(), ps_window->GetBufferSize()};
-    p.BlendState.RenderTarget[0].RenderTargetWriteMask = D3D12_COLOR_WRITE_ENABLE_ALL;
-    p.NumRenderTargets = 1;
-    p.RTVFormats[0] = DXGI_FORMAT_B8G8R8A8_UNORM;   // W is the game's A8R8G8B8
+    auto p = picture_pass(root_.Get(), vs.Get(), ps_window.Get(), DXGI_FORMAT_B8G8R8A8_UNORM);
     if (FAILED(r.dev->CreateGraphicsPipelineState(&p, IID_PPV_ARGS(&window_pso_)))) { log("native: look window pass failed"); return false; }
     if (compile("ps_same", "ps_5_0", ps_same)) {
         p.PS = {ps_same->GetBufferPointer(), ps_same->GetBufferSize()};
@@ -736,9 +809,10 @@ bool LookPasses::mask(D3D12_CPU_DESCRIPTOR_HANDLE target, UINT width, UINT heigh
 }
 
 bool LookPasses::tint(D3D12_CPU_DESCRIPTOR_HANDLE target, D3D12_CPU_DESCRIPTOR_HANDLE after, D3D12_CPU_DESCRIPTOR_HANDLE before,
-                      UINT width, UINT height, const MovedNames &circles) {
+                      UINT width, UINT height, const MovedNames &circles, bool linear) {
     if (!tint_pso_) return false;
-    const float c[kConstants]{float(width), float(height), 64, 1, 0, 0, 0, 0, 1, 1, 1};
+    float c[kConstants]{float(width), float(height), 64, 1, 0, 0, 0, 0, 1, 1, 1};
+    c[37] = linear ? 1.f : 0.f;
     bind(64, 1, after, before, c, nullptr, &circles);
     r_->list->OMSetRenderTargets(1, &target, FALSE, nullptr);
     r_->list->SetPipelineState(tint_pso_.Get());
@@ -803,6 +877,8 @@ void LookPasses::window(D3D12_CPU_DESCRIPTOR_HANDLE target, UINT width, UINT hei
         } else drop(across_);
     }
     if (hdr && !(window_hdr_pso_ && make(*hdr, width, height, DXGI_FORMAT_R16G16B16A16_FLOAT, false))) hdr = nullptr;
+    // Linear SDR/HDR (1,2), Classic SDR from a float result (-1), or the game's response (0).
+    c[37] = grade.modern ? (hdr ? 2.f : 1.f) : (grade.wide && !hdr ? -1.f : 0.f);
     if (hdr) r_->transition(hdr->res.Get(), hdr->state, D3D12_RESOURCE_STATE_RENDER_TARGET);
     const D3D12_CPU_DESCRIPTOR_HANDLE targets[2]{target, hdr ? r_->rtv_cpu.at(hdr->view) : target};
     const D3D12_CPU_DESCRIPTOR_HANDLE rings[2]{ring ? ring->mask : D3D12_CPU_DESCRIPTOR_HANDLE{}, ring ? ring->body : D3D12_CPU_DESCRIPTOR_HANDLE{}};
