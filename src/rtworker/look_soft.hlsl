@@ -344,7 +344,9 @@ void compose(uint3 id : SV_DispatchThreadID) {
                 // (the surface's own light, not what an effect adds over it: a flame lost its red to it and burnt green)
                 const float3 surface = (mask.x & 32) ? before[id.xy].rgb * transmission : c.rgb;
                 const float3 indirect = missing ? surface : surface - term.rgb;
-                p.rgb -= max(indirect, 0) * amount;
+                // In the 8-bit fallback a saturated foreground has already lost light.
+                // Subtracting the surface's shading there can turn a warm glow green.
+                if ((mask.w & 2) || all(c.rgb < 1)) p.rgb -= max(indirect, 0) * amount;
             }
         }
     }
