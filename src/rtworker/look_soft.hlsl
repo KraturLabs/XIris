@@ -319,10 +319,11 @@ void compose(uint3 id : SV_DispatchThreadID) {
                 shadow = soften(crossed, int2(id.xy), int2(0, 1), here, sun_step).x;
             // (the share at the sun's dial, less the shadow's)
             p.rgb = under_sun(c.rgb, term.rgb, hdr.x, sun_step.soft.z * shadow, missing);
-        } else if (missing) {   // (another surface than the share's, drawn over it since: its light unshadowed, as the game drew it)
-            p.rgb = c.rgb + term.rgb;
-        } else if (hdr.y != 1 && depth[id.xy] >= 1)   // the open sky (nothing drawn there) at its dial
-            p.rgb = c.rgb * hdr.y;
+        } else {
+            // Restore unshadowed light first, then apply the open sky dial as in look_sun.
+            if (missing) p.rgb = c.rgb + term.rgb;
+            if (hdr.y != 1 && depth[id.xy] >= 1) p.rgb *= hdr.y;
+        }
     }
     if (mask.x & 4) {   // the lamps': where no lamp lights, the picture as it is
         const float4 here = lamp_crossed[id.xy];
