@@ -349,15 +349,15 @@ static_assert(sizeof(ComposeSteps) == 416, "look_soft.hlsl's steps");
 constexpr UINT64 kComposeBlock = 512;
 constexpr unsigned kComposeSlots = 6;   // each eye's, its step before lamps that write the picture, and traced_air's
 enum : uint32_t { ComposeOnLit = 1, ComposeSun = 2, ComposeLamps = 4, ComposeAo = 8, ComposeShafts = 16,
-                ComposeBefore = 32 };   // (the picture before effects is this frame's)
+                ComposeBefore = 32, ComposeFloor = 64, ComposeSigned = 128 };
 // The ray passes' three tables in the scene's heap (Opened::sun_views, look_sun.hlsl's table): the same but for the
 // `shade` and `tiles` each pass writes (the sun's, the lamps', contact shading's).
 constexpr uint32_t kSunTable = 0, kLampTable = 12, kAoTable = 24, kRayTables = 36;
 // ... and after them path tracing's views (look_bounce.hlsl's u1 to u7, t9 and t10 of space 3): the traced picture, the three
 // pictures that tell Ray Reconstruction of each surface and how far each mirror ray went, then the picture before effects
 // and each pixel's own colour as layered (t10), then the game's sky round the eye (t11, a cube), then the sun pass's hard
-// shadow (t12: its soft edges' `shade`, read by ray tracing's reflections for the glint).
-constexpr uint32_t kTraceTable = kRayTables, kTraceViews = 11, kGenerationViews = kTraceTable + kTraceViews;
+// shadow (t12: its soft edges' `shade`, read by ray tracing's reflections for the glint) and the effect floor (t13).
+constexpr uint32_t kTraceTable = kRayTables, kTraceViews = 12, kGenerationViews = kTraceTable + kTraceViews;
 static_assert(sizeof(BounceJob) == 1296 && sizeof(BounceJob) <= kBounceSecond && kBounceSecond + sizeof(BounceJob) <= kBounceThird &&
               kBounceThird + sizeof(BounceJob) <= kBounceBlock && kBounceBlock % 256 == 0 && kBounceSecond % 256 == 0 &&
               kBounceThird % 256 == 0, "look_bounce.hlsl's job (VR: a second at kBounceSecond, a third at kBounceThird)");
@@ -620,6 +620,7 @@ struct Opened {   // one generation's textures, as this process sees them
     // brightness (home state unordered access); its passes' table (kNrShader's).
     ComPtr<ID3D12Resource> nr_in, nr_out, nr_small, nr_broad, nr_more;   // (nr_more: with more than one pass, the pass before's picture)
     ComPtr<ID3D12DescriptorHeap> nr_heap;
+    ComPtr<ID3D12Resource> effect_floor;   // first reverse subtraction onwards, one slice per eye
     ComPtr<ID3D12Resource> sun_term, sun_depth, sun_surface;   // the sun pass's inputs (shared, when the generation has them)
     ComPtr<ID3D12Resource> sun_lamps;                          // ... and the lamp pass's (null: no lamps of our own on these)
     ComPtr<ID3D12Resource> effects;   // DLSS's effects mask (shared, flat; null: none), its bias-current-colour mask
@@ -831,6 +832,7 @@ class Helper {
     float sun_gate_ = 0;                      // the rule's gate in the last pass with it on
     void open_sun();
     // (`air` false: no light shafts or mist; the caller lays them on after, traced_air)
+    void floor_views(const Opened &g, ID3D12Resource *image);
     bool sun_pass(ID3D12GraphicsCommandList2 *list, Opened &g, const Slot &slot, uint32_t width, uint32_t height, unsigned r,
                   bool air = true);
     // Bounce light (look_bounce.hlsl). The renderer's two shared pictures
@@ -1933,12 +1935,13 @@ void Helper::open_sun() {
         // `compose`'s: the lamps' whole light, their half-softened shadow and edge tiles, contact shading's mean along the
         // rows, shafts' walks, the picture before effects, filtered beams; u0 to u4: the picture, the half-softened one,
         // the tiles, the edge tiles, filtered beams), the job's constants, and `compose`'s steps (b1). A failure here leaves the hard shadow, no contact shading and no shafts.
-        const D3D12_DESCRIPTOR_RANGE table[2] = {{D3D12_DESCRIPTOR_RANGE_TYPE_SRV, 15, 0, 0, 0}, {D3D12_DESCRIPTOR_RANGE_TYPE_UAV, 5, 0, 0, 15}};
+        const D3D12_DESCRIPTOR_RANGE table[] = {{D3D12_DESCRIPTOR_RANGE_TYPE_SRV, 15, 0, 0, 0}, {D3D12_DESCRIPTOR_RANGE_TYPE_UAV, 5, 0, 0, 15},
+                                                {D3D12_DESCRIPTOR_RANGE_TYPE_SRV, 1, 15, 0, 20}};
         D3D12_ROOT_PARAMETER params[3]{};
         params[0].ParameterType = D3D12_ROOT_PARAMETER_TYPE_32BIT_CONSTANTS;
         params[0].Constants.Num32BitValues = sizeof(SoftJob) / 4;
         params[1].ParameterType = D3D12_ROOT_PARAMETER_TYPE_DESCRIPTOR_TABLE;
-        params[1].DescriptorTable = {2, table};
+        params[1].DescriptorTable = {3, table};
         params[2].ParameterType = D3D12_ROOT_PARAMETER_TYPE_CBV;
         params[2].Descriptor.ShaderRegister = 1;
         D3D12_ROOT_SIGNATURE_DESC rd{};
@@ -2338,7 +2341,8 @@ bool Helper::sun_pass(ID3D12GraphicsCommandList2 *list, Opened &g, const Slot &s
     bool on_lit = !soft;
     if (split) {
         if (soft) {
-            compose(ComposeSun);
+            // Hard lamps can still lift a signed channel before we apply the effect floor.
+            compose(ComposeSun | (slot.traced_flags & TracedFloor ? ComposeSigned : 0u));
             on_lit = true;
             lit_written();
         }
@@ -2377,6 +2381,7 @@ bool Helper::sun_pass(ID3D12GraphicsCommandList2 *list, Opened &g, const Slot &s
     // The picture's last steps, at once.
     const uint32_t last = (on_lit ? ComposeOnLit : ComposeSun) | (lamp_soft ? ComposeLamps : 0u) | (ao ? ComposeAo : 0u) |
                           (ao && g.before && (slot.traced_flags & TracedBefore) ? ComposeBefore : 0u) |
+                          (g.soft_heap && (slot.traced_flags & TracedFloor) ? ComposeFloor : 0u) |
                           (shafts ? ComposeShafts : 0u);
     if ((last & ~uint32_t(ComposeBefore)) != ComposeOnLit) {
         compose(last);
@@ -2557,7 +2562,7 @@ void Helper::open_bounce() {
         ranges[9] = {D3D12_DESCRIPTOR_RANGE_TYPE_SRV, 1, 9, 3, kTraceTable + 7};   // (the picture before effects, t9)
         ranges[10] = {D3D12_DESCRIPTOR_RANGE_TYPE_SRV, 1, 10, 3, kTraceTable + 8};  // (each pixel's own colour as layered, t10)
         ranges[11] = {D3D12_DESCRIPTOR_RANGE_TYPE_SRV, 1, 11, 3, kTraceTable + 9};  // (the game's sky round the eye, t11)
-        ranges[12] = {D3D12_DESCRIPTOR_RANGE_TYPE_SRV, 1, 12, 3, kTraceTable + 10}; // (the sun pass's hard shadow, t12)
+        ranges[12] = {D3D12_DESCRIPTOR_RANGE_TYPE_SRV, 2, 12, 3, kTraceTable + 10}; // hard shadow and effect floor
         D3D12_ROOT_PARAMETER params[14]{};
         params[0].ParameterType = D3D12_ROOT_PARAMETER_TYPE_CBV;   // b0: the job
         params[1].ParameterType = D3D12_ROOT_PARAMETER_TYPE_SRV;   // t0: the scene
@@ -2698,12 +2703,13 @@ void Helper::open_clean() {
     HRESULT clean = dev_->CheckFeatureSupport(D3D12_FEATURE_D3D12_OPTIONS, &options, sizeof options);
     if (SUCCEEDED(clean) && !options.TypedUAVLoadAdditionalFormats)
         clean = E_NOTIMPL;
-    const D3D12_DESCRIPTOR_RANGE clean_table[2] = {{D3D12_DESCRIPTOR_RANGE_TYPE_SRV, 10, 0, 0, 0}, {D3D12_DESCRIPTOR_RANGE_TYPE_UAV, 15, 0, 0, 10}};
+    const D3D12_DESCRIPTOR_RANGE clean_table[] = {{D3D12_DESCRIPTOR_RANGE_TYPE_SRV, 10, 0, 0, 0}, {D3D12_DESCRIPTOR_RANGE_TYPE_UAV, 15, 0, 0, 10},
+                                                   {D3D12_DESCRIPTOR_RANGE_TYPE_SRV, 1, 10, 0, 25}};
     D3D12_ROOT_PARAMETER clean_params[2]{};
     clean_params[0].ParameterType = D3D12_ROOT_PARAMETER_TYPE_32BIT_CONSTANTS;
     clean_params[0].Constants.Num32BitValues = 8;
     clean_params[1].ParameterType = D3D12_ROOT_PARAMETER_TYPE_DESCRIPTOR_TABLE;
-    clean_params[1].DescriptorTable = {2, clean_table};
+    clean_params[1].DescriptorTable = {3, clean_table};
     D3D12_ROOT_SIGNATURE_DESC clean_rd{};
     clean_rd.NumParameters = 2;
     clean_rd.pParameters = clean_params;
@@ -3208,6 +3214,13 @@ bool Helper::bounce_view(ID3D12GraphicsCommandList2 *list, Opened &g, const Slot
 #endif
 
 #ifdef XI12_SUN
+// Tracing, reflections and the reference all consume the same per-view effect
+// data. Keep the ring count (bits 2..6) and indoor edge (upper half) intact.
+void view_effects(BounceJob &j, const Opened &g, const Slot &slot) {
+    j.truth[3] = (j.truth[3] & 0xFFFF007Cu) | (g.before && (slot.traced_flags & TracedBefore) ? 1u : 0u) |
+                 (slot.traced_flags & TracedScreen ? 2u : 0u) | (slot.traced_flags & TracedShade ? 128u : 0u) |
+                 (slot.traced_flags & TracedFloor ? 256u : 0u);
+}
 // The true picture's job (bounce_view): its sum made on these pictures the first time, and whether this frame adds to it
 // or starts it over: on another camera (the view matrix; the draws' own shift is not in it), another generation or zone,
 // or after a hand-off that did not show it. Its constants into the job's block at `at`. False: no memory for the sum.
@@ -3227,8 +3240,7 @@ bool Helper::truth_start(Opened &g, const Slot &slot, uint32_t width, uint32_t h
     j.view[2] = truth_frames_;             // this frame's random numbers
     j.view[3] = job_bodies_ ? 1u : 0u;     // characters cast
     j.truth[2] = slot.lamp_marked != 0;   // characters and cut-outs wrote the lamp surface
-    j.truth[3] = (j.truth[3] & 0xFFFFFFFCu) | (g.before && (slot.traced_flags & TracedBefore) ? 1u : 0u) |   // the picture before effects
-                 (slot.traced_flags & TracedScreen ? 2u : 0u) | (slot.traced_flags & TracedShade ? 128u : 0u);
+    view_effects(j, g, slot);
     // The sun's or moon's radius: half its size (soft shadow edges' setting, in degrees; 0: a point, hard edges).
     // (at most 2 degrees wide, as ray tracing's soft edges take it: soft_degrees)
     const float radius = slot.sun_soft > 0.f ? (slot.sun_soft < 2.f ? slot.sun_soft : 2.f) * (0.5f * 3.14159265f / 180.f) : 0.f;
@@ -3278,8 +3290,7 @@ bool Helper::traced_pass(ID3D12GraphicsCommandList2 *list, Opened &g, const Slot
     j.view[2] = uint32_t(slot.n);          // this frame's random numbers
     j.view[3] = job_bodies_ ? 1u : 0u;     // characters cast
     j.truth[2] = slot.lamp_marked != 0;    // characters and cut-outs wrote the lamp surface
-    j.truth[3] = (j.truth[3] & 0xFFFFFFFCu) | (g.before && (slot.traced_flags & TracedBefore) ? 1u : 0u) |
-                 (slot.traced_flags & TracedScreen ? 2u : 0u) | (slot.traced_flags & TracedShade ? 128u : 0u);
+    view_effects(j, g, slot);
     // (at most 2 degrees wide, as ray tracing's soft edges take it: soft_degrees)
     const float radius = slot.sun_soft > 0.f ? (slot.sun_soft < 2.f ? slot.sun_soft : 2.f) * (0.5f * 3.14159265f / 180.f) : 0.f;
     std::memcpy(&j.truth[1], &radius, sizeof radius);
@@ -3360,8 +3371,7 @@ bool Helper::mirror_pass(ID3D12GraphicsCommandList2 *list, Opened &g, const Slot
     j.view[2] = uint32_t(slot.n);          // this frame's random numbers
     j.view[3] = job_bodies_ ? 1u : 0u;     // characters in its rays
     j.truth[2] = slot.lamp_marked != 0;    // characters and cut-outs wrote the lamp surface
-    j.truth[3] = (j.truth[3] & 0xFFFFFFFCu) | (g.before && (slot.traced_flags & TracedBefore) ? 1u : 0u) |
-                 (slot.traced_flags & TracedScreen ? 2u : 0u) | (slot.traced_flags & TracedShade ? 128u : 0u);
+    view_effects(j, g, slot);
     const float radius = slot.sun_soft > 0.f ? (slot.sun_soft < 2.f ? slot.sun_soft : 2.f) * (0.5f * 3.14159265f / 180.f) : 0.f;
     std::memcpy(&j.truth[1], &radius, sizeof radius);
     const float dial = slot.traced_set[TracedBounce];   // (the light from all round on what it sees, at bounce light's dial)
@@ -3565,7 +3575,8 @@ bool Helper::clean_pass(ID3D12GraphicsCommandList2 *list, Opened &g, const Slot 
     D3D12_RESOURCE_BARRIER t = transition(g.sun_lit.Get(), D3D12_RESOURCE_STATE_NON_PIXEL_SHADER_RESOURCE, D3D12_RESOURCE_STATE_UNORDERED_ACCESS);
     list->ResourceBarrier(1, &t);
     // Finish combines the denoised lighting with the effects before FSR sees it.
-    j.step[3] = effects | (amd ? 0u : 16u) | (g.desc.before & GenerationHdr ? 0u : 128u);
+    j.step[3] = effects | (amd ? 0u : 16u) | (g.desc.before & GenerationHdr ? 0u : 128u) |
+                (slot.traced_flags & TracedFloor ? 256u : 0u);
     run(3);
     std::swap(t.Transition.StateBefore, t.Transition.StateAfter);
     list->ResourceBarrier(1, &t);
@@ -3668,6 +3679,34 @@ void Helper::open_regen(const Generation &g, Opened &out, unsigned view) {
 #endif
 #endif
 
+#ifdef XI12_SUN
+// One of this view's slice of the sun pass's inputs (their programs read Texture2DArray).
+D3D12_SHADER_RESOURCE_VIEW_DESC slice_view(DXGI_FORMAT format, unsigned slice) {
+    D3D12_SHADER_RESOURCE_VIEW_DESC v{};
+    v.Format = format;
+    v.ViewDimension = D3D12_SRV_DIMENSION_TEXTURE2DARRAY;
+    v.Shader4ComponentMapping = D3D12_DEFAULT_SHADER_4_COMPONENT_MAPPING;
+    v.Texture2DArray.MipLevels = 1;
+    v.Texture2DArray.FirstArraySlice = slice;
+    v.Texture2DArray.ArraySize = 1;
+    return v;
+}
+
+void Helper::floor_views(const Opened &g, ID3D12Resource *image) {
+    const auto sv = slice_view(effect_floor_format, g.view);
+    const auto bind = [&](ID3D12DescriptorHeap *heap, UINT at) {
+        if (!heap) return;
+        auto h = heap->GetCPUDescriptorHandleForHeapStart();
+        h.ptr += SIZE_T(at) * srv_size_;
+        dev_->CreateShaderResourceView(image, &sv, h);
+    };
+    for (auto *table : {g.soft_heap.Get(), g.lamp_soft_heap.Get(), g.ao_heap.Get(), g.air_heap.Get()})
+        bind(table, 20);
+    bind(g.clean_heap.Get(), 25);
+    if (g.sun_views.first != UINT32_MAX) bind(scene_.heap(), g.sun_views.first + kTraceTable + 11);
+}
+#endif
+
 HRESULT Helper::open_generation(const Generation &g, Opened &out, unsigned view) {
     out.desc = g;
     out.view = view;
@@ -3754,17 +3793,6 @@ HRESULT Helper::open_generation(const Generation &g, Opened &out, unsigned view)
             fprintf(log_, "sr: the upscaler let go (not asked for on these pictures)\n"), fflush(log_);
     }
 #ifdef XI12_SUN
-    // One of this view's slice of the sun pass's inputs (their programs read Texture2DArray).
-    const auto slice_view = [](DXGI_FORMAT format, unsigned slice) {
-        D3D12_SHADER_RESOURCE_VIEW_DESC v{};
-        v.Format = format;
-        v.ViewDimension = D3D12_SRV_DIMENSION_TEXTURE2DARRAY;
-        v.Shader4ComponentMapping = D3D12_DEFAULT_SHADER_4_COMPONENT_MAPPING;
-        v.Texture2DArray.MipLevels = 1;
-        v.Texture2DArray.FirstArraySlice = slice;
-        v.Texture2DArray.ArraySize = 1;
-        return v;
-    };
     // NVIDIA's frame generation with an HDR world: the result's HDR10 copy and its table (without them, none).
     if (SUCCEEDED(hr) && out.between && between_pq(g.before) && pq_pso_) {
         if (SUCCEEDED(make_picture(dev_.Get(), DXGI_FORMAT(between_format(g)), g.result_width, g.result_height,
@@ -3795,7 +3823,7 @@ HRESULT Helper::open_generation(const Generation &g, Opened &out, unsigned view)
         const auto picture = [&](DXGI_FORMAT format, UINT64 w, UINT h, ComPtr<ID3D12Resource> &made, UINT16 pictures = 1) {
             return SUCCEEDED(make_picture(dev_.Get(), format, w, h, D3D12_RESOURCE_STATE_NON_PIXEL_SHADER_RESOURCE, made, pictures));
         };
-        const auto table_heap = [&](ComPtr<ID3D12DescriptorHeap> &made) { return SUCCEEDED(make_table(dev_.Get(), 20, made)); };
+        const auto table_heap = [&](ComPtr<ID3D12DescriptorHeap> &made) { return SUCCEEDED(make_table(dev_.Get(), 21, made)); };
         const UINT tw = (g.render_width + 15) / 16, th = (g.render_height + 15) / 16;
         if (out.sun_lit && out.sun_views.first != UINT32_MAX && soft_pso_[4] &&
             !(picture(DXGI_FORMAT_R16G16_FLOAT, g.render_width, g.render_height, out.soft_shade) &&
@@ -3902,7 +3930,7 @@ HRESULT Helper::open_generation(const Generation &g, Opened &out, unsigned view)
                                               out.clean[i]));
             }
             if (made)
-                made = SUCCEEDED(make_table(dev_.Get(), 25, out.clean_heap));
+                made = SUCCEEDED(make_table(dev_.Get(), 26, out.clean_heap));
             if (made) {
                 D3D12_CPU_DESCRIPTOR_HANDLE at = out.clean_heap->GetCPUDescriptorHandleForHeapStart();
                 ID3D12Resource *read[9] = {out.trace_under.Get(), out.trace_colour.Get(), out.trace_albedo.Get(), out.trace_specular.Get(),
@@ -4009,6 +4037,7 @@ HRESULT Helper::open_generation(const Generation &g, Opened &out, unsigned view)
                 const D3D12_SHADER_RESOURCE_VIEW_DESC paint = slice_view(DXGI_FORMAT_R8G8B8A8_UNORM, view);   // (this view's slice)
                 dev_->CreateShaderResourceView(out.paint.Get(), &paint, entry(11));
             }
+        floor_views(out, nullptr);
     }
 #endif
     if (SUCCEEDED(hr))
@@ -4374,6 +4403,17 @@ bool Helper::record(Opened &g, const Slot *slot, uint32_t width, uint32_t height
     if (!wait_own(ring_value_[r]))
         return false;
     collect(r);
+#ifdef XI12_SUN
+    const bool floor = slot && (slot->traced_flags & TracedFloor);
+    if (floor && !g.effect_floor) {
+        // The renderer allocates this texture on demand. Only replace the null
+        // descriptors once all previous jobs using these tables have completed.
+        if (!wait_own(g.last_use) || FAILED(open_shared(L"effectfloor", g.desc.number, IID_PPV_ARGS(&g.effect_floor))))
+            return false;
+        floor_views(g, g.effect_floor.Get());
+        if (g.right) floor_views(*g.right, g.effect_floor.Get());
+    }
+#endif
     ID3D12GraphicsCommandList2 *list = list_[r].Get();
     alloc_[r]->Reset();
     list->Reset(alloc_[r].Get(), pso_.Get());
@@ -4386,14 +4426,17 @@ bool Helper::record(Opened &g, const Slot *slot, uint32_t width, uint32_t height
     // VR: the right eye too, when the slot serves it and this generation has its set (Generation::views 2).
     Opened *right = slot && slot->right.present && g.right ? g.right.get() : nullptr;
     time_marked_[r] = 0, time_pending_ = kNoPoint, time_n_[r] = slot ? slot->n : 0, time_eyes_[r] = right ? 2 : 1;
-    D3D12_RESOURCE_BARRIER b[8]{};
-    const unsigned barriers = right ? 8 : 4;
+    D3D12_RESOURCE_BARRIER b[9]{};
+    unsigned barriers = right ? 8 : 4;
     for (unsigned i = 0; i < barriers; ++i) {
         Opened &o = i < 4 ? g : *right;
         ID3D12Resource *inputs[4] = {o.colour.Get(), o.motion.Get(), o.depth.Get(), o.result.Get()};
         b[i] = transition(inputs[i % 4], D3D12_RESOURCE_STATE_COMMON,
                           i % 4 < 3 ? D3D12_RESOURCE_STATE_NON_PIXEL_SHADER_RESOURCE : D3D12_RESOURCE_STATE_UNORDERED_ACCESS);
     }
+#ifdef XI12_SUN
+    if (floor) b[barriers++] = transition(g.effect_floor.Get(), D3D12_RESOURCE_STATE_COMMON, D3D12_RESOURCE_STATE_NON_PIXEL_SHADER_RESOURCE);
+#endif
     list->ResourceBarrier(barriers, b);
     mark(list, r, TimeStart);
     // Bounce light's meters first (their own pictures; nothing of this picture), once a job; then each view's picture.

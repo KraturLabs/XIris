@@ -6,7 +6,7 @@
 // generation of two views, the right eye's camera in the slot) and its results are drawn back into the eyes, before the
 // game's screen tint is mirrored onto them. The helper's world work (lamps, meters, bodies) runs once for both eyes;
 // path tracing (version 39) traces each eye, with its own Ray Reconstruction.
-bool eye_share_=false;   // the stereo draw writes transmission for both eyes
+uint8_t eye_share_=0;   // extra targets for transmitted light and the effect stack
 LookSunTargets eye_sun_;   // both eyes' sun pictures: a slice each (the game's draws into both eyes write both at once)
 LookMotion eye_motion_[2];
 bool eye_motion_tried_=false, eye_motion_broken_=false;

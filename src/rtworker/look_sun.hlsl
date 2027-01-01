@@ -924,7 +924,7 @@ bool lamp_light(uint2 px, bool softly, bool trace, out float3 light, out float3 
     }
     // (a character's top byte is a mark, its fog already in its colour: look_bounce.hlsl's truth_pixel)
     const float fog = marked && !carded ? 1 : float(l.x >> 24) / 255;
-    if (!modern_light()) lit /= max(1, max(sum.r, max(sum.g, sum.b)) / 1.5);
+    lit /= lamp_divisor(sum, modern_light());
     // Classic lays local lights over the finished artwork. Modern lights the surface
     // below the effects, so only the part of that surface still visible contributes.
     const float transmission = modern_light() && shade_first() ? sun_term[uint3(px, 0)].a : 1;

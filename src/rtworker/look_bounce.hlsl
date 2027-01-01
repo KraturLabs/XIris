@@ -409,11 +409,11 @@ float3 spot_light(float3 at, float3 facing, float3 colour, float t, uint2 fill) 
         if (d > stop + 0.05 && shaded(at + facing * (0.02 + 0.002 * t), way, d - stop)) continue;
         const float edge = d / reach, window = saturate(1 - edge * edge * edge * edge);
         float3 gives = lamp_colour[i].rgb * (toward_lamp * window * window / max(d2, 1e-2));
-        gives /= max(1, max(gives.r, max(gives.g, gives.b)) / lamp_most(i));   // (its own colour kept, to its ceiling)
+        gives = lamp_source(i, gives);
         lamps_all += gives;
         lamps += dial * gives;
     }
-    light += modern_light() ? lamps : lamps / max(1, max(lamps_all.r, max(lamps_all.g, lamps_all.b)) / 1.5);
+    light += lamps / lamp_divisor(lamps_all, modern_light());
     return max(colour * light + given, 0);
 }
 uint2 pack(Spot s) {
@@ -820,7 +820,7 @@ float3 truth_lamps_picked(LampWalk walk, uint picks, float3 p, float3 n, float3 
         if (chosen_weight > 0 && !truth_lamp_blocked(pick ? b : a, p, face, lift, along, body_gap, rng))
             sum += (pick ? gives_b : gives_a) * (lamp_dial(pick ? b : a) * weight / chosen_weight);
     }
-    return sum / (picks * (modern_light() ? 1 : max(1, max(all.r, max(all.g, all.b)) / 1.5)));
+    return sum / (picks * lamp_divisor(all, modern_light()));
 }
 // land_leaves toward a random point of a wide light, so the edge of far land's shadow is soft.
 float land_leaves_soft(float3 p, inout uint rng) {
@@ -853,7 +853,7 @@ float3 truth_direct(float3 p, float3 n, float3 face, float lift, bool along, flo
             all += gives;
             lamps += gives * lamp_dial(i);
         }
-        if (!modern_light()) lamps /= max(1, max(all.r, max(all.g, all.b)) / 1.5);
+        lamps /= lamp_divisor(all, modern_light());
     } else if (walk.count)
         lamps = truth_lamps_picked(walk, every ? traced_job.w : 1, p, n, face, lift, along, body_gap, rng);
     by_lamps = lamps;   // (each at its dial: lamp_dial)
@@ -866,6 +866,11 @@ float3 truth_direct(float3 p, float3 n, float3 face, float lift, bool along, flo
 // The picture before the game's effects (true_job.w bit 0; else `view_colour` is all there is), and path tracing's own
 // pictures: the grainy light, and what Ray Reconstruction is told of each pixel's surface.
 Texture2D<float4> view_before : register(t9, space3);
+Texture2DArray<float3> effect_floor : register(t13, space3);
+float3 effect_minimum(uint2 px) {
+    [branch] if (true_job.w & 256) return effect_floor[uint3(px, 0)];
+    return 0;
+}
 // Each pixel's own colour as the picture layers it (traced_job.x's bit 8): our scenery's own, with its ground layers and
 // the game's sun-lit layers (papers on walls) blended over it by their alpha. The lamp surface keeps only the solid
 // surface's, so the traced light took the wall without its papers (they showed only through the sun's share).
@@ -1049,7 +1054,7 @@ float3 truth_seen(float3 from, float3 way, inout uint rng, out float far, float 
         far = body;
         if (unlit) return 0;
         const float3 at = from + way * far;
-        if ((true_job.w & 2) && truth_shown(at, shown, true)) return view_colour[shown].rgb + truth_missing(shown) * shows(view_sun_term[uint3(shown, 0)], truth_shade());
+        if ((true_job.w & 2) && truth_shown(at, shown, true)) return max(effect_minimum(shown), view_colour[shown].rgb + truth_missing(shown) * shows(view_sun_term[uint3(shown, 0)], truth_shade()));
         float sky;
         const float4 met = bounce_read(at, -way, -way, modern_light(), sky);
         return working(tint) * max(least.w * met.rgb, working(least_at(met, sky, -way)));
@@ -1064,7 +1069,13 @@ float3 truth_seen(float3 from, float3 way, inout uint rng, out float far, float 
     const float4 met = bounce_read(at, s.facing, s.facing, modern_light(), sky);
     float3 c = working(s.colour) * (truth_direct(at, s.facing, s.facing, off, false, 0, false, rng) +
                            max(least.w * sun_colour.w * met.rgb, working(least_at(met, sky, s.facing))));
-    if ((true_job.w & 3) == 3 && truth_shown(at, shown, false)) c += max(view_colour[shown].rgb - view_before[shown].rgb, 0);
+    if ((true_job.w & 3) == 3 && truth_shown(at, shown, false)) {
+        // A reflected surface sees the same foreground as a direct hit. A
+        // positive difference alone loses smoke and every subtractive layer.
+        if (truth_shade()) c = replace_surface(view_colour[shown].rgb, view_before[shown].rgb, c,
+                                              view_sun_term[uint3(shown, 0)].a, effect_minimum(shown));
+        else c += max(view_colour[shown].rgb - view_before[shown].rgb, 0);
+    }
     if (water && water_fog.z > 0) {
         // The distance includes the path to the water. Height belongs to the actual land above the eye.
         const float d = lead + s.t;
@@ -1717,13 +1728,13 @@ void truth(uint3 id : SV_DispatchThreadID) {
     float4 mirror_light;
     float rough, far;
     const bool ours = truth_pixel(px, rng, kTruthBounces, false, colour, albedo, normal, rough, specular, far, over, mirror_light);
-    if (!ours) colour = view_colour[px].rgb + truth_missing(px) * shows(view_sun_term[uint3(px, 0)], truth_shade());   // the game's picture, its effects in it
+    if (!ours) colour = max(effect_minimum(px), view_colour[px].rgb + truth_missing(px) * shows(view_sun_term[uint3(px, 0)], truth_shade()));   // the game's picture, its effects in it
     const uint i = px.y * uint(size.x) + px.x;
     const float4 total = (show.y ? truth_sum[i] : float4(0, 0, 0, 0)) + float4(colour, 1);
     truth_sum[i] = total;
     // The game's effects over our surface (spells, glows, particles), laid over the light.
     const float3 mean = total.rgb / total.w;
-    lit[px] = float4(saturate(ours && (true_job.w & 1) ? effects(mean, view_colour, view_before, px, shows(view_sun_term[uint3(px, 0)], truth_shade()), truth_shade()) : mean), 1);
+    lit[px] = float4(saturate(ours && (true_job.w & 1) ? effects(mean, view_colour, view_before, px, shows(view_sun_term[uint3(px, 0)], truth_shade()), truth_shade(), effect_minimum(px)) : mean), 1);
 }
 
 // ---- Ray tracing's reflections (Slot::water and surface shine outside path tracing) --------------------------------
@@ -1788,7 +1799,7 @@ void mirrors(uint3 id : SV_DispatchThreadID) {
         // below particles, with the same transmission as their diffuse light.
         if (!water && (true_job.w & 1)) {
             const float left = shows(view_sun_term[uint3(px, 0)], truth_shade());
-            reflected = effects(reflected, view_colour, view_before, px, left, truth_shade());
+            reflected = effects(reflected, view_colour, view_before, px, left, truth_shade(), effect_minimum(px));
             share *= left;
         }
         colour = lerp(was.rgb, reflected, mirror);
@@ -1849,7 +1860,7 @@ void traced(uint3 id : SV_DispatchThreadID) {
     // open sea mirrored nothing beside a lagoon that did.)
     if ((true_job.w & 1) && !balled) {
         const float left = shows(view_sun_term[uint3(px, 0)], truth_shade());
-        colour = over ? effects_under(colour, mirror_light, view_colour, view_before, px, left, truth_shade()) : effects(colour, view_colour, view_before, px, left, truth_shade());
+        colour = over ? effects_under(colour, mirror_light, view_colour, view_before, px, left, truth_shade(), effect_minimum(px)) : effects(colour, view_colour, view_before, px, left, truth_shade(), effect_minimum(px));
     }
     // Classic SDR sends completed samples to Ray Reconstruction in display range.
     // FSR uses the full signal for our own grain removal and resolves it in finish.

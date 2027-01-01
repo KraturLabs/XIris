@@ -108,7 +108,7 @@ namespace xi12::native
 		uint8_t linear = 0;   // this draw writes the linear world, before the interface
 		uint8_t scene_inputs = 0;   // fixed-function stages sampling the float world or its copies
 		uint8_t linear_input = 0;   // may differ from the target, e.g. a fading body
-		uint8_t reserved[2] = {};   // (no implicit padding: the key is hashed byte for byte)
+		uint8_t cloud_limit = 0, reserved = 0;   // (no implicit padding: the key is hashed byte for byte)
 		DXGI_FORMAT rtv = DXGI_FORMAT_UNKNOWN, dsv = DXGI_FORMAT_UNKNOWN;
 		uint32_t stereo = 0;  // 0 reference, 1 view instanced, 2 sequential eye comparison
 	};
@@ -140,7 +140,8 @@ namespace xi12::native
 		FFVS_SUN_TERM_FADED = 1u << 26,
 	};
 
-	inline constexpr UINT8 kShareWrites = 7;   // the stored sun share's red, green and blue: its alpha tracks transmission through effects
+	inline constexpr UINT8 kEffectFloor = 4;   // also draw this foreground into the unsigned minimum-light image
+    inline constexpr UINT8 kShareWrites = 7;   // the stored sun share's red, green and blue: its alpha tracks transmission through effects
 
 	// How a draw with this blend (D3DBLEND_*, D3DBLENDOP_*) leaves the colour under it, as the share's own blend: its
 	// source and destination factors, the draw's colour the source. False: it takes nothing away (it only adds light), or

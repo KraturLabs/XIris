@@ -12,6 +12,23 @@ float3 emission_rgb(float3 source) {
     return linear_rgb(source / max(power, 1e-8)) * max(power, 0);
 }
 
+// Direct light in Classic keeps the brightness the original material could
+// show. Use the same gain for every channel. Scenery and bodies do not have
+// the same ceiling or the same response to nearly white light.
+static const float3 classic_weights = float3(.2126, .7152, .0722);
+float classic_budget(float3 direct, float3 shade, float3 ceiling) {
+    return dot(min(direct, max(ceiling - shade, 0)), classic_weights);
+}
+float3 classic_body_sun(float3 direct, float3 shade) {
+    return direct * (classic_budget(direct, shade, 1) / max(dot(direct, classic_weights), 1e-8));
+}
+
+// Combined lamps in Classic have a single limit before the player's strength
+// dials. Scale the visible light by it, never a random sample's importance weight.
+float lamp_divisor(float3 total, bool modern) {
+    return modern ? 1 : max(1, max(total.r, max(total.g, total.b)) / 1.5);
+}
+
 // Classic SDR reconstructs bounded samples. Fit the complete lit sample to the
 // game's brightness, preserving the hue of highlights by moving towards white.
 // This is the end of lighting for a sample. Never use this result to infer a light.
@@ -19,10 +36,9 @@ float3 classic_sample(float3 rgb) {
     rgb = max(rgb, 0);
     const float peak = max(rgb.r, max(rgb.g, rgb.b));
     if (peak <= 1) return rgb;
-    const float3 weights = float3(.2126, .7152, .0722);
     const float3 gap = peak - rgb;
-    const float left = dot(max(1 - rgb, 0), weights);
-    return 1 - gap * (left / max(dot(gap, weights), 1e-8));
+    const float left = dot(max(1 - rgb, 0), classic_weights);
+    return 1 - gap * (left / max(dot(gap, classic_weights), 1e-8));
 }
 
 // Each source contributes its own blocked light. Filtering a single shadow
@@ -40,8 +56,10 @@ float3 under_sun(float3 surface, float3 direct, float power, float shadow, bool 
     return ambient + arriving(direct * power, shadow);
 }
 
-// A stack of alpha blends, additive lights and signed subtractions is affine.
-// Keep the foreground and change only the transmitted background.
-float3 replace_surface(float3 composite, float3 original, float3 lit, float transmission) {
-    return composite + (lit - original) * transmission;
+// The signed stack is affine. Replace only its transmitted background.
+// The game's reverse subtraction stops at black. For nonnegative transmission
+// the ordered result is max(signed stack, same layers blended over black).
+// A later glow can then show even after a layer has taken all the light away.
+float3 replace_surface(float3 composite, float3 original, float3 lit, float transmission, float3 minimum) {
+    return max(minimum, composite + (lit - original) * transmission);
 }

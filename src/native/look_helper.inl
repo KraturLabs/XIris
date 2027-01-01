@@ -2712,8 +2712,7 @@ void shade_first_frame(D3D12_CPU_DESCRIPTOR_HANDLE share,const LookSunTargets &t
 // colour under it away, so the share there goes with it (DrawKey::share). Not the game's copies of the world drawn back over
 // it (heat haze; a fading body's own picture, whose share its pass laid down): the copy holds that place's own light.
 // 2: keep the opacity of effects separately so it can apply to lamps, indirect light and the sun together.
-uint8_t share_draw_=0;     // this draw's answer
-bool share_bound_=false;   // the share is bound as the second target
+uint8_t share_bound_=0;   // number of extra targets bound beside the world
 uint8_t share_under() {
     // The window pass left the amount of world showing in the HDR picture's
     // alpha. Apply the interface's coverage there using the same blend as smoke.
@@ -2728,16 +2727,25 @@ uint8_t share_under() {
     if (sun_light_frame_!=r_.frame || independent_view_target_ || stereo_.mode || label_layer_ || !scenery_ || scenery_->rendered_frame!=r_.frame ||
         !rt_ || rt_!=scenery_->reference.Get() || !sun_targets_.drawable(r_.frame) || !(rs_[D3DRS_COLORWRITEENABLE]&7) ||
         rt_->img->real_width()!=sun_targets_.width() || rt_->img->real_height()!=sun_targets_.height()) return 0;
-    return effect_share();
+    return effect_share(sun_targets_);
 }
-uint8_t effect_share() {
-    if (!shade_first_ || !(rs_[D3DRS_COLORWRITEENABLE]&7)) return 0;
+uint8_t effect_share(LookSunTargets &targets) {
+    if (!(rs_[D3DRS_COLORWRITEENABLE]&7)) return 0;
+    const bool blend=rs_[D3DRS_ALPHABLENDENABLE]!=0;
+    const auto op=rs_[D3DRS_BLENDOP];
+    // Once a layer subtracts from the background, the signed sum alone cannot
+    // describe the next layers. Also blend them on black (look_common.hlsli).
+    const uint8_t layer=effect_scope_ && (targets.floor_active(r_.frame) ||
+        (blend && op==D3DBLENDOP_REVSUBTRACT && targets.own(r_.frame) && targets.begin_floor(r_.frame))) ? kEffectFloor : 0;
+    // A new helper can receive a fully lit frame before it knows the casters.
+    // The effect order already matters, even without a separate sunlight share.
+    if (!shade_first_) return layer;
     D3D12_BLEND source,under;
-    if (!share_blend(rs_[D3DRS_ALPHABLENDENABLE]!=0,rs_[D3DRS_SRCBLEND],rs_[D3DRS_DESTBLEND],rs_[D3DRS_BLENDOP],source,under)) return 0;
+    if (!share_blend(blend,rs_[D3DRS_SRCBLEND],rs_[D3DRS_DESTBLEND],op,source,under)) return layer;
     if (const Image *shown=image_of(tex_[0]); shown && shown->rt) return 0;
     if (effects_before_frame_!=r_.frame && !effect_scope_) return 1;
-    if (share_by_alpha(source,under)) return 2;
-    return look_traced_wanted() && effects_before_frame_==r_.frame ? 0 : 1;
+    if (share_by_alpha(source,under)) return layer | 2;
+    return layer | (look_traced_wanted() && effects_before_frame_==r_.frame ? 0 : 1);
 }
 // A painted daylight layer: a see-through copy of the floor and walls at a doorway, cave mouth or tunnel. Its see-through
 // comes from the model's painted corners times a fixed factor, never the texture (the zone files' "ignore texture alpha"
@@ -2829,7 +2837,7 @@ void look_bodies_frame(look::Slot &slot) {
     if (scenery_) sun_body_pool_.frame(r_,r_.look_link,scenery_->actor_color,scenery_->registry,sun_eye_,slot,picture_frame());
 }
 
-// The world picture as a copy source the helper takes: one plain 8-bit BGRA level.
+// The helper copies one unmultisampled world level, either game BGRA or a floating-point scene.
 static bool helper_source(const D3D12_RESOURCE_DESC &d) {
     return (d.Format==DXGI_FORMAT_B8G8R8A8_UNORM || d.Format==DXGI_FORMAT_B8G8R8X8_UNORM || d.Format==DXGI_FORMAT_R16G16B16A16_FLOAT) && d.MipLevels==1 &&
         d.DepthOrArraySize==1 && d.SampleDesc.Count==1;
@@ -3160,6 +3168,7 @@ void helper_slot_fill(look::Slot &slot,UINT w,UINT h,const float (&jitter)[2],bo
     slot.paint_out=slot.sun_own ? 1.f-look_used_.paint_shade : 0.f;   // (the rays read the painted colours as the picture draws them)
     slot.traced_flags=(helper_tex_.before!=nullptr && effects_before_frame_==r_.frame ? uint32_t(look::TracedBefore) : 0u) |
                       uint32_t(look::TracedScreen) | (slot.sun_own && shade_first_ ? uint32_t(look::TracedShade) : 0u) |
+                      (slot.sun_own && targets.floor_active(r_.frame) ? uint32_t(look::TracedFloor) : 0u) |
                       (look_used_.enhanced_shafts ? uint32_t(look::TracedEnhancedShafts) : 0u) |
                       uint32_t(look_.detailed_logging ? look::TracedSampleSun : look::TracedNoStats) |
                       (look_used_.water && slot.sun_own ? uint32_t(look::TracedWaterDepth) : 0u) |   // (our scenery writes it: scenery_renderer.cpp)

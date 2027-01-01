@@ -973,10 +973,8 @@ cbuffer VSCommon : register(b3) {
 		{
 			s << " if (shade_first.x > 0) {\n"
 				 "  o.colour.rgb = shaded; o.term.rgb = direct;\n"
-				 "  if (shade_first.y == 0 && shade_first.z == 0) {\n"   // Classic's brightness budget, with one scale across RGB
-				 "   const float3 w = float3(.2126, .7152, .0722);\n"
-				 "   o.term.rgb *= dot(min(direct, max(1 - shaded, 0)), w) / max(dot(direct, w), 1e-8);\n"
-				 "  }\n }\n";
+				 "  if (shade_first.y == 0 && shade_first.z == 0) o.term.rgb = classic_body_sun(direct, shaded);\n"
+				 " }\n";
 			if (lamp_surface && !(k.ff_vs & FFVS_SUN_TERM_FADED))   // path tracing replaces the original light on opaque bodies
 				s << " else if (shade_first.y > 0 && i.lamp_unit.w <= 0) o.term.rgb = direct;\n";
 		}
@@ -1007,17 +1005,23 @@ cbuffer VSCommon : register(b3) {
 	// colour again as the share's blend source.
 	static const char *ps_head(const DrawKey &k)
 	{
+		if (k.share & kEffectFloor)
+			return "void ps_main(VSOut i, out float4 colour : SV_Target0, out float4 share : SV_Target1, out float4 low : SV_Target2) {\n";
 		return k.share ? "void ps_main(VSOut i, out float4 colour : SV_Target0, out float4 share : SV_Target1) {\n"
 			: "float4 ps_main(VSOut i) : SV_Target {\n";
 	}
-	static const char *ps_tail(const DrawKey &k) { return k.share ? " colour = share = cur;\n}\n" : " return cur;\n}\n"; }
+	static const char *ps_tail(const DrawKey &k)
+	{
+		if (k.share & kEffectFloor) return " colour = share = low = cur;\n}\n";
+		return k.share ? " colour = share = cur;\n}\n" : " return cur;\n}\n";
+	}
 
 	std::string Pipeline::ff_ps_source(const DrawKey &k)
 	{
 		std::ostringstream s;
 		const bool term = (k.ff_vs & FFVS_SUN_TERM) != 0;
 		emit_shadow_contract(s, term, term && (k.stage_misc[0] & 128), term && (k.ff_vs & FFVS_SUN_PIXEL) && (k.ff_vs & FFVS_LIGHTING) && !(k.ff_vs & FFVS_RHW));
-		if (k.linear || k.linear_input) s << kColour;
+		if (term || k.linear || k.linear_input) s << kColour;
 		s << (term ? kPSCommonShade : (k.ff_vs & FFVS_SKY) ? kPSCommonSky : kPSCommon);
 		if (term)
 		{
@@ -1192,7 +1196,8 @@ cbuffer VSCommon : register(b3) {
 #ifdef XI12_SHADER_RELOAD
 		const std::string vs_file = live_file_;
 #endif
-		ID3DBlob *psb = compile(ps ? ps_wrapper(k, ps) : ff_ps_source(k), "ps_main",
+		ID3DBlob *psb = compile(k.cloud_limit ? "float4 ps_main() : SV_Target { return 1; }" :
+			ps ? ps_wrapper(k, ps) : ff_ps_source(k), "ps_main",
 			k.stereo ? "ps_6_1" : "ps_5_0", ps ? "program_ps_" : sky ? "sky_ps_" : sunlit ? "sunlit_ps_" : "fixed_ps_", k.stereo ? L"ps_6_1" : nullptr);
 #ifdef XI12_SHADER_RELOAD
 		const std::string ps_file = live_file_;
@@ -1308,7 +1313,7 @@ cbuffer VSCommon : register(b3) {
 			}
 		}
 		D3D12_BLEND source, under;
-		if (k.share && share_blend(k.blend != 0, k.src, k.dst, k.op, source, under))
+		if ((k.share & ~kEffectFloor) && share_blend(k.blend != 0, k.src, k.dst, k.op, source, under))
 		{
 			pd.NumRenderTargets = 2;
 			pd.RTVFormats[1] = look::sun_format;
@@ -1321,11 +1326,31 @@ cbuffer VSCommon : register(b3) {
 			share.DestBlendAlpha = D3D12_BLEND_ONE;
 			share.BlendOp = share.BlendOpAlpha = D3D12_BLEND_OP_ADD;
 			share.RenderTargetWriteMask = kShareWrites;
-			if (k.share == 2)
+			if ((k.share & ~kEffectFloor) == 2)
 			{
 				share.DestBlendAlpha = under;
 				share.RenderTargetWriteMask = D3D12_COLOR_WRITE_ENABLE_ALPHA;
 			}
+		}
+		if (k.share & kEffectFloor)
+		{
+			// The same source and blend as target 0. R11G11B10_FLOAT stops at black on
+			// each reverse subtraction, while the main image retains the signed sum.
+			pd.NumRenderTargets = 3;
+			pd.RTVFormats[1] = look::sun_format;
+			pd.RTVFormats[2] = look::effect_floor_format;
+			pd.BlendState.IndependentBlendEnable = TRUE;
+			pd.BlendState.RenderTarget[2] = bt;
+			pd.BlendState.RenderTarget[2].RenderTargetWriteMask &= 7;
+		}
+		if (k.cloud_limit)
+		{
+			// MIN(destination, white) with the cap's own geometry and depth test.
+			bt.BlendOp = D3D12_BLEND_OP_MIN;
+			bt.RenderTargetWriteMask &= 7;
+			pd.DepthStencilState.StencilWriteMask = 0;
+			for (UINT i = 1; i < pd.NumRenderTargets; ++i)
+				pd.BlendState.RenderTarget[i].RenderTargetWriteMask = 0;
 		}
 		pd.DSVFormat = k.dsv;
 		pd.SampleDesc.Count = 1;

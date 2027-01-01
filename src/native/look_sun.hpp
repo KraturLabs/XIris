@@ -46,6 +46,11 @@ public:
     // (`slice`: VR's eye; kWhole: both eyes' slices at once, for a draw into both eyes.)
     static constexpr unsigned kWhole = 2;
     void views(D3D12_CPU_DESCRIPTOR_HANDLE *targets, unsigned slice = 0) const;
+    // From the first reverse subtraction onwards the effects also draw on black.
+    bool begin_floor(uint64_t frame);
+    bool floor_active(uint64_t frame) const { return floor_frame_ == frame; }
+    ID3D12Resource *floor_texture() const { return floor_.res.Get(); }
+    D3D12_CPU_DESCRIPTOR_HANDLE floor_view(unsigned slice = 0) const;
     // The lamp surface's view, in a frame that has it (lamps()): a character's draw writes it as a fourth target.
     D3D12_CPU_DESCRIPTOR_HANDLE lamps_view(unsigned slice = 0) const;
     unsigned slices() const { return slices_; }
@@ -84,9 +89,9 @@ private:
     void drop(Picture &p);
     Renderer *r_ = nullptr;
     unsigned slices_ = 1;
-    Picture term_, depth_, surface_, lamps_, paint_;
+    Picture term_, depth_, surface_, lamps_, paint_, floor_;
     UINT width_ = 0, height_ = 0;
     uint64_t generation_ = 0;   // whose pictures these are
-    uint64_t frame_ = UINT64_MAX, surface_frame_ = UINT64_MAX, lamps_frame_ = UINT64_MAX, paint_frame_ = UINT64_MAX;
+    uint64_t frame_ = UINT64_MAX, surface_frame_ = UINT64_MAX, lamps_frame_ = UINT64_MAX, paint_frame_ = UINT64_MAX, floor_frame_ = UINT64_MAX;
 };
 }

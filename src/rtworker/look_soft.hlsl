@@ -45,6 +45,7 @@ Texture2D<float4> lamp_crossed : register(t9);
 Texture2D<uint> lamp_edges : register(t10);
 Texture2D<float4> ao_crossed : register(t11);
 Texture2DArray<float4> shaft_walks : register(t12);   // (0: the walks; 1: the lamps' halos)
+Texture2DArray<float3> effect_floor : register(t15);
 Texture2D<float4> before : register(t13);             // the game's picture before its effects (mask bit 5: this frame's)
 RWTexture2D<float4> lit : register(u0);
 RWTexture2D<float4> crossed_out : register(u1);
@@ -347,7 +348,8 @@ void compose(uint3 id : SV_DispatchThreadID) {
             }
         }
     }
-    p.rgb = stored(p.rgb);
+    [branch] if (mask.x & 64) p.rgb = max(p.rgb, effect_floor[uint3(id.xy, 0)]);
+    if (!(mask.x & 128)) p.rgb = stored(p.rgb);   // keep the signed sum for a following lamp pass
     if (mask.x & 16)   // the air's: ground mist, light shafts
         p.rgb = air_light(float2(id.xy) + 0.5, p.rgb, shaft_step);
     lit[id.xy] = p;

@@ -43,6 +43,7 @@ Texture2D<float> depth : register(t5);      // the world depth as stored (near 0
 Texture2D<float2> motion : register(t6);    // to last frame's place, in pixels
 Texture2D<float4> view_colour : register(t7);   // the game's picture (with its effects)
 Texture2D<float4> view_before : register(t8);   // ... before them
+Texture2DArray<float3> effect_floor : register(t10);
 Texture2DArray<float4> view_sun_term : register(t9);   // the sun's share, where that picture starts in shade (look_common.hlsli's shows)
 RWTexture2D<float4> history[4] : register(u0);  // the light added up (rgb), and over how many frames (a; 0: no such light
                                                 // here): the matte light's two, then the mirror light's two
@@ -297,13 +298,15 @@ void finish(uint3 id : SV_DispatchThreadID) {
     const float4 term = view_sun_term[uint3(px, 0)];
     const bool shade = (job.step.w & 1) != 0;   // (that picture starts in shade: TracedShade)
     const float left = shows(term, shade);
+    float3 minimum = 0;
+    [branch] if (job.step.w & 256) minimum = effect_floor[uint3(px, 0)];
     if ((job.step.w & 16) && albedo[px].a < 0.25) {
         float3 sea = view_colour[px].rgb;
-        if (shade) sea = (job.step.w & 2) ? effects(view_before[px].rgb + term.rgb, view_colour, view_before, px, left, shade) : sea + term.rgb;
+        if (shade) sea = (job.step.w & 2) ? effects(view_before[px].rgb + term.rgb, view_colour, view_before, px, left, shade, minimum) : sea + term.rgb;
         c = lerp(sea, m.rgb, m.a);
     }
     else if (job.step.w & 2)
-        c = albedo[px].a < 0.75 ? effects_under(c, m, view_colour, view_before, px, left, shade) : effects(c, view_colour, view_before, px, left, shade);
+        c = albedo[px].a < 0.75 ? effects_under(c, m, view_colour, view_before, px, left, shade, minimum) : effects(c, view_colour, view_before, px, left, shade, minimum);
     picture[px] = float4(sdr ? classic_sample(c) : max(c, 0), 1);
 }
 

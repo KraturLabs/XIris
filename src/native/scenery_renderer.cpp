@@ -317,16 +317,14 @@ float3 transmitted_sun(float3 texel,float3 direct,float inside,float cloud,float
 // Classic keeps the legacy brightness budget. Apply one gain to the
 // independent light so running out of red cannot turn the sun green.
 float3 classic_sun(float3 sun,float3 shade,float3 ceiling,float3 material_rgb) {
- const float3 weights=float3(.2126,.7152,.0722);
- const float3 room=max(ceiling-shade,0);
- const float brightness=dot(min(room,sun),weights);
+ const float brightness=classic_budget(sun,shade,ceiling);
  // As all three channels approach white, ease the illumination toward
  // neutral, preserving the material tint and the same brightness.
  const float3 lit=shade+sun;
  // Retain a little of the light colour even in the brightest highlights.
  const float white=.85*smoothstep(.8,1,min(lit.r,min(lit.g,lit.b)));
- const float3 tint=sun/max(dot(sun,weights),1e-8);
- const float3 neutral=material_rgb/max(dot(material_rgb,weights),1e-8);
+ const float3 tint=sun/max(dot(sun,classic_weights),1e-8);
+ const float3 neutral=material_rgb/max(dot(material_rgb,classic_weights),1e-8);
  return brightness*lerp(tint,neutral,white);
 }
 // Both solid and alpha-tested pixels supply the helper with the same inputs.
