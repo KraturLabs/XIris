@@ -29,16 +29,9 @@ float lamp_divisor(float3 total, bool modern) {
     return modern ? 1 : max(1, max(total.r, max(total.g, total.b)) / 1.5);
 }
 
-// Fit Classic SDR after noise removal. Keep the hue of a coloured highlight
-// as it approaches white. Never infer a light from this display value.
-float3 classic_sample(float3 rgb) {
-    rgb = max(rgb, 0);
-    const float peak = max(rgb.r, max(rgb.g, rgb.b));
-    if (peak <= 1) return rgb;
-    const float3 gap = peak - rgb;
-    const float left = dot(max(1 - rgb, 0), classic_weights);
-    return 1 - gap * (left / max(dot(gap, classic_weights), 1e-8));
-}
+// Classic SDR stops each channel at white after filtering. Let the remaining
+// channels keep their warmth. Never use this display value to recover light.
+float3 classic_sample(float3 rgb) { return saturate(rgb); }
 
 // Ray Reconstruction returns a full-range picture. Ease just the light shared
 // by all three channels into white. The curve starts at 84% with unit slope

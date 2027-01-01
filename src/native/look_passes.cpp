@@ -100,9 +100,8 @@ float4 ps_across(float4 pos : SV_Position) : SV_Target {
     }
     return sum / weight;
 }
-// Fit the reconstructed scene into SDR before sharpening and UI. One smooth
-// curve for all channels retains highlight detail. Only the neutral component
-// drives the fade towards white, so saturated effects keep their hue.
+// Fit the reconstructed scene into SDR before sharpening and UI. Classic
+// retains the game's channel limits. Modern rolls off highlights together.
 float3 window_rgb(float3 value) {
     return scene_mode > 0 ? pow(max(value, 0), 1 / 2.2) : value;
 }
