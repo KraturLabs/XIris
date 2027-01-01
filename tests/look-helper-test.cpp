@@ -4931,11 +4931,27 @@ int wmain(int argc, wchar_t **argv) {
             all = trips.frame(f, look::ModeMark);
         check(trips.drain() && all, "mark mode: the corner and the rest exact");
         // 3. A new generation (a new size), and back.
+        const uint64_t first = trips.tex.generation;
         check(trips.generation(150, 90), "second generation acknowledged");
         all = true;
         for (uint32_t f = 321; f <= 360 && all; ++f)
             all = trips.frame(f, f & 1 ? look::ModeCopy : look::ModeMark);
         check(trips.drain() && all, "round trips on the second generation");
+        {
+            // The first generation's names go once the helper has the second (an open name keeps a picture in video
+            // memory after both sides have let it go); the second's stay, for a helper started again.
+            const auto named = [&](uint64_t number) {
+                wchar_t name[128];
+                look::object_name(name, link.mapping(), L"colour", number);
+                HANDLE h = nullptr;
+                const bool there = SUCCEEDED(gpu.dev->OpenSharedHandleByName(name, GENERIC_ALL, &h));
+                if (h)
+                    CloseHandle(h);
+                return there;
+            };
+            check(first && !named(first) && named(trips.tex.generation),
+                  "the first generation's names are closed once the second is acknowledged, the second's are open");
+        }
         check(trips.generation(203, 117), "third generation acknowledged");
         for (uint32_t f = 361; f <= 400 && all; ++f)
             all = trips.frame(f, look::ModeCopy);
