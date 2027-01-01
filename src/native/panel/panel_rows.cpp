@@ -856,7 +856,7 @@ bool needs_rays(const Row &r, const std::string &from) {
 
 // The pages (the sidebar) and their sections: each section's settings by key, in order (">" before a key: under the one
 // before it; "@<maker>": that row maker's lines before its first setting). `head`: the switch the section is, on its
-// heading. Each visible setting is on one page.
+// heading. Each visible setting is on one page; colour_style is on none until Modern is finished (look_effective).
 struct Section { const char *title, *head; std::vector<const char *> keys; const char *note = nullptr; };
 struct Page { const char *word, *title, *group; std::vector<Section> sections; };   // group: on the first page of one
 const std::vector<Page> &layout() {
@@ -872,7 +872,7 @@ const std::vector<Page> &layout() {
             { "Detail & Distance", nullptr, { "sharpen", "detail", "aniso", "draw_distance" } },
             { "Picture Adjustment", nullptr, { "picture_brightness", "picture_contrast", "picture_dark", "picture_color", "picture_warmth" } } } },
         { "light", "Light & Shadow", "The World", {
-            { "Sun & Moon", "sun_own", { "@sun", "colour_style", "sun_strength", "sun_tilt", "sun_soft", ">sun_size", "rock_soft", "sun_overcast" } },
+            { "Sun & Moon", "sun_own", { "@sun", "sun_strength", "sun_tilt", "sun_soft", ">sun_size", "rock_soft", "sun_overcast" } },
             { "Shadows", nullptr, { "sun_darkness", "sun_characters_shade", "paint_shade" } },
             { "Ambient Light", "ambient", { "ambient_level" } },
             { "Night & Dark Places", nullptr, { "night", "moon_phase", "moon_tint", "min_light", "cave_light" } },

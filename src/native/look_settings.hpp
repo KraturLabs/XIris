@@ -85,6 +85,9 @@ struct LookOptions {
     uint32_t sun_own = 0, sun_rock = 0;
     // Independent of the lighting preset and the display's SDR/HDR setting.
     uint32_t modern_colour = 0;
+    // Development only: lets the choice above be Modern. Modern is not finished, so without this look_effective draws
+    // Classic whatever is saved. Read from xiris.ini alone ("native.modern_style = on"), then "picture style modern".
+    uint32_t modern_open = 0;
     // Round rock's cut softened, 0 to 1: 0 cuts the rounded light by
     // the triangle's true face (a step along the triangle's edge); toward 1 by the piece's own smooth normal (a fade that
     // runs across the triangles), where the model bends gently (SceneryVertex::bend: rock, not a wall's square corner).
@@ -467,6 +470,7 @@ inline constexpr LookSetting kLookSettings[] = {
     look_switch("names", nullptr, "native.names_after", &LookOptions::names_after),   // typed: "names before|after"
     look_choice("dlss", &LookOptions::dlss),
     look_switch("colour_style", "picture style", "native.colour_style", &LookOptions::modern_colour, "classic", "modern"),
+    look_switch(nullptr, nullptr, "native.modern_style", &LookOptions::modern_open),   // (development: no command, not in the values)
     look_switch("sun", "sun", "native.rt_sun", &LookOptions::sun),
     look_number("sun_strength", "sun strength", "native.rt_sun_strength", &LookOptions::sun_strength, 0, 1),
     look_switch("sun_smooth", "sun smooth", "native.rt_sun_smooth", &LookOptions::sun_smooth),
@@ -825,6 +829,7 @@ inline void look_always_on(LookOptions &o) {
 // What the frame uses: the choices when the master switch is on, today's path when it is off.
 inline LookOptions look_effective(const LookOptions &o) {
     LookOptions e = o;
+    if (!e.modern_open) e.modern_colour = 0;   // Modern is not finished: Classic for everyone, whatever is saved
     e.sky_colour = e.sky_glow = e.sky_sunlight = 1.f, e.sky_tint = 0.25f;   // the living sky is one switch: its old dials stay saved, unread
     look_hold_for_check(e);
     // Path tracing chosen with the lighting on: what it starts from is on with it (the panel hides their switches
