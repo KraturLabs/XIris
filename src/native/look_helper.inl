@@ -2701,13 +2701,15 @@ uint32_t sun_body_draw(const VertexDecl &decl,bool translated) {
 // contribution of a subtractive effect. Only start in shade once the helper has taken a frame and has casters.
 bool shade_first_=false;
 uint64_t shade_handed_frame_=UINT64_MAX;
-void shade_first_frame(D3D12_CPU_DESCRIPTOR_HANDLE share,const LookSunTargets &targets,bool wide) {
+void shade_first_frame(D3D12_CPU_DESCRIPTOR_HANDLE share,LookSunTargets &targets,bool wide) {
     long state; unsigned result,casters,assets;
     r_.look_link.sun_status(state,result,casters,assets);
-    // The 8-bit fallback still needs sunlight kept out of bright effects. It cannot store a negative layer,
-    // so keep the lit background for a continuing stack of subtractive effects.
-    shade_first_=(wide || !targets.floor_active(previous_picture_)) && targets.own(r_.frame) &&
-                 shade_handed_frame_==previous_picture_ && casters;
+    // 8-bit recovery cannot store negative light. Once a subtraction has provided the foreground
+    // target, keep the lit background and collect glows from the start, even if subtraction comes and goes.
+    const bool own=targets.own(r_.frame);
+    const bool ordered=own && !wide && targets.floor_texture();
+    if (ordered) targets.begin_floor(r_.frame);
+    shade_first_=own && !ordered && shade_handed_frame_==previous_picture_ && casters;
     const float marked[4]{0,0,0,1};
     if (shade_first_) r_.list->ClearRenderTargetView(share,marked,0,nullptr);
 }
