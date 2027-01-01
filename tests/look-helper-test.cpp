@@ -4580,6 +4580,40 @@ void whole_look_test(Gpu &gpu) {
         link.traced_status(traced_state, traced_code);
         printf("path tracing without Ray Reconstruction: state %ld, code 0x%08X\n", traced_state, traced_code);
         check(traced_state == look::PartFailed, "path tracing without Ray Reconstruction: the renderer reads that it could not start");
+        // The sun pass stands in. These pictures begin without soft lamp shadows' and contact shading's own (they are not made
+        // for path tracing); after a while of it they come, for both eyes at once, and the picture is then to the byte the
+        // one of pictures that had them from the start.
+        LookOn still = all;
+        still.shafts = false;   // (they gather over frames)
+        LookLink::Textures had;
+        std::vector<uint8_t> whole[2];
+        fixed(0, shift);
+        bool ran = generation(0, had, 1);
+        if (ran) {
+            upload(had, shift, 1.f);
+            ran = job(had, slot_of(still, 2, shift, had.generation, 0, false));
+            whole[0] = out[0], whole[1] = out[1];
+        }
+        gpu.wait(gpu.value);
+        d = {};
+        ran = ran && generation(0, d, 1 | 2);
+        if (ran)
+            upload(d, shift, 1.f);
+        constexpr unsigned kJobs = 45;
+        unsigned without = 0, with = 0;   // jobs before the picture is whole in both eyes, and those it is whole in
+        for (unsigned f = 0; f < kJobs && ran; ++f) {
+            look::Slot s = slot_of(still, 2, shift, d.generation, 0, false);
+            s.traced = 1;
+            ran = job(d, s);
+            const bool eye[2] = {out[0] == whole[0], out[1] == whole[1]};
+            if (eye[0] && eye[1])
+                ++with;
+            else if (!with && !eye[0] && !eye[1])
+                ++without;
+        }
+        printf("path tracing without Ray Reconstruction: %u jobs without soft lamp shadows and contact shading, then %u with them\n", without, with);
+        check(ran && without > 17 && with > 0 && without + with == kJobs,
+              "path tracing without Ray Reconstruction: soft lamp shadows and contact shading come after a while, in both eyes at once, and stay");
     }
     if (!g_nvidia_dir.empty())
         traced("traced", 1 | 2);
