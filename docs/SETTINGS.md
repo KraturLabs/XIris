@@ -72,7 +72,6 @@ character, as a click in the panel is, and reaches only the game it is typed in:
 | `/xiris off`, `/xiris on` (or `/xiris graphics off`, `on`) | XIris Graphics. Off shows the game's own picture: everything XIris adds waits, except V-Sync, Max FPS, Background FPS, drawing limits, Camera Anti-Jitter, Cutscene Speed and Ambient Light |
 | `/xiris preset off`, `low`, `medium`, `high`, `ultra` | Quality Preset. `off` sets Lighting to Off (the game's own lighting); the preset picked before stays under it |
 | `/xiris pt off`, `/xiris pt on` | Lighting: `on` picks Path Tracing, `off` goes back to Ray Tracing. Where path tracing cannot run, the panel's top says what it needs |
-| `/xiris style classic`, `/xiris style modern` | Color Style for enhanced lighting |
 | `/xiris cel off`, `/xiris cel on` | Cel Shading |
 | `/xiris ambient` (on, or off when it is on), `/xiris ambient on`, `off` | Ambient Light. `/xiris ambient` alone can go on a key (Windower's `bind`, Ashita's `/bind`) to switch it with one key |
 | `/xiris hdr off`, `/xiris hdr on` | HDR, while Windows' HDR is on for the screen and XIris Graphics is on |
@@ -96,11 +95,6 @@ Tracing** (every light traced at every pixel, the most demanding). XIris starts 
 XIris's sharper picture and frame rates. Each setting keeps one value in every mode, so switching changes no value (but Path Tracing turns Upscaling Off into Quality); a
 setting the chosen mode cannot use is hidden while it runs, and a page with nothing to set then is dimmed and says what it needs. On a graphics card without ray tracing, Ray Tracing and Path
 Tracing are greyed and Shadow Maps run in their place; the choice is kept for a card that can.
-
-**Color Style** under **Light & Shadow → Sun & Moon** lets you choose how enhanced lighting looks.
-**Classic** is the default. It keeps FFXI's familiar brightness and color response. **Modern** combines light in linear
-space and softens bright highlights on SDR screens. Both styles correct color shifts in shadows. The choice is saved
-separately from the Quality Preset and works in SDR and HDR. Lighting Off always uses the game's own lighting.
 
 **Quality Preset**, under it, sets what the chosen lighting costs, in one step: Low, Medium (at first start), High or
 Ultra. It never changes the lighting mode, DLSS, Frame Generation, Max FPS or the look's own sliders (intensities, colors,

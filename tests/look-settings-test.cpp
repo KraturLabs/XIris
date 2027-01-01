@@ -952,6 +952,26 @@ int main() {
             CHECK(LookOptions{}.draw_fog == 1 && LookOptions{}.draw_light == 1 && look_apply_command(d, "draw fog off") && !d.draw_fog &&
                   look_apply_command(d, "draw light off") && !d.draw_light && look_values(d).find("\ndraw_fog=0\n") != npos);
         }
+        // The Modern colour style is not finished: Classic is drawn whatever is saved or typed, the pick kept and nothing
+        // refused; only xiris.ini's development line lets it be drawn, and no command, preset or value shows that line.
+        {
+            LookOptions d = s;
+            d.look = d.sun = d.sun_own = 1;
+            CHECK(!look_start().modern_open && look_apply_command(d, "picture style modern") && d.modern_colour == 1 && look_effective(d).modern_colour == 0);
+            std::string told;
+            const auto ini = [&](LookOptions o, const char *line, const char *value) {
+                look_read_ini(o, [&](const char *key) { return !std::strcmp(key, line) ? std::string(value) : std::string(); },
+                              [&](const std::string &said) { told += said; });
+                return o;
+            };
+            LookOptions plain = d; plain.modern_colour = 0;
+            CHECK(look_effective(ini(plain, "native.colour_style", "modern")).modern_colour == 0);
+            LookOptions open = ini(d, "native.modern_style", "on");
+            CHECK(told.empty() && look_effective(open).modern_colour == 1 && look_effective(look_effective(open)).modern_colour == 1);
+            CHECK(look_apply_command(open, "preset high") && look_effective(open).modern_colour == 1);
+            CHECK(look_apply_command(open, "picture style classic") && look_effective(open).modern_colour == 0);
+            CHECK(!look_apply_command(d, "modern style on") && !look_apply_command(d, "style modern") && look_values(d).find("modern") == npos);
+        }
         // Enhanced Atmosphere is opt-in, with one set of strengths regardless of earlier trial settings.
         CHECK(LookOptions{}.sky_living == 0 && look_start().sky_living == 0 && LookOptions{}.sky_colour == 1.f &&
               LookOptions{}.sky_glow == 1.f && LookOptions{}.sky_sunlight == 1.f && LookOptions{}.sky_tint == 0.25f && look_values(LookOptions{}).find("\nsky_atmosphere=0\n") != npos);
@@ -1883,7 +1903,7 @@ int main() {
             }
         // The active drawing limit is also saved and sent at login, but has no panel row.
         for (const char *rate : { "0", "5", "30", "1000" }) set("render_fps", rate);
-        for (const std::string &key : order()) CHECK(keys.count(key) || key.rfind("sky_", 0) == 0);
+        for (const std::string &key : order()) CHECK(keys.count(key) || key.rfind("sky_", 0) == 0 || key == "colour_style");   // (on no row: not finished)
         // (a headset slider let go, Restart Lighting & Upscaling, Reset to Defaults)
         for (const char *text : {"headset save", "helper on", "defaults"}) bare(text);
         for (const Line &l : lines) {

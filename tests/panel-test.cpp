@@ -164,7 +164,8 @@ int main() {
         for (const std::string &k : order()) {
             const bool top = k == "look" || k == "preset" || k == "sun" || k == "sun_maps" || k == "traced";   // (the line over the pages)
             // The old sky sliders are hidden. Background FPS owns render_background, and render_fps is chat/ini only.
-            const bool hidden = (k.rfind("sky_", 0) == 0 && k != "sky_atmosphere") || k == "render_background" || k == "render_fps";
+            const bool hidden = (k.rfind("sky_", 0) == 0 && k != "sky_atmosphere") || k == "render_background" || k == "render_fps" ||
+                                k == "colour_style";   // (Modern is not finished)
             if (times[k] != (top || hidden ? 0 : 1)) { std::printf("FAIL %d: %s is on %d pages\n", __LINE__, k.c_str(), times[k]); return 1; }
             ++checks;
         }
@@ -618,6 +619,15 @@ int main() {
             CHECK(find(every(n), "dlss5").off);
         }
         CHECK(has("surfaces", v, "traced_water") && remembered("traced_water"));
+        // Color Style: on no page and not found by the search while Modern is not finished; a saved one and a settings
+        // code with one are still taken. The rows around it stay.
+        {
+            const std::vector<Row> all = every(v);
+            CHECK(std::none_of(all.begin(), all.end(), [](const Row &r) { return r.key == "colour_style"; }) &&
+                  search("color style", all_rows(v)).empty() && remembered("colour_style"));
+            CHECK(command("colour_style", "1") == "picture style modern" && from_code("XIris:format=6;colour_style=1") == "format=6\ncolour_style=1\n");
+            CHECK(has("light", v, "sun_tilt") && has("light", v, "sun_soft") && has("light", v, "rock_soft"));
+        }
         // Enhanced Atmosphere has a new saved switch. Old custom strengths remain hidden.
         CHECK(has("sky", v, "sky_atmosphere") && command("sky_atmosphere", "1") == "sky living on" && !remembered("sky_living"));
         for (const char *key : { "sky_colour", "sky_glow", "sky_sunlight", "sky_tint" })
@@ -1029,6 +1039,13 @@ int main() {
     // switched on again.
     CHECK(sent == (std::vector<std::string>{ "off", "on", "cel on", "traced off", "preset low", "traced off", "sun off", "hdr on" }));
     for (const char *kept : { "look=1\n", "cel=1\n", "traced=0\n", "preset=1\n", "sun=0\n", "hdr=1\n" }) CHECK(read(characters / L"Yuki.txt").find(kept) != std::string::npos);
+    // Modern is not finished: "style" is no setting (any other word: the panel opens), nothing is sent or saved.
+    {
+        const std::string before = read(characters / L"Yuki.txt");
+        sent.clear();
+        CHECK(command("style modern") == 1 && frame() != nullptr && command("") == 1 && frame() == nullptr);
+        CHECK(sent.empty() && read(characters / L"Yuki.txt") == before);
+    }
     // What the presets leave is the same after a restart (here another character and back: the file is read again, and
     // sent over the start values). Under Off the last preset's values stay: Sun & Moon Shadows switched on brings it back.
     const auto restarted = [&](const char *who, std::initializer_list<const char *> picks) {
