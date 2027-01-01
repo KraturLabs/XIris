@@ -232,6 +232,7 @@ class LookLink {
     DWORD pid_ = 0;
     ULONGLONG started_ = 0, stall_since_ = 0, opening_since_ = 0;
     uint64_t opening_ = 0;         // a published generation not yet acknowledged, since opening_since_
+    uint64_t names_let_go_ = 0;    // the acknowledged generation whose predecessor's names were closed (check)
     uint64_t last_n_ = 0;          // the last hand-off queued
     uint64_t queued_ = 0;          // H: the highest n behind a queued Wait(done, n)
     uint64_t after_ = 0;           // the renderer's fence value of its first submission behind that Wait

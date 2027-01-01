@@ -412,7 +412,8 @@ void LookLink::check(uint64_t own_done) {
     // owed; a helper stuck there (in NVIDIA's DLL, say) is ended after a minute without progress (each new generation
     // restarts the clock, so a window being dragged never counts), and a new try can start another.
     // (Published 0: the pictures were let go, and nothing is waited for.)
-    if (const uint64_t published = look::read64(control_->published); published && published != look::read64(control_->acknowledged)) {
+    const uint64_t published = look::read64(control_->published);
+    if (published && published != look::read64(control_->acknowledged)) {
         const ULONGLONG now = awake_ms();
         if (opening_ != published) {
             opening_ = published;
@@ -421,6 +422,14 @@ void LookLink::check(uint64_t own_done) {
             fail("the helper did not open new pictures within a minute (generation %llu)", static_cast<unsigned long long>(published));
             return;
         }
+    } else if (published && names_let_go_ != published) {
+        // The helper has the newest pictures open, and answered every hand-off that named older ones before it said so
+        // (Helper::generations). The set before needs its names no longer: an open name keeps a picture in video memory
+        // after both sides have let it go, and these stayed until the set after next. The newest keep theirs (a helper
+        // started again opens them, and the effect floor is opened at its first use).
+        for (HANDLE &h : texture_handles_[~published & 1])
+            close(h);
+        names_let_go_ = published;
     }
     // The stall clock counts only work the helper owes: inputs given, no answer yet. It resets whenever done moves.
     if (inputs_->GetCompletedValue() > done) {
