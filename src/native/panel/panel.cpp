@@ -85,6 +85,7 @@ std::string addons;   // the launcher's add-ons in the game, as our Ashita add-o
 // The game window's mouse, as FFXI's own message loop takes it off the queue (the game's thread): queued for ImGui while
 // anything shows, and kept from the game while ImGui has it.
 std::atomic<bool> active{false}, mouse_taken{false};
+bool cursor_fallback_logged = false;
 struct Event { int button; bool down; float wheel; };
 std::mutex event_mutex;
 std::vector<Event> events;
@@ -1087,7 +1088,14 @@ void scale_to(unsigned height) {
     style.ScaleAllSizes(s);
     style.FontSizeBase = 16.0f;
     style.FontScaleMain = s;
+    style.MouseCursorScale = std::clamp(s, 0.75f, 4.0f);
     ImGui::GetStyle() = style;
+}
+// Whether Windows shows its pointer. With it hidden the game draws its own, which the panel covers. (If Windows will not
+// say, it counts as shown: never two pointers.)
+bool os_cursor_shown(CURSORINFO &cursor) {
+    cursor = {sizeof cursor};
+    return !GetCursorInfo(&cursor) || ((cursor.flags & CURSOR_SHOWING) && cursor.hCursor);
 }
 void mouse_in(unsigned width, unsigned height) {
     ImGuiIO &io = ImGui::GetIO();
@@ -2422,6 +2430,7 @@ void init(HWND w, const std::wstring &dll_folder) {
 void shutdown() {
     xi12::native::look_settings_panel(nullptr);
     active = false, mouse_taken = false;
+    cursor_fallback_logged = false;
     go_first(false, false);
     unfollow_game_mouse();
     if (!mouse_file.empty()) DeleteFileW(mouse_file.c_str());
@@ -2503,6 +2512,16 @@ ImDrawData *frame(unsigned width, unsigned height, bool draw) {
     if (fps_on) fps_window();
     if (open) panel_window(now);
     if (!notice.empty()) notice_window(notice_said(notice));
+    // The arrow is for the settings panel and its menus only: the game's own pointer shows through the FPS counter.
+    const ImGuiContext *g = ImGui::GetCurrentContext();
+    const ImGuiWindow *over = g->MovingWindow ? g->MovingWindow : g->HoveredWindowBeforeClear;
+    const bool over_panel = open && ImGui::IsMousePosValid() && over && over->RootWindow != ImGui::FindWindowByName("##xiris_fps");
+    CURSORINFO cursor{};
+    io.MouseDrawCursor = over_panel && value("state_vr") != "1" && !os_cursor_shown(cursor);
+    if (io.MouseDrawCursor && !cursor_fallback_logged) {
+        cursor_fallback_logged = true;
+        xi12::log("native: panel: OS cursor hidden (flags 0x%lx, handle %p); drawing panel cursor", cursor.flags, static_cast<void *>(cursor.hCursor));
+    }
     ImGui::Render();
     mouse_taken = io.WantCaptureMouse;
     tell_mouse(mouse_taken);

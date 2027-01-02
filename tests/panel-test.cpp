@@ -1914,6 +1914,31 @@ int main() {
         CHECK(!has(a, "Frame time"));
         CHECK(loaded_now().launcher.empty() && !system_name().empty());
     }
+    {
+        // ImGui software cursor adds vertices to draw data when MouseDrawCursor is enabled with a valid mouse position.
+        CHECK(command("display") == 1);
+        CHECK(frame() != nullptr && ImGui::GetCurrentContext() != nullptr);
+        ImGuiIO &io = ImGui::GetIO();
+        const bool prev_draw_cursor = io.MouseDrawCursor;
+        const auto render_verts = [&](bool draw_cursor) {
+            io.DisplaySize = ImVec2(1920, 1080);
+            io.DeltaTime = 1.0f / 60.0f;
+            io.AddMousePosEvent(200.0f, 200.0f);
+            io.MouseDrawCursor = draw_cursor;
+            ImGui::NewFrame();
+            ImGui::SetNextWindowPos(ImVec2(100.0f, 100.0f));
+            ImGui::SetNextWindowSize(ImVec2(300.0f, 200.0f));
+            ImGui::Begin("##cursor_test");
+            ImGui::TextUnformatted("cursor test");
+            ImGui::End();
+            ImGui::Render();
+            return ImGui::GetDrawData()->TotalVtxCount;
+        };
+        const int verts_without = render_verts(false);
+        const int verts_with = render_verts(true);
+        io.MouseDrawCursor = prev_draw_cursor;
+        CHECK(verts_with > verts_without);
+    }
     shutdown();
     set_panel_lang(0, false);
     std::filesystem::remove_all(root);
